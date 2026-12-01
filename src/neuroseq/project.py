@@ -72,6 +72,7 @@ from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
 from neuroseq.stimulation.stim_timing import stim_dt_matches
 from neuroseq.stimulation.stim_timing import validate_stim_dt_seconds
 from neuroseq.substrates.slice.registry import cellpose_neuron_count
+from neuroseq.substrates.slice.state import NETWORK_ONLY_KEYS
 from neuroseq.substrates.slice.state import SliceState
 from neuroseq.substrates.slice.state import state_from_metadata
 from neuroseq.substrates.slice.state import state_to_metadata
@@ -2095,7 +2096,7 @@ class Project:
                 network_name=network.name,
                 substrate=network.substrate,
                 adapter_version=network.adapter_version,
-                execution_mode=ExecutionMode.DIRECT,
+                execution_mode=block.execution_mode,
                 stim_arrays=tuple(stim.name for stim in block.request.stim_arrays),
                 content_hash=block.content_hash,
                 window_s=block.request.window_s,
@@ -2108,6 +2109,33 @@ class Project:
 
         handle.on_done(on_done)
         return handle
+
+    def attach_import_to_pending_run(
+        self, network_id: str, run_id: str, group: str
+    ) -> None:
+        """The data group ``group`` holds the recording of a block that the
+        network ``network_id`` handed off: record the run's provenance on it
+        and finish the run (one undoable step for the group)."""
+        network = self.networks[network_id]
+        record = network.complete_pending(run_id)  # type: ignore[attr-defined]
+        provenance = RunProvenance(
+            run_id=run_id,
+            network_id=network.id,
+            network_name=network.name,
+            substrate=network.substrate,
+            adapter_version=network.adapter_version,
+            execution_mode=ExecutionMode.HANDOFF,
+            stim_arrays=(str(record.get("stim_array", "")),),
+            content_hash=str(record.get("content_hash", "")),
+            window_s=(float(record["window_s"][0]), float(record["window_s"][1])),
+            started_at=str(record.get("written_at", "")),
+            finished_at=_now_iso(),
+        )
+        with self.edit_experiments([group], f"Attach {group} to {record['label']}"):
+            experiment = self.experiments[group]
+            experiment.network_id = network.id
+            experiment.runs = [*experiment.runs, provenance.to_dict()]
+        self.mark_dirty()
 
     def run_network(
         self,
@@ -2595,8 +2623,13 @@ class Project:
             # keys, so an older NeuroSeq still finds it (remove after one
             # release of slice networks).
             slice_state = self._slice_state()
-            metadata.update(state_to_metadata(slice_state))
-            metadata.pop("preparation", None)
+            metadata.update(
+                {
+                    key: value
+                    for key, value in state_to_metadata(slice_state).items()
+                    if key not in NETWORK_ONLY_KEYS
+                }
+            )
             if self.calcium_video_paths:
                 # Lets earlier NeuroSeq versions still open the selected video.
                 metadata["calcium_video_paths"] = [

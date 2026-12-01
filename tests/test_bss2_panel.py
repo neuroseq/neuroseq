@@ -16,12 +16,12 @@ from neuroseq.device_control import bss2_protocol as bp
 from neuroseq.device_control.bss2_connection import STATE_DISCONNECTED
 from neuroseq.device_control.bss2_panel import Bss2Panel
 from neuroseq.device_control.stimulation_setup_widget import BSS2_TAB_TITLE
+from neuroseq.device_control.workspace_devices import WorkspaceDevices
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.workspace_devices import WorkspaceDevices
 from tests.test_bss2_connection import TOKEN
 from tests.test_bss2_connection import fake_launcher
 from tests.wait_timeout import WAIT_TIMEOUT_MS

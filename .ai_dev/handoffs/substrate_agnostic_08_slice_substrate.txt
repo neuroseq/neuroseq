@@ -200,3 +200,51 @@ IMPLEMENTATION NOTES — 08a (2026-12-01)
     (they write through the properties into the current slice network);
     experiment.network_id mapping for migrated recordings (acquisition
     records do not name their data group reliably).
+
+
+IMPLEMENTATION NOTES — 08b (2026-12-01)
+────────────────────────────────────────────────────────────────────────────────
+
+  • workspace_devices.py moved to device_control/ (git mv; imports and
+    monkeypatch targets updated). docs/ and CLAUDE.md still name the old
+    path: the user asked not to touch docs for now — update them later.
+  • Leases: WorkspaceDevices.lease(kind, holder, label) -> DeviceLease or
+    the reason ("SysCon2 is busy (project B)."); nested leases by the same
+    holder; lease_changed(kind). SysCon2Session.lease delegates. The
+    SysCon2 host leases "syscon2" (+ "scanimage" when recording) per block
+    and releases them when the block ends or waits for a manual import.
+    The panel's holder id is per tab. BSS-2 does not lease yet (its
+    connection already refuses concurrent runs).
+  • core: CompiledBlock.execution_mode (BaseNetwork._execution_mode hook);
+    Project.submit_block records it in the provenance.
+  • substrates/slice/actuator.py: compile = a dry-run export into a temp
+    folder through the unchanged export_stim_array (SliceState passes as
+    the "project": it reads only cellpose_data, power_luts and the
+    template); exporter errors → ERROR "syscon2_export", its warnings →
+    WARNING "syscon2_sanity". Submit writes the .seq into
+    <syscon_export folder>/<network name>/<label>_<timestamp>.seq — byte
+    identical to a direct export (test).
+  • SliceNetwork execution_modes {DIRECT, HANDOFF}; slice_state
+    .execution_mode picks one (default "handoff"; no GUI switch yet —
+    phase 10's network panel).
+      HANDOFF: pending_runs persisted in the manifest; the handle is
+      AWAITING_IMPORT; Project.attach_import_to_pending_run(network, run,
+      group) records HANDOFF provenance on the imported group and finishes
+      the live handle (data stays in the imported group, not copied into
+      a session group). The workspace offers this after a Suite2p/TIF
+      import when pending runs exist (one QInputDialog, not a combo in
+      each dialog).
+      DIRECT: the workspace attaches its SysCon2StimulationHost
+      (host.deliver_exported, new); BlockRecording.store_data=False makes
+      the acquisition controller hand the traces back instead of storing
+      them; the readout (ΔF/F → DFF, spikes → DECONVOLVED_SPIKES, t0 =
+      window start) goes into the network's session group.
+  • DEVIATION — SysCon2StimulationHost is NOT dissolved yet: the routine
+    dialogs (stimulation/, which may not import substrates) still drive it
+    directly. Phase 09 moves routines onto project.submit_block and then
+    dissolves it. sensor.py/readout.py were not needed as separate
+    modules: the acquisition controller stays the sensor implementation
+    and importers/importer_scanimage_traces.py the extraction.
+  • Not done: importer "which slice network" combo boxes (current slice
+    network is used); power_budget_exceeded as its own code (the
+    exporter's warnings already cover power/LUT problems).

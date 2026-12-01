@@ -8,10 +8,11 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
+import pytest
+from qtpy import QtCore
 
 from neuroseq.core.capabilities import InputModality
 from neuroseq.core.capabilities import ObservableKind
-from neuroseq.core.compile import BlockRequest
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.export.power_lut import PowerLut
 from neuroseq.importers.importer_cellpose import CellposeImportResult
@@ -58,9 +59,10 @@ def test_the_first_slice_state_creates_a_slice_network_quietly() -> None:
     assert isinstance(network, SliceNetwork) and isinstance(network, NeuralNetwork)
     assert network.name == "Slice"
     assert network.slice_state.calcium_videos == project.calcium_videos
-    # Implicit: not the network Run targets, no undo history touched.
-    assert project.active_network() is None
+    # Implicit: not chosen as the active network; Run falls back to it only
+    # while the project has no other network.
     assert project.active_network_id is None
+    assert project.active_network() is network
 
 
 def test_in_place_changes_reach_a_slice_network() -> None:
@@ -105,17 +107,6 @@ def test_capabilities_follow_the_preparation_and_video() -> None:
     assert InputModality.INHIBITORY in {c.modality for c in capabilities.inputs}
     dff = capabilities.observable(ObservableKind.DFF)
     assert dff is not None and dff.sample_dt_s == 1 / 30.0
-
-
-def test_blocks_do_not_run_through_a_slice_network_yet() -> None:
-    from neuroseq.core.binding import Binding
-
-    network = SliceNetwork(SliceState(cellpose_data=_cellpose()))
-    stim = StimArray(
-        "s", StimType.Excitation, np.zeros((10, 2), np.float32), "drive", 0.01
-    )
-    block = network.compile(BlockRequest((stim,), (0.0, 0.1), Binding.identity(2)))
-    assert not block.report.ok
 
 
 def test_slice_networks_round_trip(tmp_path) -> None:
@@ -212,3 +203,266 @@ def test_flat_slice_state_without_slice_networks_is_migrated(tmp_path) -> None:
 
 def _lut_payload() -> dict:
     return {"description": "test", "tuples": [[0.0, 0.0], [1.0, 40.0]]}
+
+
+# --- running blocks (phase 08b) -------------------------------------------
+
+SYSCON_DT = 0.0005208125
+
+
+def _pulse_project(tmp_path) -> Project:
+    segmentation = np.zeros((64, 64), np.int32)
+    segmentation[5:15, 5:15] = 1
+    segmentation[40:50, 40:50] = 2
+    project = Project()
+    project.cellpose_data = CellposeImportResult(
+        Path("fov.png"),
+        segmentation,
+        np.zeros((64, 64, 3), np.uint8),
+        None,
+        None,
+        np.array([1, 2], np.int32),
+        None,
+    )
+    project.set_device_folder("syscon_export", str(tmp_path / "exports"))
+    values = np.zeros((800, 2), np.float32)
+    values[50:90, 0] = 1
+    values[400:440, 1] = 1
+    project.add_stim_array(
+        StimArray("pulses", StimType.Excitation, values, "drive", SYSCON_DT)
+    )
+    return project
+
+
+def _handoff_run(project: Project):
+    network = slice_network(project)
+    assert network is not None
+    project.set_active_network(network.id)
+    window = project.prepare_run(network.id, 800 * SYSCON_DT)
+    block = project.compile_block(network.id, window)
+    assert block.report.ok, block.report.summary()
+    return network, block, project.submit_block(block)
+
+
+def test_a_handed_off_block_writes_the_seq_and_waits(tmp_path) -> None:
+    from neuroseq.core.capabilities import ExecutionMode
+    from neuroseq.core.runs import RunStatus
+    from neuroseq.export.syscon2_export_service import default_export_settings
+    from neuroseq.export.syscon2_export_service import export_stim_array
+
+    project = _pulse_project(tmp_path)
+    network, block, handle = _handoff_run(project)
+    assert block.execution_mode == ExecutionMode.HANDOFF
+    assert handle.status == RunStatus.AWAITING_IMPORT
+    (pending,) = network.pending_runs()
+    seq = Path(pending["seq_path"])
+    assert seq.parent == tmp_path / "exports" / "Slice"
+    # The exporter is unchanged: same bytes as exporting the array directly.
+    direct = export_stim_array(
+        project,
+        project.stim_arrays["pulses"],
+        default_export_settings(project),
+        tmp_path / "direct",
+        seq.stem,
+    )
+    assert seq.read_bytes() == direct.seq_path.read_bytes()
+    assert network.clock_s() == pytest.approx(800 * SYSCON_DT)
+
+
+def test_pending_runs_survive_a_restart_and_attach_to_an_import(tmp_path) -> None:
+    from neuroseq.data import Experiment
+    from neuroseq.data import TraceData
+
+    project = _pulse_project(tmp_path)
+    network, _block, handle = _handoff_run(project)
+    project.save(tmp_path / "p.nseq", ALL)
+    loaded = Project(tmp_path / "p.nseq")
+    again = slice_network(loaded)
+    assert again is not None
+    (pending,) = again.pending_runs()
+    assert pending["run_id"] == handle.run_id
+    trace = TraceData("dF/F", np.zeros((2, 30)), np.array([0, 1]), "dF/F", 1 / 30)
+    loaded.add_experiment(Experiment("recording", 1.0, [], [trace]))
+    loaded.attach_import_to_pending_run(again.id, pending["run_id"], "recording")
+    group = loaded.experiments["recording"]
+    assert group.network_id == again.id
+    assert group.runs[-1]["execution_mode"] == "handoff"
+    assert again.pending_runs() == []
+    # Within one session the live handle finishes too.
+    project.add_experiment(Experiment("recording", 1.0, [], [trace]))
+    project.attach_import_to_pending_run(network.id, handle.run_id, "recording")
+    assert handle.finished
+
+
+def test_sanity_problems_are_compile_issues(tmp_path) -> None:
+    project = _pulse_project(tmp_path)
+    project.stim_arrays["pulses"].dt = 0.001
+    network = slice_network(project)
+    assert network is not None
+    window = project.prepare_run(network.id, 0.2)
+    block = project.compile_block(network.id, window)
+    assert not block.report.ok
+    assert "syscon2_export" in {i.code for i in block.report.errors}
+
+
+class _FakeHost(QtCore.QObject):
+    block_completed = QtCore.Signal(object, object)
+    block_failed = QtCore.Signal(object, str)
+    block_note = QtCore.Signal(object, str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.delivered: list = []
+
+    def deliver_exported(self, result, duration_s, *, owner, recording, settings):
+        self.delivered.append((result, duration_s, owner, recording))
+        return True
+
+    def cancel(self, owner=None) -> None:
+        self.delivered.clear()
+
+
+def test_a_direct_block_is_recorded_into_the_session_group(tmp_path, qtbot) -> None:
+    from neuroseq.data import SpikeData
+    from neuroseq.data import TraceData
+
+    project = _pulse_project(tmp_path)
+    network = slice_network(project)
+    assert network is not None
+    host = _FakeHost()
+    network.attach_host(host)
+    network.set_execution_mode("direct")
+    project.set_active_network(network.id)
+    window = project.prepare_run(network.id, 800 * SYSCON_DT)
+    handle = project.submit_block(project.compile_block(network.id, window))
+    (_result, duration, owner, recording) = host.delivered[0]
+    assert owner is handle and recording.store_data is False
+    assert duration == pytest.approx(800 * SYSCON_DT)
+    trace = TraceData("dF/F", np.ones((2, 12)), np.array([0, 1]), "dF/F", 1 / 30)
+    spikes = SpikeData("Deconvolved spikes", np.array([1]), np.array([0.2]))
+    host.block_completed.emit(
+        handle, {"block_trace": trace, "block_spikes": spikes, "trace": None}
+    )
+    assert handle.finished and handle.readout is not None
+    group = project.experiments[project.session_group_name(network.id)]
+    assert group.network_id == network.id
+    assert group.kinds == {"dF/F": "dff", "Deconvolved spikes": "deconvolved_spikes"}
+    assert group.runs[0]["execution_mode"] == "direct"
+
+
+def test_a_direct_block_needs_a_host(tmp_path) -> None:
+    project = _pulse_project(tmp_path)
+    network = slice_network(project)
+    assert network is not None
+    network.set_execution_mode("direct")
+    block = project.compile_block(
+        network.id, project.prepare_run(network.id, 800 * SYSCON_DT)
+    )
+    assert "no_syscon2_host" in {i.code for i in block.report.errors}
+
+
+def test_device_leases_keep_other_tabs_out(qtbot) -> None:
+    from neuroseq.device_control.workspace_devices import DeviceLease
+    from neuroseq.device_control.workspace_devices import WorkspaceDevices
+
+    devices = WorkspaceDevices()
+    try:
+        with qtbot.waitSignal(devices.lease_changed, timeout=1000):
+            first = devices.lease("syscon2", "tab-a", "project A")
+        assert isinstance(first, DeviceLease)
+        nested = devices.lease("syscon2", "tab-a")
+        assert isinstance(nested, DeviceLease)
+        assert devices.lease("syscon2", "tab-b", "project B") == (
+            "SysCon2 is busy (project A)."
+        )
+        first.release()
+        assert devices.lease_holder("syscon2") == "tab-a"
+        nested.release()
+        nested.release()
+        assert devices.lease_holder("syscon2") is None
+        assert isinstance(devices.lease("syscon2", "tab-b"), DeviceLease)
+    finally:
+        devices.shutdown()
+
+
+def test_the_host_fails_fast_when_another_tab_holds_syscon2(tmp_path, qtbot, mocker):
+    import neuroseq.device_control.syscon2_stimulation_host as host_module
+    from neuroseq.device_control.syscon2_stimulation_host import SysCon2StimulationHost
+    from neuroseq.export.syscon2_export_service import SysconExportResult
+    from neuroseq.export.syscon2_export_service import SysconExportSettings
+
+    taken: list = []
+
+    def lease(kind: str) -> object:
+        if kind == "syscon2" and taken:
+            return "SysCon2 is busy (project A)."
+        lease = mocker.Mock()
+        taken.append(lease)
+        return lease
+
+    host = SysCon2StimulationHost(
+        lambda name, fn: None,
+        settings_provider=lambda: SysconExportSettings(config_text=""),
+        target_directory_provider=lambda: "target",
+        output_dir=tmp_path,
+        lease=lease,
+    )
+    result = SysconExportResult(
+        tmp_path / "b.seq", tmp_path / "b.png", frozenset({0}), mocker.Mock()
+    )
+    mocker.patch.object(host_module, "export_stim_array", return_value=result)
+    stim = StimArray("a", StimType.External, np.ones((10, 2)), "", 0.001)
+    assert host.send_block(Project(), stim, 0, 5)
+    other = SysCon2StimulationHost(
+        lambda name, fn: None,
+        settings_provider=lambda: SysconExportSettings(config_text=""),
+        target_directory_provider=lambda: "target",
+        output_dir=tmp_path,
+        lease=lease,
+    )
+    with qtbot.waitSignal(other.block_failed, timeout=1000) as failed:
+        assert not other.deliver_exported(result, 0.005)
+    assert failed.args[1] == "SysCon2 is busy (project A)."
+    host.cancel()
+    taken[0].release.assert_called_once()
+
+
+@pytest.fixture
+def gui(qtbot):
+    from neuroseq.project_workspace import ProjectWorkspace
+
+    widget = ProjectWorkspace()
+    qtbot.addWidget(widget)
+    yield widget
+    widget.close()
+
+
+def test_run_hands_off_and_an_import_is_attached(
+    gui, qmessagebox_calls, tmp_path, mocker
+) -> None:
+    from qtpy import QtWidgets
+
+    from neuroseq.data import Experiment
+    from neuroseq.data import TraceData
+
+    project = _pulse_project(tmp_path)
+    gui.update_project(project)
+    network = slice_network(project)
+    assert network is not None
+    gui._run_on_network(800 * SYSCON_DT, network.id)
+    assert qmessagebox_calls[-1]["title"] == "Block handed off"
+    (pending,) = network.pending_runs()
+    trace = TraceData("dF/F", np.zeros((2, 30)), np.array([0, 1]), "dF/F", 1 / 30)
+    project.add_experiment(Experiment("recording", 1.0, [], [trace]))
+    labels: list = []
+
+    def choose(_parent, _title, _text, items, *_args):
+        labels.extend(items)
+        return items[0], True
+
+    mocker.patch.object(QtWidgets.QInputDialog, "getItem", side_effect=choose)
+    gui._offer_pending_run_attachment("recording")
+    assert labels[-1] == "Do not attach" and "Slice: pulses" in labels[0]
+    assert network.pending_runs() == []
+    assert project.experiments["recording"].network_id == network.id
+    assert pending["run_id"] == project.experiments["recording"].runs[-1]["run_id"]

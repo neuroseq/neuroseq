@@ -28,6 +28,15 @@ class SliceState:
     device_folders: dict[str, str] = field(default_factory=dict)
     #: Biological metadata: slice id, DIV, indicator, opsin(s), FOV, notes.
     preparation: dict[str, Any] = field(default_factory=dict)
+    #: How Run delivers blocks: "handoff" (write the .seq; a person runs it and
+    #: the recording is imported) or "direct" (SysCon2 + ScanImage).
+    execution_mode: str = "handoff"
+    #: Recording options of direct runs (see BlockRecording).
+    direct_options: dict[str, Any] = field(default_factory=dict)
+    #: Protocol time up to which blocks were delivered.
+    clock_s: float = 0.0
+    #: Handed-off blocks whose recording has not been imported yet.
+    pending_runs: list[dict] = field(default_factory=list)
 
     def is_empty(self) -> bool:
         return not (
@@ -39,6 +48,7 @@ class SliceState:
             or self.syscon2_export_template_text is not None
             or self.device_folders
             or self.preparation
+            or self.pending_runs
         )
 
 
@@ -97,7 +107,25 @@ def state_to_metadata(state: SliceState) -> dict[str, Any]:
         metadata["syscon2_export_template_text"] = state.syscon2_export_template_text
     if state.preparation:
         metadata["preparation"] = state.preparation
+    if state.execution_mode != "handoff":
+        metadata["execution_mode"] = state.execution_mode
+    if state.direct_options:
+        metadata["direct_options"] = state.direct_options
+    if state.clock_s:
+        metadata["clock_s"] = state.clock_s
+    if state.pending_runs:
+        metadata["pending_runs"] = state.pending_runs
     return _json_clean(metadata)
+
+
+#: Keys of state_to_metadata only slice networks know (not version 2).
+NETWORK_ONLY_KEYS = (
+    "preparation",
+    "execution_mode",
+    "direct_options",
+    "clock_s",
+    "pending_runs",
+)
 
 
 #: Acquisitions still in one of these states when saved were cut short.
@@ -137,4 +165,8 @@ def state_from_metadata(metadata: dict[str, Any]) -> SliceState:
                 video["index"] = compact_index(video["index"])
         state.selected_calcium_video_id = metadata.get("selected_calcium_video_id")
     state.preparation = dict(metadata.get("preparation", {}))
+    state.execution_mode = str(metadata.get("execution_mode", "handoff"))
+    state.direct_options = dict(metadata.get("direct_options", {}))
+    state.clock_s = float(metadata.get("clock_s", 0.0))
+    state.pending_runs = list(metadata.get("pending_runs", []))
     return state

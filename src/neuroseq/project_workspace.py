@@ -32,6 +32,7 @@ from neuroseq.background_jobs import SimulationGuard
 from neuroseq.background_jobs import wait_for_jobs
 from neuroseq.console_widget import ConsoleWidget
 from neuroseq.core.network import NeuralNetwork
+from neuroseq.core.runs import RunStatus
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
@@ -43,6 +44,7 @@ from neuroseq.device_control.stimulation_setup_widget import SCANIMAGE_TAB_TITLE
 from neuroseq.device_control.stimulation_setup_widget import SYSCON2_TAB_TITLE
 from neuroseq.device_control.stimulation_setup_widget import StimulationSetupWidget
 from neuroseq.device_control.syscon2_panel import SysCon2Panel
+from neuroseq.device_control.workspace_devices import WorkspaceDevices
 from neuroseq.elise_support.workflows import elise_network
 from neuroseq.example_projects import default_project
 from neuroseq.example_projects import example_projects
@@ -115,7 +117,6 @@ from neuroseq.visualization_support.constrained_pan_zoom_controller import (
 from neuroseq.visualization_support.spatial_footprint_state import SpatialFootprintState
 from neuroseq.visualization_support.trace_widget_state import TraceWidgetState
 from neuroseq.workspace_acquisition_controller import WorkspaceAcquisitionController
-from neuroseq.workspace_devices import WorkspaceDevices
 from neuroseq.workspace_execution import WorkspaceTaskExecutor
 
 if TYPE_CHECKING:
@@ -1874,6 +1875,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 self.project.add_experiment(experiment, calcium_videos)
             self.update_project(self.project, preserve_dynamic_input=True)
             self._select_experiment_data(experiment.name)
+            group = (
+                dialog.append_experiment_name
+                if dialog.append_to_experiment
+                else experiment.name
+            )
+            self._offer_pending_run_attachment(group)
         except Exception as e:
             QtWidgets.QMessageBox.critical(
                 self,
@@ -1882,6 +1889,39 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             )
             self.logger.exception(e)
             return
+
+    def _offer_pending_run_attachment(self, group: str) -> None:
+        """Offer to attach the just-imported data group to a block a slice
+        network handed off (its .seq was run by hand and recorded)."""
+        if group not in self.project.experiments:
+            return
+        choices: list[tuple[str, str, str]] = []
+        for network in self.project.networks.values():
+            for run in getattr(network, "pending_runs", lambda: [])():
+                seq = pathlib.Path(run["seq_path"]).name
+                choices.append(
+                    (
+                        f"{network.name}: {run['label']} ({seq})",
+                        network.id,
+                        run["run_id"],
+                    )
+                )
+        if not choices:
+            return
+        keep = "Do not attach"
+        item, ok = QtWidgets.QInputDialog.getItem(
+            self,
+            "Attach to a handed-off run?",
+            f"Is '{group}' the recording of one of these blocks?",
+            [label for label, _network, _run in choices] + [keep],
+            0,
+            False,
+        )
+        if not ok or item == keep:
+            return
+        _label, network_id, run_id = next(c for c in choices if c[0] == item)
+        self.project.attach_import_to_pending_run(network_id, run_id, group)
+        self.update_project(self.project, preserve_dynamic_input=True)
 
     def _set_simulation_actions_enabled(self, enabled: bool) -> None:
         for attr in ("continue_simulation_action", "_do_external_simulation_action"):
@@ -2088,6 +2128,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         try:
             # On this thread: padding may clear the undo history, which
             # notifies widgets.
+            attach_host = getattr(network, "attach_host", None)
+            if attach_host is not None:
+                # Slice networks deliver direct runs through this tab's host.
+                attach_host(self.syscon2_panel.stimulation_host)
             window = project.prepare_run(
                 network.id, simulation_time, self.settings.stim_padding_secs
             )
@@ -2124,6 +2168,16 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         handle.on_done(lambda _readout: self._on_network_run_finished())
         handle.on_failed(dynamic.dynamic_input_simulation_failed)
         handle.on_cancelled(self._on_network_run_cancelled)
+        if handle.status == RunStatus.AWAITING_IMPORT:
+            run = getattr(network, "pending_run", lambda _id: None)(handle.run_id)
+            where = f"\n\n{run['seq_path']}" if run else ""
+            QtWidgets.QMessageBox.information(
+                self,
+                "Block handed off",
+                "The block was written for SysCon2. Run it there, record it, then "
+                "import the recording: NeuroSeq offers to attach it to this run."
+                + where,
+            )
 
     def _accept_compile_warnings(
         self, network_id: str, report: Any, routine: bool

@@ -88,6 +88,9 @@ class BlockRecording:
     #: the stim array (None: the recording's traces get a data group of their own).
     group: str | None = None
     offset_s: float = 0.0
+    #: False: the traces are only handed back in the ``block_recorded`` payload
+    #: (a network run, whose readout the project stores); no data group is made.
+    store_data: bool = True
 
     @property
     def duration_s(self) -> float:
@@ -139,6 +142,13 @@ class _Block:
     run_submitted: bool = False
     #: Holo4D states seen while uploading (changes only), for error messages.
     upload_states: list[str] = field(default_factory=list)
+    #: Device leases held while the block uses the rig (see WorkspaceDevices).
+    leases: list = field(default_factory=list)
+
+    def release_leases(self) -> None:
+        for lease in self.leases:
+            lease.release()
+        self.leases.clear()
 
     def command(self, step: str) -> str:
         return f"{COMMAND_PREFIX}.{self.index}.{step}"
@@ -259,10 +269,13 @@ class SysCon2StimulationHost(QtCore.QObject):
         is_connected: Callable[[], bool] = lambda: True,
         run_directory_provider: Callable[[], pathlib.Path] | None = None,
         output_dir: pathlib.Path | None = None,
+        lease: Callable[[str], object] | None = None,
         parent: QtCore.QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._submit = submit
+        #: kind -> DeviceLease, or the reason the device is busy (str).
+        self._lease = lease
         self._settings_provider = settings_provider
         self._settings_setter = settings_setter
         self._target_directory_provider = target_directory_provider
@@ -420,15 +433,88 @@ class SysCon2StimulationHost(QtCore.QObject):
             self.block_failed.emit(owner, str(exc))
             return False
 
+        return self._start(
+            index,
+            result,
+            (stop_sample - start_sample) * float(stim_array.dt),
+            owner=owner,
+            automatic=automatic,
+            recording=recording,
+            settings=settings,
+        )
+
+    def deliver_exported(
+        self,
+        result: SysconExportResult,
+        duration_s: float,
+        *,
+        owner: object = None,
+        recording: BlockRecording | None = None,
+        settings: SysconExportSettings | None = None,
+    ) -> bool:
+        """Import, upload and run an already exported block (automatic mode),
+        recording it when ``recording`` is given. Same signals as
+        :meth:`send_block`; returns ``False`` after ``block_failed``."""
+        if self.phase != "idle":
+            self.block_failed.emit(owner, "A previous block is still in flight.")
+            return False
+        if not self._is_connected():
+            self.block_failed.emit(owner, "Connect to SysCon2 first.")
+            return False
+        if recording is not None:
+            reason = self.recording_unavailable()
+            if reason is not None:
+                self.block_failed.emit(owner, reason)
+                return False
+        return self._start(
+            next(self._counter),
+            result,
+            float(duration_s),
+            owner=owner,
+            automatic=True,
+            recording=recording,
+            settings=settings or self._settings_provider(),
+        )
+
+    def _take_leases(self, recording: bool) -> list | str:
+        """Leases on SysCon2 (and ScanImage when recording), or why not."""
+        if self._lease is None:
+            return []
+        leases: list = []
+        for kind in ("syscon2", "scanimage") if recording else ("syscon2",):
+            lease = self._lease(kind)
+            if isinstance(lease, str):
+                for taken in leases:
+                    taken.release()
+                return lease
+            leases.append(lease)
+        return leases
+
+    def _start(
+        self,
+        index: int,
+        result: SysconExportResult,
+        duration_s: float,
+        *,
+        owner: object,
+        automatic: bool,
+        recording: BlockRecording | None,
+        settings: SysconExportSettings | None,
+    ) -> bool:
+        leases = self._take_leases(recording is not None)
+        if isinstance(leases, str):
+            self.block_failed.emit(owner, leases)
+            return False
         block = _Block(
             index=index,
             owner=owner,
             result=result,
-            duration_s=(stop_sample - start_sample) * float(stim_array.dt),
+            duration_s=duration_s,
             automatic=automatic,
             recording=recording,
             cancel=threading.Event(),
             settings=settings,
+            leases=leases,
         )
         self._block = block
         seq_path = str(result.seq_path)
@@ -522,6 +608,8 @@ class SysCon2StimulationHost(QtCore.QObject):
         """Forget the block in flight; ``remember`` keeps a completed manual block for
         :meth:`reawait` (never a cancelled or failed one)."""
         block, self._block = self._block, None
+        if block is not None:
+            block.release_leases()
         self._last_manual = (
             block if remember and block is not None and not block.automatic else None
         )
@@ -681,6 +769,8 @@ class SysCon2StimulationHost(QtCore.QObject):
         if block is None:
             return
         if not block.automatic:
+            # The user runs it; the rig is free for other projects meanwhile.
+            block.release_leases()
             self.phase = "awaiting_acquisition"
             self.block_sent.emit(block.owner, block.result)
             return

@@ -8,7 +8,7 @@ The BrainScaleS-2 counterpart of the Brian2 simulation host and of
 :class:`~neuroseq.device_control.syscon2_stimulation_host.SysCon2StimulationHost`: a
 closed-loop routine (rheobase) appends a block to the stim array and asks the host to run
 it. Here that means one constant-current run of the block on the chip through the
-workspace's :class:`~neuroseq.workspace_devices.Bss2Session`; its spikes (and the membrane
+workspace's :class:`~neuroseq.device_control.workspace_devices.Bss2Session`; its spikes (and the membrane
 voltage of the probed neuron) are added to the project as a data group, and the routine
 measures from them.
 
@@ -40,8 +40,8 @@ from neuroseq.stimulation.stim import StimArray
 from neuroseq.substrates.bss2.adapter import ensure_bss2_network
 
 if TYPE_CHECKING:
+    from neuroseq.device_control.workspace_devices import Bss2Session
     from neuroseq.project import Project
-    from neuroseq.workspace_devices import Bss2Session
 
 logger = logging.getLogger(__name__)
 

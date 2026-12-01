@@ -529,6 +529,31 @@ def test_blocks_of_a_run_make_one_continuous_trace_and_spike_dataset(
     np.testing.assert_allclose(spikes.spike_times, [0.5, 2.5])
 
 
+def test_a_network_run_recording_hands_its_data_back_unstored(setup, qtbot, mocker):
+    """Slice network runs (refactor phase 08): the project stores the readout."""
+    s = setup
+    _ready_for_blocks(s)
+    trace = TraceData("dF/F", np.ones((1, 90)), np.array([0]), "dF/F", 1 / 30)
+    spikes = SpikeData("Deconvolved spikes", np.array([0]), np.array([0.5]))
+    mocker.patch.object(controller_module, "extract_recording_dff", return_value=trace)
+    mocker.patch.object(controller_module, "deconvolve_dff", return_value=spikes)
+    experiments_before = set(s.project.experiments)
+    run_id = s.controller.arm_block(dataclasses.replace(_block(), store_data=False))
+    arguments = s.command.call_args.args[1]
+    with qtbot.waitSignal(
+        s.controller.block_recorded, timeout=WAIT_TIMEOUT_MS
+    ) as recorded:
+        s.controller.scanimage_recording_ready(
+            _ready_result(run_id, arguments, s.folder)
+        )
+    payload = recorded.args[1]
+    assert payload["block_trace"] is trace and payload["block_spikes"] is spikes
+    assert payload["trace"] is None
+    assert set(s.project.experiments) == experiments_before
+    # The movie still belongs to the slice's imaging data.
+    assert any(v.get("run_id") == run_id for v in s.project.calcium_videos)
+
+
 def test_block_measures_the_functional_channel_of_the_scanimage_tab(
     setup, qtbot, mocker
 ):

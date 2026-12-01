@@ -13,6 +13,7 @@ from typing import runtime_checkable
 from neuroseq.core.binding import Binding
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.capabilities import Capabilities
+from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.compile import BlockRequest
 from neuroseq.core.compile import CompiledBlock
 from neuroseq.core.compile import CompileReport
@@ -185,7 +186,12 @@ class BaseNetwork:
             payload, native_report = self._compile_native(request)
             report = report.merged(native_report)
         return CompiledBlock(
-            request, self.id, report, block_content_hash(request), payload
+            request,
+            self.id,
+            report,
+            block_content_hash(request),
+            payload,
+            self._execution_mode(request),
         )
 
     def submit(self, block: CompiledBlock) -> RunHandle:
@@ -216,6 +222,10 @@ class BaseNetwork:
     def _calibration_for_checks(self, request: BlockRequest) -> Calibration:
         """Calibration the generic checks compare array units against."""
         return self.calibration()
+
+    def _execution_mode(self, request: BlockRequest) -> ExecutionMode:
+        """How a block compiled now will run."""
+        return ExecutionMode.DIRECT
 
     def _prepare_native(self) -> RunHandle:
         return RunHandle.done()

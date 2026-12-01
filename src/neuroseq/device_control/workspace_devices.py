@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
+from dataclasses import field
 from uuid import uuid4
 
 from qtpy import QtCore
@@ -13,6 +15,29 @@ from neuroseq.device_control.bss2_protocol import LaunchConfig
 from neuroseq.device_control.scanimage_connection import ScanImageConnection
 from neuroseq.device_control.syscon2_client import SysCon2Client
 from neuroseq.device_control.syscon2_connection_manager import SysCon2ConnectionManager
+
+#: Lease kinds: one rig-wide holder each.
+SYSCON2 = "syscon2"
+SCANIMAGE = "scanimage"
+BSS2 = "bss2"
+
+
+@dataclass(eq=False)
+class DeviceLease:
+    """Exclusive use of one device by one holder (e.g. a project tab) while it
+    delivers a block. Release it when done; releasing twice is harmless."""
+
+    kind: str
+    holder: str
+    #: What the user is told holds the device, e.g. "project B".
+    label: str
+    _release: Callable[[DeviceLease], None] = field(repr=False)
+    released: bool = False
+
+    def release(self) -> None:
+        if not self.released:
+            self.released = True
+            self._release(self)
 
 
 class SysCon2Session(QtCore.QObject):
@@ -58,6 +83,10 @@ class SysCon2Session(QtCore.QObject):
     def submit(self, name: str, fn: Callable[[SysCon2Client], object]) -> None:
         if not self._closed:
             self._devices.syscon.submit(self._prefix + name, fn)
+
+    def lease(self, kind: str, holder: str, label: str = "") -> DeviceLease | str:
+        """A lease on the rig's ``kind`` device, or why it is not available."""
+        return self._devices.lease(kind, holder, label)
 
     def _finished(self, name: str, result: object) -> None:
         if not self._closed and name.startswith(self._prefix):
@@ -182,10 +211,17 @@ class Bss2Session(QtCore.QObject):
 
 
 class WorkspaceDevices(QtCore.QObject):
-    """Own physical connections for the lifetime of the application."""
+    """Own physical connections for the lifetime of the application.
+
+    Sessions already serialise commands; leases keep two project tabs from
+    interleaving blocks on one rig (``lease_changed(kind)`` on every change).
+    """
+
+    lease_changed = QtCore.Signal(str)
 
     def __init__(self, parent: QtCore.QObject | None = None) -> None:
         super().__init__(parent)
+        self._leases: dict[str, list[DeviceLease]] = {}
         self.scanimage = ScanImageConnection(self)
         self.syscon = SysCon2ConnectionManager()
         self.bss2 = Bss2Connection(self)
@@ -204,6 +240,32 @@ class WorkspaceDevices(QtCore.QObject):
 
     def _state_changed(self, state: dict) -> None:
         self.syscon_state = state
+
+    def lease(self, kind: str, holder: str, label: str = "") -> DeviceLease | str:
+        """Lease ``kind`` for ``holder`` (a unique id, e.g. of a project tab);
+        the same holder may lease it again (nested blocks of one routine).
+        Another holder gets the reason it is busy instead, e.g. "SysCon2 is
+        busy (project B)." (``label`` names the holder for that message)."""
+        held = self._leases.setdefault(kind, [])
+        if held and held[0].holder != holder:
+            names = {SYSCON2: "SysCon2", SCANIMAGE: "ScanImage", BSS2: "BrainScaleS-2"}
+            return f"{names.get(kind, kind)} is busy ({held[0].label})."
+        lease = DeviceLease(kind, holder, label or holder, self._release)
+        held.append(lease)
+        if len(held) == 1:
+            self.lease_changed.emit(kind)
+        return lease
+
+    def lease_holder(self, kind: str) -> str | None:
+        held = self._leases.get(kind)
+        return held[0].holder if held else None
+
+    def _release(self, lease: DeviceLease) -> None:
+        held = self._leases.get(lease.kind, [])
+        if lease in held:
+            held.remove(lease)
+            if not held:
+                self.lease_changed.emit(lease.kind)
 
     def syscon_session(self, parent: QtCore.QObject) -> SysCon2Session:
         return SysCon2Session(self, parent)

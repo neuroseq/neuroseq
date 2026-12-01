@@ -5,7 +5,7 @@ EBRAINS container) is shared by all workspaces; :class:`Bss2Connection` starts
 it with :class:`QtCore.QProcess`, speaks the JSON-lines protocol documented in
 :mod:`neuroseq.device_control.bss2_protocol`, and reports through signals.
 Per-workspace routing of run results lives in
-:class:`neuroseq.workspace_devices.Bss2Session`.
+:class:`neuroseq.device_control.workspace_devices.Bss2Session`.
 
 The EBRAINS token is only placed in the helper's environment; anything the
 helper writes to stderr or stray stdout is scrubbed before it is shown.

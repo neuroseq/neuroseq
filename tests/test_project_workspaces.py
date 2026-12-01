@@ -11,6 +11,7 @@ from qtpy import QtWidgets
 from neuroseq.background_jobs import SimulationGuard
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
+from neuroseq.device_control.workspace_devices import WorkspaceDevices
 from neuroseq.gui import Gui
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project
@@ -19,7 +20,6 @@ from neuroseq.stimulation.stim import StimType
 from neuroseq.substrates.brian2.adapter import add_brian2_network
 from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.substrates.python_model.adapter import add_python_model_network
-from neuroseq.workspace_devices import WorkspaceDevices
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -477,7 +477,9 @@ class _Manager(QtCore.QObject):
 def test_shared_syscon_connection_routes_replies_to_requesting_workspace(
     qapp, monkeypatch
 ):
-    monkeypatch.setattr("neuroseq.workspace_devices.SysCon2ConnectionManager", _Manager)
+    monkeypatch.setattr(
+        "neuroseq.device_control.workspace_devices.SysCon2ConnectionManager", _Manager
+    )
     devices = WorkspaceDevices()
     first, second = devices.syscon_session(devices), devices.syscon_session(devices)
     replies, failures = [], []

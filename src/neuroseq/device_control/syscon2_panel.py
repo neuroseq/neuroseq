@@ -14,6 +14,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import uuid
 from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -45,9 +46,9 @@ from neuroseq.export.syscon2_export_service import export_stim_array
 from neuroseq.stimulation.stim import StimArray
 
 if TYPE_CHECKING:
+    from neuroseq.device_control.workspace_devices import SysCon2Session
     from neuroseq.gui_settings import GuiSettings
     from neuroseq.project import Project
-    from neuroseq.workspace_devices import SysCon2Session
 
 logger = logging.getLogger(__name__)
 
@@ -205,6 +206,8 @@ class SysCon2Panel(QtWidgets.QWidget):
         self._known_sources: dict[str, str] = {}
         self._pending_imports: dict[str, frozenset[int] | None] = {}
         self._import_files = tempfile.TemporaryDirectory(prefix="neuroseq-import-")
+        #: This tab's identity for device leases.
+        self._lease_holder = uuid.uuid4().hex
         self._lightsources: dict[str, list[str]] = {}
         self._execution_cancel = threading.Event()
         self._discover_for_status = False
@@ -244,6 +247,7 @@ class SysCon2Panel(QtWidgets.QWidget):
             confirm_warnings=lambda warnings: self._confirm(
                 "Review export changes:\n" + "\n".join(warnings)
             ),
+            lease=self._lease if hasattr(self._manager, "lease") else None,
             parent=self,
         )
         self._manager.command_finished.connect(
@@ -262,6 +266,17 @@ class SysCon2Panel(QtWidgets.QWidget):
         self.export_settings_changed.connect(
             self.stimulation_host.export_settings_changed
         )
+
+    def _lease(self, kind: str) -> object:
+        """Lease a rig device for this tab's blocks (see WorkspaceDevices)."""
+        project = self._project
+        name = None
+        if project is not None:
+            name = project.project_name or (
+                project.filepath.stem if project.filepath else None
+            )
+        label = f"project {name}" if name else "another project tab"
+        return self._manager.lease(kind, self._lease_holder, label)  # type: ignore[union-attr]
 
     def set_project(self, project: Project | None) -> None:
         if project is self._project:

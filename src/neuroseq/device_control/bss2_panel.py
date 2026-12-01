@@ -46,9 +46,9 @@ from neuroseq.substrates.bss2.adapter import ensure_bss2_network
 from neuroseq.substrates.bss2.host import Bss2StimulationHost
 
 if TYPE_CHECKING:
+    from neuroseq.device_control.workspace_devices import Bss2Session
     from neuroseq.gui_settings import GuiSettings
     from neuroseq.project import Project
-    from neuroseq.workspace_devices import Bss2Session
 
 logger = logging.getLogger(__name__)
 

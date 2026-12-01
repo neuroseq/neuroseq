@@ -437,7 +437,9 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             return
         name = record["name"]
         block = self._blocks.get(run_id)
-        if block is not None and block.group is not None:
+        if block is not None and not block.store_data:
+            pass  # the network run's readout goes where the project puts it
+        elif block is not None and block.group is not None:
             # Its traces join the routine run's data group (see _extract_block).
             project.update_imaging_acquisition(run_id, {"experiment_name": block.group})
         else:
@@ -693,6 +695,18 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             if registration and run_id in self._blocks:
                 self.block_recording_note.emit(run_id, registration_note(registration))
             if self._blocks.pop(run_id, None) is None:
+                return
+            if not block.store_data:
+                self.block_recorded.emit(
+                    run_id,
+                    {
+                        "trace": None,
+                        "spikes": None,
+                        "experiment": None,
+                        "block_trace": trace,
+                        "block_spikes": spikes,
+                    },
+                )
                 return
             group = block.group or experiment
             if block.group is None and experiment not in project.experiments:

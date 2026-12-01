@@ -12,7 +12,7 @@ from neuroseq.device_control import bss2_protocol as bp
 from neuroseq.device_control.bss2_connection import STATE_CONNECTED
 from neuroseq.device_control.bss2_connection import STATE_DISCONNECTED
 from neuroseq.device_control.bss2_connection import Bss2Connection
-from neuroseq.workspace_devices import WorkspaceDevices
+from neuroseq.device_control.workspace_devices import WorkspaceDevices
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 FAKE_HELPER = Path(__file__).with_name("bss2_fake_helper.py")

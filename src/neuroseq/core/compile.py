@@ -17,6 +17,7 @@ from neuroseq.core.binding import Binding
 from neuroseq.core.calibration import DRIVE_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.capabilities import Capabilities
+from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.capabilities import modality_for_stim_type
 
 # Same tolerances as neuroseq.stimulation.stim_timing (core may not import it;
@@ -129,6 +130,9 @@ class CompiledBlock:
     report: CompileReport
     content_hash: str
     payload: object = None
+    #: How the block will run: DIRECT, or HANDOFF (a person runs the files
+    #: compile wrote and the recording is imported later).
+    execution_mode: ExecutionMode = ExecutionMode.DIRECT
 
 
 def window_rows(stim: StimArrayLike, window_s: tuple[float, float]) -> slice:
