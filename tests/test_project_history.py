@@ -131,7 +131,11 @@ def _experiment(name: str = "recording") -> Experiment:
         [
             TraceData("voltage", np.array([[1, 2, 3, 4]]), np.array([0]), "mV", 1.0),
             SpikeData("spikes", np.array([0, 0]), np.array([0.5, 2.5])),
-            SynapseData("weights", np.arange(4).reshape(1, 1, 4), np.arange(4)),
+            SynapseData(
+                "weights",
+                np.arange(4, dtype=np.float32).reshape(1, 1, 4),
+                np.arange(4, dtype=np.float32),
+            ),
         ],
     )
 
@@ -408,12 +412,12 @@ def test_last_command_tracks_the_applied_command() -> None:
     history = ProjectHistory()
     first = ProjectCommand("first", lambda: None, lambda: None)
     second = ProjectCommand("second", lambda: None, lambda: None, affects_inputs=False)
+    assert not second.affects_inputs
     assert history.last_command is None
     history.record_applied(first)
     assert history.last_command is first
     history.record_applied(second)
     assert history.last_command is second
-    assert not history.last_command.affects_inputs
     history.undo()
     assert history.last_command is second
     history.undo()

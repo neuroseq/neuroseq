@@ -243,7 +243,7 @@ def test_spike_plan_from_data_sorts_and_filters() -> None:
     assert no_duration.duration_s == pytest.approx(0.3)
     with pytest.raises(ValueError, match="no duration"):
         bp.plan_spikes_from_data(
-            SpikeData("e", np.zeros(0), np.zeros(0)), 0.0, _settings()
+            SpikeData("e", np.zeros(0, dtype=np.int64), np.zeros(0)), 0.0, _settings()
         )
 
 
