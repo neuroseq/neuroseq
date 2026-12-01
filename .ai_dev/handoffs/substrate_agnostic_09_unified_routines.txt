@@ -1,0 +1,108 @@
+substrate_agnostic_09_unified_routines — dynamic input routines run on any NeuralNetwork
+=====================================================================================
+
+Read substrate_agnostic_00_overview.txt first (3.2, 3.4). Depends on: 05,
+07, 08. CONTRACT-LEVEL handoff.
+
+
+CONTEXT (as of 2026-12-01; verify)
+────────────────────────────────────────────────────────────────────────────────
+
+  stimulation/dynamic_input/
+    dynamic_input_routine.py  SimulationHost Protocol (request_simulation,
+                              append_block), RoutineBackend (Qt-free run/
+                              pause/finish), backend_property
+    dynamic_input_blocks.py   BlockEditor Protocol, RoutineArrayCursor (reads
+                              Brian2 sim time)
+    hardware_targets.py       HostConnections, PerTargetValues,
+                              hardware_start_sample, delivery_settings_note
+    hardware_settings_widget.py
+    rheobase(.py,_dialog.py), stdp_window(.py,_dialog.py),
+    stdp_synaptic_tuning_dialog.py — dialogs with cmb_target
+                              (SIMULATION_TARGET / SYSCON2_TARGET / BSS2_TARGET),
+                              each with its own branches per host.
+    dynamic_input_controller.py, routine_overview_dialog.py
+  The editor exposes editor.stimulation_host (SysCon2) and editor.bss2_host.
+
+
+TARGET DESIGN
+────────────────────────────────────────────────────────────────────────────────
+
+  One Qt-free driver replaces SimulationHost + the three host branches:
+
+    class RoutineSession:            # stimulation/dynamic_input/routine_session.py
+        def __init__(self, project, network_id, *, group_label: str)
+        network: NeuralNetwork
+        def next_block_window(self, samples: int, dt: float) -> tuple[float, float]
+            # CONTINUOUS: starts at the protocol cursor (clock_s for models,
+            #   after the routine's last block for biology/handoff);
+            # EPISODIC: always (cursor, cursor+len) on the routine's own
+            #   timeline; the network resets itself per block.
+        def submit(self, block_values: np.ndarray, *, stim_name: str,
+                   observe=None, label="") -> RunHandle
+            # writes the block into the stim array through Project methods
+            # (undoable as today), compiles, shows nothing (the dialog
+            # decides how to present report issues), submits, and stores the
+            # readout into ONE data group per routine run (place_block_data),
+            # with RunProvenance per block.
+        def cancel(self)
+
+  RoutineBackend keeps its run/pause/finish state machine but its host is
+  a RoutineSession: request_simulation(seconds)/append_block(block) are
+  replaced by `submit_block(values) -> handle` and the backend advances on
+  handle.on_done; failures → finish(message). Pause semantics unchanged
+  (a pending block is held until Resume).
+
+  Routines adapt to CAPABILITIES, never to substrate names:
+    • minimum pulse / time resolution → spin-box minima and quantisation
+      (replaces SYSCON2_TIMING_MS and PerTargetValues timing defaults);
+    • amplitude → always drive [0,1] (D2); the dialog shows the native
+      equivalent from the network's calibration as a hint ("= 23 mW",
+      "= 0.4 nA");
+    • required observables: rheobase needs SPIKES or DECONVOLVED_SPIKES
+      or MEMBRANE_VOLTAGE (with threshold detection); STDP measurements need
+      MEMBRANE_VOLTAGE (EPSPs) — the target combo lists only networks that
+      satisfy the routine's `requires(capabilities) -> str | None`; others
+      appear disabled with the reason as tooltip;
+    • state_continuity EPISODIC → routines that rely on carried-over state
+      (STDP induction followed by test pulses) either refuse with a reason
+      or run induction+test inside one block; decide per routine and
+      document in the routine's docstring;
+    • checkpointable → STDP window's restore-between-pairings uses
+      network.checkpoint/restore; on non-checkpointable networks it
+      waits a configurable recovery interval instead (biology) — this
+      already exists as hardware behaviour; unify.
+  "Stimulation target" combo → "Network" combo listing project networks
+  (name + substrate), default the active network.
+
+  Delete: SimulationHost, HostConnections, PerTargetValues,
+  hardware_start_sample, delivery_settings_note (its text moves to the
+  slice network's describe()/CompileReport INFO), editor.stimulation_host,
+  editor.bss2_host, all SIMULATION_TARGET/SYSCON2_TARGET/BSS2_TARGET
+  branches, the temporary shims phases 07/08 left for routines.
+  hardware_settings_widget becomes the network's own setup panel shown
+  inside the routine dialog (from the adapter's gui contribution) — or is
+  deleted if phase 10's Networks pane covers it; decide when refining.
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • Each routine's existing integration tests pass for Brian2, fake
+    SysCon2 slice and fake BSS-2, rewritten to select a network instead
+    of a target string.
+  • New test with tests/fake_network.FakeNetwork: rheobase converges on a
+    synthetic threshold for both CONTINUOUS and EPISODIC fakes — proves
+    the routine is substrate-agnostic (the manuscript's Fig. 4 claim).
+  • grep finds no `_TARGET` constants, no `bss2_host`/`stimulation_host`
+    attributes, no isinstance checks on concrete network classes in
+    stimulation/.
+  • R4 allowlist for stimulation/ is empty.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not change routine algorithms (bisection, STDP pairing logic,
+    tuning controller). Only how blocks are delivered and read back.
+  • Do not let routines import substrates.

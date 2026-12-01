@@ -1,0 +1,8 @@
+digraph G { rankdir=LR; bgcolor=white; pad=0.3; nodesep=0.3; ranksep=0.6;
+fontname="Liberation Sans"; node [fontname="Liberation Sans", fontsize=11, shape=box, style="rounded,filled", fillcolor="#F4F6F8", color="#5B6770"]; edge [fontname="Liberation Sans", fontsize=10, color="#5B6770"];
+d [label="Portable protocol\ndrive 0 ... 1\n(0 = off, 1 = full)", fillcolor="#FFE8CC"];
+c1 [label="Brian2 calibration\ngain per input port", fillcolor="#D6E6F7"]; o1 [label="native units\n(mV, pA, opto units)", fillcolor="#D6E6F7"];
+c2 [label="Slice calibration\ngain = target power", fillcolor="#DDF2D8"]; o2a [label="mW per spot", fillcolor="#DDF2D8"]; o2b [label="laser fraction\n(power LUT inverted)", fillcolor="#DDF2D8"];
+c3 [label="BSS-2 calibration\ngain = max current or weight", fillcolor="#E7DDF5"]; o3 [label="i_offset 0-1022\nor weight 0-63", fillcolor="#E7DDF5"];
+d->c1->o1; d->c2->o2a->o2b; d->c3->o3;
+}

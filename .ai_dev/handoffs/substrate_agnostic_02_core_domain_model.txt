@@ -1,0 +1,543 @@
+substrate_agnostic_02_core_domain_model — Qt-free core package with tests, nothing wired yet
+==========================================================================================
+
+Read substrate_agnostic_00_overview.txt first (sections 3 and 4).
+Depends on: 01 merged.
+
+This chunk adds `src/neuroseq/core/`, the substrate-agnostic domain model,
+plus a reusable fake network for tests. NO existing module imports core
+yet; nothing in the app changes. Phase 04 is the first consumer.
+
+Everything here must be importable without qtpy and without brian2
+(rule R1, enforced by a test added in this chunk).
+
+
+────────────────────────────────────────────────────────────────────────────────
+FILES TO ADD
+────────────────────────────────────────────────────────────────────────────────
+
+  src/neuroseq/core/__init__.py        (docstring only; no re-exports)
+  src/neuroseq/core/neurons.py
+  src/neuroseq/core/capabilities.py
+  src/neuroseq/core/calibration.py
+  src/neuroseq/core/binding.py
+  src/neuroseq/core/compile.py
+  src/neuroseq/core/runs.py
+  src/neuroseq/core/network.py
+  src/neuroseq/core/links.py
+  src/neuroseq/core/substrates.py
+  src/neuroseq/core/unavailable.py
+  tests/fake_network.py                (FakeNetwork + FakeAdapter, used by
+                                        later phases too)
+  tests/test_core_neurons.py, test_core_capabilities.py,
+  test_core_calibration.py, test_core_binding.py, test_core_compile.py,
+  test_core_runs.py, test_core_network.py, test_core_links.py,
+  test_core_substrates.py, test_core_unavailable.py
+  tests/test_import_layering.py        (+ rule R1 test)
+
+All public dataclasses are frozen unless stated, have `to_dict()` returning
+JSON-safe plain data and a `from_dict()` classmethod that round-trips.
+Use `enum.StrEnum` for enums (values persist as strings).
+
+
+────────────────────────────────────────────────────────────────────────────────
+core/neurons.py
+────────────────────────────────────────────────────────────────────────────────
+
+  NeuronId = NewType("NeuronId", int)
+
+  @dataclass(frozen=True)
+  class NeuronLocator:
+      """Where a neuron lives on its substrate. ``kind`` is adapter-defined
+      ("brian2", "bss2", "cellpose_roi", "recorded"); ``data`` is JSON-safe
+      (e.g. {"group": "neurons", "index": 3} or {"roi": 17, "x": 210.5,
+      "y": 88.0})."""
+      kind: str
+      data: Mapping[str, object]   # store as a MappingProxy of a dict copy
+
+  @dataclass(frozen=True)
+  class NeuronEntry:
+      id: NeuronId
+      label: str                    # shown in the GUI ("N3", "ROI 17")
+      locator: NeuronLocator
+      tags: frozenset[str] = frozenset()   # "opsin+", "excitatory", …
+
+  class NeuronRegistry:
+      """Immutable, ordered collection of NeuronEntry with unique ids."""
+      def __init__(self, entries: Iterable[NeuronEntry]) -> None  # ValueError on dup ids
+      @classmethod
+      def range(cls, n: int, kind: str, label_prefix: str = "N") -> NeuronRegistry
+          # ids 0..n-1, locator data {"index": i}
+      def __len__(self) -> int; __iter__; __contains__(NeuronId)
+      def ids(self) -> tuple[NeuronId, ...]
+      def get(self, neuron_id) -> NeuronEntry            # KeyError
+      def with_tag(self, tag) -> tuple[NeuronEntry, ...]
+      def replaced(self, entries) -> NeuronRegistry      # new registry
+      def to_dict / from_dict
+
+
+────────────────────────────────────────────────────────────────────────────────
+core/capabilities.py
+────────────────────────────────────────────────────────────────────────────────
+
+  class InputModality(StrEnum):
+      EXCITATORY = "excitatory"      # today's StimType.Excitation
+      INHIBITORY = "inhibitory"      # today's StimType.Inhibition
+      CURRENT = "current"            # today's StimType.External
+      SPIKE_SOURCE = "spike_source"  # BSS-2 virtual input population
+
+  def modality_for_stim_type(stim_type: int) -> InputModality
+      # takes the int value so core does not import stimulation/
+      # 1→EXCITATORY, 2→INHIBITORY, 3→CURRENT; ValueError otherwise
+
+  class ObservableKind(StrEnum):
+      MEMBRANE_VOLTAGE, CURRENT, FLUORESCENCE, DFF, DECONVOLVED_SPIKES,
+      SPIKES, SYNAPTIC_WEIGHT, OTHER          (lower-case string values)
+
+  class StateContinuity(StrEnum): CONTINUOUS = "continuous"; EPISODIC = "episodic"
+  class ExecutionMode(StrEnum):   DIRECT = "direct"; HANDOFF = "handoff"; NONE = "none"
+
+  @dataclass(frozen=True)
+  class InputCapability:
+      modality: InputModality
+      native_unit: str                     # "amp", "mW", "weight", "opto"
+      neurons: frozenset[NeuronId] | None = None   # None = every neuron
+      min_dt_s: float = 0.0                # finest sample spacing accepted
+      min_pulse_s: float = 0.0             # SysCon2 spiral: 0.0166
+      max_simultaneous: int | None = None  # spots / channels at once
+      notes: tuple[str, ...] = ()
+
+  @dataclass(frozen=True)
+  class ObservableCapability:
+      kind: ObservableKind
+      unit: str
+      neurons: frozenset[NeuronId] | None = None
+      max_concurrent: int | None = None    # BSS-2: 2 voltage traces
+      sample_dt_s: float | None = None     # ScanImage: 1/30
+
+  @dataclass(frozen=True)
+  class Capabilities:
+      inputs: tuple[InputCapability, ...] = ()
+      observables: tuple[ObservableCapability, ...] = ()
+      state_continuity: StateContinuity = StateContinuity.CONTINUOUS
+      time_scale: float = 1.0              # substrate s per biological s
+      execution_modes: frozenset[ExecutionMode] = frozenset({ExecutionMode.DIRECT})
+      checkpointable: bool = False
+      typical_block_latency_s: float = 0.0
+      max_block_s: float | None = None
+      notes: tuple[str, ...] = ()
+
+      @property controllable -> bool        # any inputs and not only NONE mode
+      def input_for(self, modality) -> InputCapability | None
+      def observable(self, kind) -> ObservableCapability | None
+      def to_dict / from_dict
+
+
+────────────────────────────────────────────────────────────────────────────────
+core/calibration.py
+────────────────────────────────────────────────────────────────────────────────
+
+  DRIVE_UNIT = "drive"     # StimArray.units value of a portable array
+
+  @dataclass(frozen=True)
+  class ChannelCalibration:
+      modality: InputModality
+      native_unit: str
+      gain: float                     # native units per unit drive
+      offset: float = 0.0             # native value at drive 0 (normally 0)
+      native_min: float | None = None
+      native_max: float | None = None
+      def to_native(self, drive: np.ndarray) -> np.ndarray   # offset+gain*drive, float32
+      def to_drive(self, native: np.ndarray) -> np.ndarray   # inverse; ZeroDivisionError-safe:
+                                                              # gain == 0 → ValueError
+
+  InputKey = tuple[InputModality, str | None]
+      # (modality, port). port None = "any input of this modality".
+      # Ports matter because one network can have several inputs of the
+      # same modality with different native units (Brian2: one port per
+      # TimedArray name, e.g. two Excitation arrays in mV and in opto
+      # units). Substrates without named inputs use port None.
+
+  @dataclass(frozen=True)
+  class Calibration:
+      defaults: Mapping[InputKey, ChannelCalibration]
+      per_neuron: Mapping[tuple[InputKey, NeuronId], ChannelCalibration] = {}
+      def lookup(self, modality, port: str | None,
+                 neuron_id: NeuronId | None = None) -> ChannelCalibration | None
+          # most specific first: (modality, port, neuron) → (modality, port)
+          # → (modality, None, neuron) → (modality, None)
+      def with_default(self, key: InputKey, cal) -> Calibration   # functional update
+      def with_neuron(self, key: InputKey, neuron_id, cal) -> Calibration
+      def to_dict / from_dict   # keys serialised as "modality|port" and
+                                # "modality|port|id" ("" for port None)
+
+  numpy is the only third-party import allowed in core (plain `numpy`).
+
+
+────────────────────────────────────────────────────────────────────────────────
+core/binding.py
+────────────────────────────────────────────────────────────────────────────────
+
+  @dataclass(frozen=True)
+  class Binding:
+      """Channel k (StimArray column k) → neuron id, or None (unbound)."""
+      targets: tuple[NeuronId | None, ...]
+      @classmethod identity(cls, n_channels: int) -> Binding
+      @classmethod from_registry(cls, registry: NeuronRegistry) -> Binding
+          # channel k → k-th entry of the registry
+      def neuron_for(self, channel: int) -> NeuronId | None   # None beyond range
+      def channels_for(self, neuron_id) -> tuple[int, ...]
+      @property n_channels -> int
+      def to_dict / from_dict
+
+
+────────────────────────────────────────────────────────────────────────────────
+core/compile.py
+────────────────────────────────────────────────────────────────────────────────
+
+  class Severity(StrEnum): INFO, WARNING, ERROR
+
+  def seconds_to_samples(seconds: float, dt: float) -> int
+      # MUST match stimulation/stim_timing.seconds_to_samples_nearest
+      # exactly (that module rounds HALF-UP with a tolerance of 1e-9
+      # samples plus 1e-12 relative: floor(x + 0.5 + tol)). Python's
+      # round() is banker's rounding (2.5 → 2) and must NOT be used.
+      # Copy the algorithm (core may not import stimulation/) and keep a
+      # table test asserting equality with stim_timing on ties, near-ties
+      # and large values.
+
+  @dataclass(frozen=True)
+  class CompileIssue:
+      severity: Severity
+      code: str                 # stable machine code, e.g. "drive_out_of_range",
+                                # "channel_unbound",
+                                # "quantised_to_min_pulse", "beyond_max_simultaneous",
+                                # "native_unit_mismatch", "window_outside_protocol",
+                                # "stim_array_ignored", "no_usable_input",
+                                # "dt_mixed",
+                                # "nothing_observable"
+      message: str              # one human sentence
+      stim_array: str | None = None
+      channels: tuple[int, ...] = ()
+
+  @dataclass(frozen=True)
+  class CompileReport:
+      issues: tuple[CompileIssue, ...] = ()
+      @property ok -> bool                # no ERROR
+      @property errors / warnings -> tuple[CompileIssue, ...]
+      def merged(self, other) -> CompileReport
+      def summary(self) -> str            # multi-line text for dialogs/logs
+
+  @dataclass(frozen=True)
+  class BlockRequest:
+      """Substrate-free description of one block.
+      ``stim_arrays`` are StimArray objects (typed as Any/Protocol here —
+      core must not import neuroseq.stimulation; define a small
+      ``StimArrayLike`` Protocol with name, stim_type, values, units, dt)."""
+      stim_arrays: tuple[StimArrayLike, ...]
+      window_s: tuple[float, float]       # protocol-time window to deliver
+      binding: Binding
+      label: str = ""
+
+  @dataclass
+  class CompiledBlock:                   # not frozen: payload may be large
+      request: BlockRequest
+      network_id: str
+      report: CompileReport
+      content_hash: str                  # see block_content_hash
+      payload: object = None             # adapter-private native program
+
+  def block_content_hash(request: BlockRequest) -> str
+      # sha256 hex over, for each array sorted by name: name, stim_type,
+      # units, repr(dt), and values[window rows].tobytes(); plus window and
+      # binding targets. Identical requests → identical hash.
+
+  def generic_checks(request, capabilities, calibration) -> CompileReport
+      # substrate-independent checks every adapter runs first:
+      #  - arrays with different dt                    → INFO dt_mixed
+      #    (Brian2 accepts a dt per TimedArray, and projects use this
+      #    today; adapters that need one common dt add their own ERROR)
+      #  - window rows are computed PER ARRAY from its own dt
+      #  - request with at least one array and window not inside
+      #    [0, longest array]                          → ERROR window_outside_protocol
+      #    (no arrays at all: skip this check — a model without inputs,
+      #    e.g. the non_linear and single_lif_neuron_without_stim
+      #    examples, still runs; only capabilities.max_block_s limits it)
+      #  - array whose modality is not in capabilities.inputs
+      #                                                → INFO stim_array_ignored
+      #    (projects routinely hold arrays a given network does not consume,
+      #    e.g. an Inhibition array next to a model without inhibitory
+      #    input; today they are silently ignored, so this must not nag)
+      #  - request has ≥1 array and EVERY array is ignored
+      #                                                → ERROR no_usable_input
+      #    (an empty request is valid: free-running network)
+      #  - units == DRIVE_UNIT and any value ∉ [0,1]   → ERROR drive_out_of_range
+      #  - units != DRIVE_UNIT and the calibration found by
+      #    lookup(modality, port_of(array)) has a different native_unit
+      #                                                → ERROR native_unit_mismatch
+      #    `port_of` is a callable the adapter passes in (Brian2: the
+      #    array name; others: None); signature
+      #    generic_checks(request, capabilities, calibration, port_of)
+      #  - nonzero channel with binding target None    → WARNING channel_unbound
+      #  - capabilities.observables empty              → WARNING nothing_observable
+      # Samples ↔ seconds: use seconds_to_samples above (never round()).
+
+
+────────────────────────────────────────────────────────────────────────────────
+core/runs.py
+────────────────────────────────────────────────────────────────────────────────
+
+  class RunStatus(StrEnum):
+      PENDING, RUNNING, AWAITING_IMPORT, DONE, FAILED, CANCELLED
+
+  @dataclass
+  class Readout:
+      datasets: list[object]                       # TraceData/SpikeData/SynapseData
+      kinds: dict[str, ObservableKind]             # dataset name → kind
+      t0_s: float                                  # protocol time of sample 0
+      time_scale: float = 1.0
+      notes: list[str] = field(default_factory=list)
+
+  @dataclass(frozen=True)
+  class RunProvenance:
+      run_id: str                    # uuid4 hex
+      network_id: str
+      network_name: str
+      substrate: str
+      adapter_version: str
+      execution_mode: ExecutionMode
+      stim_arrays: tuple[str, ...]
+      content_hash: str
+      window_s: tuple[float, float]
+      started_at: str                # ISO-8601 UTC
+      finished_at: str | None = None
+      accepted_issues: tuple[str, ...] = ()   # CompileIssue codes the user accepted
+      time_scale: float = 1.0        # substrate s per biological s (BSS-2 1e-3);
+                                     # readout times are already biological
+      def to_dict / from_dict
+
+  class RunHandle:
+      """Completion object for prepare()/submit(). Not thread-safe by design:
+      the adapter must call _progress/_finish/_fail/_cancelled on the thread
+      that owns the network (GUI thread in the app)."""
+      run_id: str
+      status: RunStatus
+      readout: Readout | None
+      error: str | None
+      def on_progress(self, cb: Callable[[str], None]) -> None
+      def on_done(self, cb: Callable[[Readout | None], None]) -> None
+      def on_failed(self, cb: Callable[[str], None]) -> None
+      def on_cancelled(self, cb: Callable[[], None]) -> None
+          # Subscribing after completion calls cb immediately (exactly once).
+          # Several subscribers allowed; called in subscription order.
+          # An exception in one callback is logged, not propagated, and does
+          # not prevent the others.
+      def cancel(self) -> None          # calls the canceller given by the adapter
+      # adapter side:
+      def __init__(self, *, canceller: Callable[[], None] | None = None,
+                   run_id: str | None = None)
+      def _running(self) -> None
+      def _progress(self, message: str) -> None
+      def _finish(self, readout: Readout | None) -> None
+      def _await_import(self) -> None   # handoff mode (status AWAITING_IMPORT)
+      def _fail(self, message: str) -> None
+      def _cancelled(self) -> None
+          # Terminal transitions happen once; a second terminal call is a
+          # RuntimeError (catches adapter bugs in tests).
+          # AWAITING_IMPORT is NOT terminal: a handoff run goes
+          # RUNNING → AWAITING_IMPORT → DONE/FAILED/CANCELLED, possibly days
+          # later (after a project reload, the adapter recreates the handle
+          # from its persisted pending runs).
+
+
+────────────────────────────────────────────────────────────────────────────────
+core/network.py
+────────────────────────────────────────────────────────────────────────────────
+
+  class NetworkState(StrEnum):
+      DEFINED, PREPARING, READY, RUNNING, FAULTED, UNAVAILABLE
+
+  class NeuralNetwork(Protocol):
+      id: str
+      name: str
+      substrate: str
+      adapter_version: str
+      def neurons(self) -> NeuronRegistry
+      def capabilities(self) -> Capabilities
+      def calibration(self) -> Calibration
+      def default_binding(self) -> Binding
+      def state(self) -> NetworkState
+      def clock_s(self) -> float
+      def prepare(self) -> RunHandle
+      def compile(self, request: BlockRequest) -> CompiledBlock
+      def submit(self, block: CompiledBlock) -> RunHandle
+      def checkpoints(self) -> tuple[str, ...]
+      def checkpoint(self, name: str) -> None      # NotImplementedError unless checkpointable
+      def restore(self, name: str) -> None
+      def describe(self) -> dict[str, object]      # JSON-safe summary (console, LLM)
+      def on_state_changed(self, cb: Callable[[NetworkState], None]) -> None
+
+  class BaseNetwork:
+      """Shared state machine; adapters subclass and implement the _native
+      hooks. Owns id (uuid4 hex[:12] unless given), name, state, listeners."""
+      # public API implemented here:
+      compile(request):
+          report = generic_checks(request, self.capabilities(),
+                                  self.calibration(), self._port_of)
+          payload, native_report = (None, CompileReport()) if not report.ok
+                                   else self._compile_native(request)
+          return CompiledBlock(request, self.id, report.merged(native_report),
+                               block_content_hash(request), payload)
+      submit(block):
+          - block.network_id != self.id         → ValueError
+          - not block.report.ok                 → ValueError (never run errors)
+          - state != READY                      → RuntimeError with state name
+          - state → RUNNING; handle = self._submit_native(block)
+          - on any terminal outcome state → READY (or FAULTED if the adapter
+            called self._fault(msg) before finishing)
+          - when the handle enters AWAITING_IMPORT the network also returns
+            to READY: a slice must accept new blocks while an earlier
+            hand-off run waits for its recording to be imported
+      prepare(): DEFINED/FAULTED → PREPARING → handle from _prepare_native();
+                 done → READY, failed → FAULTED. READY → returns an already-done handle.
+      # hooks:
+      _port_of(stim_array) -> str | None      # default None; Brian2: array name
+      _compile_native(request) -> tuple[object, CompileReport]
+      _submit_native(block) -> RunHandle
+      _prepare_native() -> RunHandle
+      _fault(message)
+
+
+────────────────────────────────────────────────────────────────────────────────
+core/links.py  (data only now; behaviour in phase 11)
+────────────────────────────────────────────────────────────────────────────────
+
+  class LinkKind(StrEnum): SAME_TISSUE = "same_tissue"; TWIN = "twin"; DERIVED = "derived"
+
+  @dataclass(frozen=True)
+  class NeuronMap:
+      pairs: tuple[tuple[NeuronId, NeuronId], ...]     # (source id, target id)
+      def target_for(self, source) -> NeuronId | None
+      def source_for(self, target) -> NeuronId | None
+      # ValueError if a source or a target appears twice
+
+  @dataclass(frozen=True)
+  class NetworkLink:
+      id: str
+      kind: LinkKind
+      source_id: str
+      target_id: str
+      neuron_map: NeuronMap
+      note: str = ""
+
+
+────────────────────────────────────────────────────────────────────────────────
+core/substrates.py
+────────────────────────────────────────────────────────────────────────────────
+
+  @dataclass
+  class ArchivePayload:
+      manifest: dict[str, object]     # JSON; must contain "kind", "adapter_version",
+                                      # "schema" (adapter's own int)
+      blobs: dict[str, bytes]         # relative path → bytes (npy, pkl, h5 …)
+
+  class SubstrateAdapter(Protocol):
+      kind: str                       # "brian2", "python_model", "bss2", "slice", "recorded"
+      display_name: str
+      version: str
+      max_per_project: int | None
+      def default_config(self) -> dict[str, object]
+      def create(self, config: Mapping[str, object], *, name: str,
+                 network_id: str | None = None) -> NeuralNetwork
+      def to_archive(self, network: NeuralNetwork) -> ArchivePayload
+      def from_archive(self, payload: ArchivePayload, *, network_id: str,
+                       name: str) -> NeuralNetwork
+
+  Registry (module-level, process-wide):
+      BUILTIN_SUBSTRATE_MODULES: tuple[str, ...] = ()   # filled by later phases,
+          # e.g. "neuroseq.substrates.brian2.adapter"; each module calls
+          # register_substrate() at import time
+      def register_substrate(adapter) -> None           # ValueError on dup kind
+      def substrate(kind) -> SubstrateAdapter | None    # triggers discovery once
+      def substrates() -> tuple[SubstrateAdapter, ...]
+      def unavailable_substrates() -> dict[str, str]    # module/kind → reason
+      def _discover():
+          import each BUILTIN module via importlib.import_module (string path —
+          allowed by R1, which only checks static imports), then entry points
+          group "neuroseq.substrates" (importlib.metadata.entry_points).
+          ImportError/any Exception → record reason, keep going, log warning.
+      def _reset_registry_for_tests() -> None
+
+  Phase 02 registers nothing for real; tests register FakeAdapter.
+
+
+────────────────────────────────────────────────────────────────────────────────
+core/unavailable.py
+────────────────────────────────────────────────────────────────────────────────
+
+  class UnavailableNetwork(BaseNetwork):
+      """Stands in for a network whose adapter is missing or failed to
+      load. Keeps the archive payload byte-for-byte so saving the project
+      does not lose it."""
+      def __init__(self, payload: ArchivePayload, *, network_id, name, reason)
+      substrate = payload.manifest["kind"]; state() == UNAVAILABLE always
+      capabilities() → Capabilities(execution_modes={NONE}); neurons() empty
+      compile() → report with ERROR "substrate_unavailable" + reason
+      prepare()/submit() → handle failed immediately with reason
+      payload property returns the original ArchivePayload
+
+
+────────────────────────────────────────────────────────────────────────────────
+tests/fake_network.py
+────────────────────────────────────────────────────────────────────────────────
+
+  FakeNetwork(BaseNetwork) — configurable capabilities/registry/calibration;
+    _submit_native records the CompiledBlock and returns a handle that stays
+    RUNNING until the test calls `fake.complete(readout=None)` /
+    `fake.fail(msg)`, or completes immediately when `auto_complete=True`
+    with a readout produced by `readout_factory(block)`.
+    clock_s advances by the window length on completion (continuous mode)
+    or stays 0 (episodic).
+  FakeAdapter — kind "fake", to/from_archive round-trips config + a blob.
+  Keep it Qt-free; later phases add a Qt-signal variant only if needed.
+
+
+────────────────────────────────────────────────────────────────────────────────
+TESTS (minimum)
+────────────────────────────────────────────────────────────────────────────────
+
+  • every dataclass: to_dict/from_dict round-trip; json.dumps succeeds.
+  • NeuronRegistry duplicate id → ValueError; range(); with_tag.
+  • Calibration to_native/to_drive inverse within 1e-6; gain 0 → ValueError;
+    lookup precedence (port+neuron > port > neuron > modality); two ports
+    of one modality with different native units do not collide.
+  • generic_checks with an EMPTY request → ok (no errors).
+  • generic_checks with arrays of different dt → INFO only; rows per array.
+  • seconds_to_samples equals stim_timing.seconds_to_samples_nearest on
+    a table including exact .5 ties (test may import stimulation; only
+    core itself may not).
+  • Binding identity/from_registry/neuron_for beyond range → None.
+  • generic_checks: one test per issue code, plus a clean request → ok.
+  • block_content_hash: stable across runs, changes when one sample,
+    the window, dt or the binding changes.
+  • RunHandle: late subscription, ordering, exception isolation, double
+    terminal → RuntimeError, cancel calls canceller once.
+  • BaseNetwork state machine: submit when not READY; submit with ERROR
+    report; FAULTED path; prepare idempotent when READY; state listeners.
+  • Registry: duplicate kind; failing builtin module recorded in
+    unavailable_substrates and does not raise; entry point discovery
+    (monkeypatch importlib.metadata.entry_points).
+  • UnavailableNetwork: payload preserved identically; compile ERROR.
+  • R1 test: no module under core/ imports qtpy, PyQt*, PySide*, brian2,
+    or neuroseq.* other than neuroseq.core.*.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not import neuroseq.data, neuroseq.stimulation or any other neuroseq
+    module from core (R1). Use Protocols / object typing where needed.
+  • Do not wire core into Project, io.py or the GUI.
+  • Do not add a Qt bridge yet (phase 04 adds `qt_runs.py` if needed).
+  • Do not invent extra concepts beyond this list; if one seems missing,
+    note it in the PR description instead.

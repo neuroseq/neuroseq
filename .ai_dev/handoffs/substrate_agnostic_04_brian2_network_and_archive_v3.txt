@@ -1,0 +1,587 @@
+substrate_agnostic_04_brian2_network_and_archive_v3 — Brian2 becomes one network among others
+==============================================================================================
+
+Read substrate_agnostic_00_overview.txt first (all of it).
+Depends on: 01, 02, 03 merged.
+
+This handoff is TWO pull requests, in order:
+
+  04a  Brian2Network + Project.networks; project.b2_model removed; runs go
+       through compile/submit; simulated data materialised into the run
+       log. Archive keeps the v2 layout (+ a small "networks" metadata key).
+  04b  Archive schema 3 (one folder per network), JSON codec registry,
+       UnavailableNetwork on load, v2 → v3 migration, io.py brian2-free.
+
+After 04b, tests/test_brian2_confinement.py has an EMPTY allowlist.
+
+
+════════════════════════════════════════════════════════════════════════════════
+04a — Brian2Network and Project.networks
+════════════════════════════════════════════════════════════════════════════════
+
+CONTEXT
+────────────────────────────────────────────────────────────────────────────────
+
+Today (verify line numbers, they drift):
+
+  • Project.__init__ (project.py ≈170) always creates `self.b2_model =
+    B2Model()`; loading reads "b2_model" + "b2_stored_state.pkl".
+    Every project therefore "has a Brian2 model", even a slice-only one.
+  • Project.prepare_simulation (≈1934) pads ALL stim arrays in time to
+    sim_time + run + padding and in width to the model's neuron count;
+    Project.run_simulation (≈1959) calls B2Model.run_simulation with all
+    stim arrays as TimedArrays in the namespace (B2Model ≈2365: the stim
+    array NAME is the identifier used in the equations, e.g.
+    `Exc_stimulation(t, i)`).
+  • Simulated data is never stored: get_data_names/get_data (≈919–1010)
+    expose the reserved group "Simulation" as a live view of the monitors,
+    windowed to the longest stim array (_clip_*_to_timeline).
+  • ProjectWorkspace._do_brian2_simulation_threaded (≈2057) runs
+    Project.run_simulation inside _dispatch_io_task with SimulationGuard,
+    progress, cancel, then refreshes views and notifies dynamic input.
+  • Checkpoints: Project.store_checkpoint/restore_checkpoint → B2Model;
+    workspace buttons ≈1755–1790 read project.b2_model.checkpoints.
+  • Direct `project.b2_model` users outside project.py: project_workspace
+    (≈12 sites: title, model editor, neuron counts, checkpoints, t>0
+    checks), stim_editor (4, sim time), rheobase/stdp_window/
+    stdp_synaptic_tuning dialogs (sim time, STDP checkpoint store/restore),
+    dynamic_input_blocks (sim time), llm/read_access (model tree),
+    getting_started example, every Brian2 example project (15 factories
+    use `.b2_model`), tests (17 files incl. conftest).
+  • project.py itself, beyond the methods above: update_limits (≈1183:
+    get_sim_time_secs, get_max_neurons), save (≈2074–2096:
+    has_simulation_data, network.store(save_store_name), _stored_state),
+    ImportedComponents.b2_model with read_import/apply_import (≈161–168,
+    850–917; used by the workspace's "import from project",
+    project_workspace.py ≈71), and suggested_simulation_time_seconds
+    (≈1829, indirectly via max_time_secs).
+  • Code keyed on the "Simulation :: " NAME PREFIX (not only the group):
+      stdp_synaptic_tuning_dialog.py ≈666–676 and stdp_window_dialog.py
+        ≈790–800 `_is_simulation_voltage_trace` — auto-selects the Brian2
+        voltage trace;
+      stdp_window_dialog.py ≈1472–1476 and rheobase_dialog.py ≈1839–1843
+        `_is_fresh_dataset` — excludes simulated datasets from "fresh
+        hardware recording" detection;
+      visualization/trace_comparison_window.py ≈166–170 — identity lookup
+        (simulated traces were rebuilt on every get_data);
+      visualization_support/trace_comparison.py ≈134 — legend labels.
+  • Projects that run WITHOUT stim arrays: non_linear and
+    single_lif_neuron_without_stim have stim_arrays == {} and no ports;
+    B2Model.run_simulation runs them today.
+  • External-model projects (sinus_offset, elise, pynn_demo) have an EMPTY
+    B2Model; btn_continue_simulation_clicked (project_workspace ≈1794)
+    dispatches _do_external_simulation when external_simulate_path is set,
+    before any Brian2 code. Phase 05 moves this; 04 must not break it.
+  • B2Model naming (b2_model.py ≈2455–2580): get_simulation_*_names()
+    MUST be called before get_simulation_*_data (they fill the
+    name→monitor dicts; data lookups raise KeyError otherwise). Names are
+    "Simulation :: <source group> / <variable>" for StateMonitors and
+    "Simulation :: <source group>" for SpikeMonitors — NOT monitor names
+    (default_project: "P / v", "P", "Cee / wee"). get_simulation_trace_data
+    returns None when the window has < 2 monitor samples.
+  • Synapse data is a DENSE n × n × T float32 matrix
+    (utils.construct_synapse_matrix, now substrates/brian2/monitors.py).
+    hh_neuron_with_synapses (4000 neurons) would need ~128 GB for 0.2 s
+    at full resolution; the live view only works because get_data passes
+    max_ram_synapse_plot_matrix (256 MB).
+
+
+ADDITIONS TO core/ (small, Qt-free)
+────────────────────────────────────────────────────────────────────────────────
+
+  core/runs.py:
+    class TaskExecutor(Protocol):
+        def run(self, task: Callable[[Callable[[float], None]], object], *,
+                on_done: Callable[[object], None],
+                on_failed: Callable[[str], None],
+                on_progress: Callable[[float], None] | None = None,
+                ) -> Callable[[], None]        # returns a cancel function
+    class SynchronousExecutor: runs the task inline (tests, scripts).
+
+  The workspace provides a Qt implementation (`WorkspaceTaskExecutor` in a
+  new module `workspace_execution.py`) built on _dispatch_io_task /
+  BackgroundJob, which ALSO takes/release SimulationGuard and the
+  progress dialog — moved out of _do_brian2_simulation_threaded, not
+  duplicated.
+
+
+NEW: substrates/brian2/adapter.py
+────────────────────────────────────────────────────────────────────────────────
+
+  class Brian2Network(BaseNetwork):
+      substrate = "brian2"
+      model: B2Model                       # public; the model editor edits it
+      def __init__(self, model: B2Model, *, executor: TaskExecutor,
+                   network_id=None, name="Brian2 model")
+
+      neurons():
+          NeuronRegistry with model.get_defined_neuron_count() entries, ids
+          0..n-1 (same indexing stim arrays use today — confirm how
+          get_defined_neuron_count counts groups/subgroups and mirror it —
+          it is the max over FULL neuron groups, subgroups skipped).
+          Locator {"index": i, "groups": [<every full group whose size > i>]}:
+          channel i drives index i in EVERY group whose equations
+          reference the port (non_linear has two full groups), so a single
+          group name would be wrong.
+
+      capabilities():
+          inputs: one InputCapability per INPUT PORT. Ports in 04a = the
+              stim array names referenced as functions `<name>(t, i)` /
+              `<name>(t,i)` in the model's neuron/synapse equations (scan
+              the dict representation; write `input_ports(model) ->
+              dict[str, PortSpec]` with tests on every example project).
+              Modality from the stim array of that name (StimType →
+              modality_for_stim_type); native_unit = the array's `units`.
+              A port name with no stim array has no modality: leave it
+              out of capabilities() (it cannot be driven) and let compile
+              report it (port_without_input below).
+          observables: per monitor — StateMonitor of a voltage variable →
+              MEMBRANE_VOLTAGE, of a current → CURRENT, synapse StateMonitor
+              → SYNAPTIC_WEIGHT, SpikeMonitor → SPIKES, else OTHER; unit
+              from the monitored variable.
+          state_continuity CONTINUOUS, checkpointable True,
+          execution_modes {DIRECT}, time_scale 1.0.
+
+      calibration(): for every port p, key (modality, p) →
+          ChannelCalibration(modality, native_unit=<array units>, gain=1.0);
+          _port_of(array) = array.name (02's port-keyed lookup, so two
+          ports of one modality with different units do not collide). (Phase 06 replaces this with
+          real drive calibration.) Because generic_checks raises
+          native_unit_mismatch only when units differ, existing native
+          arrays compile unchanged.
+
+      clock_s(): model.get_sim_time_secs()
+
+      _compile_native(request):
+          payload = Brian2RunPlan(duration_s = window end − clock_s,
+                                  stim_arrays = {name: StimArray}).
+          The payload REFERENCES the project's arrays (no copies — they can
+          be large and TimedArray construction copies anyway), ALREADY
+          sized by the caller (Project.prepare_run below); compile never
+          mutates the project. Pass every array in the request: Brian2
+          resolves names from the namespace and ignores the unused ones,
+          exactly as today. Arrays not referenced by a port get an INFO
+          "stim_array_ignored" (generic_checks may already have added one
+          by modality; do not duplicate the same array twice). Missing port (equation references a name with no stim
+          array in the request) → ERROR "port_without_input".
+          |window start − clock_s| > half the smallest stim dt (or 1e-9 s
+          with no arrays) → ERROR "window_not_at_clock" (continuous
+          network: a block starts where the last ended).
+          No arrays at all is valid (free-running model): payload with an
+          empty namespace, exactly what run_simulation does today.
+          Estimated readout size (monitors × samples × 4 bytes) above
+          500 MB → WARNING "large_readout".
+
+      _submit_native(block):
+          executor.run(task) where task calls
+          model.run_simulation(duration, payload.stim_arrays, report=…)
+          converting Brian2's report Quantities to a float fraction via
+          substrates/brian2/units.quantity_seconds. Cancel → model.request_cancel().
+          On success harvest the readout (below) ON THE CALLING THREAD
+          (on_done runs on the GUI thread) and handle._finish(readout).
+          A failed or cancelled simulation is a run failure, not a network
+          fault: handle._fail / _cancelled, state returns to READY.
+
+      Lifecycle: a Brian2Network is READY as soon as it is constructed
+          (or loaded); _prepare_native completes synchronously (calls
+          model.assemble_network() if model.must_be_rebuilt, else nothing)
+          and is invoked implicitly by Project.compile_block when the
+          state is DEFINED. replace_model() leaves it READY. FAULTED is
+          only reachable if assembling the model raises; the next
+          compile_block calls prepare() again.
+
+      harvest(t0, t1) -> Readout:
+          Call get_simulation_trace_names / _spike_names / _synapse_names
+          first (they fill the lookup dicts), then for each name:
+            traces  — get_simulation_trace_data(name) at FULL resolution
+                      (no RAM limit, as get_full_resolution_trace does today);
+                      None (< 2 samples in the window) → skip, note it;
+            spikes  — get_simulation_spike_data(name);
+            synapse — get_simulation_synapse_data(name,
+                      project.max_ram_synapse_plot_matrix): the SAME RAM cap
+                      as today's view (dense n × n × T; see CONTEXT). Add a
+                      Readout note "synapse data '<name>' downsampled ×k"
+                      whenever downsampling happened.
+          Restrict each to [t0, t1), re-time so the first sample is at 0
+          (block-relative); Readout.t0_s = t0. Dataset name = the B2Model
+          name with the "Simulation :: " prefix STRIPPED, i.e.
+          "<source group> / <variable>" or "<source group>" (the prefix
+          contains "::", which data_names forbids in dataset names).
+          Spike times as float32 (place_block_spikes currently leaves
+          float64 after a merge — fix that there).
+
+      checkpoints()/checkpoint()/restore(): delegate to model.store/restore
+          and model.checkpoints.
+
+      describe(): JSON-safe summary for the console and logs (neuron
+          groups with sizes, equations, parameters with units as strings,
+          monitors, ports, checkpoints, sim time).
+
+      inspection_tree(): the navigable structure llm/read_access.py builds
+          today (≈275–330): `model.*` plus `runtime_state` from
+          network.get_states(), guarded by is_busy, with array offset/limit
+          paging. MOVE that code here unchanged in behaviour;
+          read_access calls the optional `inspection_tree()` hook of each
+          network (falling back to describe()). The LLM keeps exactly the
+          capabilities it has today; read_access stops importing brian2.
+
+      console_namespace() -> dict[str, object]:
+          {"b2": brian2, "model": self.model}. Optional method; the
+          console calls it on every network that has it. console_widget.py
+          then stops importing brian2: line 6 `import brian2 as b2` goes and
+          line 7 `import brian2.numpy_ as np` becomes `import numpy as np`;
+          its help text names only what the namespace really contains.
+
+  class Brian2Adapter (SubstrateAdapter): kind "brian2", display_name
+      "Brian2 model", version "1", max_per_project 1. create(config) builds
+      an empty B2Model (config may carry a B2Model.to_dict payload).
+      to_archive/from_archive are added in 04b; in 04a the project keeps
+      writing v2 keys (see "Archive in 04a").
+
+  def add_brian2_network(project, name="Brian2 model", model=None) -> Brian2Network
+  def brian2_network(project) -> Brian2Network | None   # the project's one Brian2 network
+
+  Register the adapter: core.substrates.BUILTIN_SUBSTRATE_MODULES gets
+  "neuroseq.substrates.brian2.adapter".
+
+  The executor problem: Brian2Network needs a TaskExecutor but Project is
+  Qt-free. Project.networks hold networks created with SynchronousExecutor
+  by default; the workspace calls `network.set_executor(...)` for every
+  network when a project is attached to a workspace (and for networks
+  added later). Add set_executor to BaseNetwork as an optional hook
+  (no-op default).
+
+
+PROJECT CHANGES (project.py)
+────────────────────────────────────────────────────────────────────────────────
+
+  Remove: self.b2_model, load_NN-unrelated Brian2 calls in __init__,
+  run_simulation, request_cancel_simulation, store_checkpoint,
+  restore_checkpoint, the Simulation branches of get_data_names/get_data/
+  get_full_resolution_trace/data_duration_seconds, _clip_*_to_timeline.
+
+  Rewrite (they read b2_model today):
+    update_limits      — max time = max over data groups and every
+                         network's clock_s(); max neurons = max over
+                         data and len(network.neurons()).
+    save               — writes networks' state through the Brian2
+                         network (see "Archive in 04a"); has_simulation_data
+                         becomes Brian2Network.has_state().
+    ImportedComponents / read_import / apply_import ("import from another
+                         project"): the b2_model component becomes
+                         "networks". Semantics: import the other project's
+                         Brian2 network if this project has none; if it
+                         has one, replace its MODEL (today's behaviour:
+                         apply_import replaces b2_model). Other network
+                         kinds are not importable until phase 10. Keep the
+                         dialog's checkboxes; rename "Model" to "Brian2
+                         network".
+    suggested_simulation_time_seconds — unchanged logic, now fed by the
+                         new update_limits.
+
+  Add:
+    self.networks: dict[str, NeuralNetwork] = {}       # insertion-ordered
+    self.active_network_id: str | None = None
+    def add_network(self, network) -> None
+        # enforces adapter.max_per_project via core.substrates.substrate(kind)
+        # clears history (network add/remove is not undoable), mark_dirty
+    def remove_network(self, network_id) -> None       # data groups stay (D3)
+    def rename_network(self, network_id, name) -> None
+    def network(self, network_id) -> NeuralNetwork      # KeyError
+    def active_network(self) -> NeuralNetwork | None    # falls back to first
+    def session_group_name(self, network_id) -> str
+        # "<network name>" (unique via data_names.unique_name), created on
+        # first readout and remembered in self._network_sessions:
+        # dict[str, str] (persisted in metadata "networks"). One group per
+        # network; restores do not create new groups (see restore below).
+    def compile_block(self, network_id, window_s, stim_names=None,
+                      label="") -> CompiledBlock
+        # BlockRequest from the named (default: all) stim arrays and the
+        # network's default_binding(); returns network.compile(...)
+    def submit_block(self, block, *, accepted_issue_codes=()) -> RunHandle
+        # network.submit(block); on done → self.store_readout(...)
+    def store_readout(self, network, block, readout, started_at,
+                      accepted_issue_codes) -> str
+        # place_block_data(session group, datasets, offset=readout.t0_s,
+        #   duration=window length, label=f"Run on {network.name}")
+        # + append a RunProvenance to that Experiment and record
+        # Experiment.kinds; returns group name.
+        # UNDO: storing a readout is one undoable step (as place_block_data
+        # already is for hardware routine blocks). Undo removes the data;
+        # the Brian2 clock does not move back — the next run continues at
+        # clock_s and fills the span again. Document this in the PR.
+        # MEMORY: today place_block_data's restorer snapshots the whole
+        # previous dataset (_experiment_restorer), so memory grows with
+        # runs × dataset size. Add an append-aware restorer: when a block
+        # only extends a dataset or overwrites a span, remember the old
+        # length/duration/timepoints plus ONLY the overwritten span's old
+        # values. Test memory behaviour with a 1000-neuron trace over 50
+        # blocks (assert the restorer holds O(block) not O(total)).
+        # LEAD PADDING: _place_block_trace pads 0..t0 of a NEW group with
+        # the first value. The session group is created at the network's
+        # first run (t0 = 0 for a fresh model), so no fabricated lead
+        # appears in normal use. The v2-migration harvest also starts at
+        # 0. If t0 > 0 for a new group (e.g. after loading a project whose
+        # session group was deleted), pad with NaN instead and check that
+        # trace views and analysis plugins tolerate NaN (fix them if not).
+    def store_checkpoint(self, network_id, name)
+    def restore_checkpoint(self, network_id, name, *, keep_copy: bool)
+        # network.restore(name). Later runs overwrite the session group
+        # from the restored time onward (place_block_data overwrites the
+        # span), which reproduces today's live view after a restore.
+        # keep_copy=True first duplicates the session group as
+        # "<group> (before restore)" (one undoable step). The GUI restore
+        # button asks (default: keep a copy); routine-internal restores
+        # (STDP reset mode restores before EVERY Δt point) pass
+        # keep_copy=False and never ask.
+    def prepare_run(self, network_id, seconds, padding_s) -> tuple[float, float]
+        # today's prepare_simulation generalised: pads stim arrays in time
+        # to clock_s + seconds + padding (only for CONTINUOUS networks) and
+        # in width to len(network.neurons()); same history semantics as
+        # today; returns the window (clock_s, clock_s + seconds).
+
+  data.py: Experiment gains
+      network_id: str | None = None
+      runs: list[dict] = field(default_factory=list)   # RunProvenance.to_dict()
+      kinds: dict[str, str] = field(default_factory=dict)
+          # dataset name → ObservableKind value, from Readout.kinds; phase 12's
+          # analysis checks read it. Imported data leaves it empty (unknown).
+  (dicts, so data.py does not import core; Project converts.) Update the
+  io.py Experiment encoder/decoder (≈ lines 116 and 481) with defaults for
+  old archives.
+
+  place_block_data: accept SynapseData too (concatenate timestamps
+  shifted by the offset along the time axis; a block overwrites its own
+  span like traces do). Tests.
+
+  data_names.SIMULATION_GROUP: keep the reservation for one release so an
+  old archive never collides; stop producing it. Replace EVERY prefix
+  test listed in CONTEXT:
+    _is_simulation_voltage_trace (2 dialogs) → "dataset in the session
+        group of the routine's Brian2 network" (project.session_group_name
+        of the active Brian2 network) with a voltage kind;
+    _is_fresh_dataset (2 dialogs) → exclude datasets whose Experiment
+        network_id is a Brian2/python_model network (simulated), keep the
+        rest;
+    trace_comparison_window identity lookup → compare by (group, dataset)
+        name; simulated traces are now stored objects, so the rebuild
+        workaround can go — verify and simplify;
+    trace_comparison legend labels → label by the network name of the
+        group's network_id (fallback: group name).
+  Each with a test.
+
+  Old-archive load (still v2 in 04a):
+    • If metadata "networks" (written by 04a) lists a brian2 network →
+      recreate it from "b2_model" REGARDLESS of content (a saved new,
+      still-empty project keeps its network).
+    • Otherwise (true v2 archive): "b2_model" present AND (model defines
+      ≥1 neuron group OR b2_stored_state.pkl present) → create a
+      Brian2Network from it. Otherwise no network (slice-only and
+      external-model projects load without a Brian2 network).
+    • If the loaded model has sim time > 0: harvest [0, sim_time) once
+      into the session group so the user sees the simulated data that
+      the live "Simulation" view used to show. Mark it with a RunProvenance
+      whose run_id is "migrated-v2" and content_hash "".
+    • Metadata key "networks": [{"id","name","kind"}] is written by 04a on
+      save and read back so ids stay stable across save/load.
+
+
+WORKSPACE CHANGES
+────────────────────────────────────────────────────────────────────────────────
+
+  • _do_brian2_simulation_threaded → `_run_on_network(network_id, seconds)`:
+      window = project.prepare_run(...)          (GUI thread, as today)
+      block  = project.compile_block(network_id, window)
+      if block.report.errors: show report.summary(), notify dynamic input
+          failure, return
+      if block.report.warnings not yet accepted for this network: show the
+          scrollable message (reuse the
+          StimulationGeneratorDialog._show_scrollable_message style helper
+          from qt_helpers if one exists, else add one there) with
+          Continue/Cancel; Continue → accepted codes, remembered per
+          (network id, issue code) for the rest of the session so repeated
+          runs do not ask again. INFO issues are logged, never shown.
+      Runs requested by a dynamic routine NEVER open dialogs (a routine
+          submits many blocks unattended): warnings go to the routine's
+          log via the existing on_log path and count as accepted; errors
+          fail the routine with report.summary().
+      handle = project.submit_block(block, accepted_issue_codes=…)
+      handle.on_done → the current _on_brian2_finished body (refresh,
+          keep visible range, dynamic input finished)
+      handle.on_failed → existing failure path
+    Busy and SimulationGuard checks move into WorkspaceTaskExecutor.
+  • The "Run" action (btn_continue_simulation_clicked): keep the existing
+    first branch — if project.external_simulate_path is set, dispatch
+    _do_external_simulation exactly as today (phase 05 replaces this).
+    Otherwise run on project.active_network(); if there is none, the
+    action is disabled with a tooltip "Add a network first". Enablement
+    must consider both conditions, so external-model projects (which have
+    no Brian2 network after loading) keep a working Run. Test with
+    sinus_offset.
+  • Checkpoint buttons: operate on active network if capabilities say
+    checkpointable; disabled otherwise. Restore asks "Keep a copy of the
+    current results?" (Yes default / No / Cancel) → keep_copy.
+  • Model editor action: enabled iff brian2_network(project) exists; edits
+    `network.model`; on accept replace the model through a Brian2Network
+    method `replace_model(model)` (keeps id/name; resets clock semantics
+    exactly as today's model swap does).
+  • Title context, neuron-count checks: through network.neurons() / name.
+  • "New project" (startup_dialog.py ≈35, project_workspace ≈431) keeps
+    today's UX: a new project gets one Brian2 network via
+    add_brian2_network (phase 10 introduces "Add network…").
+  • dynamic input: SimulationHost.request_simulation keeps working by
+    calling _run_on_network(active). append_block and the dialogs' sim-time
+    reads use project.active_network().clock_s(). The STDP window dialog's
+    direct model.store/restore (≈1109–1197; _restore_baseline restores
+    before EVERY Δt point) goes through project.store_checkpoint /
+    restore_checkpoint(..., keep_copy=False): no prompt, no extra groups,
+    later runs overwrite the span — the same data the live view showed.
+    Its measurement reads the trace chosen in its combo; after the prefix
+    replacement above the combo points at the session group. Test a reset-
+    mode run with ≥3 Δt points: exactly one session group, measurements
+    identical to the pre-04 run.
+
+  example_projects/: each factory replaces `project.b2_model` with
+  `add_brian2_network(project).model` (15 files). conftest fixtures and
+  tests: same replacement; tests that asserted on the "Simulation" group
+  now assert on the session group. Do not weaken assertions: compare the
+  same arrays.
+
+
+INTENDED BEHAVIOUR CHANGES (each needs a test + PR note)
+────────────────────────────────────────────────────────────────────────────────
+
+  1. Simulated data appears in a normal data group named after the
+     network, not in "Simulation"; it is saved with experimental data.
+  2. Trimming a stim array no longer hides/restores simulated data beyond
+     the trim (it is stored data now).
+  3. Restoring a checkpoint from the GUI offers to keep a copy of the
+     current results before later runs overwrite them (today they are
+     overwritten without asking).
+  6. A run's stored data can be undone like other data edits; undoing
+     does not rewind the model.
+  4. Projects without a Brian2 model load with zero networks.
+  5. Saving with "include simulation data" off still saves materialised
+     readouts if "experimental data" is on; the option now controls only
+     the Brian2 network state (checkpoints / continuing). Rename its label
+     to "Network state (checkpoints)" in save_load_options.py.
+
+
+ACCEPTANCE (04a)
+────────────────────────────────────────────────────────────────────────────────
+
+  • Scientific equality: for default_project, hh_neuron_with_synapses,
+    single_lif_neuron, non_linear and single_lif_neuron_without_stim,
+    running 0.2 s through the new path yields:
+      traces — bit-identical to the old get_full_resolution_trace output
+               (numpy codegen, same seed);
+      spikes — bit-identical times (as float32) and indices;
+      synapse data — bit-identical to the old get_data view with the same
+               max_ram_synapse_plot_matrix (both downsampled identically).
+    Compare the arrays, not only shapes. Write this test BEFORE changing the run path
+    (capture expected arrays from the old path into the test via the
+    archive_compat fixtures or computed in-test with the old functions
+    while they still exist), then keep it.
+  • test_archive_compat passes with expectations updated ONLY for changes
+    1 and 4 above.
+  • sinus_offset (external model) still runs via the Run action.
+  • Dynamic routines (rheobase, STDP window, STDP tuning) integration tests
+    pass on the Brian2 target unchanged in intent.
+  • `grep -rn "b2_model" src/neuroseq --include=*.py` finds no
+    `project.b2_model` anywhere.
+  • tests/test_import_layering.py gains rules R2 and R4 (00 §3.7):
+      R2: no module under substrates/<a>/ imports neuroseq.substrates.<b>.
+      R4: stimulation/, visualization/, visualization_support/,
+          importers/, export/ do not import neuroseq.substrates.* at
+          runtime. Expected to start EMPTY: the routine dialogs and
+          dynamic_input_blocks use project.active_network().clock_s() and
+          Project checkpoint methods, which need no substrates import. If
+          an entry is unavoidable, add it to an explicit allowlist and
+          justify it in the PR. A companion test
+          asserts every allowlist entry still violates the rule, so the
+          list cannot go stale. Phases 05–10 shrink it; 09/10 empty it.
+
+
+════════════════════════════════════════════════════════════════════════════════
+04b — Archive schema 3
+════════════════════════════════════════════════════════════════════════════════
+
+LAYOUT
+────────────────────────────────────────────────────────────────────────────────
+
+  project_metadata.json   {"schema_version": 3,
+                           "networks": [{"id","name","kind","dir"}],
+                           "active_network_id": …, "links": [],
+                           + every existing project-level key, unchanged}
+  networks/<id>/manifest.json    ArchivePayload.manifest
+  networks/<id>/<blob paths>     adapter-owned
+  stim_arrays.*, experimental_data.*, cellpose_data_v2.*  as today
+
+  Brian2Adapter.to_archive: manifest {"kind":"brian2","adapter_version":"1",
+  "schema":1, "model": <B2Model.to_dict(...) JSON>, "checkpoints": […]},
+  blobs {"stored_state.pkl": …} when network state is included, plus the
+  npy blobs the tagged-JSON encoder produces (give the encoder a
+  per-payload blob sink instead of a ZipFile — see codec registry).
+
+  Backward-read safety for OLDER NeuroSeq versions: for one release, if
+  the project has a Brian2 network, ALSO write the legacy "b2_model" and
+  "b2_stored_state.pkl" entries (exactly as 04a writes them), so an old
+  version opening a v3 file still sees the model instead of silently
+  dropping it. Mark the code `# remove after release N+1` with an issue
+  reference left for the user to fill in.
+
+JSON CODEC REGISTRY (io.py)
+────────────────────────────────────────────────────────────────────────────────
+
+  register_json_codec(tag: str, type_: type,
+                      encode: Callable[[object, BlobSink], dict],
+                      decode: Callable[[dict, BlobSource], object]) -> None
+  The "!Quantity" branch moves out of io.py into substrates/brian2/units.py,
+  registered when the brian2 adapter module is imported. io.py imports no
+  brian2. Loading a "!Quantity" value while the brian2 adapter is
+  unavailable → the enclosing network becomes an UnavailableNetwork (the
+  manifest is kept as raw JSON + blobs; nothing decoded).
+
+LOAD
+────────────────────────────────────────────────────────────────────────────────
+
+  • schema 3: for each networks[] entry, read manifest + blobs into an
+    ArchivePayload; adapter = core.substrates.substrate(kind); None or
+    from_archive raising → UnavailableNetwork(payload, reason=…) and a
+    single warning dialog listing unavailable networks after load.
+  • schema 1/2: the 04a loader becomes `_load_v2_networks(zf)`, kept
+    verbatim; saving always writes v3.
+  • UnavailableNetwork saves its payload back byte-identically (test).
+
+SAVE OPTIONS
+────────────────────────────────────────────────────────────────────────────────
+
+  include_model → "Networks (definitions)"; include_simulation_data →
+  "Network state (checkpoints)". When a network is excluded its manifest
+  entry is still listed with "excluded": true so the load tells the user.
+
+ACCEPTANCE (04b)
+────────────────────────────────────────────────────────────────────────────────
+
+  • test_archive_compat: all four v2 archives load; save → load as v3 →
+    same expectations.
+  • Round-trip test: project with a Brian2 network + an UnavailableNetwork
+    (fake kind) → save → load → payload bytes identical.
+  • Old-version read: open a v3 archive with the legacy keys through the
+    04a-era `_load_v2_networks` path → Brian2 model present.
+  • tests/test_brian2_confinement.py ALLOWLIST is empty and the "allowlist
+    entries still import brian2" test is removed with it.
+  • CLAUDE.md: "File Format" section describes schema 3; Architecture tree
+    shows Project → networks; Key source files gains core/ and
+    substrates/brian2/adapter.py; docs/getting_started/gui_overview.md
+    console examples use `network = project.active_network(); network.model…`.
+
+
+DO NOT (both PRs)
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not support more than one Brian2 network (D6) — enforce, don't build.
+  • Do not touch external simulation (phase 05), hardware hosts (07/08),
+    or the routine dialogs' target combos (09) beyond what is listed.
+  • Do not keep a `project.b2_model` property "for convenience".
+  • Do not change StimArray semantics (units, values) — phase 06.

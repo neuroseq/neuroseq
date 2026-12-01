@@ -1,0 +1,113 @@
+substrate_agnostic_11_cross_network_links — same-tissue links, model twins, broadcast, cross-network control
+=============================================================================================================
+
+Read substrate_agnostic_00_overview.txt first (D1, D5). Depends on: 10.
+CONTRACT-LEVEL handoff. May be split into 11a (links + neuron maps +
+broadcast) and 11b (twins with observation models + cross-network
+controllers).
+
+
+1. LINKS AND NEURON MAPS
+────────────────────────────────────────────────────────────────────────────────
+
+  core.links (data classes exist since phase 02) becomes live:
+    Project.links: list[NetworkLink]; add_link/remove_link/update_link
+    (history-cleared like network add/remove); persisted in v3
+    project_metadata "links" (already reserved by 04b).
+    Removing a network removes its links (confirm dialog lists them).
+
+  Link kinds:
+    SAME_TISSUE  two slice networks = two FOVs of one slice (D1). Neuron
+                 map from matching cells seen in both FOVs. Builder:
+                 `substrates/slice/fov_matching.py` — register the two
+                 FOVs (ScanImage stage/zoom metadata first; image
+                 registration of mean images as refinement; reuse existing
+                 Cellpose/footprint helpers) and pair ROIs by centroid
+                 distance + overlap; the user reviews pairs in the cell
+                 overlay widget before saving.
+    TWIN         a model network (Brian2/python_model) that mirrors a
+                 slice network: same neuron count, map from model neuron
+                 to cell; created with "Create model twin…" on a slice
+                 network (Brian2 template from an example project, size
+                 = registry size, positions copied to locators for
+                 distance-dependent connectivity if the template uses them).
+    DERIVED      network B was built/fit from data of A (e.g. parameters
+                 inferred by an analysis); map optional; provenance only.
+
+  Using a map: Binding.via(link) — translate a protocol bound to A into a
+  binding for B (unmapped channels → unbound, reported by generic_checks).
+  Data views: "Show linked neuron" jumps between networks.
+
+
+2. BROADCAST
+────────────────────────────────────────────────────────────────────────────────
+
+  "Run on several networks…": choose networks + protocol window; compile
+  all first, show one combined CompileReport (per network sections);
+  run sequentially for networks sharing a leased device, concurrently
+  otherwise (at most one Brian2 run at a time — SimulationGuard). Each
+  readout lands in its own session group; a "broadcast id" in every
+  RunProvenance ties them together; a comparison view lines up the
+  groups on the protocol timeline (reuse trace_comparison). This is the
+  manuscript's Fig. 3 as a feature.
+
+
+3. TWINS WITH OBSERVATION MODELS (manuscript: "simulation of the
+   experimental technique", NAOMI-like synthetic data)
+────────────────────────────────────────────────────────────────────────────────
+
+  An observation model turns a model network's raw readout into what the
+  twin's real counterpart would observe:
+    class ObservationModel(Protocol):     # core/observation.py, Qt-free
+        output_kinds: frozenset[ObservableKind]
+        def observe(self, readout: Readout, rng) -> Readout
+  Built-in: CalciumObservation (spikes → ΔF/F with jGCaMP8m-like kernel,
+  frame rate, noise, neuropil; move the existing synthesis code from
+  synthetic_data_dialog.py into it — the dialog then uses it too) and
+  PhotostimulationConstraints (applies the slice's min pulse, spot limit
+  and power calibration to the model's input before running, so the twin
+  receives what the rig could actually deliver).
+  A TWIN link may carry an observation model config; running on the twin
+  then yields readouts with the slice's observable kinds (DFF,
+  DECONVOLVED_SPIKES), so analyses and routines can be rehearsed on the
+  twin with exactly the data shape they will get from the rig.
+
+
+4. CROSS-NETWORK CONTROLLERS
+────────────────────────────────────────────────────────────────────────────────
+
+  A controller reads from one network and writes to another (D5):
+    class Transducer(Protocol):           # core/transduce.py
+        def to_block(self, readout: Readout, link: NetworkLink | None,
+                     dt: float, n_samples: int) -> np.ndarray   # drive values
+  Built-ins: SpikesToPulses (each observed spike → a drive pulse on the
+  mapped channel after a delay), RateToDrive (binned rate → drive).
+  RoutineSession (phase 09) gains an optional `read_from` network: each
+  step submits to the write network, waits for the read network's
+  readout of the same window (for read == write this is today's
+  behaviour), transduces, submits the next block. Block-based only (D4):
+  latency = block length + delivery latency; the dialog shows the
+  expected cycle time from both networks' typical_block_latency_s.
+  First concrete routine: "Model-in-the-loop" — slice activity drives a
+  Brian2 twin and the twin's spikes drive the slice; provide it as an
+  example routine behind an explicit "experimental" label.
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • Links round-trip through save/load; removing a network removes links.
+  • FOV matching test on two synthetic overlapping segmentations.
+  • Broadcast GUI test with Brian2 + fake slice + fake BSS-2.
+  • Twin with CalciumObservation: readout kinds equal the slice's; the
+    synthetic-data dialog produces identical output to before for the
+    same seed (moved code, not rewritten).
+  • Cross-network controller test with two FakeNetworks.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not add streaming (D4).
+  • Do not let a transducer bypass compile (every block is compiled and
+    checked on its target network).

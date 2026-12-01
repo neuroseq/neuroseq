@@ -1,0 +1,174 @@
+substrate_agnostic_03_brian2_package_move — move Brian2 code into substrates/brian2/, no behaviour change
+=========================================================================================================
+
+Read substrate_agnostic_00_overview.txt first (D7, R3, section 4 "moves
+are clean breaks"). Depends on: 01 merged (02 may land before or after).
+
+Goal: every Brian2-specific module and helper lives under
+`src/neuroseq/substrates/brian2/`, so phase 04 can put the adapter next to
+the code it wraps and the allowlist of tests/test_brian2_confinement.py
+shrinks. Pure move + import updates. Project still holds `b2_model`
+exactly as today.
+
+
+────────────────────────────────────────────────────────────────────────────────
+MOVES (git mv; keep history)
+────────────────────────────────────────────────────────────────────────────────
+
+  src/neuroseq/b2_model.py           → src/neuroseq/substrates/brian2/model.py
+  src/neuroseq/b2_units.py           → src/neuroseq/substrates/brian2/units.py
+  src/neuroseq/model_editor.py       → src/neuroseq/substrates/brian2/model_editor.py
+  src/neuroseq/model_descriptions.py → src/neuroseq/substrates/brian2/model_descriptions.py
+
+  New: src/neuroseq/substrates/__init__.py          (docstring only)
+       src/neuroseq/substrates/brian2/__init__.py   (docstring only, no re-exports)
+
+  Class names stay (B2Model, ModelEditor…). Renames happen in phase 04 if
+  at all — not here.
+
+  Note: model_editor.py also contains EditableExternalSimParamsTree, the
+  parameter tree for EXTERNAL Python models. It moves into
+  substrates/brian2/ with the rest of the file for now; phase 05 splits
+  it out into substrates/python_model/gui/. Add a module-level comment
+  saying so, so nobody builds on its temporary location.
+
+
+────────────────────────────────────────────────────────────────────────────────
+HELPERS LEAVING SHARED MODULES
+────────────────────────────────────────────────────────────────────────────────
+
+  utils.py
+    • construct_synapse_matrix (≈ line 68; only caller: b2_model.py)
+        → substrates/brian2/monitors.py
+    • init_brian2_logging (≈ line 115; callers: __main__.py, tests/conftest.py)
+        → substrates/brian2/runtime.py
+    • get_downsample_factor stays in utils.py (generic RAM-limit helper,
+      also used by tests/test_utils.py). After the moves utils.py must not
+      import brian2; switch it to `import numpy as np` and remove it from
+      the confinement allowlist.
+
+  io.py
+    • as_timed_array (≈ line 534; callers: b2_model.py, tests/test_io.py)
+        → substrates/brian2/stim_input.py
+    • The tagged-JSON Quantity codec (≈ line 223 encode, and the matching
+      "!Quantity" decode branch) stays in io.py in THIS chunk, importing
+      quantity helpers from substrates/brian2/units.py. Phase 04 replaces
+      it with a codec registry. io.py stays on the allowlist.
+
+  gui_settings.py
+    • `b2.prefs.codegen.target = self.brian2_backend` in __init__ (≈ line
+      108) → call `apply_codegen_target(self.brian2_backend)` defined in
+      substrates/brian2/runtime.py. The `brian2_backend` setting itself
+      stays in GuiSettings (it is a persisted user preference) until phase
+      10 gives substrates their own settings pages. gui_settings.py drops
+      its brian2 import → remove from the allowlist.
+
+  project_workspace.py
+    • line ≈2858 `b2.prefs.codegen.target = new_backend` → apply_codegen_target.
+    • b2.Quantity in the progress-callback annotation (≈2101–2104): annotate
+      as `object` and convert with a helper `quantity_seconds(q) -> float`
+      in substrates/brian2/units.py where the values are used.
+    • line 15 `import brian2.numpy_ as np` → `import numpy as np` (none of
+      its np calls receive Quantities; the Brian2 report callback only
+      computes int(100 * completed)).
+    • After this, project_workspace.py should have no brian2 import left:
+      remove it from the allowlist. If something remains, leave it and
+      list what in the PR description.
+
+
+────────────────────────────────────────────────────────────────────────────────
+IMPORT UPDATES (clean break, no shims)
+────────────────────────────────────────────────────────────────────────────────
+
+  Update every import of the moved names. Current importers:
+
+    neuroseq.b2_model            project.py, model_editor.py,
+                                 tests/test_project.py, tests/test_b2model.py,
+                                 tests/test_modeleditor.py, tests/conftest.py
+    neuroseq.b2_units            io.py, model_editor.py, b2_model.py,
+                                 tests/test_b2_units.py
+    neuroseq.model_editor        project_workspace.py, tests/test_gui.py,
+                                 tests/test_modeleditor.py,
+                                 tests/test_external_sim_params_tree.py
+    neuroseq.model_descriptions  model_editor.py
+    init_brian2_logging          __main__.py, tests/conftest.py
+    construct_synapse_matrix     b2_model.py
+    as_timed_array               b2_model.py, tests/test_io.py
+
+  Also search for string targets used by monkeypatch / mock.patch:
+      grep -rn "neuroseq\.\(b2_model\|b2_units\|model_editor\|model_descriptions\)\|neuroseq\.utils\.\(init_brian2_logging\|construct_synapse_matrix\)\|neuroseq\.io\.as_timed_array" tests src
+  and update each one.
+
+  Test files: rename only if they map 1:1 to a moved module
+  (CLAUDE.md "tests stay flat as test_<module>.py"):
+      tests/test_b2model.py      → tests/test_brian2_model.py
+      tests/test_b2_units.py     → tests/test_brian2_units.py
+      tests/test_modeleditor.py  → tests/test_brian2_model_editor.py
+
+
+────────────────────────────────────────────────────────────────────────────────
+CONFINEMENT ALLOWLIST AFTER THIS CHUNK
+────────────────────────────────────────────────────────────────────────────────
+
+  tests/test_brian2_confinement.py ALLOWLIST becomes (at most):
+      console_widget.py
+      io.py
+      llm/read_access.py
+      project_workspace.py   (only if something remains, see above)
+  The moved files are now under the exempt prefix substrates/brian2/.
+
+
+────────────────────────────────────────────────────────────────────────────────
+DOCS + CLAUDE.md
+────────────────────────────────────────────────────────────────────────────────
+
+  • CLAUDE.md: Architecture tree (`B2Model (b2_model.py)` →
+    `substrates/brian2/model.py`), "Key source files" table rows for
+    b2_model.py and model_editor.py, and the Packages list (add
+    `substrates/` with a one-line description: "one package per network
+    substrate; brian2/ holds the Brian2 model, units, editor and runtime
+    helpers"). Add a line under "How files are grouped": substrate-specific
+    code goes in `substrates/<kind>/`.
+  • AGENTS.md (lines ≈13 and ≈18 name src/neuroseq/b2_model.py and
+    model_editor.py): update the paths.
+  • notebooks/: Construct_model_single_HH_neuron.ipynb,
+    Construct_model_LIF_neuron.ipynb and
+    Construct_model_HH_neurons_with_plasticity.ipynb import
+    `from neuroseq.b2_model import B2Model` → update to
+    `from neuroseq.substrates.brian2.model import B2Model` (edit the
+    import cell only; keep outputs stripped per nbstripout).
+    Construct_model_HH_neurons_with_synapses.ipynb is already broken
+    (imports the non-existent neuroseq.model); leave it and mention it
+    in the PR description.
+  • docs/: grep for `b2_model` and `model_editor` paths; update module
+    paths only. Console examples like `project.b2_model.monitors` remain
+    valid until phase 04 and stay unchanged here.
+
+
+────────────────────────────────────────────────────────────────────────────────
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • `uv run pytest` green, same pass/skip counts.
+  • Existing .nseq fixtures load and save byte-compatible JSON (the
+    archive still writes "b2_model" etc.; the move must not change keys).
+    Pickled Brian2 stored state (`b2_stored_state.pkl`) must still load:
+    check that nothing pickled references the module path
+    `neuroseq.b2_model` (grep the pickle payload of a fixture archive; if
+    it does, add an explicit `pickle.Unpickler.find_class` remap in the
+    loader for that one path and a test — this is the ONLY allowed
+    compatibility mapping, because old archives cannot be rewritten).
+  • tests/test_brian2_confinement.py passes with the shrunken allowlist
+    (AST scan; do not use a text grep — it also matches
+    `substrates.brian2` import paths and __main__.py).
+  • App launches; Model editor opens; a Brian2 example project runs.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not leave re-export modules at the old paths.
+  • Do not change B2Model's API or behaviour.
+  • Do not touch Project fields (phase 04).
+  • Do not move example_projects/ or example_models/ (they stay where
+    CLAUDE.md says; they may import substrates.brian2).

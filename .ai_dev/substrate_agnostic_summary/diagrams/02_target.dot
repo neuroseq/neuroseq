@@ -1,0 +1,20 @@
+digraph G { rankdir=LR; bgcolor=white; pad=0.3; nodesep=0.22; ranksep=0.7; compound=true;
+fontname="Liberation Sans"; node [fontname="Liberation Sans", fontsize=11, shape=box, style="rounded,filled", fillcolor="#F4F6F8", color="#5B6770"]; edge [fontname="Liberation Sans", fontsize=10, color="#5B6770"];
+P [label="Project", fillcolor="#FFE8CC", fontsize=13];
+subgraph cluster_p { label="shared by all networks"; fontname="Liberation Sans"; fontsize=11; color="#B0B8BF"; style=rounded;
+L [label="Protocol library\nstim arrays in drive 0-1"];
+R [label="Run log\ndata groups + provenance"];
+K [label="Network links\nsame tissue, twin, derived"]; }
+subgraph cluster_n { label="networks: any number, any substrate"; fontname="Liberation Sans"; fontsize=11; color="#B0B8BF"; style="rounded";
+N1 [label="Brian2 model (at most one)", fillcolor="#D6E6F7"];
+N2 [label="Python model (ELiSe, PyNN, script)", fillcolor="#D5F0EC"];
+N3 [label="BrainScaleS-2 chip", fillcolor="#E7DDF5"];
+N4 [label="Slice + field of view", fillcolor="#DDF2D8"];
+N5 [label="Recorded network (import only)", fillcolor="#ECECEC"]; }
+I [label="one NeuralNetwork\ninterface\n\nneurons\ncapabilities\ncalibration\ncompile · submit\nreadout", fillcolor="#FFF4D6", penwidth=1.6];
+U [label="Designers, routines,\nanalyses, views\n(never see\nsubstrate classes)", fillcolor="#FFE8CC"];
+P -> R [lhead=cluster_p]; P -> N3 [lhead=cluster_n];
+N3 -> I [ltail=cluster_n, label="every network\nexposes"];
+U -> I [label="use only"];
+{rank=same; I; U}
+}

@@ -1,0 +1,132 @@
+substrate_agnostic_06_drive_calibration_and_bindings — portable [0,1] drive, per-network calibration
+=====================================================================================================
+
+Read substrate_agnostic_00_overview.txt first (D2, 3.5). Depends on: 04.
+CONTRACT-LEVEL handoff (see 00 for what that means).
+
+
+WHY
+────────────────────────────────────────────────────────────────────────────────
+
+Decision D2: a portable protocol states HOW STRONGLY to drive each channel
+(0 = off, 1 = the network's calibrated full drive), never in mV, pA or mW.
+The network translates. This is what makes "the same input" mean the same
+thing on a Brian2 model, BrainScaleS-2 and a slice. Today the translation
+is scattered: Brian2 arrays carry native units; SysCon2 export treats the
+value as a fraction of target_power_mw (amplitude 1 = target power) and
+inverts the power LUT; BSS-2 scales to i_offset_max / spike_weight; the
+routine dialogs keep per-target spin-box values ("stim units for Brian2,
+fractions on hardware", hardware_targets.PerTargetValues).
+
+
+CONTRACT
+────────────────────────────────────────────────────────────────────────────────
+
+StimArray (stimulation/stim.py):
+  • `units == core.calibration.DRIVE_UNIT` ("drive") ⇒ portable; values
+    must lie in [0, 1] (generic_checks already errors otherwise).
+  • any other units ⇒ native, non-portable; compiles only for networks
+    whose calibration for that modality has exactly that native_unit.
+  • Add `StimArray.portable` property. No other field changes. stim_type
+    stays (it is the modality).
+
+Calibration lives on the network and is edited per network:
+  • Brian2: per input port a gain (native units per unit drive) and the
+    native unit. Stored in the Brian2 network manifest ("ports").
+  • python_model: per modality gain + unit in the network config;
+    simulators that want raw drive declare native_unit "drive", gain 1.
+  • BSS-2 (phase 07): drive → i_offset (0..I_OFFSET_LIMIT) for current
+    mode, → spike weight 0..WEIGHT_LIMIT / rate for spike mode.
+  • Slice (phase 08): drive → mW per spot (gain = target power mW, per
+    neuron overrides allowed for cells needing more power); the existing
+    power-LUT inversion then maps mW → laser fraction INSIDE the slice
+    compiler. "amplitude 1 = target power" stays true.
+
+Compile: every adapter converts with `calibration.lookup(modality, port,
+neuron).to_native(drive)` per bound channel, after generic_checks. The
+compile report names clipping against native_min/max
+("clipped_to_native_range", WARNING).
+
+Bindings: the network's default_binding() is used unless the caller
+passes one. Brian2 and python_model: identity. Slice: from the Cellpose
+registry (phase 08). The stim editor gets a read-only "Bound to:
+<network>" indicator showing unbound channels (no binding editor yet; a
+binding editor is phase 10).
+
+
+MIGRATION OF EXISTING PROJECTS (v2 and early v3)
+────────────────────────────────────────────────────────────────────────────────
+
+  One rule for every stim array, whichever networks use it:
+     a) min(values) < 0  → leave native and untouched (signed current, see
+        risk in 00 §6); log one INFO line; Brian2 ports fed by it keep
+        identity calibration in the old units.
+     b) max(values) <= 1 → units = "drive", values UNCHANGED; every Brian2
+        port fed by it gets calibration (modality, old units, gain 1.0).
+        This is the common case and is exact by construction. It also
+        keeps hardware semantics: SysCon2 and BSS-2 already read these
+        values as fractions of full drive, so an array shared by a model
+        and the rig (e.g. getting_started) delivers the same power after
+        migration.
+     c) max(values) > 1  → gain = max(values); values /= gain;
+        units = "drive"; Brian2 ports fed by it get gain. Such an array
+        could never have been exported to SysCon2 meaningfully (fractions
+        above 1), so no hardware semantics change. Requires the float32
+        round-trip check below; if it fails, leave the array native.
+  Two arrays feeding the same port can't happen today (port = array
+  name), so the mapping is unambiguous.
+  Do NOT rescale arrays whose max is ≤ 1 to reach exactly 1: that would
+  change export power for arrays shared with hardware.
+  This runs in the loader, ONCE, recorded in project metadata
+  ("drive_migration": 1) so re-saving doesn't re-migrate. History is
+  cleared after migration.
+
+  Scientific invariant: a migrated Brian2 project simulates bit-identically.
+  Case b) is exact. For case c), (values / gain) × gain must reproduce
+  the old float32 values exactly in the order the Brian2 compiler applies
+  them; if any sample does not round-trip, keep that array native and log
+  it. Test with the example projects and the archive-compat fixtures.
+  Also check where the Brian2 compiler applies the gain: multiplying the
+  TimedArray values (exactness as above) is preferred over rewriting
+  equations.
+
+
+UI
+────────────────────────────────────────────────────────────────────────────────
+
+  • Stim editor: portable arrays show values as "drive (0–1)"; draw tools
+    clamp to [0,1] for portable arrays; a "Convert to drive…" action on
+    native arrays (asks for the gain, defaults to max|values|, writes the
+    gain into the active network's calibration; one undoable step for the
+    values; calibration change recorded in the same history step via a
+    Project method).
+  • Network calibration editor (simple table: modality/port, native unit,
+    gain, optional min/max, per-neuron overrides) — Qt widget in
+    `substrates/<kind>/gui/` per adapter, sharing a generic table widget in
+    `qt_helpers.py` or a new `core_widgets/calibration_table.py` (pick one
+    location and follow CLAUDE.md grouping rules).
+  • CompileReport dialog: one reusable dialog (qt_helpers) that every
+    run path and the SysCon2 export sanity checks use. Port the existing
+    StimulationGeneratorDialog sanity-check messages to CompileIssues with
+    codes, so the same check appears whether the user exports or runs.
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • All example projects migrate and simulate bit-identically.
+  • test_archive_compat: expectations updated only for units/values of
+    migrated arrays (plus the stored gain), documented in the PR.
+  • A portable protocol compiled for a Brian2 network and a FakeNetwork
+    with different gains yields native values = drive × each gain.
+  • Routine dialogs still work (they keep PerTargetValues until 09; their
+    Brian2 amplitude spin boxes now produce drive values: convert at the
+    boundary with the active network's calibration and test it).
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not clip or rescale negative values silently.
+  • Do not introduce signed drive; raise it with the user if needed.
+  • Do not put calibration on StimArray.

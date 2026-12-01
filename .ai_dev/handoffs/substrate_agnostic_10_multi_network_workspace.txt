@@ -1,0 +1,103 @@
+substrate_agnostic_10_multi_network_workspace — GUI for any number of networks per project
+==========================================================================================
+
+Read substrate_agnostic_00_overview.txt first. Depends on: 09.
+CONTRACT-LEVEL handoff.
+
+
+GOAL
+────────────────────────────────────────────────────────────────────────────────
+
+Make "a project holds an arbitrary number of networks from any
+substrate" visible and usable in the GUI. Until now the GUI has assumed
+one network per kind (one Brian2, one python model, first bss2, first
+slice). After this phase every action names the network it acts on.
+
+
+CONTRACT
+────────────────────────────────────────────────────────────────────────────────
+
+Adapter GUI contributions (registered next to each adapter, Qt-only,
+`substrates/<kind>/gui/__init__.py`):
+
+    class SubstrateGui(Protocol):
+        kind: str
+        icon_name: str
+        def new_network_page(self, parent) -> NewNetworkPage | None
+            # wizard page for "Add network…" (Brian2: empty/from example/
+            # from file; python_model: built-in or .py; bss2: setup +
+            # mode; slice: preparation metadata + FOV + attach existing
+            # recordings); returns config for adapter.create
+        def setup_panel(self, network, project, parent) -> QWidget
+            # replaces the per-target tabs of the Stimulation setup pane
+        def config_editor(self, network, project, parent) -> QDialog | None
+            # Brian2: the model editor; python_model: params tree
+        def calibration_editor(self, network, project, parent) -> QWidget
+        def settings_page(self, parent) -> QWidget | None
+            # user-level settings (Brian2 codegen target moves here from
+            # GuiSettings' generic page; BSS-2 container/setup)
+    registry: core-style `register_substrate_gui()` in a Qt module
+    `network_gui_registry.py` (top level; not in core).
+
+Networks pane (new dock, `visualization/` is wrong for it; place in
+`network_pane.py` top level or `workspace/` if the workspace modules are
+grouped by then):
+    • list of networks: icon, name, substrate, state (READY/RUNNING/
+      FAULTED/UNAVAILABLE with reason tooltip), clock
+    • active network = selection; Add… (wizard of registered substrates,
+      respecting max_per_project and showing unavailable substrates
+      disabled with their reason), Remove (confirms; data groups stay —
+      say so in the dialog), Rename, Duplicate (only if adapter supports
+      to/from_archive round trip — all built-ins do), Edit config,
+      Calibration…
+    • context: "Show data from this network" filters data views.
+
+Run actions: "Run" / "Run for…" / Deliver act on the ACTIVE network; a
+"Run on…" submenu lists all controllable networks. Disabled actions
+explain why (capabilities: not controllable, busy, unavailable).
+
+Stimulation setup pane: one tab per network that has a setup panel
+(today: one tab per target).
+
+Data views (trace, raster, heatmap, comparison): dataset pickers group by
+network (Experiment.network_id) then data group; provenance tooltip on a
+group (network, runs, protocol hash, accepted issues).
+
+Binding editor (deferred from 06): per network, a table channel →
+neuron (registry labels) with "identity", "from segmentation order" and
+"by nearest centroid to a template" helpers. Store on the network
+(manifest "binding").
+
+Remove the transitional rules phases 05–09 introduced ("first network
+of kind X", "creates one on first connect"): everything goes through the
+active/selected network.
+
+Project-level settings that are really network-level (model editor
+action, checkpoint buttons, SysCon2 menus, BSS-2 menu items) move into
+the network's context menu / setup panel; menus keep top-level entries
+that delegate to the active network so muscle memory survives.
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • GUI tests: create a project with a Brian2 network, a python_model
+    network, a fake bss2 and a fake slice network; run the same portable
+    stim array on each via "Run on…"; four session groups exist with
+    provenance naming the right network (the manuscript's Fig. 3 as a
+    test).
+  • Removing a network leaves its data groups; reloading the project
+    shows them under "(removed network <name>)".
+  • gui-screenshots skill: screenshots of the Networks pane, Add-network
+    wizard and the setup pane with two networks, compared against main
+    by the user (attach to PR).
+  • project_workspace.py shrinks: network-specific actions live in the
+    adapters' GUI modules; it only builds menus/panes and delegates
+    (CLAUDE.md rule).
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not allow more than one Brian2 network (D6) — the wizard greys it out.
+  • Do not hide unavailable networks; show them with the reason.

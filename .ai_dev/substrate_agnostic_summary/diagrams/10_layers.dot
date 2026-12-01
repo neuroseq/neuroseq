@@ -1,0 +1,13 @@
+digraph G { rankdir=TB; bgcolor=white; pad=0.3; nodesep=0.25; ranksep=0.5;
+fontname="Liberation Sans"; node [fontname="Liberation Sans", fontsize=11, shape=box, style="rounded,filled", fillcolor="#F4F6F8", color="#5B6770"]; edge [fontname="Liberation Sans", fontsize=10, color="#5B6770"];
+app [label="App shell\nmain window, Networks pane, menus", fillcolor="#FFE8CC"];
+feat [label="Feature packages\nstimulation designers & routines · analysis plugins\nvisualization · importers · export"];
+core [label="core/   (no Qt, no Brian2)\nnetwork interface · capabilities · calibration\ncompile · runs · links · adapter registry", fillcolor="#FFF4D6", penwidth=1.6];
+subgraph cluster_sub { label="substrates/   one package per substrate; never import each other"; fontname="Liberation Sans"; fontsize=11; color="#B0B8BF"; style=rounded;
+s1 [label="brian2/\nonly Brian2 importer", fillcolor="#D6E6F7"]; s2 [label="python_model/", fillcolor="#D5F0EC"]; s3 [label="bss2/", fillcolor="#E7DDF5"]; s4 [label="slice/", fillcolor="#DDF2D8"]; s5 [label="recorded/", fillcolor="#ECECEC"]; }
+dev [label="device_control/\ntransports + app-level device sessions\nSysCon2 client · ScanImage connection · BSS-2 helper"];
+app->feat; feat->core [label=" only through core"]; app->core;
+core->s3 [dir=back, label=" implement the interface;\n found at run time by the registry"];
+core->s1 [dir=back]; core->s2 [dir=back]; core->s4 [dir=back]; core->s5 [dir=back];
+s3->dev; s4->dev;
+}

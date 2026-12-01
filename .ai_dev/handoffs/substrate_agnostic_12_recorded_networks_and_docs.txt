@@ -1,0 +1,81 @@
+substrate_agnostic_12_recorded_networks_and_docs — import-only networks, importer attachment, documentation
+=========================================================================================================
+
+Read substrate_agnostic_00_overview.txt first (3.6 "none" mode).
+Depends on: 10 (11 may land before or after). CONTRACT-LEVEL handoff.
+
+
+1. RECORDED NETWORKS
+────────────────────────────────────────────────────────────────────────────────
+
+  substrates/recorded/: RecordedNetwork (kind "recorded"): execution_modes
+  {NONE}, no inputs, observables = kinds of its attached data, neuron
+  registry from the imported data's neuron indices (or Cellpose ids when
+  present). It gives imported data a home so analyses, comparisons and
+  links (DERIVED/TWIN) can refer to "the network this recording came
+  from" even when NeuroSeq never controlled it (patch-clamp files, a
+  colleague's suite2p output, Igor .pxp, published datasets).
+
+  Importers (importers/*_import_dialog.py): one shared "Attach to
+  network" combo (existing networks of a compatible substrate, "New
+  recorded network…", "None"), Qt widget in qt_helpers or importers/
+  common module. Imported Experiments get network_id; a SysCon2 .seq
+  import attaches to a slice network's HANDOFF runs when it matches a
+  pending run (phase 08) instead of creating a new stim array.
+
+  Legacy data groups without network_id stay valid and are listed under
+  "Unattached" in the Networks pane; "Attach to…" assigns them.
+
+
+2. ANALYSES DECLARE WHAT THEY NEED
+────────────────────────────────────────────────────────────────────────────────
+
+  analysis_plugins.py: plugins may declare
+      REQUIRES = {ObservableKind.MEMBRANE_VOLTAGE}   (any of)
+  The plugin runner checks the selected datasets' kinds (Experiment.kinds,
+  stored since phase 04; importers fill it where the source format says
+  what was recorded, e.g. suite2p → DFF/DECONVOLVED_SPIKES, patch clamp
+  voltage → MEMBRANE_VOLTAGE) and refuses with a clear message. An
+  unknown kind is allowed with a warning, so legacy data keeps working. Update the
+  bundled plugins (membrane_parameters, epsp_amplitudes, mean_activity …)
+  with honest REQUIRES. Plugins without REQUIRES behave as today.
+
+
+3. DOCUMENTATION
+────────────────────────────────────────────────────────────────────────────────
+
+  • CLAUDE.md: rewrite "Project Overview" and "Architecture" around
+    Project → networks (substrates) → protocols → runs/readouts; package
+    list gains core/ and substrates/<kind>/; "How files are grouped" gains
+    the substrate rules R1–R4; Key source files table updated (sizes of
+    project.py/project_workspace.py after the refactor); remove every
+    sentence that says Brian2 is integrated more deeply than other
+    substrates.
+  • docs/: new page "Networks and substrates" (concepts, capabilities,
+    calibration, bindings, execution modes, links), "Writing a substrate
+    adapter" (the SubstrateAdapter/NeuralNetwork contract, entry point
+    group `neuroseq.substrates`, a minimal worked example adapter that
+    wraps a toy Python model — tested in tests/test_docs_example_adapter.py),
+    updated getting-started console examples.
+  • A short architecture diagram (mermaid in the docs page) matching
+    00_overview §3.1.
+  • Mark the manuscript-relevant claims the code now satisfies in a
+    checklist in docs (same protocol on three substrates; routines
+    substrate-agnostic; ID matching; synthetic-data twins) — for the
+    authors to cite.
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • Every importer can attach to a network; legacy groups still load.
+  • Plugin kind checks tested (accept, refuse, undeclared).
+  • `uv run zensical serve` builds the docs without warnings.
+  • The worked-example adapter in the docs is executed by a test.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not force legacy data into networks automatically beyond phase
+    08's slice migration.
