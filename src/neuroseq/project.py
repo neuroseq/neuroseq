@@ -34,7 +34,11 @@ from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunProvenance
+from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.substrates import substrate
+from neuroseq.core.substrates import substrates
+from neuroseq.core.substrates import unavailable_substrates
+from neuroseq.core.unavailable import UnavailableNetwork
 from neuroseq.data import Data
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
@@ -240,6 +244,9 @@ class Project:
 
         self.logger = logging.getLogger(__name__)
         if filepath:
+            # Substrate adapters register their archive codecs (e.g. Brian2
+            # Quantities) when discovered; do that before decoding anything.
+            substrates()
             self.filepath = pathlib.Path(filepath)
             self.logger.info(f"Loading project from '{filepath}'")
             with zipfile.ZipFile(filepath, "r", zipfile.ZIP_DEFLATED) as zf:
@@ -301,13 +308,16 @@ class Project:
                     network_entries = list(_meta.get("networks", []))
                     self.active_network_id = _meta.get("active_network_id")
                     self._network_sessions = dict(_meta.get("network_sessions", {}))
-                self._load_v2_networks(
-                    b2_model_data,
-                    b2_stored_state,
-                    has_b2_state,
-                    network_entries,
-                    report,
-                )
+                if any("dir" in entry for entry in network_entries):
+                    self._load_networks(zf, network_entries, report)
+                else:
+                    self._load_v2_networks(
+                        b2_model_data,
+                        b2_stored_state,
+                        has_b2_state,
+                        network_entries,
+                        report,
+                    )
             if self.external_simulate_path is not None:
                 try:
                     self.load_NN()
@@ -2267,6 +2277,16 @@ class Project:
         self.update_limits()
         self.mark_dirty()
 
+    def _network_payload(
+        self, network: NeuralNetwork, include_state: bool
+    ) -> ArchivePayload:
+        if isinstance(network, UnavailableNetwork):
+            return network.payload
+        adapter = substrate(network.substrate)
+        if adapter is None:
+            raise ValueError(f"No adapter to save the {network.substrate} network.")
+        return adapter.to_archive(network, include_state=include_state)
+
     def _checkpoint_network(self, network_id: str | None) -> NeuralNetwork:
         if network_id is not None:
             return self.networks[network_id]
@@ -2277,6 +2297,63 @@ class Project:
             if network.capabilities().checkpointable:
                 return network
         raise ValueError("No network in this project supports checkpoints.")
+
+    def _load_networks(
+        self,
+        zf: zipfile.ZipFile,
+        entries: list[dict],
+        report: Callable[[int], None] | None,
+    ) -> None:
+        """Networks of a schema-3 archive: one folder per network. A network
+        whose adapter is missing or fails loads as an UnavailableNetwork that
+        keeps its files byte for byte."""
+        names = zf.namelist()
+        for entry in entries:
+            if entry.get("excluded") or "dir" not in entry:
+                self.logger.info(f"Network {entry.get('name')!r} was not saved.")
+                continue
+            folder = str(entry["dir"])
+            manifest = json.loads(zf.read(folder + "manifest.json"))
+            blobs = {
+                name[len(folder) :]: zf.read(name)
+                for name in names
+                if name.startswith(folder) and name != folder + "manifest.json"
+            }
+            payload = ArchivePayload(manifest, blobs)
+            network_id, name = str(entry["id"]), str(entry.get("name", entry["id"]))
+            kind = str(manifest.get("kind", entry.get("kind")))
+            adapter = substrate(kind)
+            network: NeuralNetwork
+            if adapter is None:
+                reasons = "; ".join(
+                    f"{module}: {why}"
+                    for module, why in unavailable_substrates().items()
+                )
+                reason = f"The '{kind}' substrate is not available on this computer."
+                if reasons:
+                    reason += f" ({reasons})"
+                network = UnavailableNetwork(
+                    payload, network_id=network_id, name=name, reason=reason
+                )
+            else:
+                try:
+                    network = adapter.from_archive(
+                        payload, network_id=network_id, name=name, report=report
+                    )
+                except Exception as exc:
+                    self.logger.exception(f"Could not load network {name!r}")
+                    network = UnavailableNetwork(
+                        payload,
+                        network_id=network_id,
+                        name=name,
+                        reason=f"Loading failed: {type(exc).__name__}: {exc}",
+                    )
+            self.networks[network.id] = network
+        if self.active_network_id not in self.networks:
+            self.active_network_id = next(iter(self.networks), None)
+
+    def unavailable_networks(self) -> list[UnavailableNetwork]:
+        return [n for n in self.networks.values() if isinstance(n, UnavailableNetwork)]
 
     def _load_v2_networks(
         self,
@@ -2383,7 +2460,7 @@ class Project:
         self, filepath: pathlib.Path, options: SaveLoadOptions
     ) -> None:
         with zipfile.ZipFile(filepath, "w", zipfile.ZIP_DEFLATED) as zf:
-            metadata: dict = {"schema_version": 2}
+            metadata: dict = {"schema_version": 3}
             if self.external_simulate_path is not None:
                 metadata["external_simulate_path"] = self.external_simulate_path
             if self.external_simulate_params:
@@ -2417,11 +2494,26 @@ class Project:
                     self.syscon2_export_template_text
                 )
             brian2 = self._network_of_kind("brian2") if options.include_model else None
-            metadata["networks"] = [
-                {"id": n.id, "name": n.name, "kind": n.substrate}
-                for n in self.networks.values()
-                if options.include_model
-            ]
+            entries: list[dict] = []
+            for network in self.networks.values():
+                entry = {
+                    "id": network.id,
+                    "name": network.name,
+                    "kind": network.substrate,
+                }
+                if not options.include_model:
+                    entries.append({**entry, "excluded": True})
+                    continue
+                payload = self._network_payload(
+                    network, options.include_simulation_data
+                )
+                folder = f"networks/{network.id}/"
+                zf.writestr(folder + "manifest.json", json.dumps(payload.manifest))
+                for blob_name, data in payload.blobs.items():
+                    zf.writestr(folder + blob_name, data)
+                entries.append({**entry, "dir": folder})
+            metadata["networks"] = entries
+            metadata["links"] = []
             if self.active_network_id is not None:
                 metadata["active_network_id"] = self.active_network_id
             if self._network_sessions:
@@ -2432,6 +2524,9 @@ class Project:
             )
             if options.include_stim_arrays:
                 append_to_zip(self.stim_arrays, "stim_arrays", zf)
+            # Also the version-2 Brian2 entries, so an older NeuroSeq opening
+            # this file still sees the model instead of silently dropping it.
+            # Remove after one release of schema 3.
             adapter = substrate("brian2")
             if brian2 is not None and adapter is not None:
                 model_dict, stored_state = adapter.save_v2(  # type: ignore[attr-defined]

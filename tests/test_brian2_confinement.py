@@ -3,25 +3,15 @@
 Rule R3 of the substrate-agnostic refactor
 (.ai_dev/handoffs/substrate_agnostic_00_overview.txt): brian2 may be
 imported at runtime only under ``substrates/brian2/``, ``example_projects/``
-and ``example_models/``. Modules that still need it until a later phase
-moves or cleans them are listed in ``ALLOWLIST``; the list may only shrink,
-and ``test_allowlist_is_not_stale`` makes a phase that removes a module's
-brian2 import also remove its entry.
+and ``example_models/``. Phases 01-04 emptied the allowlist this test started with.
 """
 
 from __future__ import annotations
-
-import pytest
 
 from tests.import_scan import SRC
 from tests.import_scan import module_runtime_imports
 
 EXEMPT_PREFIXES = ("substrates/brian2/", "example_projects/", "example_models/")
-
-# Emptied by phase 04b (archive v3: the Quantity codec leaves io.py).
-ALLOWLIST = {
-    "io.py",
-}
 
 
 def _is_brian2(module: str) -> bool:
@@ -44,7 +34,7 @@ def _modules() -> list[str]:
 def test_only_brian2_code_imports_brian2() -> None:
     violations: list[str] = []
     for relative in _modules():
-        if relative.startswith(EXEMPT_PREFIXES) or relative in ALLOWLIST:
+        if relative.startswith(EXEMPT_PREFIXES):
             continue
         violations.extend(_brian2_imports(relative))
     assert not violations, (
@@ -52,14 +42,4 @@ def test_only_brian2_code_imports_brian2() -> None:
         + ", ".join(EXEMPT_PREFIXES)
         + ":\n"
         + "\n".join(violations)
-    )
-
-
-@pytest.mark.parametrize("relative", sorted(ALLOWLIST))
-def test_allowlist_is_not_stale(relative: str) -> None:
-    assert (SRC / relative).exists(), (
-        f"{relative} no longer exists; remove it from ALLOWLIST"
-    )
-    assert _brian2_imports(relative), (
-        f"{relative} no longer imports brian2; remove it from ALLOWLIST"
     )

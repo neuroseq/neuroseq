@@ -269,7 +269,7 @@ core/compile.py
       #    e.g. an Inhibition array next to a model without inhibitory
       #    input; today they are silently ignored, so this must not nag)
       #  - request has ≥1 array and EVERY array is ignored
-      #                                                → ERROR no_usable_input
+      #                                                → WARNING no_usable_input (a model may run free)
       #    (an empty request is valid: free-running network)
       #  - units == DRIVE_UNIT and any value ∉ [0,1]   → ERROR drive_out_of_range
       #  - units != DRIVE_UNIT and the calibration found by

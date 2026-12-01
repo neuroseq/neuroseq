@@ -105,10 +105,10 @@ def test_kinetic_archive_roundtrip_preserves_schema_and_units(
 
     with zipfile.ZipFile(archive) as zf:
         meta = json.loads(zf.read("project_metadata.json"))
-    assert meta["schema_version"] == 2
+    assert meta["schema_version"] == 3  # networks in folders (refactor 04b)
 
     loaded = Project(filepath=archive)
-    assert loaded._loaded_schema_version == 2
+    assert loaded._loaded_schema_version == 3
     original_max = float(np.max(project.stim_arrays["opsin_exc"].values))
     loaded_max = float(np.max(loaded.stim_arrays["opsin_exc"].values))
     assert abs(loaded_max - original_max) / original_max < 1e-3

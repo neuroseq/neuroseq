@@ -12,10 +12,12 @@ from __future__ import annotations
 import json
 import pathlib
 import shutil
+import zipfile
 
 import pytest
 
 from neuroseq.project import Project
+from neuroseq.save_load_options import SaveLoadOptions
 from tests.archive_fingerprint import fingerprint
 
 ARCHIVES = pathlib.Path(__file__).resolve().parent / "data" / "archives"
@@ -35,3 +37,18 @@ def test_reference_archive_loads_unchanged(
     path = tmp_path / filename
     shutil.copyfile(ARCHIVES / filename, path)
     assert fingerprint(Project(path)) == EXPECTED[filename]
+
+
+@pytest.mark.parametrize("filename", sorted(EXPECTED))
+def test_reference_archive_survives_a_save_as_schema_3(
+    filename: str, tmp_path: pathlib.Path
+) -> None:
+    path = tmp_path / filename
+    shutil.copyfile(ARCHIVES / filename, path)
+    project = Project(path)
+    resaved = tmp_path / f"v3_{filename}"
+    project.save(resaved, SaveLoadOptions(True, True, True, True))
+    with zipfile.ZipFile(resaved) as zf:
+        metadata = json.loads(zf.read("project_metadata.json"))
+    assert metadata["schema_version"] == 3
+    assert fingerprint(Project(resaved)) == EXPECTED[filename]

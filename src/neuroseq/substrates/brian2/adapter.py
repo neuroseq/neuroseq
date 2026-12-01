@@ -8,7 +8,10 @@ array of that name, exactly as before the refactor.
 
 from __future__ import annotations
 
+import io
+import pickle
 import re
+import zipfile
 from collections.abc import Iterable
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -36,6 +39,7 @@ from neuroseq.core.compile import Severity
 from neuroseq.core.compile import StimArrayLike
 from neuroseq.core.network import BaseNetwork
 from neuroseq.core.network import NetworkState
+from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.neurons import NeuronEntry
 from neuroseq.core.neurons import NeuronId
 from neuroseq.core.neurons import NeuronLocator
@@ -44,10 +48,13 @@ from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import SynchronousExecutor
 from neuroseq.core.runs import TaskExecutor
+from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.substrates import register_substrate
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
+from neuroseq.io import append_to_zip
+from neuroseq.io import load_from_zip
 from neuroseq.substrates.brian2.model import B2Model
 
 if TYPE_CHECKING:
@@ -469,11 +476,57 @@ class Brian2Adapter:
         )
         return Brian2Network(model, name=name, network_id=network_id)
 
-    def to_archive(self, network: Any) -> Any:  # 04b
-        raise NotImplementedError
+    # Archive schema 3: one folder per network ----------------------------------
+    #: Version of this adapter's manifest layout.
+    SCHEMA = 1
 
-    def from_archive(self, payload: Any, *, network_id: str, name: str) -> Any:  # 04b
-        raise NotImplementedError
+    def to_archive(
+        self, network: NeuralNetwork, *, include_state: bool = True
+    ) -> ArchivePayload:
+        """The model as "model.json" + .npy blobs (written by the project
+        archive's own JSON codec), and its stored state when included."""
+        assert isinstance(network, Brian2Network)
+        model_dict, stored_state = self.save_v2(network, include_state)
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as memory:
+            append_to_zip(model_dict, "model", memory)
+        with zipfile.ZipFile(buffer) as memory:
+            blobs = {name: memory.read(name) for name in memory.namelist()}
+        if stored_state is not None:
+            blobs["stored_state.pkl"] = stored_state
+        manifest = {
+            "kind": KIND,
+            "adapter_version": VERSION,
+            "schema": self.SCHEMA,
+            "has_state": stored_state is not None,
+            "synapse_ram_mb": network.synapse_ram_mb,
+        }
+        return ArchivePayload(manifest, blobs)
+
+    def from_archive(
+        self,
+        payload: ArchivePayload,
+        *,
+        network_id: str,
+        name: str,
+        report: Any = None,
+    ) -> Brian2Network:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as memory:
+            for blob_name, data in payload.blobs.items():
+                if blob_name != "stored_state.pkl":
+                    memory.writestr(blob_name, data)
+        with zipfile.ZipFile(buffer) as memory:
+            model_dict = load_from_zip("model", memory)
+        state_bytes = payload.blobs.get("stored_state.pkl")
+        stored_state = pickle.loads(state_bytes) if state_bytes else {}
+        network = self.load_v2(
+            model_dict, stored_state, report, network_id=network_id, name=name
+        )
+        network.synapse_ram_mb = int(
+            payload.manifest.get("synapse_ram_mb", DEFAULT_SYNAPSE_RAM_MB)
+        )
+        return network
 
     # Version-2 archive layout ("b2_model" + "b2_stored_state.pkl") ------------
     def load_v2(
@@ -499,8 +552,6 @@ class Brian2Adapter:
         self, network: Brian2Network, include_state: bool
     ) -> tuple[dict[str, Any], bytes | None]:
         """(b2_model dict, pickled stored state or None) as v2 archives hold them."""
-        import pickle
-
         from neuroseq.utils import save_store_name
 
         model = network.model

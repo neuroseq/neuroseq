@@ -1277,8 +1277,24 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.last_cellpose_import = clone_cellpose_result(result.cellpose_data)
             result.cellpose_data = self.last_cellpose_import
             _place(result)
+            self._warn_about_unavailable_networks(result)
 
         self._dispatch_io_task(_load_task, f"Loading {filename.name}…", _on_loaded)
+
+    def _warn_about_unavailable_networks(self, project: Project) -> None:
+        """Networks whose software is missing here are kept, not dropped."""
+        unavailable = project.unavailable_networks()
+        if not unavailable:
+            return
+        lines = "\n".join(
+            f"• {network.name}: {network.reason}" for network in unavailable
+        )
+        QtWidgets.QMessageBox.warning(
+            self,
+            "Networks unavailable",
+            "These networks cannot run on this computer. Their data and "
+            f"settings are kept and saved unchanged:\n\n{lines}",
+        )
 
     def _update_window_title(self) -> None:
         title_context: str | None = None

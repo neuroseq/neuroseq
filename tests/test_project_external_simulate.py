@@ -139,7 +139,7 @@ def test_archive_load_supports_optional_backend_migration(
 
     def migrate_project(loaded: Project) -> None:
         # The backend sees the restored stimulus data and archive version.
-        assert loaded._loaded_schema_version == 2
+        assert loaded._loaded_schema_version == 3
         np.testing.assert_array_equal(
             loaded.stim_arrays["input"].values, np.ones((2, 1))
         )

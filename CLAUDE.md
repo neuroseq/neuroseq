@@ -77,10 +77,18 @@ Pre-commit hooks use **ruff** (lint + format), **mypy**, **prettier**, and **nbs
 
 ```
 Project (project.py)          — top-level state container
-├── B2Model (substrates/brian2/model.py) — Brian2 simulation engine (neurons, synapses, monitors, checkpoints)
-├── StimArray (stimulation/stim.py) — stimulation sequences
-├── Experiment (data.py)      — imported experimental data (traces, spikes, synapses)
+├── networks                  — NeuralNetwork objects (core/network.py), any number, any
+│                               substrate; created by adapters in substrates/<kind>/
+│                               (today: Brian2Network in substrates/brian2/adapter.py,
+│                               at most one per project, wrapping B2Model)
+├── StimArray (stimulation/stim.py) — stimulation sequences (the protocol library)
+├── Experiment (data.py)      — data groups: imported data and the runs of networks
+│                               (network_id, run provenance, dataset kinds)
 └── Cellpose info             — cell segmentation for hardware mapping
+
+Runs go Project.prepare_run → compile_block (generic + adapter checks, a compile
+report) → submit_block (RunHandle) → store_readout (the network's session data group).
+workspace_execution.py runs them on the workspace's background job.
 
 gui.py                        — application shell; hosts one ProjectWorkspace per project tab
 project_workspace.py          — per-tab workspace: menus/toolbars, action wiring, pane management
@@ -164,6 +172,8 @@ dialog and its helpers sit together in one package rather than in global
 | `export/exporter_syscon2.py`             | Hardware script generation for HOLO4D (~4000 lines)                                  |
 | `export/stimulation_generator_dialog.py` | Export config GUI and sanity checks (~1300 lines)                                    |
 | `substrates/brian2/model_editor.py`      | Parameter-tree GUI for model editing (~1200 lines)                                   |
+| `core/`                                  | Substrate-agnostic network interface (Qt-free); see Packages above                   |
+| `substrates/brian2/adapter.py`           | Brian2Network: the Brian2 model as a network; v2/v3 archive payloads                 |
 | `data.py`                                | Core dataclasses: `TraceData`, `SpikeData`, `SynapseData`, `Experiment`              |
 | `stimulation/stim.py`                    | `StimArray`, `StimType` enum, draw profile types                                     |
 | `utils.py`                               | Cross-cutting helpers: Brian2 logging, decorators, synapse matrix construction       |
@@ -238,7 +248,9 @@ Wait for the condition a test needs instead of `qtbot.wait(ms)`, and pass `timeo
 
 ## File Format
 
-Projects are saved as `.nseq` archives: ZIP files containing a JSON metadata file and `.npy` blobs for numerical arrays. See `io.py` for serialization logic.
+Projects are saved as `.nseq` archives: ZIP files containing a JSON metadata file and `.npy` blobs for numerical arrays. See `io.py` for serialization logic (substrate packages register extra JSON codecs with `io.register_json_codec`, e.g. Brian2 Quantities).
+
+Schema 3 (current): `project_metadata.json` lists `networks` (`id`, `name`, `kind`, `dir`), `active_network_id`, `network_sessions` and `links`; each network's adapter writes its own folder `networks/<id>/` (`manifest.json` with `kind`, `adapter_version`, `schema`, plus blobs). A network whose adapter is missing or fails to load becomes an `UnavailableNetwork` (core/unavailable.py) that saves its folder back byte for byte. For one release, schema-3 files also contain the version-2 `b2_model` / `b2_stored_state.pkl` entries so older NeuroSeq versions still find the model. Version-2 archives (and the pre-refactor live "Simulation" data, migrated into a data group on load) stay readable; `tests/test_archive_compat.py` checks this against archives frozen in `tests/data/archives/`.
 
 ## Important Notes
 

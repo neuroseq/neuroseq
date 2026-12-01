@@ -1,9 +1,10 @@
 import json
 import zipfile
+from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
-import brian2 as b2
 import numpy as np
 
 from neuroseq.data import Experiment
@@ -17,8 +18,6 @@ from neuroseq.importers.importer_cellpose import CircleAOI
 from neuroseq.importers.importer_cellpose import SquareAOI
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim_timing import ensure_2d_stim_values
-from neuroseq.substrates.brian2.units import quantity_to_value_unit_str
-from neuroseq.substrates.brian2.units import value_unit_str_to_quantity
 
 # Cellpose images and masks were stored upside down before issue #601, to suit
 # a display quirk. Results saved since are marked with their orientation.
@@ -35,6 +34,34 @@ def _from_flipped_storage(result: CellposeImportResult) -> CellposeImportResult:
     result.overlay_image = unflip(result.overlay_image)  # type: ignore[assignment]
     result.background_image = unflip(result.background_image)
     return result
+
+
+#: Extra JSON codecs registered by substrate packages (Brian2: "!Quantity"),
+#: so this module needs no substrate imports. Encoders run before the generic
+#: cases, since e.g. a Brian2 Quantity is also an ndarray.
+ArraySaver = Callable[[str, np.ndarray], str]
+ArrayLoader = Callable[[str], np.ndarray]
+_EXTRA_ENCODERS: list[tuple[str, type, Callable[[Any, ArraySaver], dict]]] = []
+_EXTRA_DECODERS: dict[str, Callable[[dict, ArrayLoader], Any]] = {}
+
+
+def register_json_codec(
+    tag: str,
+    type_: type,
+    encode: Callable[[Any, ArraySaver], dict],
+    decode: Callable[[dict, ArrayLoader], Any],
+) -> None:
+    """Teach the project archive's JSON codec a new object type.
+
+    ``encode(obj, save_array)`` returns a JSON dict (``save_array(name,
+    array)`` stores an array and returns the path to put in the dict);
+    the tag is added to it. ``decode(dct, load_array)`` rebuilds the object.
+    A tagged dict whose codec is not registered stays a plain dict.
+    """
+    if tag in _EXTRA_DECODERS:
+        return
+    _EXTRA_ENCODERS.append((tag, type_, encode))
+    _EXTRA_DECODERS[tag] = decode
 
 
 def _to_seconds(value: float | int) -> float:
@@ -112,6 +139,12 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
 
     class NeuroseqJSONEncoder(json.JSONEncoder):
         def default(self, obj):
+            for tag, type_, encode in _EXTRA_ENCODERS:
+                if isinstance(obj, type_):
+                    return {
+                        tag: True,
+                        **encode(obj, lambda n, a: _save_array(zf, n, a)),
+                    }
             match obj:
                 case Experiment():
                     return {
@@ -223,16 +256,6 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                             else [int(v) for v in obj.display_range]
                         ),
                     }
-                case b2.Quantity():
-                    value, unit = quantity_to_value_unit_str(obj)
-                    if isinstance(value, np.ndarray):
-                        # save the array to a .npy file in the zipfile and store the filename in the json instead
-                        value = _save_array(zf, "quantity_array", value)
-                    return {
-                        "!Quantity": True,
-                        "value": value,
-                        "unit": unit,
-                    }
                 case np.ndarray():
                     return {"!Ndarray": True, "value": _save_array(zf, "ndarray", obj)}
                 case _:
@@ -248,16 +271,18 @@ def _object_hook_factory(zf: zipfile.ZipFile):
     Any numpy arrays are loaded from the corresponding .npy file in the provided zipfile.
     """
 
+    def load_array(path: str, _zf=zf) -> np.ndarray:
+        with _zf.open(path) as fp:
+            return np.load(fp)
+
     def neuroseq_object_hook(dct: dict, _zf=zf):
+        for tag, decode in _EXTRA_DECODERS.items():
+            if dct.get(tag) is True:
+                return decode(dct, load_array)
         match dct:
             case {"!Ndarray": True, "value": value}:
                 with _zf.open(value) as fp:
                     return np.load(fp)
-            case {"!Quantity": True, "value": value, "unit": unit}:
-                if isinstance(value, str):
-                    with _zf.open(value) as fp:
-                        value = np.load(fp)
-                return value_unit_str_to_quantity(value, unit)
             case {
                 "!StimArray": True,
                 "name": name,

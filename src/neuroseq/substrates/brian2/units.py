@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Any
 
 import brian2 as b2
 import brian2.numpy_ as np
@@ -103,3 +104,26 @@ def display_units(quantity: b2.Quantity) -> str:
     except (AttributeError, TypeError):
         # If we can't get dimensions, assume dimensionless
         return ""
+
+
+def _encode_quantity(quantity: b2.Quantity, save_array: Any) -> dict:
+    value, unit = quantity_to_value_unit_str(quantity)
+    if isinstance(value, np.ndarray):
+        value = save_array("quantity_array", value)
+    return {"value": value, "unit": unit}
+
+
+def _decode_quantity(dct: dict, load_array: Any) -> Any:
+    value = dct["value"]
+    if isinstance(value, str):
+        value = load_array(value)
+    return value_unit_str_to_quantity(value, dct["unit"])
+
+
+def _register_archive_codec() -> None:
+    from neuroseq.io import register_json_codec
+
+    register_json_codec("!Quantity", b2.Quantity, _encode_quantity, _decode_quantity)
+
+
+_register_archive_codec()

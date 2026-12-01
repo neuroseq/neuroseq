@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+from collections.abc import Callable
 from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
@@ -56,10 +57,19 @@ class SubstrateAdapter(Protocol):
         network_id: str | None = None,
     ) -> NeuralNetwork: ...
 
-    def to_archive(self, network: NeuralNetwork) -> ArchivePayload: ...
+    def to_archive(
+        self, network: NeuralNetwork, *, include_state: bool = True
+    ) -> ArchivePayload:
+        """``include_state``: also save run state (e.g. Brian2 checkpoints)."""
+        ...
 
     def from_archive(
-        self, payload: ArchivePayload, *, network_id: str, name: str
+        self,
+        payload: ArchivePayload,
+        *,
+        network_id: str,
+        name: str,
+        report: Callable[[int], None] | None = None,
     ) -> NeuralNetwork: ...
 
 

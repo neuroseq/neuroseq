@@ -119,7 +119,7 @@ class FakeAdapter:
             config=config,
         )
 
-    def to_archive(self, network: Any) -> ArchivePayload:
+    def to_archive(self, network: Any, *, include_state: bool = True) -> ArchivePayload:
         return ArchivePayload(
             {
                 "kind": self.kind,
@@ -131,7 +131,12 @@ class FakeAdapter:
         )
 
     def from_archive(
-        self, payload: ArchivePayload, *, network_id: str, name: str
+        self,
+        payload: ArchivePayload,
+        *,
+        network_id: str,
+        name: str,
+        report: Any = None,
     ) -> FakeNetwork:
         return self.create(
             payload.manifest.get("config", {}), name=name, network_id=network_id
