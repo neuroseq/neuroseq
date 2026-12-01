@@ -31,6 +31,7 @@ BUILTIN_SUBSTRATE_MODULES: tuple[str, ...] = (
     "neuroseq.substrates.python_model.adapter",
     "neuroseq.substrates.bss2.adapter",
     "neuroseq.substrates.slice.adapter",
+    "neuroseq.substrates.recorded.adapter",
 )
 
 

@@ -16,6 +16,8 @@ from neuroseq.stimulation.stim import StimArray
 PLUGIN_ID = "membrane_parameters"
 PLUGIN_NAME = "Estimate membrane parameters"
 PLUGIN_ICON = "mdi6.chart-bell-curve"
+#: Membrane-potential recordings (patch clamp or a model's voltage).
+REQUIRES = {"membrane_voltage"}
 
 
 @dataclass(frozen=True)

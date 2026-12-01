@@ -79,3 +79,35 @@ DO NOT
 
   • Do not force legacy data into networks automatically beyond phase
     08's slice migration.
+
+
+IMPLEMENTATION NOTES (2026-12-01)
+────────────────────────────────────────────────────────────────────────────────
+
+  Done:
+  • substrates/recorded/: RecordedNetwork (kind "recorded", execution
+    NONE, neurons/observables grow with attached data, "source" text;
+    saved even without network definitions).
+  • data_kinds.py: infer_kind / dataset_kinds from type, units and name.
+  • Project.attach_group(group, network_id) (undoable; fills missing
+    kinds; grows a recorded network) and unattached_groups(). The undo
+    snapshot of data groups now restores network_id, runs and kinds (it
+    did not before — a phase 04 omission).
+  • Project.add_network activates a network only when blocks can run on
+    it (recorded networks never become the Run target).
+  • Import: AddExperimentDataDialog (Suite2p and TIF imports) has
+    "Recorded from network: None / <networks> / New recorded network…".
+    Every other import path is covered by the Networks pane's "Attach
+    data…" (attach an unattached group to the selected network) instead
+    of a combo in each importer dialog.
+  • Plugins: REQUIRES (ObservableKind names, any of) → AnalysisPlugin
+    .requires; kind_problem() refuses mismatches with a message, allows
+    unknown kinds and undeclared plugins; membrane_parameters and
+    epsp_amplitudes declare membrane_voltage.
+
+  NOT done — the user asked not to touch the docs for now: section 3
+  (CLAUDE.md rewrite, docs pages "Networks and substrates" and "Writing a
+  substrate adapter" with a tested example adapter, mermaid diagram,
+  manuscript checklist). Also update the docs/CLAUDE.md references to
+  workspace_devices.py (now device_control/) at that time.
+  Also deferred: a SysCon2 .seq import matching a pending hand-off run.

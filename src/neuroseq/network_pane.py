@@ -74,6 +74,11 @@ class NetworksPane(QtWidgets.QWidget):
         self.btn_rename.clicked.connect(self.rename)
         self.btn_edit = QtWidgets.QPushButton("Edit…", self)
         self.btn_edit.clicked.connect(self.edit)
+        self.btn_attach = QtWidgets.QPushButton("Attach data…", self)
+        self.btn_attach.setToolTip(
+            "Say that a data group no network claims came from this network."
+        )
+        self.btn_attach.clicked.connect(self.attach_data)
         self.btn_remove = QtWidgets.QPushButton("Remove", self)
         self.btn_remove.clicked.connect(self.remove)
         for button in (
@@ -81,6 +86,7 @@ class NetworksPane(QtWidgets.QWidget):
             self.btn_active,
             self.btn_rename,
             self.btn_edit,
+            self.btn_attach,
             self.btn_remove,
         ):
             buttons.addWidget(button)
@@ -127,7 +133,12 @@ class NetworksPane(QtWidgets.QWidget):
 
     def _update_buttons(self) -> None:
         network = self._selected()
-        for button in (self.btn_active, self.btn_rename, self.btn_remove):
+        for button in (
+            self.btn_active,
+            self.btn_rename,
+            self.btn_remove,
+            self.btn_attach,
+        ):
             button.setEnabled(network is not None)
         guis = substrate_guis()
         editable = (
@@ -204,6 +215,30 @@ class NetworksPane(QtWidgets.QWidget):
         if gui.edit(network, self.project, self):
             self.refresh()
             self.networks_changed.emit()
+
+    def attach_data(self) -> None:
+        network = self._selected()
+        if network is None or self.project is None:
+            return
+        groups = self.project.unattached_groups()
+        if not groups:
+            QtWidgets.QMessageBox.information(
+                self, "Attach data", "Every data group belongs to a network."
+            )
+            return
+        group, ok = QtWidgets.QInputDialog.getItem(
+            self,
+            "Attach data",
+            f"Data group recorded from '{network.name}':",
+            groups,
+            0,
+            False,
+        )
+        if not ok:
+            return
+        self.project.attach_group(group, network.id)
+        self.refresh()
+        self.networks_changed.emit()
 
     def remove(self) -> None:
         network = self._selected()

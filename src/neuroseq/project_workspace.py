@@ -24,8 +24,10 @@ import neuroseq.elise_support.workflows as elise_workflows
 from neuroseq import __version__
 from neuroseq import console_art
 from neuroseq import theme as theme_module
+from neuroseq.add_experiment_data_dialog import NEW_RECORDED_NETWORK
 from neuroseq.add_experiment_data_dialog import AddExperimentDataDialog
 from neuroseq.analysis_plugins import AnalysisPlugin
+from neuroseq.analysis_plugins import kind_problem
 from neuroseq.background_jobs import BackgroundIOWorker
 from neuroseq.background_jobs import BackgroundJob
 from neuroseq.background_jobs import EliseProtocolWorker
@@ -33,13 +35,16 @@ from neuroseq.background_jobs import SimulationGuard
 from neuroseq.background_jobs import wait_for_jobs
 from neuroseq.console_widget import ConsoleWidget
 from neuroseq.core.capabilities import ExecutionMode
+from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunStatus
+from neuroseq.core.substrates import substrate
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
+from neuroseq.data_kinds import infer_kind
 from neuroseq.data_manager_dialog import DataManagerDialog
 from neuroseq.device_control.bss2_panel import Bss2Panel
 from neuroseq.device_control.stimulation_setup_widget import BSS2_TAB_TITLE
@@ -846,6 +851,18 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 set_limits(max_time_secs, max_neurons)
         self.time_slider.set_max_time_secs(max_time_secs)
 
+    def _kind_of(self, data: object) -> ObservableKind | None:
+        """The stored kind of a dataset of the project, else inferred."""
+        for experiment in self.project.experiments.values():
+            if any(d is data for d in experiment.data):
+                stored = experiment.kinds.get(getattr(data, "name", ""))
+                if stored:
+                    try:
+                        return ObservableKind(stored)
+                    except ValueError:
+                        return None
+        return infer_kind(data)
+
     def _custom_analysis(
         self,
         data: TraceData | SpikeData | SynapseData,
@@ -854,6 +871,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         neuron_slice: slice | Sequence[int] | None,
         time_slice: slice | None,
     ):
+        if isinstance(analysis_type, AnalysisPlugin):
+            problem = kind_problem(analysis_type, self._kind_of(data))
+            if problem is not None:
+                QtWidgets.QMessageBox.information(self, analysis_type.label, problem)
+                return
         if isinstance(analysis_type, AnalysisPlugin) and analysis_type.open_dialog:
             analysis_type.open_dialog(
                 self,
@@ -1977,6 +1999,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 if dialog.append_to_experiment
                 else experiment.name
             )
+            self._attach_imported_group(group, dialog.network_choice)
             self._offer_pending_run_attachment(group)
         except Exception as e:
             QtWidgets.QMessageBox.critical(
@@ -1986,6 +2009,21 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             )
             self.logger.exception(e)
             return
+
+    def _attach_imported_group(self, group: str, choice: str | None) -> None:
+        """Attach an imported data group to the network chosen in the import
+        dialog (a new recorded network when asked)."""
+        if choice is None or group not in self.project.experiments:
+            return
+        if choice == NEW_RECORDED_NETWORK:
+            adapter = substrate("recorded")
+            if adapter is None:
+                return
+            network = adapter.create({}, name=group)
+            self.project.add_network(network)
+            choice = network.id
+        self.project.attach_group(group, choice)
+        self.networks_pane.refresh()
 
     def _offer_pending_run_attachment(self, group: str) -> None:
         """Offer to attach the just-imported data group to a block a slice

@@ -11,6 +11,7 @@ from types import ModuleType
 
 from qtpy import QtCore
 
+from neuroseq.core.capabilities import ObservableKind
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -37,9 +38,38 @@ class AnalysisPlugin:
         ]
         | None
     ) = None
+    #: Kinds of data it can analyse (any of); empty: not declared.
+    requires: frozenset[ObservableKind] = frozenset()
 
     def __str__(self) -> str:
         return self.label
+
+
+def kind_problem(plugin: AnalysisPlugin, kind: ObservableKind | None) -> str | None:
+    """Why ``plugin`` refuses data of ``kind``, or None. Unknown kinds (legacy
+    data) and plugins without REQUIRES are allowed."""
+    if not plugin.requires or kind is None or kind in plugin.requires:
+        return None
+    wanted = " or ".join(sorted(str(k).replace("_", " ") for k in plugin.requires))
+    return (
+        f"'{plugin.label}' analyses {wanted} data; this dataset holds "
+        f"{str(kind).replace('_', ' ')}."
+    )
+
+
+def _requires(module: object, plugin_file: Path) -> frozenset[ObservableKind]:
+    declared = getattr(module, "REQUIRES", None)
+    if not declared:
+        return frozenset()
+    kinds = set()
+    for item in declared:
+        try:
+            kinds.add(ObservableKind(str(item)))
+        except ValueError:
+            logging.getLogger(__name__).warning(
+                f"Analysis plugin {plugin_file}: unknown kind {item!r} in REQUIRES"
+            )
+    return frozenset(kinds)
 
 
 #: Environment variable overriding the per-user plugin folder (used by tests).
@@ -211,6 +241,7 @@ def _discover_analysis_plugins(files: list[tuple[Path, str]]) -> list[AnalysisPl
                 icon=str(plugin_icon),
                 render=render,
                 open_dialog=open_dialog,
+                requires=_requires(module, plugin_file),
             )
         )
 

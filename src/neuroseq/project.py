@@ -48,6 +48,7 @@ from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
+from neuroseq.data_kinds import dataset_kinds
 from neuroseq.data_names import data_name_problem
 from neuroseq.data_names import group_name_problem
 from neuroseq.data_names import split_data_name
@@ -405,6 +406,8 @@ class Project:
             saved = copy(experiment)
             saved.timepoints = list(experiment.timepoints)
             saved.data = list(experiment.data)
+            saved.runs = list(experiment.runs)
+            saved.kinds = dict(experiment.kinds)
             states[name] = (
                 experiment,
                 saved,
@@ -426,6 +429,9 @@ class Project:
                 experiment.duration = saved.duration
                 experiment.timepoints = list(saved.timepoints)
                 experiment.data = list(saved.data)
+                experiment.network_id = saved.network_id
+                experiment.runs = list(saved.runs)
+                experiment.kinds = dict(saved.kinds)
                 for datum, attributes in data_states:
                     vars(datum).update(attributes)
                 self.experiments[name] = experiment
@@ -1916,7 +1922,8 @@ class Project:
 
     def add_network(self, network: NeuralNetwork) -> None:
         """Add a network (of any substrate). Not undoable: clears the history.
-        It becomes the active network when there is none."""
+        It becomes the active network when there is none and blocks can run
+        on it."""
         adapter = substrate(network.substrate)
         limit = getattr(adapter, "max_per_project", None) if adapter else None
         same_kind = [
@@ -1929,7 +1936,7 @@ class Project:
         if network.id in self.networks:
             raise ValueError(f"Network id {network.id} is already in the project.")
         self.networks[network.id] = network
-        if self.active_network_id is None:
+        if self.active_network_id is None and _runnable(network):
             self.active_network_id = network.id
         self.history.clear()
         self.update_limits()
@@ -1994,6 +2001,38 @@ class Project:
             for link in self.links
             if network_id in (link.source_id, link.target_id)
         ]
+
+    def unattached_groups(self) -> list[str]:
+        """Data groups no network claims (e.g. imported before networks)."""
+        return [
+            name
+            for name, experiment in self.experiments.items()
+            if experiment.network_id not in self.networks
+        ]
+
+    def attach_group(self, group: str, network_id: str | None) -> None:
+        """Say which network ``group``'s data came from (None: no network).
+
+        Fills in the kinds of its datasets that are not recorded yet (from
+        their units); a recorded network grows to cover the data. One
+        undoable step for the group."""
+        if network_id is not None and network_id not in self.networks:
+            raise KeyError(network_id)
+        experiment = self.experiments[group]
+        inferred = dataset_kinds(experiment.data)
+        with self.edit_experiments([group], f"Attach {group}"):
+            experiment = self.experiments[group]
+            experiment.network_id = network_id
+            experiment.kinds = {**inferred, **experiment.kinds}
+        network = self.networks.get(network_id or "")
+        include = getattr(network, "include_data", None)
+        if callable(include):
+            neurons = max(
+                (_experiment_data_neuron_count(d) for d in experiment.data), default=0
+            )
+            include(neurons, tuple(experiment.kinds.values()))
+            self.update_limits()
+        self.mark_dirty()
 
     def rename_network(self, network_id: str, name: str) -> None:
         name = name.strip()
