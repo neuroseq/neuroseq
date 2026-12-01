@@ -1,5 +1,9 @@
 """Deliver dynamic input blocks to BrainScaleS-2 neuromorphic hardware.
 
+Since the substrate refactor this is a thin layer over the project's
+:class:`~neuroseq.substrates.bss2.adapter.Bss2Network`, keeping the signals the
+routine dialogs use until they run on networks directly (phase 09).
+
 The BrainScaleS-2 counterpart of the Brian2 simulation host and of
 :class:`~neuroseq.device_control.syscon2_stimulation_host.SysCon2StimulationHost`: a
 closed-loop routine (rheobase) appends a block to the stim array and asks the host to run
@@ -20,17 +24,23 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from dataclasses import replace
 from typing import TYPE_CHECKING
-from uuid import uuid4
 
 from qtpy import QtCore
 
+from neuroseq.core.compile import BlockRequest
+from neuroseq.core.runs import Readout
+from neuroseq.core.runs import RunHandle
+from neuroseq.data import SpikeData
+from neuroseq.data import TraceData
+from neuroseq.data_names import unique_group_name
 from neuroseq.device_control import bss2_protocol as bp
 from neuroseq.device_control.bss2_connection import STATE_CONNECTED
 from neuroseq.device_control.bss2_connection import STATE_DISCONNECTED
+from neuroseq.stimulation.stim import StimArray
+from neuroseq.substrates.bss2.adapter import ensure_bss2_network
 
 if TYPE_CHECKING:
     from neuroseq.project import Project
-    from neuroseq.stimulation.stim import StimArray
     from neuroseq.workspace_devices import Bss2Session
 
 logger = logging.getLogger(__name__)
@@ -43,16 +53,10 @@ FULL_SCALE_VALUE = 1.0
 class _Run:
     request_id: str
     owner: object
-    project: Project
-    label: str
-    speedup: float
+    handle: RunHandle
     warnings: list[str]
-    #: Data group collecting a routine run's blocks (None: one group per block).
-    group: str | None = None
-    #: Where the block starts in the stim array (biological seconds).
-    offset_s: float = 0.0
-    #: The stim array's time step (biological seconds).
-    stim_dt: float = 0.0
+    group: str
+    project: Project
 
 
 class Bss2StimulationHost(QtCore.QObject):
@@ -93,8 +97,6 @@ class Bss2StimulationHost(QtCore.QObject):
         self._settings_provider = settings_provider
         self._connect_hardware = connect_hardware
         self._run: _Run | None = None
-        session.run_finished.connect(self._on_run_finished)
-        session.run_failed.connect(self._on_run_failed)
         session.run_progress.connect(self._on_run_progress)
         for signal in (session.status_changed, session.connected, session.disconnected):
             signal.connect(self._on_connection_changed)
@@ -178,35 +180,58 @@ class Bss2StimulationHost(QtCore.QObject):
             value_at_max=FULL_SCALE_VALUE,
             madc_neuron=int(record_neuron),
         )
-        try:
-            if not 0 <= start_sample < stop_sample <= stim_array.values.shape[0]:
-                raise ValueError(
-                    f"Invalid sample range [{start_sample}, {stop_sample})."
-                )
-            plan = bp.plan_constant_current(
-                stim_array.values[start_sample:stop_sample], stim_array.dt, settings
-            )
-            arguments = bp.build_run_arguments(plan, settings)
-        except ValueError as exc:
-            self.block_failed.emit(owner, str(exc))
-            return False
-        request_id = uuid4().hex
-        if not self._session.run(request_id, arguments):
+        if not 0 <= start_sample < stop_sample <= stim_array.values.shape[0]:
             self.block_failed.emit(
-                owner, "BrainScaleS-2 is busy or no longer connected."
+                owner, f"Invalid sample range [{start_sample}, {stop_sample})."
             )
             return False
-        self._run = _Run(
-            request_id,
-            owner,
-            project,
-            label,
-            settings.speedup,
-            list(plan.warnings),
-            group=group,
-            offset_s=start_sample * float(stim_array.dt),
-            stim_dt=float(stim_array.dt),
+        network = ensure_bss2_network(project)
+        network.settings = settings
+        network.attach_session(self._session)
+        dt = float(stim_array.dt)
+        if group is None:
+            # A block of its own: timed from its start, like a Deliver.
+            stim = StimArray(
+                stim_array.name,
+                stim_array.stim_type,
+                stim_array.values[start_sample:stop_sample],
+                stim_array.units,
+                dt,
+            )
+            window = (0.0, (stop_sample - start_sample) * dt)
+            group = unique_group_name(
+                bp.readback_group_name(label), project.experiments
+            )
+            network.bin_trace = False
+        else:
+            # A routine's block: placed at its time in the routine's array.
+            stim = stim_array
+            window = (start_sample * dt, stop_sample * dt)
+            network.bin_trace = True
+        block = network.compile(
+            BlockRequest((stim,), window, network.default_binding(), label)
         )
+        if not block.report.ok:
+            self.block_failed.emit(
+                owner, "; ".join(issue.message for issue in block.report.errors)
+            )
+            return False
+        warnings = [i.message for i in block.report.issues if i.code == "bss2_mapping"]
+        handle = project.submit_block(
+            block,
+            accepted_issue_codes=[i.code for i in block.report.warnings],
+            group=group,
+        )
+        if handle.finished:
+            self.block_failed.emit(owner, handle.error or "The block did not start.")
+            return False
+        run = _Run(
+            network.request_id_of(handle) or "", owner, handle, warnings, group, project
+        )
+        self._run = run
+        handle.on_done(lambda readout: self._on_block_done(run, readout))
+        handle.on_failed(lambda message: self._on_block_failed(run, message))
+        plan = block.payload.plan  # type: ignore[attr-defined]
         self.progress.emit(
             f"Running a {plan.duration_s:g} s block on BrainScaleS-2 "
             f"({plan.n_segments} segment(s))…"
@@ -220,74 +245,58 @@ class Bss2StimulationHost(QtCore.QObject):
         its result is ignored.
         """
         if self._run is not None and (owner is None or self._run.owner is owner):
-            self._run = None
+            run, self._run = self._run, None
+            run.handle.cancel()
 
-    # ---- session signal handlers ----
+    # ---- run outcomes ----
 
     def _on_run_progress(self, message: str) -> None:
         if self._run is not None:
             self.progress.emit(message)
 
-    def _on_run_finished(self, request_id: str, result: object) -> None:
-        run = self._run
-        if run is None or request_id != run.request_id:
-            return
-        self._run = None
-        try:
-            if not isinstance(result, dict):
-                raise ValueError("The helper returned no result.")
-            if run.group is None:
-                experiment, readback = bp.add_readback_experiment(
-                    run.project,
-                    result,
-                    run.speedup,
-                    run.label,
-                    label=f"BSS-2 {run.label}",
-                )
-                name = experiment.name
-            else:
-                readback = bp.decode_run_result(
-                    result, run.speedup, label=f"BSS-2 {run.label}"
-                )
-                block_data: list = [readback.spikes]
-                if readback.trace is not None:
-                    # At the input array's time step: a run's voltage spans the
-                    # whole array, and the chip samples ~30x finer than needed.
-                    block_data.append(bp.bin_average_trace(readback.trace, run.stim_dt))
-                run.project.place_block_data(
-                    run.group,
-                    block_data,
-                    run.offset_s,
-                    readback.duration_s,
-                    "Add BrainScaleS-2 readback",
-                )
-                name = run.group
-        except Exception as exc:
-            # Whatever went wrong, the routine must hear about it, or it waits forever.
-            logger.exception("Could not add the BrainScaleS-2 readback")
+    def _on_block_done(self, run: _Run, readout: Readout | None) -> None:
+        if self._run is run:
+            self._run = None
+        spikes = next(
+            (
+                d
+                for d in (readout.datasets if readout else [])
+                if isinstance(d, SpikeData)
+            ),
+            None,
+        )
+        if spikes is None or run.group not in run.project.experiments:
+            # Whatever went wrong, the routine must hear about it, or it waits.
             self.block_failed.emit(
-                run.owner, f"The run finished, but its data could not be added: {exc}"
+                run.owner, "The run finished, but its data could not be added."
             )
             return
+        name = run.group
         payload: dict[str, object] = {
             "experiment": name,
-            "spikes": f"{name} :: {readback.spikes.name}",
-            # This block's own spikes, timed from the block's start.
-            "block_spikes": readback.spikes,
+            "spikes": f"{name} :: {spikes.name}",
+            # This block's own spikes, timed from the block's start (the named
+            # datasets may hold a whole routine run).
+            "block_spikes": spikes,
             "warnings": run.warnings,
         }
-        if readback.trace is not None:
-            payload["trace"] = f"{name} :: {readback.trace.name}"
+        trace = next(
+            (
+                d
+                for d in (readout.datasets if readout else [])
+                if isinstance(d, TraceData)
+            ),
+            None,
+        )
+        if trace is not None:
+            payload["trace"] = f"{name} :: {trace.name}"
         self.experiment_added.emit(name)
         self.progress.emit(
-            f"Added the readback to '{name}' "
-            f"({readback.spikes.spike_indices.size} spike(s))."
+            f"Added the readback to '{name}' ({spikes.spike_indices.size} spike(s))."
         )
         self.block_completed.emit(run.owner, payload)
 
-    def _on_run_failed(self, request_id: str, message: str) -> None:
-        run = self._run
-        if run is None or request_id != run.request_id:
-            return
-        self._run = None
+    def _on_block_failed(self, run: _Run, message: str) -> None:
+        if self._run is run:
+            self._run = None
         self.block_failed.emit(run.owner, message)

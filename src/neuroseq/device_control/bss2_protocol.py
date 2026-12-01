@@ -636,16 +636,21 @@ def decode_run_result(
     return RunReadback(spikes=spike_data, trace=trace, duration_s=duration_s)
 
 
+def readback_group_name(stim_name: str, when: datetime | None = None) -> str:
+    """``BSS-2 <stim> <timestamp>``: the data group of one delivery."""
+    stamp = (when or datetime.now()).strftime("%Y-%m-%d %H-%M-%S")
+    return f"BSS-2 {stim_name} {stamp}"
+
+
 def readback_experiment(
     readback: RunReadback, stim_name: str, when: datetime | None = None
 ) -> Experiment:
     """Wrap a readback into an experiment named ``BSS-2 <stim> <timestamp>``."""
-    stamp = (when or datetime.now()).strftime("%Y-%m-%d %H-%M-%S")
     data: list[Data] = [readback.spikes]
     if readback.trace is not None:
         data.append(readback.trace)
     return Experiment(
-        name=f"BSS-2 {stim_name} {stamp}",
+        name=readback_group_name(stim_name, when),
         duration=readback.duration_s,
         timepoints=[],
         data=data,

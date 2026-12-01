@@ -31,15 +31,19 @@ from qtpy.compat import getopenfilename
 from neuroseq import __version__ as NEUROSEQ_VERSION
 from neuroseq.background_jobs import BackgroundIOWorker
 from neuroseq.background_jobs import BackgroundJob
+from neuroseq.core.compile import BlockRequest
+from neuroseq.core.runs import RunHandle
 from neuroseq.data import SpikeData
+from neuroseq.data_names import unique_group_name
 from neuroseq.device_control import bss2_protocol as bp
 from neuroseq.device_control.bss2_connection import STATE_CONNECTED
 from neuroseq.device_control.bss2_connection import STATE_CONNECTING
 from neuroseq.device_control.bss2_connection import STATE_DISCONNECTED
 from neuroseq.device_control.bss2_connection import STATE_STARTING
-from neuroseq.device_control.bss2_stimulation_host import Bss2StimulationHost
 from neuroseq.qt_helpers import WheelToScrollFilter
 from neuroseq.stimulation.stim import StimArray
+from neuroseq.substrates.bss2.adapter import ensure_bss2_network
+from neuroseq.substrates.bss2.host import Bss2StimulationHost
 
 if TYPE_CHECKING:
     from neuroseq.gui_settings import GuiSettings
@@ -93,6 +97,8 @@ class Bss2Panel(QtWidgets.QWidget):
         self._run: tuple[str, str, float] | None = None
         self._loading = False
         self._closed = False
+        #: A Deliver of an input array running on the project's network.
+        self._delivery: RunHandle | None = None
         self._build_ui()
         self._load_settings()
         self._wire_session()
@@ -124,7 +130,11 @@ class Bss2Panel(QtWidgets.QWidget):
     def run_in_progress(self) -> bool:
         """Whether a run of this workspace (this tab's or a dynamic input routine's,
         even one the routine stopped waiting for) is still executing."""
-        return self._run is not None or self._session.owns_run
+        return (
+            self._run is not None
+            or self._delivery is not None
+            or self._session.owns_run
+        )
 
     def shutdown(self) -> None:
         """Detach from the shared helper (it keeps running for other tabs)."""
@@ -735,9 +745,19 @@ class Bss2Panel(QtWidgets.QWidget):
         return bp.plan_constant_current(stim.values, stim.dt, settings), stim.name
 
     def deliver(self) -> None:
-        if self._run is not None or self._session.state != STATE_CONNECTED:
+        if (
+            self._run is not None
+            or self._delivery is not None
+            or self._session.state != STATE_CONNECTED
+        ):
             return
         settings = self.current_settings()
+        if not (
+            settings.input_mode == bp.INPUT_SPIKES
+            and settings.spike_source == bp.SPIKE_SOURCE_EXPERIMENT
+        ):
+            self._deliver_input_array(settings)
+            return
         try:
             plan, name = self._plan(settings)
             arguments = bp.build_run_arguments(plan, settings)
@@ -767,6 +787,82 @@ class Bss2Panel(QtWidgets.QWidget):
         self._run = (request_id, name, settings.speedup)
         self._log(f"Delivering '{name}': {summary.splitlines()[1]}")
         self._update_ui()
+
+    def _deliver_input_array(self, settings: bp.Bss2Settings) -> None:
+        """Deliver the current input array through the project's BrainScaleS-2
+        network; its readback becomes a data group of its own."""
+        stim = self._current_stim_provider() if self._current_stim_provider else None
+        if stim is None or self._project is None:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "BrainScaleS-2 delivery",
+                "There is no current input array to deliver.",
+            )
+            return
+        project = self._project
+        network = ensure_bss2_network(project, settings)
+        network.attach_session(self._session)
+        network.bin_trace = False
+        duration = float(stim.values.shape[0]) * float(stim.dt)
+        block = network.compile(
+            BlockRequest((stim,), (0.0, duration), network.default_binding(), stim.name)
+        )
+        if not block.report.ok:
+            QtWidgets.QMessageBox.warning(
+                self, "BrainScaleS-2 delivery", block.report.summary()
+            )
+            return
+        plan = block.payload.plan  # type: ignore[attr-defined]
+        summary = bp.plan_summary(plan, block.payload.settings)  # type: ignore[attr-defined]
+        notes = "".join(f"\n{i.message}" for i in block.report.warnings)
+        reply = QtWidgets.QMessageBox.question(
+            self,
+            "Deliver to BrainScaleS-2",
+            f"Deliver '{stim.name}' to {self._session.identifier or 'BrainScaleS-2'}?"
+            f"\n\n{summary}{notes}",
+            QtWidgets.QMessageBox.StandardButton.Yes
+            | QtWidgets.QMessageBox.StandardButton.No,
+            QtWidgets.QMessageBox.StandardButton.No,
+        )
+        if reply != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        group = unique_group_name(
+            bp.readback_group_name(stim.name), project.experiments
+        )
+        handle = project.submit_block(
+            block,
+            accepted_issue_codes=[i.code for i in block.report.warnings],
+            group=group,
+        )
+        if handle.finished:
+            QtWidgets.QMessageBox.warning(
+                self, "BrainScaleS-2 delivery", handle.error or "The run did not start."
+            )
+            return
+        self._delivery = handle
+        handle.on_done(lambda _readout: self._on_delivered(group))
+        handle.on_failed(self._on_delivery_failed)
+        self._log(f"Delivering '{stim.name}': {summary.splitlines()[1]}")
+        self._update_ui()
+
+    def _on_delivered(self, group: str) -> None:
+        self._delivery = None
+        self._update_ui()
+        experiment = self._project.experiments.get(group) if self._project else None
+        spikes = sum(
+            d.spike_indices.size
+            for d in (experiment.data if experiment else [])
+            if isinstance(d, SpikeData)
+        )
+        self._log(f"Added '{group}' ({spikes} spike(s)).")
+        self._refresh_experiments()
+        self.experiment_added.emit(group)
+
+    def _on_delivery_failed(self, message: str) -> None:
+        self._delivery = None
+        self._update_ui()
+        self._log(f"Run failed: {message}")
+        QtWidgets.QMessageBox.warning(self, "BrainScaleS-2 run failed", message)
 
     def stop(self) -> None:
         if self.run_in_progress or self._session.state in _STARTING_STATES:

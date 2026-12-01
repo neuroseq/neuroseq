@@ -105,3 +105,27 @@ DO NOT
   • Do not store EBRAINS tokens in projects.
   • Do not migrate the routine dialogs here (phase 09); keep their BSS-2
     path working through a thin temporary adapter call, removed in 09.
+
+
+IMPLEMENTATION NOTES (2026-12-01)
+────────────────────────────────────────────────────────────────────────────────
+
+  • substrates/bss2/adapter.py: Bss2Network over the app-level Bss2Session
+    (attach_session); compile uses bss2_protocol planners, plan warnings
+    become CompileIssues ("bss2_mapping"), limits ("recorded neuron 7")
+    are compile errors.
+  • Native-unit arrays keep their old meaning (fractions of full scale)
+    with a WARNING "native_units_as_fraction"; drive arrays use drive 1 =
+    full scale. Making native arrays an error would have broken every
+    existing BSS-2 project.
+  • Project.submit_block(group=...) stores into an explicit group: a
+    Deliver still gets a group of its own ("BSS-2 <stim> <stamp>"),
+    routine blocks still go to the routine's group. Episodic hardware runs
+    are independent experiments, so no session group is used here.
+  • Bss2StimulationHost moved to substrates/bss2/host.py as a thin layer
+    over the network (same signals/payloads) until phase 09 removes it.
+  • Panel Deliver of an input array runs through the project; replaying
+    spikes from a recorded dataset keeps its direct path (not a stim-array
+    protocol) until phase 10/11.
+  • bss2_panel.py stays in device_control/ until phase 10 moves GUI
+    contributions into substrates/<kind>/gui/.

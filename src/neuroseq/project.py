@@ -2037,8 +2037,11 @@ class Project:
         block: CompiledBlock,
         *,
         accepted_issue_codes: Sequence[str] = (),
+        group: str | None = None,
     ) -> RunHandle:
-        """Run a compiled block; its readout is stored when it arrives."""
+        """Run a compiled block; its readout is stored when it arrives, in the
+        network's session group or in ``group`` (one group per routine run, or
+        per hardware delivery)."""
         network = self.networks[block.network_id]
         started_at = _now_iso()
         handle = network.submit(block)
@@ -2063,7 +2066,7 @@ class Project:
                 accepted_issues=tuple(accepted_issue_codes),
                 time_scale=float(readout.time_scale),
             )
-            self.store_readout(network, readout, provenance)
+            self.store_readout(network, readout, provenance, group=group)
 
         handle.on_done(on_done)
         return handle
@@ -2094,15 +2097,26 @@ class Project:
         )
 
     def store_readout(
-        self, network: NeuralNetwork, readout: Readout, provenance: RunProvenance
+        self,
+        network: NeuralNetwork,
+        readout: Readout,
+        provenance: RunProvenance,
+        *,
+        group: str | None = None,
     ) -> str:
-        """Put a run's data into the network's session group (one undoable
-        step); returns the group name."""
-        group = self.session_group_name(network.id)
+        """Put a run's data into the network's session group, or ``group``
+        (one undoable step); returns the group name."""
+        session = group is None
+        group = self.session_group_name(network.id) if group is None else group
         if not readout.datasets:
             return group  # nothing recorded: no (empty) data group
         history_readout = getattr(network, "history_readout", None)
-        if group not in self.experiments and readout.t0_s > 0 and history_readout:
+        if (
+            session
+            and group not in self.experiments
+            and readout.t0_s > 0
+            and history_readout
+        ):
             # A new session group mid-run (e.g. after its group was deleted):
             # fill it from t = 0 rather than inventing data before t0.
             readout = history_readout()

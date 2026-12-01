@@ -175,7 +175,10 @@ class BaseNetwork:
 
     def compile(self, request: BlockRequest) -> CompiledBlock:
         report = generic_checks(
-            request, self.capabilities(), self.calibration(), self._port_of
+            request,
+            self.capabilities(),
+            self._calibration_for_checks(request),
+            self._port_of,
         )
         payload: object = None
         if report.ok:
@@ -209,6 +212,10 @@ class BaseNetwork:
     # hooks (override) ----------------------------------------------------
     def _port_of(self, stim: StimArrayLike) -> str | None:
         return None
+
+    def _calibration_for_checks(self, request: BlockRequest) -> Calibration:
+        """Calibration the generic checks compare array units against."""
+        return self.calibration()
 
     def _prepare_native(self) -> RunHandle:
         return RunHandle.done()

@@ -45,8 +45,8 @@ from neuroseq.visualization_support.constrained_pan_zoom_controller import (
 )
 
 if TYPE_CHECKING:
-    from neuroseq.device_control.bss2_stimulation_host import Bss2StimulationHost
     from neuroseq.device_control.syscon2_stimulation_host import SysCon2StimulationHost
+    from neuroseq.substrates.bss2.host import Bss2StimulationHost
 
 
 class DrawMode(Enum):

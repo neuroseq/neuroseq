@@ -135,12 +135,23 @@ def test_any_readback_error_fails_the_block(qtbot, panel, mocker):  # noqa: F811
     _connect(qtbot, panel)
     host = panel.stimulation_host
     mocker.patch(
-        "neuroseq.device_control.bss2_protocol.add_readback_experiment",
+        "neuroseq.device_control.bss2_protocol.decode_run_result",
         side_effect=RuntimeError("unexpected"),
     )
     with qtbot.waitSignal(host.block_failed, timeout=WAIT_TIMEOUT_MS) as failed:
         host.send_block(Project(), _probe_array(), 10, 20, owner="routine")
     assert failed.args[0] == "routine" and "unexpected" in failed.args[1]
+    assert not host.busy
+
+
+def test_a_readback_that_cannot_be_stored_fails_the_block(qtbot, panel, mocker):  # noqa: F811
+    _connect(qtbot, panel)
+    host = panel.stimulation_host
+    project = Project()
+    mocker.patch.object(project, "store_readout", side_effect=RuntimeError("full"))
+    with qtbot.waitSignal(host.block_failed, timeout=WAIT_TIMEOUT_MS) as failed:
+        host.send_block(project, _probe_array(), 10, 20, owner="routine")
+    assert failed.args[0] == "routine" and "could not be added" in failed.args[1]
     assert not host.busy
 
 
