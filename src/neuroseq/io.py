@@ -6,8 +6,6 @@ from pathlib import Path
 import brian2 as b2
 import numpy as np
 
-from neuroseq.b2_units import quantity_to_value_unit_str
-from neuroseq.b2_units import value_unit_str_to_quantity
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
@@ -19,6 +17,8 @@ from neuroseq.importers.importer_cellpose import CircleAOI
 from neuroseq.importers.importer_cellpose import SquareAOI
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim_timing import ensure_2d_stim_values
+from neuroseq.substrates.brian2.units import quantity_to_value_unit_str
+from neuroseq.substrates.brian2.units import value_unit_str_to_quantity
 
 # Cellpose images and masks were stored upside down before issue #601, to suit
 # a display quirk. Results saved since are marked with their orientation.
@@ -529,16 +529,3 @@ def load_from_zip(name: str, zf: zipfile.ZipFile) -> dict:
         return {}
     with zf.open(f"{name}.json") as fp:
         return json.load(fp, object_hook=_object_hook_factory(zf))
-
-
-def as_timed_array(stim_array: StimArray) -> b2.TimedArray:
-    """Convert a StimArray to a brian2 TimedArray for use in simulations.
-
-    Returns:
-        TimedArray: A brian2 TimedArray representing the stimuli.
-    """
-    return b2.TimedArray(
-        values=value_unit_str_to_quantity(stim_array.values, stim_array.units),
-        dt=stim_array.dt * b2.second,
-        name=stim_array.name,
-    )

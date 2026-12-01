@@ -1764,8 +1764,8 @@ def test_save_accepts_numpy_values_in_metadata(tmp_path: Path) -> None:
 
 
 def test_save_does_not_leave_save_checkpoint_in_live_network(tmp_path: Path) -> None:
-    from neuroseq.b2_model import B2Model
     from neuroseq.example_projects.neurons.single_lif_neuron import single_lif_neuron
+    from neuroseq.substrates.brian2.model import B2Model
     from neuroseq.utils import save_store_name
 
     project = single_lif_neuron()

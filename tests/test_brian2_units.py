@@ -2,10 +2,10 @@ import brian2 as b2
 import numpy as np
 import pytest
 
-from neuroseq.b2_units import display_units
-from neuroseq.b2_units import quantity_to_value_unit_str
-from neuroseq.b2_units import str_to_quantity
-from neuroseq.b2_units import value_unit_str_to_quantity
+from neuroseq.substrates.brian2.units import display_units
+from neuroseq.substrates.brian2.units import quantity_to_value_unit_str
+from neuroseq.substrates.brian2.units import str_to_quantity
+from neuroseq.substrates.brian2.units import value_unit_str_to_quantity
 
 
 @pytest.mark.parametrize(

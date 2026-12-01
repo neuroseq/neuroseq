@@ -18,17 +18,11 @@ from tests.import_scan import module_runtime_imports
 
 EXEMPT_PREFIXES = ("substrates/brian2/", "example_projects/", "example_models/")
 
-# Emptied by phases 03 (package move) and 04 (Brian2 network, archive v3).
+# Emptied by phase 04 (Brian2 network, archive v3).
 ALLOWLIST = {
-    "b2_model.py",
-    "b2_units.py",
     "console_widget.py",
-    "gui_settings.py",
     "io.py",
     "llm/read_access.py",
-    "model_editor.py",
-    "project_workspace.py",
-    "utils.py",
 }
 
 

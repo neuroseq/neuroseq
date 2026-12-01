@@ -38,7 +38,6 @@ from numpy.typing import NDArray
 if TYPE_CHECKING:
     pass
 
-from neuroseq.b2_model import B2Model
 from neuroseq.background_jobs import SimulationGuard
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
@@ -48,7 +47,8 @@ from neuroseq.export.stimulation_generator_dialog import StimulationGeneratorDia
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.utils import init_brian2_logging
+from neuroseq.substrates.brian2.model import B2Model
+from neuroseq.substrates.brian2.runtime import init_brian2_logging
 from tests import wait_timeout
 
 b2.prefs.codegen.target = "numpy"

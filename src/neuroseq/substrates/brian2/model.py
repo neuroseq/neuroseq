@@ -15,13 +15,13 @@ import h5py
 import numpy as np
 
 from neuroseq import utils
-from neuroseq.b2_units import display_units
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
-from neuroseq.io import as_timed_array
 from neuroseq.stimulation.stim import StimArray
-from neuroseq.utils import construct_synapse_matrix
+from neuroseq.substrates.brian2.monitors import construct_synapse_matrix
+from neuroseq.substrates.brian2.stim_input import as_timed_array
+from neuroseq.substrates.brian2.units import display_units
 from neuroseq.utils import get_downsample_factor
 from neuroseq.utils import save_store_name
 

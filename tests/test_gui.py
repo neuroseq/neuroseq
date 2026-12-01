@@ -31,8 +31,6 @@ from neuroseq.example_projects import default_project
 from neuroseq.example_projects import example_projects
 from neuroseq.gui import Gui
 from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.model_editor import EditableSynapseTree
-from neuroseq.model_editor import ModelEditorDialog
 from neuroseq.project import Project
 from neuroseq.project_workspace import DetachedPanelWindow
 from neuroseq.project_workspace import ProjectWorkspace
@@ -48,6 +46,8 @@ from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.stimulation.stim_editor import DrawMode
 from neuroseq.stimulation.stim_editor import StimEditor
+from neuroseq.substrates.brian2.model_editor import EditableSynapseTree
+from neuroseq.substrates.brian2.model_editor import ModelEditorDialog
 from neuroseq.utils import InteractMode
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisType
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWidget
@@ -2514,10 +2514,8 @@ def test_prompt_save_before_action_branches(monkeypatch: MonkeyPatch) -> None:
             return True
 
         fake: Any = SimpleNamespace(_save_project=fake_save, project=project)
-        fake._prompt_save_before_action = (
-            lambda title, message, proceed: ProjectWorkspace._prompt_save_before_action(
-                fake, title, message, proceed
-            )
+        fake._prompt_save_before_action = lambda title, message, proceed: (
+            ProjectWorkspace._prompt_save_before_action(fake, title, message, proceed)
         )
         return fake
 
@@ -2570,10 +2568,8 @@ def test_prompt_save_before_action_asks_again_after_edits_during_save(
         return True
 
     fake: Any = SimpleNamespace(project=project, _save_project=save_while_editing)
-    fake._prompt_save_before_action = (
-        lambda title, message, proceed: ProjectWorkspace._prompt_save_before_action(
-            fake, title, message, proceed
-        )
+    fake._prompt_save_before_action = lambda title, message, proceed: (
+        ProjectWorkspace._prompt_save_before_action(fake, title, message, proceed)
     )
     proceeded = [0]
 

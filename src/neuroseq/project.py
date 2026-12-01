@@ -25,7 +25,6 @@ from typing import overload
 
 import numpy as np
 
-from neuroseq.b2_model import B2Model
 from neuroseq.data import Data
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
@@ -60,6 +59,7 @@ from neuroseq.stimulation.stim_timing import seconds_to_samples_ceil
 from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
 from neuroseq.stimulation.stim_timing import stim_dt_matches
 from neuroseq.stimulation.stim_timing import validate_stim_dt_seconds
+from neuroseq.substrates.brian2.model import B2Model
 from neuroseq.utils import append_data
 from neuroseq.utils import find_by_name_and_type
 from neuroseq.utils import save_store_name

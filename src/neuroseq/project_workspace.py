@@ -11,8 +11,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 from typing import Literal
 
-import brian2 as b2
-import brian2.numpy_ as np
+import numpy as np
 import qtawesome as qta
 from qtpy import QtCore
 from qtpy import QtGui
@@ -66,7 +65,6 @@ from neuroseq.llm.llm_settings_dialog import LLMSettingsDialog
 from neuroseq.main_scroll import WorkspaceZoom
 from neuroseq.main_scroll import ZoomControl
 from neuroseq.main_scroll import make_main_scroll_area
-from neuroseq.model_editor import ModelEditorDialog
 from neuroseq.project import CalciumVideoSpec
 from neuroseq.project import ImportedComponents
 from neuroseq.project import Project
@@ -80,6 +78,8 @@ from neuroseq.stimulation.static_input.static_input_controller import (
 )
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim_editor import StimEditor
+from neuroseq.substrates.brian2.model_editor import ModelEditorDialog
+from neuroseq.substrates.brian2.runtime import apply_codegen_target
 from neuroseq.synthetic_data_dialog import SyntheticDataDialog
 from neuroseq.utils import add_action
 from neuroseq.utils import add_items_to_combobox
@@ -2098,12 +2098,15 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             first_report_seen: list[bool] = []
 
             def _brian2_report(
-                elapsed: b2.Quantity,
-                completed: b2.Quantity,
-                start: b2.Quantity,
-                duration: b2.Quantity,
+                elapsed: object,
+                completed: object,
+                start: object,
+                duration: object,
             ) -> None:
-                completed_percent = int(100 * completed)
+                # Brian2 passes Quantities for the times and a fraction for
+                # completed; only their text and the fraction are used here.
+                completed_fraction = float(completed)  # type: ignore[arg-type]
+                completed_percent = int(100 * completed_fraction)
                 self.logger.info(
                     f"simulating {start} -> {duration} :: "
                     f"{completed_percent}% complete in {elapsed}"
@@ -2116,7 +2119,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                         QtCore.Qt.ConnectionType.QueuedConnection,
                         QtCore.Q_ARG(str, "Simulating Brian2..."),
                     )
-                report(int(100 * float(completed)))
+                report(completed_percent)
 
             project.run_simulation(
                 simulation_time,
@@ -2855,7 +2858,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             )
             return
         self.logger.info(f"Setting Brian2 backend to {new_backend}")
-        b2.prefs.codegen.target = new_backend
+        apply_codegen_target(new_backend)
         self.settings.brian2_backend = new_backend
 
     def choose_stim_padding_secs(self) -> None:

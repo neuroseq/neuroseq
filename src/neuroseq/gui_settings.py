@@ -7,10 +7,10 @@ import shutil
 from dataclasses import dataclass
 from dataclasses import field
 
-import brian2 as b2
 from platformdirs import user_config_dir
 
 from neuroseq import theme as theme_module
+from neuroseq.substrates.brian2.runtime import apply_codegen_target
 
 _FIJI_AUTODETECT_PATHS = (
     # New (2025+) Fiji layout: ~/Fiji/fiji shell-script launcher.
@@ -105,7 +105,7 @@ class GuiSettings:
         self.__dict__["bss2_settings"] = {}
         self.__dict__["llm_private_project_data"] = {}
         self.load_config_settings()
-        b2.prefs.codegen.target = self.brian2_backend
+        apply_codegen_target(self.brian2_backend)
 
     def add_recent_project(self, path: str) -> None:
         """Record ``path`` as the most recently opened/saved project file,

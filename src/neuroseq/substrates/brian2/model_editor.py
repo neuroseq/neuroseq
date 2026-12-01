@@ -1,3 +1,11 @@
+"""Parameter-tree editor for the Brian2 model.
+
+EditableExternalSimParamsTree (the parameter tree of EXTERNAL Python
+models) lives here only temporarily: phase 05 of the substrate-agnostic
+refactor moves it to substrates/python_model/. Do not build on its
+location.
+"""
+
 from __future__ import annotations
 
 import copy
@@ -24,10 +32,10 @@ from qtpy.QtCore import QEvent
 from qtpy.QtCore import Signal
 from qtpy.QtWidgets import QComboBox
 
-from neuroseq.b2_model import B2Model
-from neuroseq.b2_units import str_to_quantity
-from neuroseq.model_descriptions import describe_field
-from neuroseq.model_descriptions import describe_parameter
+from neuroseq.substrates.brian2.model import B2Model
+from neuroseq.substrates.brian2.model_descriptions import describe_field
+from neuroseq.substrates.brian2.model_descriptions import describe_parameter
+from neuroseq.substrates.brian2.units import str_to_quantity
 
 if TYPE_CHECKING:
     from neuroseq.project import Project

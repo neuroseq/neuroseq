@@ -5,13 +5,13 @@ from pytestqt.qtbot import QtBot
 from qtpy import QtCore
 from qtpy import QtWidgets
 
-from neuroseq.b2_model import B2Model
-from neuroseq.model_editor import EagerQComboBox
-from neuroseq.model_editor import EditableMonitorTree
-from neuroseq.model_editor import EditableNeurongroupTree
-from neuroseq.model_editor import EditableParameterTree
-from neuroseq.model_editor import EditableSynapseTree
-from neuroseq.model_editor import ModelEditorDialog
+from neuroseq.substrates.brian2.model import B2Model
+from neuroseq.substrates.brian2.model_editor import EagerQComboBox
+from neuroseq.substrates.brian2.model_editor import EditableMonitorTree
+from neuroseq.substrates.brian2.model_editor import EditableNeurongroupTree
+from neuroseq.substrates.brian2.model_editor import EditableParameterTree
+from neuroseq.substrates.brian2.model_editor import EditableSynapseTree
+from neuroseq.substrates.brian2.model_editor import ModelEditorDialog
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 

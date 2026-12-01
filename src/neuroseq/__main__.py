@@ -243,7 +243,7 @@ def main(
     app._interrupt_timer = _install_interrupt_handlers(app)
     splash = _show_loading_splash(app)
     try:
-        from neuroseq.utils import init_brian2_logging
+        from neuroseq.substrates.brian2.runtime import init_brian2_logging
 
         init_brian2_logging()
         logging.basicConfig(

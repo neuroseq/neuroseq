@@ -17,9 +17,9 @@ from pytest import MonkeyPatch
 if TYPE_CHECKING:
     from pytest_mock import MockerFixture
 
-from neuroseq.b2_model import B2Model
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
+from neuroseq.substrates.brian2.model import B2Model
 
 
 def test_default_construction() -> None:
@@ -758,7 +758,8 @@ def test_assemble_synapse_exception(
     mocker: MockerFixture, mfx_with_synapse: tuple[B2Model, dict[str, Any]]
 ) -> None:
     mocker.patch(
-        "neuroseq.b2_model.b2.Synapses", side_effect=Exception("fake exception")
+        "neuroseq.substrates.brian2.model.b2.Synapses",
+        side_effect=Exception("fake exception"),
     )
     mfx, _ = mfx_with_synapse
 
@@ -770,7 +771,7 @@ def test_connect_synapse_exception(
     mocker: MockerFixture, mfx_with_synapse: tuple[B2Model, dict[str, Any]]
 ) -> None:
     mocker.patch(
-        "neuroseq.b2_model.b2.Synapses.connect",
+        "neuroseq.substrates.brian2.model.b2.Synapses.connect",
         side_effect=Exception("fake exception"),
     )
 
@@ -803,7 +804,7 @@ def test_define_monitor_exception(
     mocker: MockerFixture, mfx_parameterized: tuple[B2Model, dict[str, Any]]
 ) -> None:
     mocker.patch(
-        "neuroseq.b2_model.b2.StateMonitor",
+        "neuroseq.substrates.brian2.model.b2.StateMonitor",
         side_effect=Exception("fake exception"),
     )
 
@@ -1206,7 +1207,7 @@ def test_hdf5(
 
 
 def test_logger(caplog: pytest.LogCaptureFixture, project_ornstein: Project) -> None:
-    caplog.set_level(logging.INFO, logger="neuroseq.b2_model")
+    caplog.set_level(logging.INFO, logger="neuroseq.substrates.brian2.model")
     project_ornstein.run_simulation(1)
 
     logs = [record.message for record in caplog.records]

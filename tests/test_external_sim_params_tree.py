@@ -10,9 +10,9 @@ from pytestqt.qtbot import QtBot
 from qtpy import QtCore
 from qtpy import QtGui
 
-from neuroseq.model_editor import EditableExternalSimParamsTree
-from neuroseq.model_editor import ModelEditorDialog
 from neuroseq.project import Project
+from neuroseq.substrates.brian2.model_editor import EditableExternalSimParamsTree
+from neuroseq.substrates.brian2.model_editor import ModelEditorDialog
 
 
 @pytest.fixture
