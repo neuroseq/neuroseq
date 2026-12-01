@@ -52,6 +52,9 @@ class _FakeProject:
     def is_simulated_data(self, name: str) -> bool:
         return name.startswith("Simulation :: ")
 
+    def native_to_drive(self, stim_name: str, values):
+        return values
+
     def network_of_kind(self, kind: str) -> SimpleNamespace:
         return SimpleNamespace(
             checkpoint=self.stored_checkpoints.append,

@@ -120,3 +120,19 @@ DO NOT
   • Do not change the simulate() signature that third-party scripts use.
   • Do not import elise or pyNN at module import time (keep lazy imports).
   • Do not move example_models/ (still the built-in sources).
+
+
+IMPLEMENTATION NOTES (2026-12-01)
+────────────────────────────────────────────────────────────────────────────────
+
+  • Behaviour change 2 resolved: results always go to the network's session
+    group (no add-data dialog); the model's own group name is kept as a
+    readout note in the run provenance. ELiSe plugins look datasets up by
+    name, so they are unaffected.
+  • Models without simulated_time_seconds use the total time run as their
+    clock, so consecutive runs are stored one after another.
+  • Run always runs the ACTIVE network; adding/connecting a Python model
+    makes it active (before, an external function took precedence).
+  • Schema-3 files keep external_simulate_path/params metadata for one
+    release (older versions still find the model).
+  • CLAUDE.md/docs not updated yet (user asked to leave docs for now).

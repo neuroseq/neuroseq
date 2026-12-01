@@ -66,6 +66,7 @@ from neuroseq.llm.llm_settings_dialog import LLMSettingsDialog
 from neuroseq.main_scroll import WorkspaceZoom
 from neuroseq.main_scroll import ZoomControl
 from neuroseq.main_scroll import make_main_scroll_area
+from neuroseq.network_calibration_dialog import NetworkCalibrationDialog
 from neuroseq.project import CalciumVideoSpec
 from neuroseq.project import ImportedComponents
 from neuroseq.project import Project
@@ -2155,6 +2156,22 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self._accepted_warnings.update((network_id, i.code) for i in new)
         return codes
 
+    def edit_network_calibration(self) -> None:
+        """Edit drive -> native calibration of the active network's inputs."""
+        network = self.project.active_network()
+        if network is None or not hasattr(network, "port_calibration"):
+            QtWidgets.QMessageBox.information(
+                self,
+                "Network calibration",
+                "The active network has no input calibration to edit.",
+            )
+            return
+        dialog = NetworkCalibrationDialog(network, self.project.stim_arrays, self)
+        if not dialog.exec():
+            return
+        network.port_calibration = dict(dialog.calibrations)  # type: ignore[attr-defined]
+        self.project.mark_dirty()
+
     def _on_network_run_cancelled(self) -> None:
         self.logger.info("Run cancelled by user.")
         QtWidgets.QMessageBox.information(
@@ -3781,6 +3798,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar | None
     ) -> None:
         add_action("&Brian2 Simulation Backend", self.choose_brian2_backend, menu)
+        add_action("Network &Calibration…", self.edit_network_calibration, menu)
         add_action("&Input Automatic Padding", self.choose_stim_padding_secs, menu)
         add_action("&LLM Assistant", self.open_llm_settings, menu)
         add_action(

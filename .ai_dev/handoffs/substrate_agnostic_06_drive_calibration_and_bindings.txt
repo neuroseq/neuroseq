@@ -130,3 +130,23 @@ DO NOT
   • Do not clip or rescale negative values silently.
   • Do not introduce signed drive; raise it with the user if needed.
   • Do not put calibration on StimArray.
+
+
+IMPLEMENTATION NOTES (2026-12-01)
+────────────────────────────────────────────────────────────────────────────────
+
+  • core.calibration.PortCalibrations holds per-port calibration for the
+    Brian2 and Python-model networks (saved as manifest "ports"). Brian2
+    needs a calibration for drive arrays (compile ERROR
+    "uncalibrated_input"); Python models pass uncalibrated drive through.
+  • Migration runs once on load, after network migrations (ELiSe kinetics
+    must see the old values), marked by metadata "drive_migration": 1.
+    Arrays > 1 that no model reads stay native.
+  • Routine dialogs convert simulation amplitudes with
+    Project.native_to_drive (no-op for native arrays).
+  • DEFERRED to phase 08: porting the SysCon2 export sanity checks to
+    CompileIssues (they belong to the slice network's compile), and the
+    read-only "Bound to: <network>" indicator in the stim editor (phase 10
+    adds the binding editor and can show both).
+  • Forward compatibility: an older NeuroSeq cannot run drive arrays
+    (unit "drive"); it still opens the file.

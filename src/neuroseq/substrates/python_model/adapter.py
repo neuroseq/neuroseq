@@ -28,11 +28,14 @@ import numpy as np
 
 from neuroseq.background_jobs import SimulationCancelledError
 from neuroseq.core.binding import Binding
+from neuroseq.core.calibration import DRIVE_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.calibration import ChannelCalibration
+from neuroseq.core.calibration import PortCalibrations
 from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.capabilities import InputCapability
+from neuroseq.core.capabilities import InputModality
 from neuroseq.core.capabilities import ObservableCapability
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.capabilities import StateContinuity
@@ -77,7 +80,7 @@ class PythonRunPlan:
     t0_s: float
 
 
-class PythonModelNetwork(BaseNetwork):
+class PythonModelNetwork(PortCalibrations, BaseNetwork):
     substrate = KIND
     adapter_version = VERSION
 
@@ -106,6 +109,11 @@ class PythonModelNetwork(BaseNetwork):
         self._executor = executor or SynchronousExecutor()
         #: Seconds run so far; the clock of models without their own.
         self.time_run_s = 0.0
+        #: Drive -> native per stims_dict key; uncalibrated drive passes through.
+        self.port_calibration: dict[str, ChannelCalibration] = {}
+        self.uncalibrated_drive = ChannelCalibration(
+            InputModality.CURRENT, DRIVE_UNIT, 1.0
+        )
         self.reload()
 
     # source ---------------------------------------------------------------
@@ -165,7 +173,9 @@ class PythonModelNetwork(BaseNetwork):
     def capabilities(self) -> Capabilities:
         inputs = tuple(
             InputCapability(
-                modality_for_stim_type(int(stim.stim_type)), stim.units, port=name
+                modality_for_stim_type(int(stim.stim_type)),
+                self.port_native_unit(name, stim),
+                port=name,
             )
             for name, stim in self.stim_arrays.items()
         )
@@ -191,13 +201,11 @@ class PythonModelNetwork(BaseNetwork):
         return {str(k): ObservableKind(v) for k, v in dict(declared()).items()}
 
     def calibration(self) -> Calibration:
-        calibration = Calibration()
-        for name, stim in self.stim_arrays.items():
-            modality = modality_for_stim_type(int(stim.stim_type))
-            calibration = calibration.with_default(
-                (modality, name), ChannelCalibration(modality, stim.units, 1.0)
-            )
-        return calibration
+        return self.calibration_for_ports(dict(self.stim_arrays))
+
+    def consumes(self, stim_name: str) -> bool:
+        """A Python model receives every stim array."""
+        return True
 
     def describe(self) -> dict[str, Any]:
         extra = getattr(self.simulator, "describe", None)
@@ -237,7 +245,14 @@ class PythonModelNetwork(BaseNetwork):
             )
         plan = PythonRunPlan(
             stims_dict={
-                stim.name: {"array": stim.values, "dt": stim.dt}
+                stim.name: {
+                    "array": (self.native_values(stim.name, stim) or (stim.values, ""))[
+                        0
+                    ]
+                    if stim.units == DRIVE_UNIT
+                    else stim.values,
+                    "dt": stim.dt,
+                }
                 for stim in request.stim_arrays
             },
             seconds=max(0.0, stop - start),
@@ -347,6 +362,7 @@ class PythonModelAdapter:
             "schema": self.SCHEMA,
             "source": network.source,
             "time_run_s": network.time_run_s,
+            "ports": network.port_calibration_dict(),
         }
         params = json.dumps(network.params, default=_json_default).encode()
         return ArchivePayload(manifest, {"params.json": params})
@@ -364,6 +380,7 @@ class PythonModelAdapter:
             str(payload.manifest["source"]), params, network_id=network_id, name=name
         )
         network.time_run_s = float(payload.manifest.get("time_run_s", 0.0))
+        network.load_port_calibration(payload.manifest.get("ports", {}))
         return network
 
 

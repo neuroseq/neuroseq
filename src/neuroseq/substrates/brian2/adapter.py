@@ -22,8 +22,10 @@ import brian2 as b2
 import numpy as np
 
 from neuroseq.core.binding import Binding
+from neuroseq.core.calibration import DRIVE_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.calibration import ChannelCalibration
+from neuroseq.core.calibration import PortCalibrations
 from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.capabilities import InputCapability
@@ -55,6 +57,7 @@ from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
 from neuroseq.io import append_to_zip
 from neuroseq.io import load_from_zip
+from neuroseq.stimulation.stim import StimArray
 from neuroseq.substrates.brian2.model import B2Model
 
 if TYPE_CHECKING:
@@ -102,7 +105,7 @@ class Brian2RunPlan:
     t0_s: float
 
 
-class Brian2Network(BaseNetwork):
+class Brian2Network(PortCalibrations, BaseNetwork):
     substrate = KIND
     adapter_version = VERSION
 
@@ -121,6 +124,8 @@ class Brian2Network(BaseNetwork):
         #: by the project before compile/capability queries.
         self.stim_arrays: Mapping[str, StimArrayLike] = {}
         self.synapse_ram_mb = DEFAULT_SYNAPSE_RAM_MB
+        #: Drive -> native units per input port (Brian2 needs real units).
+        self.port_calibration: dict[str, ChannelCalibration] = {}
 
     # model ----------------------------------------------------------------
     def replace_model(self, model: B2Model) -> None:
@@ -178,7 +183,7 @@ class Brian2Network(BaseNetwork):
             inputs.append(
                 InputCapability(
                     modality_for_stim_type(int(stim.stim_type)),
-                    stim.units,
+                    self.port_native_unit(port, stim),
                     port=port,
                 )
             )
@@ -213,15 +218,13 @@ class Brian2Network(BaseNetwork):
                 yield ObservableCapability(kind, unit)
 
     def calibration(self) -> Calibration:
-        calibration = Calibration()
-        for port, stim in self.ports().items():
-            if stim is None:
-                continue
-            modality = modality_for_stim_type(int(stim.stim_type))
-            calibration = calibration.with_default(
-                (modality, port), ChannelCalibration(modality, stim.units, 1.0)
-            )
-        return calibration
+        return self.calibration_for_ports(
+            {port: stim for port, stim in self.ports().items() if stim is not None}
+        )
+
+    def consumes(self, stim_name: str) -> bool:
+        """Whether the model reads the stim array ``stim_name``."""
+        return stim_name in referenced_ports(self.model)
 
     def default_binding(self) -> Binding:
         return Binding.identity(int(self.model.get_defined_neuron_count()))
@@ -321,9 +324,30 @@ class Brian2Network(BaseNetwork):
                     f"This run records about {estimate / 2**20:.0f} MB of data.",
                 )
             )
+        stim_arrays: dict[str, Any] = {}
+        ports = referenced_ports(self.model)
+        for stim in request.stim_arrays:
+            native = self.native_values(stim.name, stim)
+            if native is None:
+                if stim.name in ports:
+                    issues.append(
+                        CompileIssue(
+                            Severity.ERROR,
+                            "uncalibrated_input",
+                            f"'{stim.name}' is drive (0-1), but the model's "
+                            f"'{stim.name}' input has no calibration: set its "
+                            "native unit and gain (Network calibration).",
+                            stim.name,
+                        )
+                    )
+                continue
+            if stim.units == DRIVE_UNIT:
+                values, unit = native
+                stim = StimArray(stim.name, stim.stim_type, values, unit, stim.dt)
+            stim_arrays[stim.name] = stim
         plan = Brian2RunPlan(
             duration_s=max(0.0, stop - clock),
-            stim_arrays={stim.name: stim for stim in request.stim_arrays},
+            stim_arrays=stim_arrays,
             t0_s=clock,
         )
         return plan, CompileReport(tuple(issues))
@@ -500,6 +524,7 @@ class Brian2Adapter:
             "schema": self.SCHEMA,
             "has_state": stored_state is not None,
             "synapse_ram_mb": network.synapse_ram_mb,
+            "ports": network.port_calibration_dict(),
         }
         return ArchivePayload(manifest, blobs)
 
@@ -526,6 +551,7 @@ class Brian2Adapter:
         network.synapse_ram_mb = int(
             payload.manifest.get("synapse_ram_mb", DEFAULT_SYNAPSE_RAM_MB)
         )
+        network.load_port_calibration(payload.manifest.get("ports", {}))
         return network
 
     # Version-2 archive layout ("b2_model" + "b2_stored_state.pkl") ------------

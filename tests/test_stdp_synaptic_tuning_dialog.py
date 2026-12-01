@@ -47,6 +47,9 @@ class _FakeProject:
     def is_simulated_data(self, name: str) -> bool:
         return name.startswith("Simulation :: ")
 
+    def native_to_drive(self, stim_name: str, values):
+        return values
+
     def get_data_names(self, data_type: type[TraceData]) -> list[str]:
         assert data_type is TraceData
         return list(self.traces) if self.trace_available else []

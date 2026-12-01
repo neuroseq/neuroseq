@@ -18,8 +18,6 @@ from tests.wait_timeout import WAIT_TIMEOUT_MS
 def gui_with_b2_project(qtbot: QtBot, test_project: Project):
     widget = ProjectWorkspace()
     qtbot.addWidget(widget)
-    test_project.external_simulate_path = None
-    test_project.external_simulate_function = None
     widget.load_project(test_project)
     yield widget
     try:

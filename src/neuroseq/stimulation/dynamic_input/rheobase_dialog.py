@@ -1554,6 +1554,12 @@ class RheobaseDialog(SelfRaisingDialog):
         if self._array_cursor is None:
             raise RuntimeError("No routine is running.")
         stim = self._require_stim()
+        # Simulation amplitudes are in the model's units; a drive (0-1) array
+        # gets them through the model's calibration.
+        if self.project is not None and not (
+            self._target_is_syscon2() or self._target_is_bss2()
+        ):
+            block = self.project.native_to_drive(stim.name, block)
         start = self._array_cursor.place_block(self.editor, stim, block)
         self._block_range = (start, start + block.shape[0])
         return start
