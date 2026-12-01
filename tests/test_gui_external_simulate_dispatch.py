@@ -19,6 +19,7 @@ import neuroseq
 import neuroseq.stimulation.stim
 from neuroseq.data import Experiment
 from neuroseq.project_workspace import ProjectWorkspace
+from neuroseq.substrates.brian2.adapter import require_brian2_network
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -82,7 +83,7 @@ def test_run_dispatches_to_external_when_path_set(
         calls["b2"].append((args, kwargs))
 
     monkeypatch.setattr(gui, "_do_external_simulation", fake_external)
-    monkeypatch.setattr(project, "run_simulation", fake_b2)
+    monkeypatch.setattr(gui, "_run_on_network", fake_b2)
     _set_simulation_time(monkeypatch, 1.5)
 
     gui.btn_continue_simulation_clicked()
@@ -109,7 +110,7 @@ def test_run_dispatches_to_b2_when_path_unset(
         calls["b2"].append(simulation_time)
 
     monkeypatch.setattr(gui, "_do_external_simulation", fake_external)
-    monkeypatch.setattr(gui, "_do_brian2_simulation_threaded", fake_b2)
+    monkeypatch.setattr(gui, "_run_on_network", fake_b2)
     _set_simulation_time(monkeypatch, 0.5)
 
     gui.btn_continue_simulation_clicked()
@@ -303,7 +304,7 @@ def test_btn_edit_clicked_writes_b2model_back(
 
     gui.btn_edit_clicked()
 
-    assert gui.project.b2_model is replacement
+    assert require_brian2_network(gui.project).model is replacement
 
 
 def test_load_external_simulation_function_failure_clears_state(

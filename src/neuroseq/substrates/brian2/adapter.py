@@ -1,0 +1,547 @@
+"""The Brian2 model as a NeuralNetwork.
+
+A project holds at most one Brian2 network (decision D6 of the
+substrate-agnostic refactor). Stim arrays reach the model by NAME: every
+``<name>(t, i)`` in the model's equations is an input port fed by the stim
+array of that name, exactly as before the refactor.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+from typing import Any
+
+import brian2 as b2
+import numpy as np
+
+from neuroseq.core.binding import Binding
+from neuroseq.core.calibration import Calibration
+from neuroseq.core.calibration import ChannelCalibration
+from neuroseq.core.capabilities import Capabilities
+from neuroseq.core.capabilities import ExecutionMode
+from neuroseq.core.capabilities import InputCapability
+from neuroseq.core.capabilities import ObservableCapability
+from neuroseq.core.capabilities import ObservableKind
+from neuroseq.core.capabilities import StateContinuity
+from neuroseq.core.capabilities import modality_for_stim_type
+from neuroseq.core.compile import BlockRequest
+from neuroseq.core.compile import CompiledBlock
+from neuroseq.core.compile import CompileIssue
+from neuroseq.core.compile import CompileReport
+from neuroseq.core.compile import Severity
+from neuroseq.core.compile import StimArrayLike
+from neuroseq.core.network import BaseNetwork
+from neuroseq.core.network import NetworkState
+from neuroseq.core.neurons import NeuronEntry
+from neuroseq.core.neurons import NeuronId
+from neuroseq.core.neurons import NeuronLocator
+from neuroseq.core.neurons import NeuronRegistry
+from neuroseq.core.runs import Readout
+from neuroseq.core.runs import RunHandle
+from neuroseq.core.runs import SynchronousExecutor
+from neuroseq.core.runs import TaskExecutor
+from neuroseq.core.substrates import register_substrate
+from neuroseq.data import SpikeData
+from neuroseq.data import SynapseData
+from neuroseq.data import TraceData
+from neuroseq.substrates.brian2.model import B2Model
+
+if TYPE_CHECKING:
+    from neuroseq.project import Project
+
+KIND = "brian2"
+VERSION = "1"
+DEFAULT_NAME = "Brian2 model"
+#: Prefix B2Model puts on its monitor data names; never part of stored names.
+SIMULATION_PREFIX = "Simulation :: "
+#: Synapse readouts keep the plot RAM cap: they are dense n x n x T matrices.
+DEFAULT_SYNAPSE_RAM_MB = 256
+LARGE_READOUT_BYTES = 500 * 1024 * 1024
+
+_PORT_CALL = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*t\s*,\s*i\s*\)")
+
+
+def strip_simulation_prefix(name: str) -> str:
+    return (
+        name[len(SIMULATION_PREFIX) :] if name.startswith(SIMULATION_PREFIX) else name
+    )
+
+
+def _strings(value: Any) -> Iterable[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _strings(item)
+
+
+def referenced_ports(model: B2Model) -> set[str]:
+    """Names used as ``name(t, i)`` anywhere in the model's equations."""
+    texts = list(_strings(model.neurongroups)) + list(_strings(model.synapses))
+    return {match.group(1) for text in texts for match in _PORT_CALL.finditer(text)}
+
+
+@dataclass
+class Brian2RunPlan:
+    duration_s: float
+    stim_arrays: dict[str, Any]
+    t0_s: float
+
+
+class Brian2Network(BaseNetwork):
+    substrate = KIND
+    adapter_version = VERSION
+
+    def __init__(
+        self,
+        model: B2Model | None = None,
+        *,
+        executor: TaskExecutor | None = None,
+        network_id: str | None = None,
+        name: str = DEFAULT_NAME,
+    ) -> None:
+        super().__init__(network_id=network_id, name=name, state=NetworkState.READY)
+        self.model = model if model is not None else B2Model()
+        self._executor = executor or SynchronousExecutor()
+        #: Stim arrays known to the project, for port modalities/units. Set
+        #: by the project before compile/capability queries.
+        self.stim_arrays: Mapping[str, StimArrayLike] = {}
+        self.synapse_ram_mb = DEFAULT_SYNAPSE_RAM_MB
+
+    # model ----------------------------------------------------------------
+    def replace_model(self, model: B2Model) -> None:
+        """Swap in an edited model (model editor); keeps id, name and state."""
+        self.model = model
+        if self.state() == NetworkState.FAULTED:
+            self._set_state(NetworkState.READY)
+
+    def set_executor(self, executor: TaskExecutor) -> None:
+        self._executor = executor
+
+    def has_state(self) -> bool:
+        return bool(self.model.has_simulation_data())
+
+    # descriptive API --------------------------------------------------------
+    def neurons(self) -> NeuronRegistry:
+        n = int(self.model.get_defined_neuron_count())
+        sizes = self._group_sizes()
+        entries = []
+        for i in range(n):
+            groups = sorted(g for g, size in sizes.items() if size > i)
+            entries.append(
+                NeuronEntry(
+                    NeuronId(i),
+                    f"N{i}",
+                    NeuronLocator(KIND, {"index": i, "groups": groups}),
+                )
+            )
+        return NeuronRegistry(entries)
+
+    def _group_sizes(self) -> dict[str, int]:
+        """Sizes of the FULL neuron groups (subgroups skipped), as counted
+        by B2Model.get_defined_neuron_count."""
+        sizes = {}
+        for name, group in self.model.neurongroups.items():
+            if "idxs" in group:
+                continue
+            try:
+                sizes[name] = int(group.get("neuronnumber", 0))
+            except (TypeError, ValueError):
+                continue
+        return sizes
+
+    def ports(self) -> dict[str, StimArrayLike | None]:
+        return {
+            port: self.stim_arrays.get(port)
+            for port in sorted(referenced_ports(self.model))
+        }
+
+    def capabilities(self) -> Capabilities:
+        inputs = []
+        for port, stim in self.ports().items():
+            if stim is None:
+                continue
+            inputs.append(
+                InputCapability(
+                    modality_for_stim_type(int(stim.stim_type)),
+                    stim.units,
+                    port=port,
+                )
+            )
+        return Capabilities(
+            inputs=tuple(inputs),
+            observables=tuple(self._observables()),
+            state_continuity=StateContinuity.CONTINUOUS,
+            time_scale=1.0,
+            execution_modes=frozenset({ExecutionMode.DIRECT}),
+            checkpointable=True,
+        )
+
+    def _observables(self) -> Iterable[ObservableCapability]:
+        seen: set[ObservableKind] = set()
+        for spec in self.model.monitors.values():
+            kind = ObservableKind.OTHER
+            unit = ""
+            monitor_type = spec.get("type")
+            source = spec.get("source")
+            if monitor_type == "SpikeMonitor":
+                kind, unit = ObservableKind.SPIKES, "spike"
+            elif monitor_type == "StateMonitor":
+                variable = str(spec.get("variable") or "")
+                if source in self.model.synapses:
+                    kind = ObservableKind.SYNAPTIC_WEIGHT
+                elif variable.lower().startswith("v"):
+                    kind, unit = ObservableKind.MEMBRANE_VOLTAGE, "mV"
+                elif variable.lower().startswith("i"):
+                    kind = ObservableKind.CURRENT
+            if kind not in seen:
+                seen.add(kind)
+                yield ObservableCapability(kind, unit)
+
+    def calibration(self) -> Calibration:
+        calibration = Calibration()
+        for port, stim in self.ports().items():
+            if stim is None:
+                continue
+            modality = modality_for_stim_type(int(stim.stim_type))
+            calibration = calibration.with_default(
+                (modality, port), ChannelCalibration(modality, stim.units, 1.0)
+            )
+        return calibration
+
+    def default_binding(self) -> Binding:
+        return Binding.identity(int(self.model.get_defined_neuron_count()))
+
+    def clock_s(self) -> float:
+        return float(self.model.get_sim_time_secs())
+
+    def checkpoints(self) -> tuple[str, ...]:
+        return tuple(self.model.checkpoints)
+
+    def checkpoint(self, name: str) -> None:
+        self.model.store(name)
+
+    def restore(self, name: str) -> None:
+        self.model.restore(name)
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            **super().describe(),
+            "neuron_groups": self._group_sizes(),
+            "synapses": sorted(self.model.synapses),
+            "monitors": sorted(self.model.monitors),
+            "ports": sorted(self.ports()),
+            "checkpoints": list(self.model.checkpoints),
+        }
+
+    # LLM read access ------------------------------------------------------------
+    _INSPECTED_MODEL_KEYS = (
+        "parameters",
+        "parameter_descriptions",
+        "neurongroups",
+        "synapses",
+        "monitors",
+        "initials",
+        "seed",
+        "checkpoints",
+        "must_be_rebuilt",
+    )
+
+    def inspection_tree(self) -> dict[str, Any]:
+        """The model definition the LLM may browse (llm/read_access.py)."""
+        return {key: getattr(self.model, key) for key in self._INSPECTED_MODEL_KEYS}
+
+    def runtime_state(self) -> Any:
+        """Current Brian2 network state (read only when no job is running)."""
+        return self.model.network.get_states()
+
+    @staticmethod
+    def inspection_value(value: Any) -> Any:
+        """Brian2 objects as plain data for browsing."""
+        if isinstance(value, b2.TimedArray):
+            return {"values": value.values, "dt": value.dt}
+        return value
+
+    @staticmethod
+    def inspection_units(value: Any) -> str | None:
+        return str(value.dim) if isinstance(value, b2.Quantity) else None
+
+    def console_namespace(self) -> dict[str, Any]:
+        return {"b2": b2, "model": self.model}
+
+    # compile / submit -------------------------------------------------------
+    def _port_of(self, stim: StimArrayLike) -> str | None:
+        return stim.name
+
+    def _compile_native(self, request: BlockRequest) -> tuple[object, CompileReport]:
+        issues: list[CompileIssue] = []
+        names = {stim.name for stim in request.stim_arrays}
+        for port in sorted(referenced_ports(self.model) - names):
+            issues.append(
+                CompileIssue(
+                    Severity.ERROR,
+                    "port_without_input",
+                    f"The model uses '{port}(t, i)', but there is no stim array "
+                    f"named '{port}'.",
+                )
+            )
+        start, stop = request.window_s
+        dts = [float(stim.dt) for stim in request.stim_arrays]
+        tolerance = min(dts) / 2 if dts else 1e-9
+        clock = self.clock_s()
+        if abs(start - clock) > tolerance:
+            issues.append(
+                CompileIssue(
+                    Severity.ERROR,
+                    "window_not_at_clock",
+                    f"The block starts at {start:g} s, but the model is at "
+                    f"{clock:g} s; a run continues where the last one ended.",
+                )
+            )
+        estimate = self._estimated_readout_bytes(stop - start)
+        if estimate > LARGE_READOUT_BYTES:
+            issues.append(
+                CompileIssue(
+                    Severity.WARNING,
+                    "large_readout",
+                    f"This run records about {estimate / 2**20:.0f} MB of data.",
+                )
+            )
+        plan = Brian2RunPlan(
+            duration_s=max(0.0, stop - clock),
+            stim_arrays={stim.name: stim for stim in request.stim_arrays},
+            t0_s=clock,
+        )
+        return plan, CompileReport(tuple(issues))
+
+    def _estimated_readout_bytes(self, seconds: float) -> int:
+        total = 0
+        for spec in self.model.monitors.values():
+            if spec.get("type") != "StateMonitor":
+                continue
+            n = self._group_sizes().get(str(spec.get("source")), 0)
+            dt = spec.get("dt")
+            dt_s = float(dt / b2.second) if isinstance(dt, b2.Quantity) else 1e-4
+            total += int(n * seconds / max(dt_s, 1e-9) * 4)
+        return total
+
+    def _submit_native(self, block: CompiledBlock) -> RunHandle:
+        plan = block.payload
+        assert isinstance(plan, Brian2RunPlan)
+        handle = RunHandle(canceller=self.model.request_cancel)
+        handle._running()
+
+        def task(progress: Any) -> None:
+            def report(
+                elapsed: object, completed: object, start: object, duration: object
+            ) -> None:
+                progress(float(completed))  # type: ignore[arg-type]
+
+            self.model.run_simulation(plan.duration_s, plan.stim_arrays, report)
+
+        def on_done(_result: object) -> None:
+            try:
+                readout = self.harvest(plan.t0_s, self.clock_s())
+            except Exception as exc:  # pragma: no cover - defensive
+                handle._fail(f"Reading the simulation results failed: {exc}")
+                return
+            if self.model.cancel_requested:
+                # Keep what was simulated before Cancel, as the live view did.
+                readout.notes.append(f"Cancelled at {self.clock_s():g} s.")
+            handle._finish(readout)
+
+        self._executor.run(
+            task,
+            on_done=on_done,
+            on_failed=handle._fail,
+            cancel=self.model.request_cancel,
+        )
+        return handle
+
+    # readout ------------------------------------------------------------------
+    def harvest(self, t0: float, t1: float) -> Readout:
+        """Monitor data in [t0, t1), timed from t0, at full resolution
+        (synapse matrices keep the RAM cap)."""
+        readout = Readout(t0_s=t0)
+        model = self.model
+        if model.network is None:
+            return readout
+        eps = 1e-9
+        for name in model.get_simulation_trace_names():
+            monitor = model.trace_name_to_monitor[name]
+            times = np.asarray(monitor.t / b2.second, dtype=np.float64)
+            data = model.get_simulation_trace_data(name)
+            if data is None:
+                readout.notes.append(
+                    f"'{strip_simulation_prefix(name)}' has no samples yet."
+                )
+                continue
+            keep = np.flatnonzero((times >= t0 - eps) & (times < t1 - eps))
+            if keep.size == 0:
+                continue
+            stored = strip_simulation_prefix(name)
+            readout.datasets.append(
+                TraceData(
+                    stored,
+                    np.ascontiguousarray(data.traces[:, keep[0] : keep[-1] + 1]),
+                    data.indices,
+                    data.units,
+                    data.dt,
+                )
+            )
+            readout.kinds[stored] = (
+                ObservableKind.MEMBRANE_VOLTAGE
+                if data.units == "mV"
+                else ObservableKind.OTHER
+            )
+        for name in model.get_simulation_spike_names():
+            spikes = model.get_simulation_spike_data(name)
+            if spikes is None:
+                continue
+            monitor = model.spike_name_to_monitor[name]
+            times = np.asarray(monitor.t / b2.second, dtype=np.float64)
+            in_window = (times >= t0 - eps) & (times < t1 - eps)
+            stored = strip_simulation_prefix(name)
+            readout.datasets.append(
+                SpikeData(
+                    stored,
+                    np.asarray(spikes.spike_indices)[in_window],
+                    times[in_window] - t0,
+                )
+            )
+            readout.kinds[stored] = ObservableKind.SPIKES
+        for name in model.get_simulation_synapse_names():
+            synapse = model.get_simulation_synapse_data(name, self.synapse_ram_mb)
+            if synapse is None or synapse.values.size == 0:
+                continue
+            timestamps = np.asarray(synapse.timestamps, dtype=np.float64)
+            in_window = (timestamps >= t0 - eps) & (timestamps < t1 - eps)
+            stored = strip_simulation_prefix(name)
+            n_full = self._synapse_samples(name)
+            if n_full and timestamps.size < n_full:
+                readout.notes.append(
+                    f"Synapse data '{stored}' downsampled to stay within "
+                    f"{self.synapse_ram_mb} MB."
+                )
+            readout.datasets.append(
+                SynapseData(
+                    stored,
+                    synapse.values[:, :, in_window],
+                    (timestamps[in_window] - t0).astype(np.float32),
+                )
+            )
+            readout.kinds[stored] = ObservableKind.SYNAPTIC_WEIGHT
+        return readout
+
+    def _synapse_samples(self, name: str) -> int:
+        monitor = self.model.synapse_name_to_monitor.get(name)
+        return 0 if monitor is None else int(len(monitor.t))
+
+    def history_readout(self) -> Readout:
+        """Everything the monitors hold, from t = 0 (fills a new session group
+        without inventing data before the current run)."""
+        return self.harvest(0.0, self.clock_s())
+
+
+class Brian2Adapter:
+    kind = KIND
+    display_name = "Brian2 model"
+    version = VERSION
+    max_per_project: int | None = 1
+
+    def default_config(self) -> dict[str, Any]:
+        return {}
+
+    def create(
+        self, config: Mapping[str, Any], *, name: str, network_id: str | None = None
+    ) -> Brian2Network:
+        model = (
+            B2Model.from_dict(dict(config["model"]), {})
+            if config.get("model")
+            else B2Model()
+        )
+        return Brian2Network(model, name=name, network_id=network_id)
+
+    def to_archive(self, network: Any) -> Any:  # 04b
+        raise NotImplementedError
+
+    def from_archive(self, payload: Any, *, network_id: str, name: str) -> Any:  # 04b
+        raise NotImplementedError
+
+    # Version-2 archive layout ("b2_model" + "b2_stored_state.pkl") ------------
+    def load_v2(
+        self,
+        model_data: dict[str, Any],
+        stored_state: dict[str, Any],
+        report: Any = None,
+        *,
+        network_id: str | None = None,
+        name: str = DEFAULT_NAME,
+    ) -> Brian2Network:
+        model = B2Model.from_dict(model_data, stored_state, report)
+        return Brian2Network(model, network_id=network_id, name=name)
+
+    @staticmethod
+    def v2_defines_model(model_data: Mapping[str, Any], has_state: bool) -> bool:
+        """Whether a v2 archive's b2_model is a real model, not the empty one
+        every pre-refactor project carried."""
+        objects = model_data.get("objects") or {}
+        return has_state or bool(objects.get("neurongroups"))
+
+    def save_v2(
+        self, network: Brian2Network, include_state: bool
+    ) -> tuple[dict[str, Any], bytes | None]:
+        """(b2_model dict, pickled stored state or None) as v2 archives hold them."""
+        import pickle
+
+        from neuroseq.utils import save_store_name
+
+        model = network.model
+        include_state = include_state and model.has_simulation_data()
+        model_dict = model.to_dict(include_state)
+        if not include_state:
+            return model_dict, None
+        model.network.store(save_store_name)
+        stored_state = model.network._stored_state
+        try:
+            return model_dict, pickle.dumps(stored_state, protocol=4)
+        finally:
+            # The save checkpoint only belongs in the file; keeping it in the
+            # live network would let a later copy restore this stale state.
+            stored_state.pop(save_store_name, None)
+
+
+ADAPTER = Brian2Adapter()
+register_substrate(ADAPTER)
+
+
+def add_brian2_network(
+    project: Project, name: str = DEFAULT_NAME, model: B2Model | None = None
+) -> Brian2Network:
+    """Give ``project`` its Brian2 network (at most one per project)."""
+    network = Brian2Network(model, name=name)
+    project.add_network(network)
+    return network
+
+
+def brian2_network(project: Project) -> Brian2Network | None:
+    """The project's Brian2 network, if it has one."""
+    for network in project.networks.values():
+        if isinstance(network, Brian2Network):
+            return network
+    return None
+
+
+def require_brian2_network(project: Project) -> Brian2Network:
+    """The project's Brian2 network; ValueError if it has none."""
+    network = brian2_network(project)
+    if network is None:
+        raise ValueError("The project has no Brian2 model.")
+    return network

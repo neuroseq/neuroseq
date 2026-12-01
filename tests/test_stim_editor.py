@@ -31,6 +31,7 @@ from neuroseq.stimulation.stim_editor import DrawMode
 from neuroseq.stimulation.stim_editor import SelectMode
 from neuroseq.stimulation.stim_editor import StimEditor
 from neuroseq.stimulation.stim_pad_dialog import StimPadDialog
+from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.utils import InteractMode
 from neuroseq.visualization_support.constrained_pan_zoom_controller import (
     ConstrainedPanZoomController,
@@ -684,8 +685,8 @@ def test_trim_warns_when_cutting_into_simulated_trace(
     from neuroseq.example_projects import default_project
 
     project = default_project()
-    project.run_simulation(0.05)
-    sim_time = project.b2_model.get_sim_time_secs()
+    project.run_network(0.05)
+    sim_time = require_brian2_network(project).model.get_sim_time_secs()
     assert sim_time > 0
 
     cmb_stim = QtWidgets.QComboBox()
@@ -769,7 +770,7 @@ def test_routine_reset_button_trims_stim_to_simulation_head(qtbot: QtBot) -> Non
 
     # No simulation yet, so the reset button trims the array to a single
     # baseline sample (never empty).
-    assert project.b2_model.get_sim_time_secs() == 0
+    assert project.simulated_until_s() == 0
     modifier = stim_editor.current_stim_modifier
     assert modifier is not None
     assert modifier.stim_array.values.shape[0] == 200
@@ -796,8 +797,8 @@ def test_reset_stim_array_trims_to_simulation_head(qtbot: QtBot):
     from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
 
     project = default_project()
-    project.run_simulation(0.05)
-    sim_time = project.b2_model.get_sim_time_secs()
+    project.run_network(0.05)
+    sim_time = require_brian2_network(project).model.get_sim_time_secs()
     # Leave a long empty tail past the simulated region.
     project.pad_stim_arrays(2.0)
 
@@ -822,7 +823,7 @@ def test_reset_stim_array_no_op_when_already_at_simulation_head(qtbot: QtBot):
     from neuroseq.example_projects import default_project
 
     project = default_project()
-    project.run_simulation(0.05)
+    project.run_network(0.05)
     stim_editor = _make_editor_for_project(qtbot, project)
     modifier = stim_editor.current_stim_modifier
     assert modifier is not None
@@ -846,7 +847,7 @@ def test_current_stim_array_has_unsimulated_tail_detects_content_past_sim_head(
     # The default project's own stim pattern runs to 1.161s, far past the
     # 50ms actually simulated here - exactly the case reset_stim_array()
     # would silently trim away.
-    project.run_simulation(0.05)
+    project.run_network(0.05)
     stim_editor = _make_editor_for_project(qtbot, project)
     modifier = stim_editor.current_stim_modifier
     assert modifier is not None
@@ -864,7 +865,7 @@ def test_current_stim_array_has_unsimulated_tail_ignores_already_simulated_histo
     from neuroseq.example_projects import default_project
 
     project = default_project()
-    project.run_simulation(0.05)
+    project.run_network(0.05)
     stim_editor = _make_editor_for_project(qtbot, project)
     modifier = stim_editor.current_stim_modifier
     assert modifier is not None

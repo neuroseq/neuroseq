@@ -125,11 +125,13 @@ def test_unused_modality_is_ignored_but_not_an_error() -> None:
     ]
 
 
-def test_all_arrays_ignored_is_an_error() -> None:
+def test_all_arrays_ignored_is_a_warning() -> None:
     request = BlockRequest(
         (_stim("i", stim_type=StimType.Inhibition),), (0.0, 1.0), Binding.identity(3)
     )
-    assert "no_usable_input" in _codes(generic_checks(request, CAPS, Calibration()))
+    report = generic_checks(request, CAPS, Calibration())
+    assert report.ok
+    assert "no_usable_input" in {issue.code for issue in report.warnings}
 
 
 def test_drive_out_of_range() -> None:

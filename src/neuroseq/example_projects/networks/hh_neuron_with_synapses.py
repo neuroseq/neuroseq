@@ -5,6 +5,7 @@ from neuroseq.example_projects._registry import register_example_project
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.brian2.adapter import add_brian2_network
 
 
 @register_example_project("Network of Hodgkin-Huxley Neurons", section="Network")
@@ -12,7 +13,7 @@ def hh_neuron_with_synapses() -> Project:
     project = Project()
 
     # define Brian2 model
-    b2_model = project.b2_model
+    b2_model = add_brian2_network(project).model
 
     nneurons = 4000
     nneurons_exc = 3200

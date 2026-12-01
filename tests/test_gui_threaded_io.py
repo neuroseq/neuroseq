@@ -86,7 +86,7 @@ def test_running_job_keeps_progress_and_ownership_when_another_is_requested(
                 lambda _: None,
             )
         elif workflow == "brian2":
-            gui._do_brian2_simulation_threaded(0.1)
+            gui._run_on_network(0.1)
         elif workflow == "external":
             gui.project.external_simulate_function = lambda *a, **kw: pytest.fail(
                 "overlapping external simulation started"
@@ -275,7 +275,7 @@ def test_simulation_clears_history_on_the_gui_thread(
     events = _record_history_threads(project)
     longest = max(s.values.shape[0] * s.dt for s in project.stim_arrays.values())
 
-    gui._do_brian2_simulation_threaded(longest + 0.01)
+    gui._run_on_network(longest + 0.01)
     qtbot.waitUntil(lambda: gui._background_job.worker is None, timeout=WAIT_TIMEOUT_MS)
 
     assert ("clear", True) in events
@@ -320,8 +320,8 @@ def test_simulation_that_cannot_be_prepared_is_reported_and_releases_the_guard(
     def _fail(*_args: object) -> None:
         raise ValueError("bad stim arrays")
 
-    monkeypatch.setattr(project, "prepare_simulation", _fail)
-    gui._do_brian2_simulation_threaded(0.01)
+    monkeypatch.setattr(project, "prepare_run", _fail)
+    gui._run_on_network(0.01)
 
     assert failures == ["bad stim arrays"]
     assert [call["name"] for call in qmessagebox_calls] == ["critical"]

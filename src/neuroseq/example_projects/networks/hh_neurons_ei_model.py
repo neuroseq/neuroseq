@@ -4,13 +4,14 @@ import brian2.numpy_ as np
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.brian2.adapter import add_brian2_network
 
 
 def hh_neurons_ei_model() -> Project:
     project = Project()
 
     # define Brian2 model
-    b2_model = project.b2_model
+    b2_model = add_brian2_network(project).model
 
     nneurons = 30
     nneurons_exc = 24

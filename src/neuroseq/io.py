@@ -121,6 +121,9 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                         "timepoints": obj.timepoints,
                         "data": obj.data,
                         "description": obj.description,
+                        "network_id": obj.network_id,
+                        "runs": obj.runs,
+                        "kinds": obj.kinds,
                     }
                 case SynapseData():
                     return {
@@ -490,6 +493,9 @@ def _object_hook_factory(zf: zipfile.ZipFile):
                     [_to_seconds(t) for t in timepoints],
                     data,
                     str(dct.get("description", "")),
+                    network_id=dct.get("network_id"),
+                    runs=list(dct.get("runs") or []),
+                    kinds={str(k): str(v) for k, v in (dct.get("kinds") or {}).items()},
                 )
             case _:
                 return dct

@@ -13,6 +13,7 @@ from qtpy import QtWidgets
 
 from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
 from neuroseq.stimulation.stim_editor import StimEditor
+from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.visualization_support.constrained_pan_zoom_controller import (
     ConstrainedPanZoomController,
 )
@@ -22,7 +23,7 @@ def test_rheobase_closed_loop_finds_threshold_on_real_model(
     qtbot, test_project, monkeypatch
 ) -> None:
     project = test_project
-    b2_model = project.b2_model
+    b2_model = require_brian2_network(project).model
     # Deterministic rest state: sit at El with no synaptic drive, so the only
     # depolarisation is the probe pulse. Removes the fixture's RNG initial
     # conditions (and their spontaneous spikes), making the threshold stable.
@@ -52,7 +53,8 @@ def test_rheobase_closed_loop_finds_threshold_on_real_model(
     )
 
     def run(seconds: float) -> None:
-        b2_model.run_simulation(seconds, project.stim_arrays)
+        # As the workspace does: run on the Brian2 network, store its data.
+        project.run_network(seconds)
         dialog.simulation_finished()
 
     dialog.simulation_requested.connect(run)
@@ -80,7 +82,7 @@ def test_rheobase_closed_loop_finds_threshold_on_real_model(
     # A genuine interior threshold, not pinned to either amplitude bound.
     assert 0.0 < dialog._rheobase < 50.0
     # The trace really came from the model, not a fixture double.
-    assert dialog.cmb_trace.currentText().startswith("Simulation :: ")
+    assert dialog.cmb_trace.currentText().startswith("Brian2 model :: ")
     # Spike detection was monotone in amplitude: everything at/above the
     # reported rheobase spiked, and something below it did not.
     spiking = [amp for _dur, amp, count in dialog._samples if count > 0]

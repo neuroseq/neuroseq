@@ -72,3 +72,50 @@ def test_core_imports_no_qt_brian2_or_substrates() -> None:
             elif top in ("qtpy", "PyQt5", "PyQt6", "PySide2", "PySide6", "brian2"):
                 violations.append(f"{relative}:{line} imports {module}")
     assert not violations, "\n".join(violations)
+
+
+def test_substrate_packages_do_not_import_each_other() -> None:
+    """Rule R2: substrates/<a>/ never imports substrates/<b>/."""
+    root = SRC / "substrates"
+    violations: list[str] = []
+    for package in sorted(
+        p for p in root.iterdir() if p.is_dir() and p.name != "__pycache__"
+    ):
+        own = f"neuroseq.substrates.{package.name}"
+        for path in sorted(package.rglob("*.py")):
+            for line, module in module_runtime_imports(path):
+                if module.startswith("neuroseq.substrates.") and not (
+                    module == own or module.startswith(own + ".")
+                ):
+                    violations.append(
+                        f"{path.relative_to(SRC).as_posix()}:{line} imports {module}"
+                    )
+    assert not violations, "\n".join(violations)
+
+
+#: Feature packages reach substrates only through neuroseq.core (rule R4).
+FEATURE_PACKAGES = (
+    "stimulation",
+    "visualization",
+    "visualization_support",
+    "importers",
+    "export",
+)
+#: Files that still need a substrate import until a later phase removes it.
+R4_ALLOWLIST: set[str] = set()
+
+
+@pytest.mark.parametrize("package", FEATURE_PACKAGES)
+def test_feature_packages_do_not_import_substrates(package: str) -> None:
+    violations: list[str] = []
+    for path in sorted((SRC / package).rglob("*.py")):
+        relative = path.relative_to(SRC).as_posix()
+        if relative in R4_ALLOWLIST:
+            continue
+        violations.extend(
+            f"{relative}:{line} imports {module}"
+            for line, module in module_runtime_imports(path)
+            if module == "neuroseq.substrates"
+            or module.startswith("neuroseq.substrates.")
+        )
+    assert not violations, "\n".join(violations)

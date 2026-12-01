@@ -18,11 +18,9 @@ from tests.import_scan import module_runtime_imports
 
 EXEMPT_PREFIXES = ("substrates/brian2/", "example_projects/", "example_models/")
 
-# Emptied by phase 04 (Brian2 network, archive v3).
+# Emptied by phase 04b (archive v3: the Quantity codec leaves io.py).
 ALLOWLIST = {
-    "console_widget.py",
     "io.py",
-    "llm/read_access.py",
 }
 
 

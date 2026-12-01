@@ -25,7 +25,7 @@ ENTRY_POINT_GROUP = "neuroseq.substrates"
 
 #: Modules that register a built-in adapter when imported. Later phases add
 #: to this tuple.
-BUILTIN_SUBSTRATE_MODULES: tuple[str, ...] = ()
+BUILTIN_SUBSTRATE_MODULES: tuple[str, ...] = ("neuroseq.substrates.brian2.adapter",)
 
 
 @dataclass
@@ -81,7 +81,11 @@ def _discover() -> None:
     _discovered = True
     for module in BUILTIN_SUBSTRATE_MODULES:
         try:
-            importlib.import_module(module)
+            # Modules register on first import; ADAPTER re-registers after a
+            # registry reset (the import is cached then).
+            adapter = getattr(importlib.import_module(module), "ADAPTER", None)
+            if adapter is not None:
+                register_substrate(adapter)
         except Exception as exc:
             _unavailable[module] = f"{type(exc).__name__}: {exc}"
             logger.warning("Substrate module %s unavailable: %s", module, exc)

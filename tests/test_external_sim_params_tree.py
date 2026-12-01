@@ -11,6 +11,7 @@ from qtpy import QtCore
 from qtpy import QtGui
 
 from neuroseq.project import Project
+from neuroseq.substrates.brian2.model import B2Model
 from neuroseq.substrates.brian2.model_editor import EditableExternalSimParamsTree
 from neuroseq.substrates.brian2.model_editor import ModelEditorDialog
 
@@ -88,7 +89,7 @@ def test_dialog_external_mode_when_path_set(qtbot: QtBot, sample_params):
     project.external_simulate_path = "neuroseq:elise"
     project.external_simulate_params = sample_params
 
-    dialog = ModelEditorDialog(project.b2_model, parent=None, project=project)
+    dialog = ModelEditorDialog(B2Model(), parent=None, project=project)
     qtbot.addWidget(dialog)
 
     # External-mode dialog gets a deep copy and exposes it as
@@ -108,7 +109,7 @@ def test_dialog_b2_mode_when_path_unset(qtbot: QtBot):
     project = Project()
     assert project.external_simulate_path is None
 
-    dialog = ModelEditorDialog(project.b2_model, parent=None, project=project)
+    dialog = ModelEditorDialog(B2Model(), parent=None, project=project)
     qtbot.addWidget(dialog)
 
     assert dialog.external_simulate_params is None
@@ -118,8 +119,7 @@ def test_dialog_b2_mode_when_path_unset(qtbot: QtBot):
 
 def test_dialog_b2_mode_when_project_omitted(qtbot: QtBot):
     """Backward compatibility: caller without `project=` still works."""
-    project = Project()
-    dialog = ModelEditorDialog(project.b2_model, parent=None)
+    dialog = ModelEditorDialog(B2Model(), parent=None)
     qtbot.addWidget(dialog)
 
     assert dialog.external_simulate_params is None
@@ -133,7 +133,7 @@ def test_dialog_accept_in_external_mode_does_not_touch_b2(
     project.external_simulate_path = "neuroseq:elise"
     project.external_simulate_params = sample_params
 
-    dialog = ModelEditorDialog(project.b2_model, parent=None, project=project)
+    dialog = ModelEditorDialog(B2Model(), parent=None, project=project)
     qtbot.addWidget(dialog)
 
     # If accept() in external mode tried to call into b2model, the b2model

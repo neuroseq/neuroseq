@@ -423,7 +423,7 @@ class StimEditor(QtWidgets.QWidget):
         caveats: list[str] = []
         if self.project.trim_stim_array_would_delete_data(new_length_secs):
             caveats.append("• Trimming would delete non-zero input data.")
-        if self.project.b2_model.get_sim_time_secs() > new_length_secs:
+        if self.project.simulated_until_s() > new_length_secs:
             # The trim cuts into the recorded simulation. Trimming only windows
             # the traces (see Project.get_data); it does not shorten the run,
             # so a later "Continue" resumes from the full untrimmed state.
@@ -486,7 +486,7 @@ class StimEditor(QtWidgets.QWidget):
         # Keep at least one sample so the array never becomes empty (an empty
         # stim would break the widget's min/max scaling); when nothing has run
         # this collapses the array to a single baseline sample.
-        target_secs = max(self.project.b2_model.get_sim_time_secs(), float(stim.dt))
+        target_secs = max(self.project.simulated_until_s(), float(stim.dt))
         if current_secs <= target_secs + float(stim.dt) * 0.5:
             return  # already at (or within a sample of) the simulation head
         self._apply_trim(target_secs, only_stim_name=stim.name)
@@ -503,9 +503,7 @@ class StimEditor(QtWidgets.QWidget):
             return
         stim = self.current_stim_modifier.stim_array
         current_secs = float(stim.dt) * stim.values.shape[0]
-        target_secs = max(
-            end_seconds, self.project.b2_model.get_sim_time_secs(), float(stim.dt)
-        )
+        target_secs = max(end_seconds, self.project.simulated_until_s(), float(stim.dt))
         if current_secs <= target_secs + float(stim.dt) * 0.5:
             return
         self._apply_trim(target_secs, only_stim_name=stim.name)
@@ -525,7 +523,7 @@ class StimEditor(QtWidgets.QWidget):
         if self.current_stim_modifier is None or self.project is None:
             return False
         stim = self.current_stim_modifier.stim_array
-        target_secs = max(self.project.b2_model.get_sim_time_secs(), float(stim.dt))
+        target_secs = max(self.project.simulated_until_s(), float(stim.dt))
         n_keep = seconds_to_samples_nearest(target_secs, float(stim.dt))
         return bool(np.any(stim.values[n_keep:, :]))
 

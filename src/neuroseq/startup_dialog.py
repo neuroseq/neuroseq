@@ -31,8 +31,12 @@ def new_blank_project() -> Project:
     from neuroseq.stimulation.stim import StimType
     from neuroseq.stimulation.stim_timing import DEFAULT_STIM_DT_SECONDS
     from neuroseq.stimulation.stim_timing import seconds_to_samples_ceil
+    from neuroseq.substrates.brian2.adapter import add_brian2_network
 
     project = Project()
+    # Same as before the substrate refactor: a blank project has an (empty)
+    # Brian2 model to build on.
+    add_brian2_network(project)
     project.add_stim_array(
         StimArray(
             "stimulus",

@@ -666,8 +666,11 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
     def _is_simulation_voltage_trace(self, trace_name: str) -> bool:
         if self.project is None or not trace_name:
             return False
-        if not trace_name.startswith("Simulation :: ") or not trace_name.endswith(
-            " / v"
+        group = self.project.session_group_of_kind("brian2")
+        if (
+            group is None
+            or not trace_name.startswith(f"{group} :: ")
+            or not trace_name.endswith(" / v")
         ):
             return False
         trace = self.project.get_data(trace_name, TraceData)
@@ -699,7 +702,7 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
             # whatever has actually been simulated so far (0 for a fresh
             # project), not literally sample 0 if some has already run.
             self.editor.reset_stim_array()
-            target_secs = max(project.b2_model.get_sim_time_secs(), float(stim.dt))
+            target_secs = max(project.network_clock_s("brian2"), float(stim.dt))
             self._append_start_sample = seconds_to_samples_nearest(
                 target_secs, float(stim.dt)
             )
@@ -714,7 +717,7 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
                 self.editor.current_stim_array_last_stimulus_sample()
             )
             last_stimulus_secs = self._append_start_sample * float(stim.dt)
-            current_sim_secs = project.b2_model.get_sim_time_secs()
+            current_sim_secs = project.network_clock_s("brian2")
             if last_stimulus_secs > current_sim_secs + float(stim.dt) * 0.5:
                 # The network has to actually run through that pre-existing
                 # content before the routine starts appending and measuring

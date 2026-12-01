@@ -790,8 +790,11 @@ class StdpWindowDialog(SelfRaisingDialog):
     def _is_simulation_voltage_trace(self, trace_name: str) -> bool:
         if self.project is None or not trace_name:
             return False
-        if not trace_name.startswith("Simulation :: ") or not trace_name.endswith(
-            " / v"
+        group = self.project.session_group_of_kind("brian2")
+        if (
+            group is None
+            or not trace_name.startswith(f"{group} :: ")
+            or not trace_name.endswith(" / v")
         ):
             return False
         trace = self.project.get_data(trace_name, TraceData)
@@ -924,7 +927,7 @@ class StdpWindowDialog(SelfRaisingDialog):
             # whatever has actually been simulated so far (0 for a fresh
             # project), not literally sample 0 if some has already run.
             self.editor.reset_stim_array()
-            target_secs = max(project.b2_model.get_sim_time_secs(), float(stim.dt))
+            target_secs = max(project.network_clock_s("brian2"), float(stim.dt))
             self._append_start_sample = seconds_to_samples_nearest(
                 target_secs, float(stim.dt)
             )
@@ -941,7 +944,7 @@ class StdpWindowDialog(SelfRaisingDialog):
                 self.editor.current_stim_array_last_stimulus_sample()
             )
             last_stimulus_secs = self._append_start_sample * float(stim.dt)
-            current_sim_secs = project.b2_model.get_sim_time_secs()
+            current_sim_secs = project.network_clock_s("brian2")
             if last_stimulus_secs > current_sim_secs + float(stim.dt) * 0.5:
                 # The network has to actually run through that pre-existing
                 # content before the routine starts appending and measuring
@@ -1105,9 +1108,11 @@ class StdpWindowDialog(SelfRaisingDialog):
             "rheobase first if needed."
         )
         self._update_plot()
-        # Reset-mode checkpoint bookkeeping touches the live Brian2 model
-        # directly (project.b2_model.store), so it stays a distinct dialog-side
-        # step rather than moving into the backend's begin_sweep().
+        # Reset-mode checkpoint bookkeeping uses the Brian2 network's own
+        # checkpoints (not Project.store_checkpoint, which marks the project
+        # dirty), so it stays a distinct dialog-side step rather than moving
+        # into the backend's begin_sweep(). Later runs overwrite the session
+        # group from the baseline on, as the live view did before.
         self._checkpoint = None
         self._baseline_sample = 0
         self._point_start = 0
@@ -1115,11 +1120,13 @@ class StdpWindowDialog(SelfRaisingDialog):
         if self._reset_mode():
             project = self._require_project()
             self._baseline_sample = int(
-                np.ceil(project.b2_model.get_sim_time_secs() / stim.dt)
+                np.ceil(project.network_clock_s("brian2") / stim.dt)
             )
             self._point_start = self._baseline_sample
             self._checkpoint = f"STDP window baseline {id(self)}"
-            project.b2_model.store(self._checkpoint)
+            network = project.network_of_kind("brian2")
+            assert network is not None
+            network.checkpoint(self._checkpoint)
             # Reset mode reuses the same array region for every Δt point (each
             # rewinds to this checkpoint), so - unlike the append-forward
             # routines - the padded window is sized exactly once, to fit the
@@ -1194,7 +1201,9 @@ class StdpWindowDialog(SelfRaisingDialog):
         the array (and therefore without moving the camera) between points.
         """
         if self._checkpoint is not None:
-            self._require_project().b2_model.restore(self._checkpoint)
+            network = self._require_project().network_of_kind("brian2")
+            assert network is not None
+            network.restore(self._checkpoint)
         self._point_start = self._baseline_sample
         stim = self._require_stim()
         if self._point_span_end_sample > self._baseline_sample:
@@ -1470,7 +1479,7 @@ class StdpWindowDialog(SelfRaisingDialog):
         return (measurement,)
 
     def _is_fresh_dataset(self, name: str) -> bool:
-        if self.project is None or not name or name.startswith("Simulation :: "):
+        if self.project is None or not name or self.project.is_simulated_data(name):
             return False
         data = self.project.get_data(name, TraceData)
         return data is not None and data is not self._data_before_block.get(name)

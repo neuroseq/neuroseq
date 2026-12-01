@@ -221,8 +221,10 @@ def _call(callback: Callable[..., Any], *args: Any) -> None:
 class TaskExecutor:
     """Runs a task and reports back; the workspace supplies a Qt one.
 
-    ``run(task, on_done, on_failed, on_progress)`` returns a cancel
-    function. ``task`` receives a progress callback taking a fraction 0-1.
+    ``run(task, on_done, on_failed, on_progress, cancel)`` returns a cancel
+    function. ``task`` receives a progress callback taking a fraction 0-1;
+    ``cancel`` is what a user's Cancel should call (the task then returns
+    early on its own).
     """
 
     def run(
@@ -232,6 +234,7 @@ class TaskExecutor:
         on_done: Callable[[object], None],
         on_failed: Callable[[str], None],
         on_progress: Callable[[float], None] | None = None,
+        cancel: Callable[[], None] | None = None,
     ) -> Callable[[], None]:
         raise NotImplementedError
 
@@ -246,6 +249,7 @@ class SynchronousExecutor(TaskExecutor):
         on_done: Callable[[object], None],
         on_failed: Callable[[str], None],
         on_progress: Callable[[float], None] | None = None,
+        cancel: Callable[[], None] | None = None,
     ) -> Callable[[], None]:
         def progress(fraction: float) -> None:
             if on_progress is not None:

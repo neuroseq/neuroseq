@@ -46,6 +46,7 @@ from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.stimulation.stim_editor import DrawMode
 from neuroseq.stimulation.stim_editor import StimEditor
+from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.substrates.brian2.model_editor import EditableSynapseTree
 from neuroseq.substrates.brian2.model_editor import ModelEditorDialog
 from neuroseq.utils import InteractMode
@@ -2265,11 +2266,11 @@ def test_gui_simulate_and_playback(
     gui.btn_continue_simulation_clicked()
     _wait_for_brian2_simulation(qtbot, gui)
     assert gui.cmb_synapse.count() == 1
-    assert gui.cmb_synapse.itemText(0) == "Simulation :: Ce / we"
+    assert gui.cmb_synapse.itemText(0) == "Brian2 model :: Ce / we"
     assert gui.cmb_trace.count() == 1
-    assert gui.cmb_trace.itemText(0) == "Simulation :: P / v"
+    assert gui.cmb_trace.itemText(0) == "Brian2 model :: P / v"
     assert gui.cmb_spike.count() == 1
-    assert gui.cmb_spike.itemText(0) == "Simulation :: P"
+    assert gui.cmb_spike.itemText(0) == "Brian2 model :: P"
     assert gui.heatmap_widget.data is not None
     assert gui.heatmap_widget.timestamps is not None
     n_timesteps = gui.heatmap_widget.timestamps.size
@@ -2353,7 +2354,7 @@ def test_gui_simulate_and_cancel(
 
     _wait_for_brian2_simulation(qtbot, gui)
 
-    assert gui.project.b2_model.cancel_requested is True
+    assert require_brian2_network(gui.project).model.cancel_requested is True
     assert gui._background_job.worker is None
     # isHidden() (this widget's own state) is the reliable signal that
     # cancel()/hide() worked - see the comment in
@@ -2403,7 +2404,7 @@ def test_brian2_simulation_finish_updates_only_its_workspace(
     workspace.btn_continue_simulation_clicked()
     other = gui._add_workspace(default_project())
     _wait_for_brian2_simulation(qtbot, workspace)
-    assert float(test_project.b2_model.network.t) > 0
+    assert float(require_brian2_network(test_project).model.network.t) > 0
     assert workspace.cmb_trace.count() > 0
     assert gui.active_workspace is other
     assert other.cmb_trace.count() == 0
@@ -2455,20 +2456,40 @@ def test_gui_new(tmp_path: Path, monkeypatch: MonkeyPatch, qtbot: QtBot) -> None
     qtbot.waitUntil(lambda: gui.isVisible(), timeout=WAIT_TIMEOUT_MS)
     project = default_project()
     # GUI loads default model if no model file is provided:
-    assert gui.project.b2_model.parameters.keys() == project.b2_model.parameters.keys()
     assert (
-        gui.project.b2_model.neurongroups.keys() == project.b2_model.neurongroups.keys()
+        require_brian2_network(gui.project).model.parameters.keys()
+        == require_brian2_network(project).model.parameters.keys()
     )
-    assert gui.project.b2_model.synapses.keys() == project.b2_model.synapses.keys()
-    assert gui.project.b2_model.monitors.keys() == project.b2_model.monitors.keys()
+    assert (
+        require_brian2_network(gui.project).model.neurongroups.keys()
+        == require_brian2_network(project).model.neurongroups.keys()
+    )
+    assert (
+        require_brian2_network(gui.project).model.synapses.keys()
+        == require_brian2_network(project).model.synapses.keys()
+    )
+    assert (
+        require_brian2_network(gui.project).model.monitors.keys()
+        == require_brian2_network(project).model.monitors.keys()
+    )
     # File -> New also loads the default model:
     gui.btn_new_clicked()
-    assert gui.project.b2_model.parameters.keys() == project.b2_model.parameters.keys()
     assert (
-        gui.project.b2_model.neurongroups.keys() == project.b2_model.neurongroups.keys()
+        require_brian2_network(gui.project).model.parameters.keys()
+        == require_brian2_network(project).model.parameters.keys()
     )
-    assert gui.project.b2_model.synapses.keys() == project.b2_model.synapses.keys()
-    assert gui.project.b2_model.monitors.keys() == project.b2_model.monitors.keys()
+    assert (
+        require_brian2_network(gui.project).model.neurongroups.keys()
+        == require_brian2_network(project).model.neurongroups.keys()
+    )
+    assert (
+        require_brian2_network(gui.project).model.synapses.keys()
+        == require_brian2_network(project).model.synapses.keys()
+    )
+    assert (
+        require_brian2_network(gui.project).model.monitors.keys()
+        == require_brian2_network(project).model.monitors.keys()
+    )
 
 
 def test_create_new_project_calls_gc_collect(monkeypatch: MonkeyPatch) -> None:
@@ -2761,18 +2782,18 @@ def test_gui_open(
     gui.btn_open_clicked()
     qtbot.waitUntil(lambda: gui._background_job.worker is None, timeout=WAIT_TIMEOUT_MS)
 
-    assert gui.project.b2_model.parameters is not None
-    assert list(gui.project.b2_model.parameters.keys()) == list(
-        project.b2_model.parameters.keys()
+    assert require_brian2_network(gui.project).model.parameters is not None
+    assert list(require_brian2_network(gui.project).model.parameters.keys()) == list(
+        require_brian2_network(project).model.parameters.keys()
     )
-    assert list(gui.project.b2_model.neurongroups.keys()) == list(
-        project.b2_model.neurongroups.keys()
+    assert list(require_brian2_network(gui.project).model.neurongroups.keys()) == list(
+        require_brian2_network(project).model.neurongroups.keys()
     )
-    assert list(gui.project.b2_model.synapses.keys()) == list(
-        project.b2_model.synapses.keys()
+    assert list(require_brian2_network(gui.project).model.synapses.keys()) == list(
+        require_brian2_network(project).model.synapses.keys()
     )
-    assert list(gui.project.b2_model.monitors.keys()) == list(
-        project.b2_model.monitors.keys()
+    assert list(require_brian2_network(gui.project).model.monitors.keys()) == list(
+        require_brian2_network(project).model.monitors.keys()
     )
 
 
@@ -2903,16 +2924,16 @@ def test_gui_save(
     loaded_model = Project(filename)
     assert loaded_model.filepath == gui.project.filepath
     assert (
-        project_ornstein.b2_model.neurongroups.keys()
-        == loaded_model.b2_model.neurongroups.keys()
+        require_brian2_network(project_ornstein).model.neurongroups.keys()
+        == require_brian2_network(loaded_model).model.neurongroups.keys()
     )
     assert (
-        project_ornstein.b2_model.synapses.keys()
-        == loaded_model.b2_model.synapses.keys()
+        require_brian2_network(project_ornstein).model.synapses.keys()
+        == require_brian2_network(loaded_model).model.synapses.keys()
     )
     assert (
-        project_ornstein.b2_model.monitors.keys()
-        == loaded_model.b2_model.monitors.keys()
+        require_brian2_network(project_ornstein).model.monitors.keys()
+        == require_brian2_network(loaded_model).model.monitors.keys()
     )
 
 
@@ -3026,16 +3047,16 @@ def test_gui_import(
     qtbot.waitUntil(lambda: gui._background_job.worker is None, timeout=WAIT_TIMEOUT_MS)
     # b2model is not modified
     assert (
-        project_ornstein.b2_model.neurongroups.keys()
-        == gui.project.b2_model.neurongroups.keys()
+        require_brian2_network(project_ornstein).model.neurongroups.keys()
+        == require_brian2_network(gui.project).model.neurongroups.keys()
     )
     assert (
-        project_ornstein.b2_model.synapses.keys()
-        == gui.project.b2_model.synapses.keys()
+        require_brian2_network(project_ornstein).model.synapses.keys()
+        == require_brian2_network(gui.project).model.synapses.keys()
     )
     assert (
-        project_ornstein.b2_model.monitors.keys()
-        == gui.project.b2_model.monitors.keys()
+        require_brian2_network(project_ornstein).model.monitors.keys()
+        == require_brian2_network(gui.project).model.monitors.keys()
     )
     # but stim arrays are imported
     assert gui.project.stim_arrays.keys() == project.stim_arrays.keys()
@@ -4350,7 +4371,7 @@ def test_gui_checkpoints(
     )
     gui.update_project(project_ornstein)
     gui.btn_store_checkpoint_clicked()
-    assert "test" in gui.project.b2_model.checkpoints
+    assert "test" in require_brian2_network(gui.project).model.checkpoints
     # simulate
     simulation_time = 0.1
     monkeypatch.setattr(
@@ -4360,12 +4381,20 @@ def test_gui_checkpoints(
     _wait_for_brian2_simulation(qtbot, gui)
     assert "run" not in gui.continue_simulation_action.text().lower()
     assert "continue" in gui.continue_simulation_action.text().lower()
-    assert gui.project.b2_model.network["M"].t[-1] == approx(simulation_time, rel=1e-2)
-    # restore checkpoint
+    assert require_brian2_network(gui.project).model.network["M"].t[-1] == approx(
+        simulation_time, rel=1e-2
+    )
+    # restore checkpoint, keeping a copy of the results it will overwrite
+    monkeypatch.setattr(
+        QtWidgets.QMessageBox,
+        "question",
+        lambda *args, **kwargs: QtWidgets.QMessageBox.StandardButton.Yes,
+    )
     gui.btn_restore_checkpoint_clicked()
+    assert "Brian2 model (before restore)" in gui.project.experiments
     assert "run" in gui.continue_simulation_action.text().lower()
     assert "continue" not in gui.continue_simulation_action.text().lower()
-    assert len(gui.project.b2_model.network["M"].t) == 0
+    assert len(require_brian2_network(gui.project).model.network["M"].t) == 0
 
 
 def test_gui_edit_stim_with_console(qtbot: QtBot, project_ornstein: Project) -> None:
@@ -4648,7 +4677,7 @@ def test_integration_modeleditor_delete_restore(
     qtbot.addWidget(modeleditor)
     qtbot.waitUntil(modeleditor.isVisible, timeout=WAIT_TIMEOUT_MS)
 
-    assert gui.project.b2_model is not modeleditor.b2model
+    assert require_brian2_network(gui.project).model is not modeleditor.b2model
 
     # find synapse tree
     synapsetree = modeleditor.findChild(EditableSynapseTree)
@@ -4669,7 +4698,7 @@ def test_integration_modeleditor_delete_restore(
 
     # assert Ce is gone from the model in the model editor, but still in the GUI model
     assert "Ce" not in modeleditor.b2model.synapses
-    assert "Ce" in gui.project.b2_model.synapses
+    assert "Ce" in require_brian2_network(gui.project).model.synapses
 
     # accept: the rebuild now succeeds by pruning the monitor / initial
     # condition that depended on the deleted Ce synapse (this previously raised
@@ -4758,7 +4787,7 @@ def test_brian2_busy_notifies_dynamic_input(
         lambda message: dropped.append(message),
     )
 
-    gui._do_brian2_simulation_threaded(0.1)
+    gui._run_on_network(0.1)
 
     # The dropped request is reported to the designer instead of stalling it.
     assert dropped

@@ -21,6 +21,9 @@ from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.brian2.adapter import add_brian2_network
+from neuroseq.substrates.brian2.adapter import brian2_network
+from neuroseq.substrates.brian2.adapter import require_brian2_network
 
 
 def _make_experiment(
@@ -318,9 +321,9 @@ def test_save_load(
     assert project_nmda.filepath is None
 
     # simulate for 1 second, save checkpoint, then simulate for another second
-    project_nmda.run_simulation(0.1)
-    project_nmda.b2_model.store("after_0.1s")
-    project_nmda.run_simulation(0.1)
+    project_nmda.run_network(0.1)
+    require_brian2_network(project_nmda).model.store("after_0.1s")
+    project_nmda.run_network(0.1)
 
     # add some experimental data
     project_nmda.add_experiment(test_experiment)
@@ -333,75 +336,108 @@ def test_save_load(
     reconstructed_project = Project(tmp_file)
     assert reconstructed_project.filepath == tmp_file
 
-    assert reconstructed_project.b2_model.seed == project_nmda.b2_model.seed
     assert (
-        reconstructed_project.b2_model.network["neurons"].dt
-        == project_nmda.b2_model.network["neurons"].dt
+        require_brian2_network(reconstructed_project).model.seed
+        == require_brian2_network(project_nmda).model.seed
+    )
+    assert (
+        require_brian2_network(reconstructed_project).model.network["neurons"].dt
+        == require_brian2_network(project_nmda).model.network["neurons"].dt
     )
 
     # synapses
     for neurongroupname in ["neuron_input", "neurons"]:
-        for var in project_nmda.b2_model.network.get_states()[neurongroupname]:
+        for var in require_brian2_network(project_nmda).model.network.get_states()[
+            neurongroupname
+        ]:
             assert_allclose(
-                getattr(reconstructed_project.b2_model.network[neurongroupname], var),
-                getattr(project_nmda.b2_model.network[neurongroupname], var),
+                getattr(
+                    require_brian2_network(reconstructed_project).model.network[
+                        neurongroupname
+                    ],
+                    var,
+                ),
+                getattr(
+                    require_brian2_network(project_nmda).model.network[neurongroupname],
+                    var,
+                ),
                 verbose=True,
             )
 
     assert_allclose(
-        reconstructed_project.b2_model.network["neurons"].g,
-        project_nmda.b2_model.network["neurons"].g,
+        require_brian2_network(reconstructed_project).model.network["neurons"].g,
+        require_brian2_network(project_nmda).model.network["neurons"].g,
         verbose=True,
     )
     assert_allclose(
-        project_nmda.b2_model.network["S"].g,
-        reconstructed_project.b2_model.network["S"].g,
+        require_brian2_network(project_nmda).model.network["S"].g,
+        require_brian2_network(reconstructed_project).model.network["S"].g,
     )
 
     # test synapses
-    for var in project_nmda.b2_model.network.get_states()["S"]:
+    for var in require_brian2_network(project_nmda).model.network.get_states()["S"]:
         assert_allclose(
-            getattr(reconstructed_project.b2_model.network["S"], var),
-            getattr(project_nmda.b2_model.network["S"], var),
+            getattr(
+                require_brian2_network(reconstructed_project).model.network["S"], var
+            ),
+            getattr(require_brian2_network(project_nmda).model.network["S"], var),
             verbose=True,
         )
 
     for name in ["M", "Mn"]:
-        for var in project_nmda.b2_model.network.get_states()[name]:
+        for var in require_brian2_network(project_nmda).model.network.get_states()[
+            name
+        ]:
             assert_allclose(
-                getattr(reconstructed_project.b2_model.network[name], var),
-                getattr(project_nmda.b2_model.network[name], var),
+                getattr(
+                    require_brian2_network(reconstructed_project).model.network[name],
+                    var,
+                ),
+                getattr(require_brian2_network(project_nmda).model.network[name], var),
                 verbose=True,
             )
 
-    assert reconstructed_project.b2_model.parameters == project_nmda.b2_model.parameters
+    assert (
+        require_brian2_network(reconstructed_project).model.parameters
+        == require_brian2_network(project_nmda).model.parameters
+    )
 
     # simulation data at save time is restored
-    assert len(reconstructed_project.b2_model.network["M"].t) == 2000
-    assert reconstructed_project.b2_model.network["M"].t[-1] == pytest.approx(
-        0.2, abs=0.001
+    assert (
+        len(require_brian2_network(reconstructed_project).model.network["M"].t) == 2000
+    )
+    assert require_brian2_network(reconstructed_project).model.network["M"].t[
+        -1
+    ] == pytest.approx(0.2, abs=0.001)
+    assert_allclose(
+        require_brian2_network(project_nmda).model.network["M"].g,
+        require_brian2_network(reconstructed_project).model.network["M"].g,
     )
     assert_allclose(
-        project_nmda.b2_model.network["M"].g,
-        reconstructed_project.b2_model.network["M"].g,
-    )
-    assert_allclose(
-        project_nmda.b2_model.network["Mn"].g,
-        reconstructed_project.b2_model.network["Mn"].g,
+        require_brian2_network(project_nmda).model.network["Mn"].g,
+        require_brian2_network(reconstructed_project).model.network["Mn"].g,
     )
 
     # as are checkpoints
-    assert len(reconstructed_project.b2_model.checkpoints) == 2
-    assert "after_0.1s" in reconstructed_project.b2_model.checkpoints
-    reconstructed_project.b2_model.restore("after_0.1s")
-    assert len(reconstructed_project.b2_model.network["M"].t) == 1000
-    assert reconstructed_project.b2_model.network["M"].t[-1] == pytest.approx(
-        0.1, abs=0.001
+    assert len(require_brian2_network(reconstructed_project).model.checkpoints) == 2
+    assert (
+        "after_0.1s" in require_brian2_network(reconstructed_project).model.checkpoints
     )
+    require_brian2_network(reconstructed_project).model.restore("after_0.1s")
+    assert (
+        len(require_brian2_network(reconstructed_project).model.network["M"].t) == 1000
+    )
+    assert require_brian2_network(reconstructed_project).model.network["M"].t[
+        -1
+    ] == pytest.approx(0.1, abs=0.001)
 
-    # as well as experimental data
-    assert len(reconstructed_project.experiments) == 1
-    assert "test_exp" in reconstructed_project.experiments
+    # as well as experimental data, and the simulated data stored in the
+    # Brian2 network's data group
+    assert sorted(reconstructed_project.experiments) == ["Brian2 model", "test_exp"]
+    simulated = reconstructed_project.experiments["Brian2 model"]
+    assert simulated.network_id == require_brian2_network(reconstructed_project).id
+    assert len(simulated.runs) == 2
+    assert simulated.kinds["S / g"] == "synaptic_weight"
     exp = reconstructed_project.experiments["test_exp"]
     assert exp.duration == pytest.approx(test_experiment.duration)
     assert len(exp.timepoints) == 3
@@ -423,21 +459,23 @@ def test_save_load(
     assert np.allclose(loaded_spike_data.spike_times, test_spike_data.spike_times)
 
     # and simulations can be continued: run for 1s so that both models have run for 0.2s from the same initial conditions
-    reconstructed_project.run_simulation(0.1)
+    reconstructed_project.run_network(0.1)
     assert_allclose(
-        project_nmda.b2_model.network["M"].g,
-        reconstructed_project.b2_model.network["M"].g,
+        require_brian2_network(project_nmda).model.network["M"].g,
+        require_brian2_network(reconstructed_project).model.network["M"].g,
     )
     assert_allclose(
-        project_nmda.b2_model.network["Mn"].g,
-        reconstructed_project.b2_model.network["Mn"].g,
+        require_brian2_network(project_nmda).model.network["Mn"].g,
+        require_brian2_network(reconstructed_project).model.network["Mn"].g,
     )
 
 
 def test_save_load_without_simulation(tmp_path: Path) -> None:
     project = default_project()
-    assert project.b2_model.must_be_rebuilt is True
-    assert [obj.name for obj in project.b2_model.network.objects] == []
+    assert require_brian2_network(project).model.must_be_rebuilt is True
+    assert [
+        obj.name for obj in require_brian2_network(project).model.network.objects
+    ] == []
 
     tmp_file = tmp_path / "nosim.nseq"
     project.save(tmp_file, SaveLoadOptions(True, True, True, True))
@@ -446,9 +484,9 @@ def test_save_load_without_simulation(tmp_path: Path) -> None:
         assert "b2_stored_state.pkl" not in zf.namelist()
 
     reconstructed_project = Project(tmp_file)
-    assert reconstructed_project.b2_model.checkpoints == []
+    assert require_brian2_network(reconstructed_project).model.checkpoints == []
     assert reconstructed_project.filepath == tmp_file
-    reconstructed_project.run_simulation(0.01)
+    reconstructed_project.run_network(0.01)
 
 
 def test_stim_array_simulation_padding() -> None:
@@ -460,7 +498,7 @@ def test_stim_array_simulation_padding() -> None:
         "stim", StimType.Excitation, arr.copy(), "mS", dt=0.001
     )
     assert project.stim_arrays["stim"].values.shape == (100, 30)
-    project.run_simulation(sim_time, stim_array_padding_seconds=stim_padding_seconds)
+    project.run_network(sim_time, padding_s=stim_padding_seconds)
     new_stim_array = project.stim_arrays["stim"]
     # timed array length is simulation length + padding
     assert new_stim_array.values.shape[0] == pytest.approx(
@@ -471,36 +509,24 @@ def test_stim_array_simulation_padding() -> None:
     assert np.max(new_stim_array.values[100:, :]) == pytest.approx(0)
 
 
-def test_trim_windows_simulated_trace_and_restores_on_regrow() -> None:
-    """Trimming a stim windows its simulated trace; regrowing restores it.
-
-    The stim array is the authoritative timeline, so ``get_data`` clips
-    simulated traces to the longest stim. Because this is non-destructive, the
-    full trace comes back when the stim length is restored (as undo does).
-    """
+def test_trimming_a_stim_keeps_stored_simulated_data() -> None:
+    """Simulated data is stored in the network's data group, so trimming a
+    stim array no longer hides it (before the substrate refactor the live
+    "Simulation" view was windowed to the stim length)."""
     project = default_project()
-    project.run_simulation(0.05)
+    project.run_network(0.05)
     trace_name = project.get_data_names(TraceData)[0]
-
+    assert trace_name.startswith("Brian2 model :: ")
     full = project.get_data(trace_name, TraceData)
     assert full is not None
     full_samples = full.traces.shape[1]
 
-    # Trim to 0.02 s: the trace is windowed to that many of its own samples.
     for name, stim_array in project.stim_arrays.items():
         n_rows = round(0.02 / stim_array.dt)
         project.replace_stim_values(name, stim_array.values[:n_rows])
-    clipped = project.get_data(trace_name, TraceData)
-    assert clipped is not None
-    expected_samples = round(0.02 / full.dt)
-    assert clipped.traces.shape[1] == expected_samples
-    assert clipped.traces.shape[1] < full_samples
-
-    # Regrowing the stim (what undo does) restores the full recording.
-    project.pad_stim_arrays(0.05)
-    restored = project.get_data(trace_name, TraceData)
-    assert restored is not None
-    assert restored.traces.shape[1] == full_samples
+    after_trim = project.get_data(trace_name, TraceData)
+    assert after_trim is not None
+    assert after_trim.traces.shape[1] == full_samples
 
 
 def test_trace_read_budget_downsamples_time_to_fit_ram() -> None:
@@ -514,8 +540,8 @@ def test_trace_read_budget_downsamples_time_to_fit_ram() -> None:
     # 100 neurons for 0.3 s at 0.1 ms recording => ~1.1 MB trace, enough to
     # exceed a 1 MB budget and trigger downsampling (the simulation cost is per
     # time step, so many neurons for a short time keeps it quick).
-    project.b2_model.define_neuronnumber("P", 100)
-    project.run_simulation(0.3)
+    require_brian2_network(project).model.define_neuronnumber("P", 100)
+    project.run_network(0.3)
     trace_name = project.get_data_names(TraceData)[0]
 
     project.max_ram_trace_plot_matrix = 0  # no limit
@@ -581,7 +607,7 @@ def test_run_simulation_widens_stim_arrays_to_neuron_count() -> None:
     # used to crash the run with an out-of-bounds stim index. The run must now
     # auto-widen the stim arrays to the model's neuron count.
     project = default_project()
-    model = project.b2_model
+    model = require_brian2_network(project).model
     stim_names = list(project.stim_arrays.keys())
     assert stim_names, "default project is expected to define stim arrays"
     original_width = project.stim_arrays[stim_names[0]].values.shape[1]
@@ -590,7 +616,7 @@ def test_run_simulation_widens_stim_arrays_to_neuron_count() -> None:
     model.functions["neurongroups"]["P"]["neuronnumber"]["modify"](new_count)
     assert model.get_defined_neuron_count() == new_count
 
-    project.run_simulation(0.01)
+    project.run_network(0.01)
 
     for name in stim_names:
         assert project.stim_arrays[name].values.shape[1] >= new_count
@@ -659,59 +685,6 @@ def test_simulation_timeline_seconds_uses_longest_stim() -> None:
         StimArray("b", StimType.Excitation, np.zeros((3000, 2)), "mV", dt=0.001)
     )
     assert project.simulation_timeline_seconds() == pytest.approx(3.0)
-
-
-def test_clip_simulated_data_windows_to_stim_timeline() -> None:
-    project = Project()
-    project.add_stim_array(
-        StimArray("stim", StimType.Excitation, np.zeros((4000, 2)), "mV", dt=0.001)
-    )
-    # 10 s of simulated data at 1 ms; the 4 s stim timeline windows it to 4000.
-    trace = TraceData(
-        "Simulation :: G / v",
-        np.arange(20000).reshape(2, 10000).astype(np.float32),
-        np.array([0, 1]),
-        "mV",
-        0.001,
-    )
-    clipped = project._clip_trace_to_timeline(trace)
-    assert clipped is not None
-    assert clipped.traces.shape == (2, 4000)
-
-    spikes = SpikeData(
-        "Simulation :: G",
-        np.array([0, 1, 0, 1]),
-        np.array([1.0, 3.0, 5.0, 7.0]),
-    )
-    clipped_spikes = project._clip_spike_to_timeline(spikes)
-    assert clipped_spikes is not None
-    assert clipped_spikes.spike_times.tolist() == [1.0, 3.0]
-    assert clipped_spikes.spike_indices.tolist() == [0, 1]
-
-    synapse = SynapseData(
-        "Simulation :: S / w",
-        np.zeros((2, 2, 5), dtype=np.float32),
-        np.array([0.0, 2.0, 4.0, 6.0, 8.0]),
-    )
-    clipped_synapse = project._clip_synapse_to_timeline(synapse)
-    assert clipped_synapse is not None
-    assert clipped_synapse.timestamps.tolist() == [0.0, 2.0, 4.0]
-    assert clipped_synapse.values.shape == (2, 2, 3)
-
-
-def test_clip_simulated_data_no_op_without_stim_arrays() -> None:
-    project = Project()
-    trace = TraceData(
-        "Simulation :: G / v",
-        np.zeros((2, 100), dtype=np.float32),
-        np.array([0, 1]),
-        "mV",
-        0.001,
-    )
-    # No stim array means no authoritative timeline; data is returned unclipped.
-    clipped = project._clip_trace_to_timeline(trace)
-    assert clipped is not None
-    assert clipped.traces.shape == (2, 100)
 
 
 def test_stim_array_properties() -> None:
@@ -1283,8 +1256,9 @@ def test_load_project_without_b2_model_json(tmp_path: Path) -> None:
     loaded = Project(stripped)
     assert "s" in loaded.stim_arrays
     assert loaded.stim_arrays["s"].values.shape == (8, 3)
-    # A default model is created rather than crashing.
-    assert loaded.b2_model.seed == 123
+    # Without a serialized model the project loads without a Brian2 network
+    # (it used to get an empty default model).
+    assert brian2_network(loaded) is None
 
 
 def _cellpose_result_with_mapping(
@@ -1455,7 +1429,7 @@ def test_mark_dirty_and_save_roundtrip(tmp_path: Path) -> None:
                 [TraceData("e_trace", np.zeros((1, 10)), np.array([0]), "mV", 0.1)],
             )
         ),
-        lambda p: p.run_simulation(0.01),
+        lambda p: p.run_network(0.01),
     ],
 )
 def test_mutating_methods_mark_the_project_dirty(mutate) -> None:
@@ -1684,8 +1658,8 @@ def test_empty_block_trace_is_skipped():
 
 def test_exported_simulated_traces_ignore_the_plotting_ram_budget() -> None:
     project = default_project()
-    project.b2_model.define_neuronnumber("P", 100)
-    project.run_simulation(0.3)
+    require_brian2_network(project).model.define_neuronnumber("P", 100)
+    project.run_network(0.3)
     trace_name = project.get_data_names(TraceData)[0]
     project.max_ram_trace_plot_matrix = 1  # plots are downsampled
     budgeted = project.get_data(trace_name, TraceData)
@@ -1769,10 +1743,10 @@ def test_save_does_not_leave_save_checkpoint_in_live_network(tmp_path: Path) -> 
     from neuroseq.utils import save_store_name
 
     project = single_lif_neuron()
-    project.run_simulation(0.01)
+    project.run_network(0.01)
     project.save(tmp_path / "p.nseq", SaveLoadOptions(True, True, True, True))
-    project.run_simulation(0.01)
-    model = project.b2_model
+    project.run_network(0.01)
+    model = require_brian2_network(project).model
 
     assert save_store_name not in model.network._stored_state
     # What the model editor does: the copy must not rewind to save time.
@@ -1787,17 +1761,19 @@ def test_import_project_without_simulation_data_drops_checkpoints(
 
     path = tmp_path / "sim.nseq"
     source = single_lif_neuron()
-    source.run_simulation(0.01)
-    assert source.b2_model.checkpoints
+    source.run_network(0.01)
+    assert require_brian2_network(source).model.checkpoints
     source.save(path, SaveLoadOptions(True, True, True, True))
 
     project = Project()
     project.import_project(path, SaveLoadOptions(True, True, False, True))
-    model = project.b2_model
+    network = brian2_network(project)
+    assert network is not None
+    model = network.model
 
     assert model.checkpoints == []
     assert not model.has_simulation_data()
-    project.run_simulation(0.01)
+    project.run_network(0.01)
     assert model.checkpoints == ["Initial state"]
     model.restore("Initial state")
 
@@ -1807,6 +1783,7 @@ def _trimmed_project_with_history() -> tuple[Project, StimArray]:
     from neuroseq.stimulation.stim_array_modifier import TrimReversibleAction
 
     project = Project()
+    add_brian2_network(project)
     values = np.zeros((100, 2))
     values[50:, 0] = 1.0
     project.add_stim_array(StimArray("s", StimType.Excitation, values, "nA", 0.01))
@@ -1825,7 +1802,7 @@ def _trimmed_project_with_history() -> tuple[Project, StimArray]:
 def test_run_simulation_padding_clears_stale_history() -> None:
     project, stim = _trimmed_project_with_history()
 
-    project.run_simulation(0.8)  # longer than the trimmed 0.5 s array
+    project.run_network(0.8)  # longer than the trimmed 0.5 s array
 
     assert stim.values.shape[0] >= 80
     assert not project.history.can_undo()
@@ -1833,10 +1810,10 @@ def test_run_simulation_padding_clears_stale_history() -> None:
 
 def test_run_simulation_without_padding_keeps_history() -> None:
     project, stim = _trimmed_project_with_history()
-    project.b2_model.get_defined_neuron_count = lambda: 0  # type: ignore[method-assign]
-    project.b2_model.run_simulation = lambda *a, **k: None  # type: ignore[method-assign]
+    require_brian2_network(project).model.get_defined_neuron_count = lambda: 0  # type: ignore[method-assign]
+    require_brian2_network(project).model.run_simulation = lambda *a, **k: None  # type: ignore[method-assign]
 
-    project.run_simulation(0.1)
+    project.run_network(0.1)
 
     assert stim.values.shape[0] == 50
     assert project.history.can_undo()

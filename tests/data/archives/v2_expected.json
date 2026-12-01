@@ -10,17 +10,17 @@
       }
     },
     "datasets": {
-      "Simulation :: Cee / wee": {
+      "Brian2 model :: Cee / wee": {
         "type": "synapse",
         "shape": [8, 8, 2000],
         "sha256": "6ba84376d913ad8507d88d753817326020340c8af0a3adfb377e67c3e412f2d9"
       },
-      "Simulation :: P": {
+      "Brian2 model :: P": {
         "type": "spikes",
         "count": 93,
         "sha256": "1b4f82f37e6a05f5c11aca65155843a27c0488325e1ba651f43886787f6dabe4"
       },
-      "Simulation :: P / v": {
+      "Brian2 model :: P / v": {
         "type": "trace",
         "shape": [10, 2000],
         "dt": 0.0001,
@@ -28,7 +28,12 @@
         "sha256": "eadfee061d84c00aa9bfc417de0a74f49063e5127a96ecba8be34db9a24b2ddc"
       }
     },
-    "data_groups": {},
+    "data_groups": {
+      "Brian2 model": {
+        "duration": 0.2,
+        "datasets": ["Cee / wee", "P", "P / v"]
+      }
+    },
     "brian2": {
       "sim_time_s": 0.2,
       "checkpoints": ["Initial state", "after run"],
@@ -51,14 +56,7 @@
         "sha256": "93d5353d656af4376e17869bbd2650b6545182347fdac8ae25d122a831c6a6e0"
       }
     },
-    "datasets": {
-      "Simulation :: neuron": {
-        "type": "spikes",
-        "count": 0,
-        "sha256": "05874667723453dd141ba83bd4513c9b98870b83fa420a8a547195360440c6c2"
-      },
-      "Simulation :: neuron / v": null
-    },
+    "datasets": {},
     "data_groups": {},
     "brian2": {
       "sim_time_s": 0.0,
@@ -94,11 +92,7 @@
         "datasets": ["dF/F", "deconvolved"]
       }
     },
-    "brian2": {
-      "sim_time_s": 0.0,
-      "checkpoints": [],
-      "defined_neurons": 0
-    },
+    "brian2": null,
     "external_simulate_path": null,
     "external_simulate_params": [],
     "calcium_videos": [
@@ -181,11 +175,7 @@
         "datasets": ["sinusoid_membrane_potential", "stimulus_offset"]
       }
     },
-    "brian2": {
-      "sim_time_s": 0.0,
-      "checkpoints": [],
-      "defined_neurons": 0
-    },
+    "brian2": null,
     "external_simulate_path": "neuroseq:sinus_offset",
     "external_simulate_params": [
       "amplitude_mv",

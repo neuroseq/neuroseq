@@ -1,5 +1,6 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
+from dataclasses import field
 
 import numpy as np
 from numpy.typing import NDArray
@@ -131,3 +132,9 @@ class Experiment:
     timepoints: list[float]
     data: list[Data]
     description: str = ""
+    #: Network whose runs produced this group (None: imported/legacy data).
+    network_id: str | None = None
+    #: One RunProvenance.to_dict() per run stored here.
+    runs: list[dict] = field(default_factory=list)
+    #: Dataset name -> ObservableKind value (membrane_voltage, dff, ...).
+    kinds: dict[str, str] = field(default_factory=dict)

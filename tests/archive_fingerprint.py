@@ -24,6 +24,7 @@ from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
 from neuroseq.project import Project
+from neuroseq.substrates.brian2.adapter import brian2_network
 
 
 def array_hash(*arrays: Any) -> str:
@@ -61,6 +62,17 @@ def _dataset(datum: Any) -> dict[str, Any]:
     raise TypeError(f"Unknown data type {type(datum).__name__}")
 
 
+def _brian2(project: Project) -> dict[str, Any] | None:
+    network = brian2_network(project)
+    if network is None:
+        return None
+    return {
+        "sim_time_s": float(network.model.get_sim_time_secs()),
+        "checkpoints": list(network.model.checkpoints),
+        "defined_neurons": int(network.model.get_defined_neuron_count()),
+    }
+
+
 def fingerprint(project: Project) -> dict[str, Any]:
     stim_arrays = {
         name: {
@@ -93,11 +105,7 @@ def fingerprint(project: Project) -> dict[str, Any]:
         "stim_arrays": stim_arrays,
         "datasets": dict(sorted(datasets.items())),
         "data_groups": groups,
-        "brian2": {
-            "sim_time_s": float(project.b2_model.get_sim_time_secs()),
-            "checkpoints": list(project.b2_model.checkpoints),
-            "defined_neurons": int(project.b2_model.get_defined_neuron_count()),
-        },
+        "brian2": _brian2(project),
         "external_simulate_path": project.external_simulate_path,
         "external_simulate_params": sorted(project.external_simulate_params),
         "calcium_videos": [

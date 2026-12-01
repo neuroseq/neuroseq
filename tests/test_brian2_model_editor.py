@@ -5,6 +5,7 @@ from pytestqt.qtbot import QtBot
 from qtpy import QtCore
 from qtpy import QtWidgets
 
+from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.substrates.brian2.model import B2Model
 from neuroseq.substrates.brian2.model_editor import EagerQComboBox
 from neuroseq.substrates.brian2.model_editor import EditableMonitorTree
@@ -1040,7 +1041,7 @@ def test_model_editor_is_tabbed_with_description_column(qtbot: QtBot) -> None:
     from neuroseq.example_projects import hh_neuron_with_plasticity
 
     project = hh_neuron_with_plasticity()
-    mdiag = ModelEditorDialog(project.b2_model)
+    mdiag = ModelEditorDialog(require_brian2_network(project).model)
     qtbot.addWidget(mdiag)
 
     # five domains, one tab each

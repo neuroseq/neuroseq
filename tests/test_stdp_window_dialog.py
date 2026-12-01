@@ -37,9 +37,24 @@ class _FakeProject:
         self.stim_arrays: dict[str, StimArray] = {}
         self.stored_checkpoints: list[str] = []
         self.restored_checkpoints: list[str] = []
-        self.b2_model = SimpleNamespace(
-            get_sim_time_secs=lambda: 0.0,
-            store=self.stored_checkpoints.append,
+
+    # The project API the routine dialogs use (stands in for a Brian2 network
+    # whose session group is "Simulation").
+    def network_clock_s(self, kind: str) -> float:
+        return 0.0
+
+    def simulated_until_s(self) -> float:
+        return 0.0
+
+    def session_group_of_kind(self, kind: str) -> str | None:
+        return "Simulation"
+
+    def is_simulated_data(self, name: str) -> bool:
+        return name.startswith("Simulation :: ")
+
+    def network_of_kind(self, kind: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            checkpoint=self.stored_checkpoints.append,
             restore=self.restored_checkpoints.append,
         )
 
@@ -109,7 +124,7 @@ class _FakeEditor:
 
     def current_stim_array_has_unsimulated_tail(self) -> bool:
         stim = self.current_stim_modifier.stim_array
-        target_secs = max(self.project.b2_model.get_sim_time_secs(), float(stim.dt))
+        target_secs = max(self.project.simulated_until_s(), float(stim.dt))
         n_keep = seconds_to_samples_nearest(target_secs, float(stim.dt))
         return bool(np.any(stim.values[n_keep:, :]))
 

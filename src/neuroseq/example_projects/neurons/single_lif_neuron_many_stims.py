@@ -5,6 +5,7 @@ from neuroseq.example_projects._registry import register_example_project
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.brian2.adapter import add_brian2_network
 
 
 @register_example_project("Leaky-Integrate-and-Fire Neuron", section="Single Neuron")
@@ -12,7 +13,7 @@ def single_lif_neuron_many_stims() -> Project:
     project = Project()
 
     # define Brian2 model
-    b2_model = project.b2_model
+    b2_model = add_brian2_network(project).model
 
     # parameters
     b2_model.define_parameter("v0", -70 * b2.mV)

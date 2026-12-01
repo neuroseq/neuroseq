@@ -16,12 +16,16 @@ from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.brian2.adapter import add_brian2_network
+from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.workspace_devices import WorkspaceDevices
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
 def _project() -> Project:
     project = Project()
+    # As the blank startup project: an (empty) Brian2 model to run.
+    add_brian2_network(project)
     project.add_stim_array(
         StimArray("input", StimType.Excitation, np.zeros((500, 2)), "nS", 0.01)
     )
@@ -513,17 +517,19 @@ def test_brian2_simulations_are_serialized_across_workspaces(
     release = threading.Event()
     runs = []
     monkeypatch.setattr(
-        first.project,
+        require_brian2_network(first.project).model,
         "run_simulation",
         lambda *args, **kwargs: release.wait(WAIT_TIMEOUT_MS / 1000),
     )
     monkeypatch.setattr(
-        second.project, "run_simulation", lambda *args, **kwargs: runs.append(1)
+        require_brian2_network(second.project).model,
+        "run_simulation",
+        lambda *args, **kwargs: runs.append(1),
     )
-    first._do_brian2_simulation_threaded(0.1)
+    first._run_on_network(0.1)
     assert first._background_job.busy
     try:
-        second._do_brian2_simulation_threaded(0.1)
+        second._run_on_network(0.1)
         assert not second._background_job.busy
         label = first._tab_label_for(first.project)
         assert f"'{label}' is already simulating" in qmessagebox_calls[-1]["text"]
@@ -539,7 +545,7 @@ def test_brian2_simulations_are_serialized_across_workspaces(
     finally:
         release.set()
     qtbot.waitUntil(lambda: not first._background_job.busy, timeout=WAIT_TIMEOUT_MS)
-    second._do_brian2_simulation_threaded(0.1)
+    second._run_on_network(0.1)
     qtbot.waitUntil(lambda: not second._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     assert runs == [1]
     second.project.external_simulate_function = None
@@ -553,32 +559,38 @@ def test_simulation_guard_is_released_on_failure_cancel_and_close(
     def fail(*args, **kwargs):
         raise RuntimeError("diverged")
 
-    monkeypatch.setattr(workspace.project, "run_simulation", fail)
-    workspace._do_brian2_simulation_threaded(0.1)
+    monkeypatch.setattr(
+        require_brian2_network(workspace.project).model, "run_simulation", fail
+    )
+    workspace._run_on_network(0.1)
     assert SimulationGuard.held_by() is workspace
     qtbot.waitUntil(lambda: not workspace._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     assert SimulationGuard.held_by() is None
 
     cancelled = threading.Event()
     monkeypatch.setattr(
-        workspace.project,
+        require_brian2_network(workspace.project).model,
         "run_simulation",
         lambda *a, **k: cancelled.wait(WAIT_TIMEOUT_MS / 1000),
     )
-    monkeypatch.setattr(workspace.project, "request_cancel_simulation", cancelled.set)
-    workspace._do_brian2_simulation_threaded(0.1)
+    monkeypatch.setattr(
+        require_brian2_network(workspace.project).model, "request_cancel", cancelled.set
+    )
+    workspace._run_on_network(0.1)
     workspace._cancel_background_job()
     qtbot.waitUntil(lambda: not workspace._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     assert SimulationGuard.held_by() is None
 
     closing = threading.Event()
     monkeypatch.setattr(
-        workspace.project,
+        require_brian2_network(workspace.project).model,
         "run_simulation",
         lambda *a, **k: closing.wait(WAIT_TIMEOUT_MS / 1000),
     )
-    monkeypatch.setattr(workspace.project, "request_cancel_simulation", closing.set)
-    workspace._do_brian2_simulation_threaded(0.1)
+    monkeypatch.setattr(
+        require_brian2_network(workspace.project).model, "request_cancel", closing.set
+    )
+    workspace._run_on_network(0.1)
     window._close_tab(0)
     qtbot.waitUntil(lambda: workspace._disposed, timeout=WAIT_TIMEOUT_MS)
     assert SimulationGuard.held_by() is None

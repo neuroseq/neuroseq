@@ -255,9 +255,10 @@ def generic_checks(
                     )
                 )
     if arrays and ignored == len(arrays):
+        # A warning, not an error: a model may run free (Brian2 always could).
         issues.append(
             CompileIssue(
-                Severity.ERROR,
+                Severity.WARNING,
                 "no_usable_input",
                 "None of the stim arrays can drive this network.",
             )

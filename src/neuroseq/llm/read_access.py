@@ -13,7 +13,6 @@ from dataclasses import is_dataclass
 from enum import Enum
 from typing import Any
 
-import brian2 as b2
 import numpy as np
 
 from neuroseq.analysis_plugins import builtin_plugin_names
@@ -272,21 +271,14 @@ class ReadAccess:
         }
         if self.private_data:
             root.update(dict.fromkeys(PRIVATE_PROJECT_SECTIONS, PRIVATE_DATA_NOTICE))
-        model = project.b2_model
-        root["model"] = {
-            key: getattr(model, key)
-            for key in (
-                "parameters",
-                "parameter_descriptions",
-                "neurongroups",
-                "synapses",
-                "monitors",
-                "initials",
-                "seed",
-                "checkpoints",
-                "must_be_rebuilt",
-            )
-        }
+        # The project's model network (Brian2) supplies the browsable model.
+        network: Any = next(
+            (n for n in project.networks.values() if hasattr(n, "inspection_tree")),
+            None,
+        )
+        root["model"] = network.inspection_tree() if network is not None else {}
+        plain = getattr(network, "inspection_value", lambda value: value)
+        units_of = getattr(network, "inspection_units", lambda value: None)
         # Read runtime state only when requested, rather than copying it each turn.
         if path and path[0] == "runtime_state":
             if self.is_busy is not None and self.is_busy():
@@ -296,13 +288,14 @@ class ReadAccess:
                     "other background job is running. Ask the user to retry "
                     "once it has finished."
                 }
-            root["runtime_state"] = model.network.get_states()
+            root["runtime_state"] = (
+                network.runtime_state() if network is not None else {}
+            )
         else:
             root["runtime_state"] = "Read this path for current Brian2 network state"
         value: Any = root
         for key in path:
-            if isinstance(value, b2.TimedArray):
-                value = {"values": value.values, "dt": value.dt}
+            value = plain(value)
             if isinstance(value, dict):
                 value = value[key]
             elif isinstance(value, (list, tuple)) and type(key) is int:
@@ -315,8 +308,7 @@ class ReadAccess:
                 value = getattr(value, key)
             else:
                 raise ValueError("Path cannot traverse this value")
-        if isinstance(value, b2.TimedArray):
-            value = {"values": value.values, "dt": value.dt}
+        value = plain(value)
         if isinstance(value, np.ndarray):
             result = {
                 "shape": list(value.shape),
@@ -325,8 +317,9 @@ class ReadAccess:
                 "offset": offset,
                 "values": np.asarray(value).flat[offset : offset + limit].tolist(),
             }
-            if isinstance(value, b2.Quantity):
-                result["units"] = str(value.dim)
+            units = units_of(value)
+            if units is not None:
+                result["units"] = units
             return result
         if is_dataclass(value) and not isinstance(value, type):
             value = {field.name: None for field in fields(value)}

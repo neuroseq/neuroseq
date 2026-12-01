@@ -1157,7 +1157,7 @@ class RheobaseDialog(SelfRaisingDialog):
             # whatever has actually been simulated so far (0 for a fresh
             # project), not literally sample 0 if some has already run.
             self.editor.reset_stim_array()
-            target_secs = max(project.b2_model.get_sim_time_secs(), float(stim.dt))
+            target_secs = max(project.network_clock_s("brian2"), float(stim.dt))
             self._append_start_sample = seconds_to_samples_nearest(
                 target_secs, float(stim.dt)
             )
@@ -1172,7 +1172,7 @@ class RheobaseDialog(SelfRaisingDialog):
                 self.editor.current_stim_array_last_stimulus_sample()
             )
             last_stimulus_secs = self._append_start_sample * float(stim.dt)
-            current_sim_secs = project.b2_model.get_sim_time_secs()
+            current_sim_secs = project.network_clock_s("brian2")
             if last_stimulus_secs > current_sim_secs + float(stim.dt) * 0.5:
                 # The network has to actually run through that pre-existing
                 # content before the routine starts appending and measuring
@@ -1837,7 +1837,7 @@ class RheobaseDialog(SelfRaisingDialog):
         return 0.0
 
     def _is_fresh_dataset(self, name: str) -> bool:
-        if self.project is None or not name or name.startswith("Simulation :: "):
+        if self.project is None or not name or self.project.is_simulated_data(name):
             return False
         data_type = TraceData if self._dff_readout() else SpikeData
         data = self.project.get_data(name, data_type)

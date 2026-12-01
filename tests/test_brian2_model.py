@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
+from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.substrates.brian2.model import B2Model
 
 
@@ -840,18 +841,25 @@ def test_define_init(project_ornstein: Project) -> None:
 
     network = b2.Network([N, M])
 
-    assert all(network["neurongroup"].tau == mfx.b2_model.network["neurongroup"].tau)
     assert all(
-        network["neurongroup"].sigma == mfx.b2_model.network["neurongroup"].sigma
+        network["neurongroup"].tau
+        == require_brian2_network(mfx).model.network["neurongroup"].tau
     )
-    assert all(network["neurongroup"].y == mfx.b2_model.network["neurongroup"].y)
+    assert all(
+        network["neurongroup"].sigma
+        == require_brian2_network(mfx).model.network["neurongroup"].sigma
+    )
+    assert all(
+        network["neurongroup"].y
+        == require_brian2_network(mfx).model.network["neurongroup"].y
+    )
 
 
 def test_ornstein_uhlenbeck(
     project_ornstein: Project, test_stim_arrays: dict[str, StimArray]
 ) -> None:
     b2.seed(4321)
-    project_ornstein.b2_model.run_simulation(1, test_stim_arrays)
+    require_brian2_network(project_ornstein).model.run_simulation(1, test_stim_arrays)
 
     b2.seed(4321)
     N = b2.NeuronGroup(
@@ -862,7 +870,9 @@ def test_ornstein_uhlenbeck(
         dy/dt = -y/tau + sqrt(2*sigma**2/tau)*xi : 1
         """,
         method="euler",
-        dt=project_ornstein.b2_model.neurongroups["neurongroup"]["dt"],
+        dt=require_brian2_network(project_ornstein).model.neurongroups["neurongroup"][
+            "dt"
+        ],
     )
 
     N.tau = np.array([1, 0.8, 0.6, 0.3, 0.1]) * b2.second
@@ -880,10 +890,15 @@ def test_ornstein_uhlenbeck(
     network.run(1 * b2.second)
 
     assert np.allclose(
-        M.t / b2.second, project_ornstein.b2_model.network["M"].t / b2.second
+        M.t / b2.second,
+        require_brian2_network(project_ornstein).model.network["M"].t / b2.second,
     )
-    assert np.allclose(M.y[1], project_ornstein.b2_model.network["M"].y[1])
-    assert np.allclose(M.y[0], project_ornstein.b2_model.network["M"].y[0])
+    assert np.allclose(
+        M.y[1], require_brian2_network(project_ornstein).model.network["M"].y[1]
+    )
+    assert np.allclose(
+        M.y[0], require_brian2_network(project_ornstein).model.network["M"].y[0]
+    )
 
 
 def test_ornstein_uhlenbeck_other_dt() -> None:
@@ -1177,38 +1192,40 @@ def test_hdf5(
     tmp_path: Path,
     project_ornstein: Project,
 ) -> None:
-    project_ornstein.run_simulation(10)
+    project_ornstein.run_network(10)
 
-    project_ornstein.b2_model.save_to_h5(tmp_path / "data.h5")
+    require_brian2_network(project_ornstein).model.save_to_h5(tmp_path / "data.h5")
 
     data = None
 
-    assert len(project_ornstein.b2_model.checkpoints) > 0
+    assert len(require_brian2_network(project_ornstein).model.checkpoints) > 0
 
     with h5py.File(Path(tmp_path, "data.h5"), "r") as h5file:
         data = h5file["M"]["y"][:]
 
-    assert np.allclose(data, project_ornstein.b2_model.network["M"].y)
+    assert np.allclose(
+        data, require_brian2_network(project_ornstein).model.network["M"].y
+    )
 
     message = f"Path {Path('fakepath', 'data.h5')} does not exist"
     with pytest.raises(ValueError, match=re.escape(message)):
-        project_ornstein.b2_model.save_to_h5("fakepath/data.h5")
+        require_brian2_network(project_ornstein).model.save_to_h5("fakepath/data.h5")
 
-    project_ornstein.b2_model.monitors = {}
+    require_brian2_network(project_ornstein).model.monitors = {}
 
     with pytest.raises(
         RuntimeError, match="Error, cannot save data when no monitors are defined"
     ):
-        project_ornstein.b2_model.save_to_h5(tmp_path / "data.h5")
+        require_brian2_network(project_ornstein).model.save_to_h5(tmp_path / "data.h5")
 
-    project_ornstein.b2_model.assemble_network()
+    require_brian2_network(project_ornstein).model.assemble_network()
 
-    assert len(project_ornstein.b2_model.checkpoints) == 0
+    assert len(require_brian2_network(project_ornstein).model.checkpoints) == 0
 
 
 def test_logger(caplog: pytest.LogCaptureFixture, project_ornstein: Project) -> None:
     caplog.set_level(logging.INFO, logger="neuroseq.substrates.brian2.model")
-    project_ornstein.run_simulation(1)
+    project_ornstein.run_network(1)
 
     logs = [record.message for record in caplog.records]
     # Brian2 may emit "object is getting deleted" warnings during setup that
@@ -1219,53 +1236,71 @@ def test_logger(caplog: pytest.LogCaptureFixture, project_ornstein: Project) -> 
 
 def test_store_restore(project_ornstein: Project) -> None:
     sim_time = 10 * b2.ms
-    assert len(project_ornstein.b2_model.checkpoints) == 0
-    project_ornstein.run_simulation(sim_time / b2.second)
+    assert len(require_brian2_network(project_ornstein).model.checkpoints) == 0
+    project_ornstein.run_network(sim_time / b2.second)
     # default initial state checkpoint is made on first simulation if no other checkpoints are made
-    assert len(project_ornstein.b2_model.checkpoints) == 1
+    assert len(require_brian2_network(project_ornstein).model.checkpoints) == 1
     assert (
-        project_ornstein.b2_model.network["M"].t[-1]
-        == sim_time - project_ornstein.b2_model.neurongroups["neurongroup"]["dt"]
+        require_brian2_network(project_ornstein).model.network["M"].t[-1]
+        == sim_time
+        - require_brian2_network(project_ornstein).model.neurongroups["neurongroup"][
+            "dt"
+        ]
     )
     # restore initial state
-    project_ornstein.b2_model.restore(project_ornstein.b2_model.checkpoints[0])
-    assert len(project_ornstein.b2_model.network["M"].t) == 0
+    require_brian2_network(project_ornstein).model.restore(
+        require_brian2_network(project_ornstein).model.checkpoints[0]
+    )
+    assert len(require_brian2_network(project_ornstein).model.network["M"].t) == 0
     # store two new checkpoints
-    project_ornstein.run_simulation(sim_time / b2.second)
+    project_ornstein.run_network(sim_time / b2.second)
     assert (
-        project_ornstein.b2_model.network["M"].t[-1]
-        == sim_time - project_ornstein.b2_model.neurongroups["neurongroup"]["dt"]
+        require_brian2_network(project_ornstein).model.network["M"].t[-1]
+        == sim_time
+        - require_brian2_network(project_ornstein).model.neurongroups["neurongroup"][
+            "dt"
+        ]
     )
-    project_ornstein.b2_model.store("t1")
-    assert len(project_ornstein.b2_model.checkpoints) == 2
-    project_ornstein.run_simulation(sim_time / b2.second)
+    require_brian2_network(project_ornstein).model.store("t1")
+    assert len(require_brian2_network(project_ornstein).model.checkpoints) == 2
+    project_ornstein.run_network(sim_time / b2.second)
     assert (
-        project_ornstein.b2_model.network["M"].t[-1]
-        == 2 * sim_time - project_ornstein.b2_model.neurongroups["neurongroup"]["dt"]
+        require_brian2_network(project_ornstein).model.network["M"].t[-1]
+        == 2 * sim_time
+        - require_brian2_network(project_ornstein).model.neurongroups["neurongroup"][
+            "dt"
+        ]
     )
-    project_ornstein.b2_model.store("t2")
-    assert len(project_ornstein.b2_model.checkpoints) == 3
+    require_brian2_network(project_ornstein).model.store("t2")
+    assert len(require_brian2_network(project_ornstein).model.checkpoints) == 3
     # restore second checkpoint
-    project_ornstein.b2_model.restore("t1")
+    require_brian2_network(project_ornstein).model.restore("t1")
     assert (
-        project_ornstein.b2_model.network["M"].t[-1]
-        == sim_time - project_ornstein.b2_model.neurongroups["neurongroup"]["dt"]
+        require_brian2_network(project_ornstein).model.network["M"].t[-1]
+        == sim_time
+        - require_brian2_network(project_ornstein).model.neurongroups["neurongroup"][
+            "dt"
+        ]
     )
     # overwrite existing checkpoint
-    assert len(project_ornstein.b2_model.checkpoints) == 3
-    project_ornstein.b2_model.store("t2")
-    assert len(project_ornstein.b2_model.checkpoints) == 3
+    assert len(require_brian2_network(project_ornstein).model.checkpoints) == 3
+    require_brian2_network(project_ornstein).model.store("t2")
+    assert len(require_brian2_network(project_ornstein).model.checkpoints) == 3
     # restore initial state
-    project_ornstein.b2_model.restore(project_ornstein.b2_model.checkpoints[0])
-    assert len(project_ornstein.b2_model.network["M"].t) == 0
+    require_brian2_network(project_ornstein).model.restore(
+        require_brian2_network(project_ornstein).model.checkpoints[0]
+    )
+    assert len(require_brian2_network(project_ornstein).model.network["M"].t) == 0
     # restore non-existing checkpoint
     with pytest.raises(ValueError, match=".*'idontexist'.*"):
-        project_ornstein.b2_model.restore("idontexist")
+        require_brian2_network(project_ornstein).model.restore("idontexist")
 
 
 def test_default_group_addition(project_ornstein) -> None:
-    project_ornstein.b2_model.define_default_neurongroup()
-    assert project_ornstein.b2_model.neurongroups["new_neurongroup"] == {
+    require_brian2_network(project_ornstein).model.define_default_neurongroup()
+    assert require_brian2_network(project_ornstein).model.neurongroups[
+        "new_neurongroup"
+    ] == {
         "neuronnumber": 0,
         "model": "dx/dt = y : 1",
         "method": "-",
@@ -1275,8 +1310,8 @@ def test_default_group_addition(project_ornstein) -> None:
         "refractory": "0",
     }
 
-    project_ornstein.b2_model.define_default_synapse()
-    assert project_ornstein.b2_model.synapses["new_synapse"] == {
+    require_brian2_network(project_ornstein).model.define_default_synapse()
+    assert require_brian2_network(project_ornstein).model.synapses["new_synapse"] == {
         "origin": "-",
         "target": "-",
         "model": "dx/dt = y : 1",
@@ -1293,19 +1328,25 @@ def test_default_group_addition(project_ornstein) -> None:
         "on_post": "x=y",
     }
 
-    project_ornstein.b2_model.define_default_monitor()
-    assert project_ornstein.b2_model.monitors["new_monitor"] == {
+    require_brian2_network(project_ornstein).model.define_default_monitor()
+    assert require_brian2_network(project_ornstein).model.monitors["new_monitor"] == {
         "type": "-",
         "source": "-",
         "variable": "-",
         "dt": None,
     }
 
-    project_ornstein.b2_model.define_default_parameter()
-    assert project_ornstein.b2_model.parameters["new_parameter"] is None
+    require_brian2_network(project_ornstein).model.define_default_parameter()
+    assert (
+        require_brian2_network(project_ornstein).model.parameters["new_parameter"]
+        is None
+    )
 
-    project_ornstein.b2_model.define_default_init()
-    assert project_ornstein.b2_model.initials["group"]["value"] is None
+    require_brian2_network(project_ornstein).model.define_default_init()
+    assert (
+        require_brian2_network(project_ornstein).model.initials["group"]["value"]
+        is None
+    )
 
 
 def test_prune_orphaned_definitions_on_assemble() -> None:
@@ -1315,7 +1356,7 @@ def test_prune_orphaned_definitions_on_assemble() -> None:
     # such orphans instead.
     from neuroseq.example_projects import hh_neuron_with_plasticity
 
-    model = hh_neuron_with_plasticity().b2_model
+    model = require_brian2_network(hh_neuron_with_plasticity()).model
     model.functions["neurongroups"]["Pi"]["delete"]()
     assert "Ci" in model.synapses
     assert "Ci" in model.initials

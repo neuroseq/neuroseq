@@ -66,12 +66,13 @@ def test_array_colors_are_distinct_and_cycle() -> None:
 
 def test_array_labels_use_experiment_names_for_repeats() -> None:
     assert array_labels(["Rep 1 :: dF/F", "Rep 2 :: dF/F"]) == ["Rep 1", "Rep 2"]
-    # Different data names, a single array or simulation data keep full names.
+    # Different data names or a single array keep full names.
     assert array_labels(["A :: x", "B :: y"]) == ["A :: x", "B :: y"]
     assert array_labels(["A :: x"]) == ["A :: x"]
-    assert array_labels(["Simulation :: n / v", "A :: n / v"]) == [
-        "Simulation :: n / v",
-        "A :: n / v",
+    # Simulated data is an ordinary data group (named after its network).
+    assert array_labels(["Brian2 model :: n / v", "A :: n / v"]) == [
+        "Brian2 model",
+        "A",
     ]
 
 

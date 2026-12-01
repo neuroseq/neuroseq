@@ -15,6 +15,7 @@ from neuroseq.console_widget import _BRAIN_RESOURCE_URL
 from neuroseq.console_widget import SAMPLE_CODE
 from neuroseq.console_widget import ConsoleWidget
 from neuroseq.project import Project
+from neuroseq.substrates.brian2.adapter import require_brian2_network
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -26,12 +27,15 @@ def test_console(qtbot: QtBot, test_project: Project) -> None:
     qtbot.waitUntil(lambda: console.isVisible(), timeout=WAIT_TIMEOUT_MS)
     console.console_command_entered.connect(lambda: signals.append(True))
     assert "np" in console.namespace()
-    assert "b2" in console.namespace()
     assert "plt" in console.namespace()
+    # brian2 and the model come with a project's Brian2 network
+    assert "b2" not in console.namespace()
     assert console.namespace()["project"] is None
     # start with a valid project
     console.set_project(test_project)
     assert "np" in console.namespace()
+    assert "b2" in console.namespace()
+    assert console.namespace()["model"] is require_brian2_network(test_project).model
     assert console.namespace()["project"] is not None
     # define a new variable in the console namespace
     console.input.setText("x = 5")

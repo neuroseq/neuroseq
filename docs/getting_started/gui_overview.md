@@ -232,11 +232,13 @@ lists it and **Sample Python Code** shows copyable snippets.
 >>> project.stim_arrays['stimulus'].values[::10, ::2] = 1
 >>> for i in range(10):
 ...     project.stim_arrays['stimulus'].values[i*10:(i+1)*10, i] = 1
->>> project.b2_model.monitors.keys()
->>> monitor = project.b2_model.get_monitor('trace')['object']
+>>> project.networks                 # the project's networks (Brian2 model, ...)
+>>> model.monitors.keys()             # `model`: the Brian2 model, if there is one
+>>> monitor = model.get_monitor('trace')['object']
 ```
 
 Direct writes to `values` are not undoable; use
 `project.replace_stim_values(name, values)` for an undoable edit. Read Brian2
 objects but do not modify them, or the GUI gets out of sync. See
-`help(project.b2_model)`.
+`help(model)`. Simulated data is stored in a data group named after the
+network (for example `Brian2 model :: P / v`).

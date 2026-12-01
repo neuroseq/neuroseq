@@ -38,7 +38,20 @@ class _FakeProject:
         self.traces: dict[str, TraceData] = {}
         #: Data groups by name (only their ``data`` is used here).
         self.experiments: dict[str, SimpleNamespace] = {}
-        self.b2_model = SimpleNamespace(get_sim_time_secs=lambda: 0.0)
+
+    # The project API the routine dialogs use (stands in for a Brian2 network
+    # whose session group is "Simulation").
+    def network_clock_s(self, kind: str) -> float:
+        return 0.0
+
+    def simulated_until_s(self) -> float:
+        return 0.0
+
+    def session_group_of_kind(self, kind: str) -> str | None:
+        return "Simulation"
+
+    def is_simulated_data(self, name: str) -> bool:
+        return name.startswith("Simulation :: ")
 
     def get_data_names(self, data_type: type) -> list[str]:
         if data_type is SpikeData:
@@ -108,7 +121,7 @@ class _FakeEditor:
 
     def current_stim_array_has_unsimulated_tail(self) -> bool:
         stim = self.current_stim_modifier.stim_array
-        target_secs = max(self.project.b2_model.get_sim_time_secs(), float(stim.dt))
+        target_secs = max(self.project.simulated_until_s(), float(stim.dt))
         n_keep = seconds_to_samples_nearest(target_secs, float(stim.dt))
         return bool(np.any(stim.values[n_keep:, :]))
 
@@ -1069,7 +1082,7 @@ def test_syscon2_automatic_probe_can_be_measured_from_deconvolved_spikes(
         # Timed at the start of the frame holding the onset: counts with tolerance.
         times = [frame * int(onset / frame)] if dialog._pending_amplitude >= 0.5 else []
         project.spikes[spikes_name] = SpikeData(
-            spikes_name, np.zeros(len(times)), np.array(times)
+            spikes_name, np.zeros(len(times), dtype=np.uint32), np.array(times)
         )
         host.complete({"trace": trace_name, "spikes": spikes_name})
 
@@ -1272,7 +1285,9 @@ def test_bss2_search_converges_from_chip_spikes(qtbot) -> None:
         # during strong enough pulses.
         times = [onset + 0.002] if dialog._pending_amplitude >= 0.5 else []
         spikes = SpikeData(
-            "BSS-2 rheobase spikes", np.ones(len(times)), np.array(times)
+            "BSS-2 rheobase spikes",
+            np.ones(len(times), dtype=np.uint32),
+            np.array(times),
         )
         host.complete(
             {"spikes": "run :: BSS-2 rheobase spikes", "block_spikes": spikes}
@@ -1330,7 +1345,7 @@ def test_bss2_routine_keeps_one_scale_and_locks_its_target(qtbot) -> None:
     assert snapshot.i_offset_max == 500
     host.settings = Bss2Settings(i_offset_max=900)  # changed in the tab
     onset = dialog._pulse_onset_seconds - dialog._block_range[0] * 0.001
-    spikes = SpikeData("spikes", np.ones(1), np.array([onset + 0.002]))
+    spikes = SpikeData("spikes", np.ones(1, dtype=np.uint32), np.array([onset + 0.002]))
     host.complete(
         {
             "block_spikes": spikes,
@@ -1338,7 +1353,7 @@ def test_bss2_routine_keeps_one_scale_and_locks_its_target(qtbot) -> None:
         }
     )
     assert host.sent_settings[1] is snapshot
-    spikes = SpikeData("spikes", np.ones(0), np.array([]))
+    spikes = SpikeData("spikes", np.ones(0, dtype=np.uint32), np.array([]))
     host.complete(
         {
             "block_spikes": spikes,
@@ -1455,7 +1470,9 @@ def test_bss2_repeats_each_probe_and_takes_the_majority(qtbot) -> None:
         above = dialog._pending_amplitude >= 0.5
         fires = above != (i % 3 == 2)  # every third trial disagrees
         times = [onset + 0.002] if fires else []
-        spikes = SpikeData("spikes", np.ones(len(times)), np.array(times))
+        spikes = SpikeData(
+            "spikes", np.ones(len(times), dtype=np.uint32), np.array(times)
+        )
         host.complete({"block_spikes": spikes})
     assert not dialog._running
     assert 0.5 <= dialog._rheobase <= 0.5 + dialog.spn_tolerance.value()

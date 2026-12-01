@@ -9,6 +9,7 @@ import threading
 from collections.abc import Callable
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import Literal
 
 import numpy as np
@@ -32,6 +33,7 @@ from neuroseq.background_jobs import ExternalSimWorker
 from neuroseq.background_jobs import SimulationGuard
 from neuroseq.background_jobs import wait_for_jobs
 from neuroseq.console_widget import ConsoleWidget
+from neuroseq.core.network import NeuralNetwork
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
@@ -78,6 +80,9 @@ from neuroseq.stimulation.static_input.static_input_controller import (
 )
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim_editor import StimEditor
+from neuroseq.substrates.brian2.adapter import add_brian2_network
+from neuroseq.substrates.brian2.adapter import brian2_network
+from neuroseq.substrates.brian2.model import B2Model
 from neuroseq.substrates.brian2.model_editor import ModelEditorDialog
 from neuroseq.substrates.brian2.runtime import apply_codegen_target
 from neuroseq.synthetic_data_dialog import SyntheticDataDialog
@@ -104,6 +109,7 @@ from neuroseq.visualization_support.spatial_footprint_state import SpatialFootpr
 from neuroseq.visualization_support.trace_widget_state import TraceWidgetState
 from neuroseq.workspace_acquisition_controller import WorkspaceAcquisitionController
 from neuroseq.workspace_devices import WorkspaceDevices
+from neuroseq.workspace_execution import WorkspaceTaskExecutor
 
 if TYPE_CHECKING:
     from neuroseq.importers.patch_clamp_data_output_import_dialog import (
@@ -429,6 +435,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.logger.info("starting ProjectWorkspace")
         self.settings = settings if settings is not None else GuiSettings()
         self.project = Project()
+        # (network id, compile warning code) the user chose to run with.
+        self._accepted_warnings: set[tuple[str, str]] = set()
         # Start folder of the import file dialogs, per project (#646).
         self.import_folders = ImportFolders(lambda: self.project, self.settings)
         self._unsubscribe_project_history: Callable[[], None] | None = None
@@ -621,7 +629,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.stim_editor.action_show_all_stim_arrays, dynamic_input_action
         )
         self.dynamic_input_controller.simulation_requested.connect(
-            self._do_brian2_simulation_threaded
+            self._run_simulation_for_routine
         )
         self.stim_editor.time_range_focus_requested.connect(
             self.trace_controller.focus_time_range
@@ -801,7 +809,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return pathlib.Path(project.filepath).name
         if project.project_section and project.project_name:
             return f"{project.project_section} / {project.project_name}"
-        return project.b2_model.name or "Untitled"
+        network = brian2_network(project)
+        return (network.model.name if network is not None else None) or "Untitled"
 
     def _popup_title(self, title: str) -> str:
         return f"{title} - {self._tab_label_for(self.project)}"
@@ -897,7 +906,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def _update_data(
         self, keep_undo_history: bool = False, refresh_stim_editor: bool = True
     ) -> None:
-        if self.project.b2_model.network.t > 0:
+        if self.project.active_clock_s() > 0:
             self.continue_simulation_action.setText("&Continue simulation")
         else:
             self.continue_simulation_action.setText("&Run simulation")
@@ -1187,21 +1196,27 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         return True
 
     def btn_edit_clicked(self) -> None:
-        old_neuron_count = self.project.b2_model.get_defined_neuron_count()
-        mdiag = ModelEditorDialog(
-            self.project.b2_model, parent=self, project=self.project
-        )
+        network = brian2_network(self.project)
+        # External-model projects edit their parameters in the same dialog;
+        # without a Brian2 network it starts from an empty model.
+        model = network.model if network is not None else B2Model()
+        old_neuron_count = model.get_defined_neuron_count()
+        mdiag = ModelEditorDialog(model, parent=self, project=self.project)
         if mdiag.exec():
             self.project.mark_dirty()
             if mdiag.external_simulate_params is not None:
                 self.project.external_simulate_params = mdiag.external_simulate_params
             else:
-                self.project.b2_model = mdiag.b2model
+                if network is not None:
+                    network.replace_model(mdiag.b2model)
+                else:
+                    network = add_brian2_network(self.project, model=mdiag.b2model)
+                    self._attach_executors()
                 # keep the stim arrays in step with the (possibly changed)
                 # neuron count: grow to cover more neurons, or trim back when
                 # the count is reduced. Grow-only on increase/unchanged edits
                 # so a deliberately wider stim (e.g. from Cellpose) isn't lost.
-                new_neuron_count = self.project.b2_model.get_defined_neuron_count()
+                new_neuron_count = mdiag.b2model.get_defined_neuron_count()
                 if 0 < new_neuron_count < old_neuron_count:
                     self.project.resize_stim_arrays_to_neuron_count(new_neuron_count)
                 else:
@@ -1273,7 +1288,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                     f"{self.project.project_section} / {self.project.project_name}"
                 )
             else:
-                title_context = self.project.b2_model.name
+                network = brian2_network(self.project)
+                title_context = network.model.name if network is not None else ""
         model_suffix = f" [{title_context}]" if title_context else ""
         if self.project.filepath is not None:
             self.setWindowTitle(f"{self.project.filepath}{model_suffix} - Neuroseq")
@@ -1381,7 +1397,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if self.project is None or self.project.cellpose_data is None:
             return
         cellpose_count = self.project.cellpose_neuron_count()
-        model_count = self.project.b2_model.get_defined_neuron_count()
+        network = brian2_network(self.project)
+        model_count = (
+            network.model.get_defined_neuron_count() if network is not None else 0
+        )
         if cellpose_count > 0 and model_count > 0 and cellpose_count != model_count:
             QtWidgets.QMessageBox.warning(
                 self,
@@ -1757,8 +1776,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self,
             "Store simulation checkpoint",
             "Store the current simulation state as a named checkpoint.\nEnter a new name, or select an existing checkpoint to overwrite:",
-            [f"Checkpoint {len(self.project.b2_model.checkpoints) + 1}"]
-            + self.project.b2_model.checkpoints,
+            [f"Checkpoint {len(self._checkpoints()) + 1}"] + self._checkpoints(),
             current=0,
             editable=True,
         )
@@ -1767,7 +1785,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.project.store_checkpoint(checkpoint)
 
     def btn_restore_checkpoint_clicked(self) -> None:
-        if len(self.project.b2_model.checkpoints) == 0:
+        if len(self._checkpoints()) == 0:
             QtWidgets.QMessageBox.information(
                 self,
                 "No simulation checkpoints",
@@ -1778,14 +1796,35 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self,
             "Restore simulation checkpoint",
             "Restore simulation checkpoint",
-            self.project.b2_model.checkpoints,
+            self._checkpoints(),
             current=0,
             editable=False,
         )
         if not ok:
             return
+        keep_copy = False
+        network = brian2_network(self.project)
+        group = (
+            self.project._network_sessions.get(network.id)
+            if network is not None
+            else None
+        )
+        if group is not None and group in self.project.experiments:
+            reply = QtWidgets.QMessageBox.question(
+                self,
+                "Restore simulation checkpoint",
+                f"Runs after the restore overwrite the results in '{group}' from "
+                "the checkpoint's time on.\n\nKeep a copy of the current results?",
+                QtWidgets.QMessageBox.StandardButton.Yes
+                | QtWidgets.QMessageBox.StandardButton.No
+                | QtWidgets.QMessageBox.StandardButton.Cancel,
+                QtWidgets.QMessageBox.StandardButton.Yes,
+            )
+            if reply == QtWidgets.QMessageBox.StandardButton.Cancel:
+                return
+            keep_copy = reply == QtWidgets.QMessageBox.StandardButton.Yes
         try:
-            self.project.restore_checkpoint(checkpoint)
+            self.project.restore_checkpoint(checkpoint, keep_copy=keep_copy)
             self._update_data(keep_undo_history=False)
         except ValueError as error:
             QtWidgets.QMessageBox.critical(self, "Error", f"{error}")
@@ -1801,7 +1840,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if self.project.external_simulate_path is not None:
             self._do_external_simulation(simulation_time)
             return
-        self._do_brian2_simulation_threaded(simulation_time)
+        self._run_on_network(simulation_time)
 
     def _append_experimental_data(
         self,
@@ -2054,103 +2093,154 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if on_failure is not None:
             on_failure(message)
 
-    def _do_brian2_simulation_threaded(self, simulation_time: float) -> None:
+    def acquire_simulation_guard(self) -> bool:
+        return self._acquire_simulation_guard()
+
+    def release_simulation_guard(self) -> None:
+        SimulationGuard.release(self)
+
+    def _checkpoints(self) -> list[str]:
+        network = brian2_network(self.project)
+        return list(network.checkpoints()) if network is not None else []
+
+    def _executor_for(self, network: Any) -> WorkspaceTaskExecutor:
+        if network.substrate == "brian2":
+            return WorkspaceTaskExecutor(
+                self, "Preparing Brian2 simulation…", "Simulating Brian2..."
+            )
+        return WorkspaceTaskExecutor(
+            self, f"Preparing {network.name}…", f"Running {network.name}…"
+        )
+
+    def _attach_executors(self) -> None:
+        """Networks run their work on this workspace's background job."""
+        for network in self.project.networks.values():
+            network.set_executor(self._executor_for(network))  # type: ignore[attr-defined]
+
+    def _run_simulation_for_routine(self, simulation_time: float) -> None:
+        """Design dynamic input asks for its next block on the Brian2 network."""
+        self._run_on_network(simulation_time, routine=True)
+
+    def _run_on_network(
+        self,
+        simulation_time: float,
+        network_id: str | None = None,
+        *,
+        routine: bool = False,
+    ) -> None:
+        """Run ``simulation_time`` seconds of the stim arrays on a network
+        (default: the active one; for a routine, the Brian2 network).
+
+        A routine's warnings go to the log instead of a dialog, since it
+        submits many blocks unattended; its failures stop the routine.
+        """
+        project = self.project
+        dynamic = self.dynamic_input_controller
+        network: NeuralNetwork | None
+        if network_id is not None:
+            network = project.network(network_id)
+        elif routine:
+            network = brian2_network(project)
+        else:
+            network = project.active_network()
+        if network is None:
+            message = "The project has no network to run; add a model first."
+            if not routine:
+                QtWidgets.QMessageBox.information(self, "Nothing to run", message)
+            dynamic.dynamic_input_simulation_failed(message)
+            return
         if self._background_job.busy:
             QtWidgets.QMessageBox.information(
-                self,
-                "Busy",
-                "Another operation is already in progress.",
+                self, "Busy", "Another operation is already in progress."
             )
             # If Design dynamic input requested this run, tell it the request
-            # was dropped so its closed loop stops instead of stalling forever
-            # waiting for a completion callback that will never arrive. This is
-            # a no-op when no routine is awaiting a simulation.
-            self.dynamic_input_controller.dynamic_input_simulation_failed(
+            # was dropped so its closed loop stops instead of stalling forever.
+            dynamic.dynamic_input_simulation_failed(
                 "another operation is already in progress"
             )
             return
-        if not self._acquire_simulation_guard():
-            self.dynamic_input_controller.dynamic_input_simulation_failed(
-                "another project is simulating"
-            )
-            return
-
-        project = self.project
-        padding_secs = self.settings.stim_padding_secs
         try:
             # On this thread: padding may clear the undo history, which
             # notifies widgets.
-            project.prepare_simulation(simulation_time, padding_secs)
+            window = project.prepare_run(
+                network.id, simulation_time, self.settings.stim_padding_secs
+            )
+            block = project.compile_block(network.id, window)
         except Exception as exc:
-            SimulationGuard.release(self)
-            self.logger.exception("Could not prepare the Brian2 simulation")
+            self.logger.exception("Could not prepare the run")
             QtWidgets.QMessageBox.critical(
                 self, "Simulation error", f"Could not run simulation: {exc}"
             )
-            self.dynamic_input_controller.dynamic_input_simulation_failed(str(exc))
+            dynamic.dynamic_input_simulation_failed(str(exc))
             return
-
-        def _request_brian2_cancel() -> None:
-            self.logger.info("Brian2 simulation cancellation requested by user.")
-            project.request_cancel_simulation()
-
-        def _brian2_task(report: Callable[[int], None]) -> None:
-            first_report_seen: list[bool] = []
-
-            def _brian2_report(
-                elapsed: object,
-                completed: object,
-                start: object,
-                duration: object,
-            ) -> None:
-                # Brian2 passes Quantities for the times and a fraction for
-                # completed; only their text and the fraction are used here.
-                completed_fraction = float(completed)  # type: ignore[arg-type]
-                completed_percent = int(100 * completed_fraction)
-                self.logger.info(
-                    f"simulating {start} -> {duration} :: "
-                    f"{completed_percent}% complete in {elapsed}"
-                )
-                if not first_report_seen:
-                    first_report_seen.append(True)
-                    QtCore.QMetaObject.invokeMethod(
-                        self.progress_dialog,
-                        "setLabelText",
-                        QtCore.Qt.ConnectionType.QueuedConnection,
-                        QtCore.Q_ARG(str, "Simulating Brian2..."),
-                    )
-                report(completed_percent)
-
-            project.run_simulation(
-                simulation_time,
-                report=_brian2_report,
-                stim_array_padding_seconds=padding_secs,
+        for issue in block.report.infos:
+            self.logger.info(f"{network.name}: {issue.message}")
+        if not block.report.ok:
+            summary = block.report.summary()
+            if not routine:
+                QtWidgets.QMessageBox.critical(self, "Cannot run", summary)
+            dynamic.dynamic_input_simulation_failed(summary)
+            return
+        accepted = self._accept_compile_warnings(network.id, block.report, routine)
+        if accepted is None:
+            dynamic.dynamic_input_simulation_failed("cancelled")
+            return
+        network.set_executor(self._executor_for(network))  # type: ignore[attr-defined]
+        try:
+            handle = project.submit_block(block, accepted_issue_codes=accepted)
+        except Exception as exc:
+            self.logger.exception("Could not start the run")
+            QtWidgets.QMessageBox.critical(
+                self, "Simulation error", f"Could not run simulation: {exc}"
             )
-            return None
+            dynamic.dynamic_input_simulation_failed(str(exc))
+            return
+        handle.on_done(lambda _readout: self._on_network_run_finished())
+        handle.on_failed(dynamic.dynamic_input_simulation_failed)
 
-        def _on_brian2_finished(_result: object) -> None:
-            self.logger.info("Brian2 simulation finished.")
-            visible_time_range = self.controller.current_time_range()
-            self._update_data(keep_undo_history=True)
-            if visible_time_range is not None:
-                self.controller.focus_time_range(*visible_time_range)
-                self.trace_controller.focus_time_range(*visible_time_range)
-            # Let Qt paint the newly refreshed trace before Design dynamic input
-            # appends and focuses the next stimulation block.
-            QtCore.QTimer.singleShot(
-                0, self.dynamic_input_controller.dynamic_input_simulation_finished
+    def _accept_compile_warnings(
+        self, network_id: str, report: Any, routine: bool
+    ) -> list[str] | None:
+        """Warning codes accepted for this run, or None if the user cancelled.
+
+        Each (network, warning) is asked about once per session."""
+        codes = [issue.code for issue in report.warnings]
+        if routine:
+            for issue in report.warnings:
+                self.logger.warning(f"Routine block: {issue.message}")
+            return codes
+        new = [
+            i
+            for i in report.warnings
+            if (network_id, i.code) not in self._accepted_warnings
+        ]
+        if new:
+            box = QtWidgets.QMessageBox(
+                QtWidgets.QMessageBox.Icon.Warning,
+                "Run with warnings?",
+                "\n".join(f"• {issue.message}" for issue in new),
+                QtWidgets.QMessageBox.StandardButton.Ok
+                | QtWidgets.QMessageBox.StandardButton.Cancel,
+                self,
             )
+            box.setDefaultButton(QtWidgets.QMessageBox.StandardButton.Ok)
+            if box.exec() == QtWidgets.QMessageBox.StandardButton.Cancel:
+                return None
+            self._accepted_warnings.update((network_id, i.code) for i in new)
+        return codes
 
-        if not self._dispatch_io_task(
-            _brian2_task,
-            "Preparing Brian2 simulation…",
-            _on_brian2_finished,
-            failure_title="Simulation error",
-            failure_prefix="Could not run simulation:",
-            cancel_callback=_request_brian2_cancel,
-            on_failure=self.dynamic_input_controller.dynamic_input_simulation_failed,
-        ):
-            SimulationGuard.release(self)
+    def _on_network_run_finished(self) -> None:
+        self.logger.info("Run finished.")
+        visible_time_range = self.controller.current_time_range()
+        self._update_data(keep_undo_history=True)
+        if visible_time_range is not None:
+            self.controller.focus_time_range(*visible_time_range)
+            self.trace_controller.focus_time_range(*visible_time_range)
+        # Let Qt paint the newly refreshed trace before Design dynamic input
+        # appends and focuses the next stimulation block.
+        QtCore.QTimer.singleShot(
+            0, self.dynamic_input_controller.dynamic_input_simulation_finished
+        )
 
     def _acquire_simulation_guard(self) -> bool:
         """Take the application-wide simulation guard, or explain who holds it.

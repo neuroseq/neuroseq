@@ -16,13 +16,18 @@ from neuroseq.llm.read_access import ReadAccess
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.brian2.adapter import add_brian2_network
+from neuroseq.substrates.brian2.adapter import require_brian2_network
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
 def test_project_reads_values_and_units_without_modifying_project():
     project = Project()
-    project.b2_model.parameters["voltage"] = 5 * b2.mV
-    project.b2_model.neurongroups["cells"] = {"equation": "dv/dt = -v / tau : volt"}
+    add_brian2_network(project)
+    require_brian2_network(project).model.parameters["voltage"] = 5 * b2.mV
+    require_brian2_network(project).model.neurongroups["cells"] = {
+        "equation": "dv/dt = -v / tau : volt"
+    }
     values = np.arange(12, dtype=np.float32).reshape(4, 3)
     project.stim_arrays["input"] = StimArray(
         "input", StimType.Excitation, values, "mV", 0.001
@@ -507,7 +512,8 @@ def test_chat_widget_passes_busy_check_to_read_access(qtbot, monkeypatch):
 
 def test_private_data_hides_experimental_sections_but_keeps_model():
     project = Project()
-    project.b2_model.parameters["voltage"] = 5 * b2.mV
+    add_brian2_network(project)
+    require_brian2_network(project).model.parameters["voltage"] = 5 * b2.mV
     project.stim_arrays["input"] = StimArray(
         "input", StimType.Excitation, np.ones((4, 3), np.float32), "mV", 0.001
     )

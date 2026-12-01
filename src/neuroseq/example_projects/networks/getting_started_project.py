@@ -9,6 +9,7 @@ from neuroseq.importers.importer_cellpose import CellPoseImporter
 from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.importers.importer_cellpose import generate_linear_stimulus_mapping
 from neuroseq.project import Project
+from neuroseq.substrates.brian2.adapter import brian2_network
 
 
 def _getting_started_cellpose_data(n_neurons: int) -> CellposeImportResult:
@@ -42,7 +43,9 @@ def _getting_started_cellpose_data(n_neurons: int) -> CellposeImportResult:
 @register_example_project("Getting Started Project", section="Basics")
 def getting_started_project() -> Project:
     project = default_project()
+    network = brian2_network(project)
+    assert network is not None
     project.cellpose_data = _getting_started_cellpose_data(
-        project.b2_model.get_defined_neuron_count()
+        network.model.get_defined_neuron_count()
     )
     return project

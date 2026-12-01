@@ -47,6 +47,7 @@ from neuroseq.export.stimulation_generator_dialog import StimulationGeneratorDia
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.brian2.adapter import add_brian2_network
 from neuroseq.substrates.brian2.model import B2Model
 from neuroseq.substrates.brian2.runtime import init_brian2_logging
 from tests import wait_timeout
@@ -498,7 +499,7 @@ def project_ornstein() -> Project:
     b2_model.must_be_rebuilt = False
 
     project = Project()
-    project.b2_model = b2_model
+    add_brian2_network(project, model=b2_model)
     return project
 
 
@@ -570,7 +571,7 @@ def b2_model_nmda() -> B2Model:
 @pytest.fixture
 def project_nmda(b2_model_nmda: B2Model) -> Project:
     project = Project()
-    project.b2_model = b2_model_nmda
+    add_brian2_network(project, model=b2_model_nmda)
     return project
 
 
@@ -658,7 +659,7 @@ def test_project() -> Project:
     project = Project()
 
     # define Brian2 model
-    b2_model = project.b2_model
+    b2_model = add_brian2_network(project).model
 
     nneurons = 30
     nneurons_exc = 24
