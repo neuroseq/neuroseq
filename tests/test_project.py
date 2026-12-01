@@ -24,6 +24,8 @@ from neuroseq.stimulation.stim import StimType
 from neuroseq.substrates.brian2.adapter import add_brian2_network
 from neuroseq.substrates.brian2.adapter import brian2_network
 from neuroseq.substrates.brian2.adapter import require_brian2_network
+from neuroseq.substrates.python_model.adapter import add_python_model_network
+from neuroseq.substrates.python_model.adapter import python_model_network
 
 
 def _make_experiment(
@@ -1712,7 +1714,10 @@ def test_failed_save_keeps_existing_project_file(tmp_path: Path) -> None:
     project.save(path, options)
     good_bytes = path.read_bytes()
 
-    project.external_simulate_params = {"n": {"value": object()}}
+    # A parameter that cannot be serialised makes the save fail.
+    add_python_model_network(project, "neuroseq:sinus_offset").params = {
+        "n": {"value": object()}
+    }
     with pytest.raises(TypeError):
         project.save(path, options)
 
@@ -1724,14 +1729,16 @@ def test_failed_save_keeps_existing_project_file(tmp_path: Path) -> None:
 def test_save_accepts_numpy_values_in_metadata(tmp_path: Path) -> None:
     path = tmp_path / "p.nseq"
     project = Project()
-    project.external_simulate_params = {
+    add_python_model_network(project, "neuroseq:sinus_offset").params = {
         "n": {"value": np.int64(3)},
         "w": {"value": np.array([1.5, 2.5])},
     }
     project.save(path, SaveLoadOptions(True, True, True, True))
 
     loaded = Project(path)
-    assert loaded.external_simulate_params == {
+    network = python_model_network(loaded)
+    assert network is not None
+    assert network.params == {
         "n": {"value": 3},
         "w": {"value": [1.5, 2.5]},
     }

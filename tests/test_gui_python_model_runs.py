@@ -1,0 +1,367 @@
+"""Running Python-model networks (external simulate functions) from the GUI.
+
+Before the substrate refactor these ran through a dedicated worker and the
+"add experiment data" dialog; now they use the same run path as Brian2
+(ProjectWorkspace._run_on_network) and store results in the network's data
+group.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+from pytest import MonkeyPatch
+from pytestqt.qtbot import QtBot
+from qtpy import QtWidgets
+
+import neuroseq
+from neuroseq.data import Experiment
+from neuroseq.data import TraceData
+from neuroseq.project import Project
+from neuroseq.project_workspace import ProjectWorkspace
+from neuroseq.stimulation.stim import StimArray
+from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.brian2.adapter import require_brian2_network
+from neuroseq.substrates.python_model.adapter import PythonModelNetwork
+from neuroseq.substrates.python_model.adapter import add_python_model_network
+from neuroseq.substrates.python_model.adapter import python_model_network
+from tests.wait_timeout import WAIT_TIMEOUT_MS
+
+
+def _experiment(name: str, seconds: float) -> Experiment:
+    n = max(2, round(seconds / 0.01))
+    trace = TraceData("v", np.ones((1, n), np.float32), np.arange(1), "mV", 0.01)
+    return Experiment(name, seconds, [0.0, seconds], [trace])
+
+
+def _wire(gui: ProjectWorkspace, simulate) -> PythonModelNetwork:
+    network = add_python_model_network(gui.project, "neuroseq:sinus_offset")
+    network.simulator, network.simulate_function = None, simulate
+    return network
+
+
+def _blocking(block: threading.Event, name: str, calls: list | None = None):
+    def simulate(stims_dict, simulation_time, params, progress):
+        if calls is not None:
+            calls.append(1)
+        progress(0.0)
+        while not block.is_set():
+            time.sleep(0.05)
+            progress(0.0)
+        return _experiment(name, simulation_time)
+
+    return simulate
+
+
+def _set_simulation_time(monkeypatch: MonkeyPatch, seconds: float) -> None:
+    monkeypatch.setattr(
+        QtWidgets.QInputDialog, "getText", lambda *a, **k: (f"{seconds}", True)
+    )
+
+
+def _wait_idle(qtbot: QtBot, gui: ProjectWorkspace) -> None:
+    qtbot.waitUntil(lambda: not gui._background_job.busy, timeout=WAIT_TIMEOUT_MS)
+
+
+@pytest.fixture
+def gui(qtbot: QtBot):
+    widget = ProjectWorkspace()
+    qtbot.addWidget(widget)
+    yield widget
+    try:
+        widget.close()
+    except RuntimeError:
+        return
+    qtbot.waitUntil(
+        lambda: (
+            widget._background_job.worker_thread is None
+            or not widget._background_job.worker_thread.isRunning()
+        ),
+        timeout=WAIT_TIMEOUT_MS,
+    )
+
+
+# Dispatch ---------------------------------------------------------------------------
+def test_run_button_runs_the_python_model_on_a_worker_thread(
+    qtbot: QtBot, gui: ProjectWorkspace, monkeypatch: MonkeyPatch
+) -> None:
+    threads: list[int | None] = []
+    seen: dict = {}
+
+    def simulate(stims_dict, simulation_time, params=None):
+        threads.append(threading.current_thread().ident)
+        seen.update(seconds=simulation_time, params=params)
+        return _experiment("run", simulation_time)
+
+    network = _wire(gui, simulate)
+    network.params = {"amp": {"value": 2.0, "default": 1.0, "type": "float"}}
+    _set_simulation_time(monkeypatch, 0.5)
+    gui.btn_continue_simulation_clicked()
+    _wait_idle(qtbot, gui)
+
+    assert threads and threads[0] != threading.main_thread().ident
+    assert seen == {"seconds": pytest.approx(0.5), "params": {"amp": 2.0}}
+    group = gui.project.experiments[gui.project.session_group_name(network.id)]
+    assert group.network_id == network.id
+
+
+def test_external_menu_action_runs_the_python_model_even_if_not_active(
+    qtbot: QtBot, gui: ProjectWorkspace, monkeypatch: MonkeyPatch, test_project: Project
+) -> None:
+    gui.update_project(test_project)
+    calls: list[float] = []
+
+    def simulate(stims_dict, seconds, params=None):
+        calls.append(seconds)
+        return _experiment("x", seconds)
+
+    network = _wire(gui, simulate)
+    gui.project.set_active_network(require_brian2_network(gui.project).id)
+    _set_simulation_time(monkeypatch, 0.2)
+    gui.btn_do_external_simulation_clicked()
+    _wait_idle(qtbot, gui)
+    assert calls == [pytest.approx(0.2)]
+    assert gui.project.session_group_name(network.id) in gui.project.experiments
+
+
+def test_external_menu_action_without_a_python_model_says_so(
+    gui: ProjectWorkspace, qmessagebox_calls: list
+) -> None:
+    gui.btn_do_external_simulation_clicked()
+    assert qmessagebox_calls[-1]["title"] == "No external simulation function"
+
+
+def test_progress_is_passed_when_the_simulator_takes_it(
+    qtbot: QtBot, gui: ProjectWorkspace
+) -> None:
+    values: list[float] = []
+
+    def simulate(stims_dict, simulation_time, params=None, progress=None):
+        assert progress is not None
+        progress(0.25)
+        values.append(0.25)
+        return _experiment("p", simulation_time)
+
+    _wire(gui, simulate)
+    gui._run_on_network(0.1)
+    _wait_idle(qtbot, gui)
+    assert values == [0.25]
+
+
+def test_old_style_simulators_get_no_progress(
+    qtbot: QtBot, gui: ProjectWorkspace
+) -> None:
+    def simulate(stims_dict, simulation_time, params=None):
+        return _experiment("old", simulation_time)
+
+    network = _wire(gui, simulate)
+    gui._run_on_network(0.1)
+    _wait_idle(qtbot, gui)
+    assert gui.project.session_group_name(network.id) in gui.project.experiments
+
+
+def test_run_dialog_default_is_the_suggested_time(
+    gui: ProjectWorkspace, monkeypatch: MonkeyPatch
+) -> None:
+    _wire(gui, lambda *a, **k: None)
+    seen: list = []
+    monkeypatch.setattr(
+        neuroseq.project_workspace,
+        "getSimulationTime",
+        lambda parent, default_seconds=None: seen.append(default_seconds),
+    )
+    gui.btn_continue_simulation_clicked()
+    assert seen == [pytest.approx(gui.project.suggested_simulation_time_seconds())]
+
+
+def test_inputs_are_tiled_before_the_run(qtbot: QtBot, gui: ProjectWorkspace) -> None:
+    gui.project.add_stim_array(
+        StimArray("offset", StimType.External, np.arange(10.0)[:, None], "1", 0.1)
+    )
+    lengths: list[int] = []
+
+    def simulate(stims_dict, simulation_time, params=None):
+        lengths.append(len(stims_dict["offset"]["array"]))
+        return _experiment("tiled", simulation_time)
+
+    _wire(gui, simulate)
+    gui._run_on_network(2.5)
+    _wait_idle(qtbot, gui)
+    assert lengths == [25]
+    values = gui.project.stim_arrays["offset"].values[:, 0]
+    np.testing.assert_array_equal(values[10:20], np.arange(10.0))
+
+
+# Editing and loading ---------------------------------------------------------------
+def test_edit_button_writes_the_params_back(
+    gui: ProjectWorkspace, monkeypatch: MonkeyPatch
+) -> None:
+    network = _wire(gui, lambda *a, **k: None)
+    network.params = {"n": {"value": 1, "default": 1, "type": "int", "group": "G"}}
+
+    def accept(dialog) -> bool:
+        dialog.params["n"]["value"] = 5
+        return True
+
+    monkeypatch.setattr(
+        neuroseq.project_workspace.PythonModelParamsDialog, "exec", accept
+    )
+    gui.btn_edit_clicked()
+    assert network.params["n"]["value"] == 5
+    assert gui.project.dirty
+
+
+def test_loading_a_simulate_file_adds_an_active_network(
+    gui: ProjectWorkspace, qmessagebox_calls: list
+) -> None:
+    sim_path = (
+        Path(neuroseq.__file__).parent.parent.parent
+        / "external_simulation_example"
+        / "simulate.py"
+    )
+    gui._load_external_simulation_function(str(sim_path))
+    network = python_model_network(gui.project)
+    assert network is not None and network.simulate_function is not None
+    assert gui.project.active_network() is network
+    assert qmessagebox_calls[-1]["title"] == "Custom simulate function loaded"
+
+
+def test_a_broken_simulate_file_adds_nothing(
+    tmp_path: Path, gui: ProjectWorkspace, qmessagebox_calls: list
+) -> None:
+    broken = tmp_path / "broken.py"
+    broken.write_text("this is not python(")
+    gui._load_external_simulation_function(str(broken))
+    assert python_model_network(gui.project) is None
+    assert qmessagebox_calls[-1]["title"] == "Error loading simulate function"
+
+
+# Background-job behaviour -------------------------------------------------------------
+def test_cancel_stores_nothing_and_says_so(
+    qtbot: QtBot, gui: ProjectWorkspace, qmessagebox_calls: list
+) -> None:
+    block = threading.Event()
+    network = _wire(gui, _blocking(block, "should_not_finish"))
+    gui._run_on_network(1.0)
+    assert gui._background_job.busy
+    gui.progress_dialog.canceled.emit()
+    try:
+        _wait_idle(qtbot, gui)
+    finally:
+        block.set()
+    assert gui.project.session_group_name(network.id) not in gui.project.experiments
+    assert any(c["title"] == "Simulation cancelled" for c in qmessagebox_calls)
+    assert gui.continue_simulation_action.isEnabled()
+    assert gui._do_external_simulation_action.isEnabled()
+    assert QtWidgets.QApplication.overrideCursor() is None
+
+
+def test_simulation_actions_are_disabled_while_running(
+    qtbot: QtBot, gui: ProjectWorkspace
+) -> None:
+    block = threading.Event()
+    _wire(gui, _blocking(block, "disabled"))
+    gui._run_on_network(1.0)
+    qtbot.waitUntil(lambda: gui.progress_dialog.isVisible(), timeout=WAIT_TIMEOUT_MS)
+    assert not gui.continue_simulation_action.isEnabled()
+    assert not gui._do_external_simulation_action.isEnabled()
+    block.set()
+    _wait_idle(qtbot, gui)
+    assert gui.continue_simulation_action.isEnabled()
+
+
+def test_a_second_run_while_running_is_refused(
+    qtbot: QtBot, gui: ProjectWorkspace, qmessagebox_calls: list
+) -> None:
+    block = threading.Event()
+    calls: list[int] = []
+    _wire(gui, _blocking(block, "once", calls))
+    gui._run_on_network(1.0)
+    qtbot.waitUntil(lambda: calls == [1], timeout=WAIT_TIMEOUT_MS)
+    worker = gui._background_job.worker
+    gui._run_on_network(1.0)
+    assert gui._background_job.worker is worker
+    assert calls == [1]
+    assert qmessagebox_calls[-1]["title"] == "Busy"
+    block.set()
+    _wait_idle(qtbot, gui)
+
+
+def test_closing_cancels_a_running_model(qtbot: QtBot, gui: ProjectWorkspace) -> None:
+    def simulate(stims_dict, simulation_time, params, progress):
+        for i in range(1_000_000):
+            progress(i / 1_000_000)
+        return _experiment("should_not_finish", simulation_time)
+
+    _wire(gui, simulate)
+    gui._run_on_network(1.0)
+    assert gui._background_job.busy
+    gui.close()
+    qtbot.waitUntil(
+        lambda: (
+            gui._background_job.worker_thread is None
+            or not gui._background_job.worker_thread.isRunning()
+        ),
+        timeout=WAIT_TIMEOUT_MS,
+    )
+
+
+def test_results_go_to_the_workspace_that_ran_them(
+    qtbot: QtBot, gui: ProjectWorkspace
+) -> None:
+    block = threading.Event()
+    network = _wire(gui, _blocking(block, "dispatched"))
+    original = gui.project
+    gui._run_on_network(1.0)
+    other_project = Project()
+    other = ProjectWorkspace(other_project)
+    qtbot.addWidget(other)
+    block.set()
+    _wait_idle(qtbot, gui)
+    assert original.session_group_name(network.id) in original.experiments
+    assert not other_project.experiments
+
+
+def test_cancel_button_shows_only_while_running(
+    qtbot: QtBot, gui: ProjectWorkspace
+) -> None:
+    block = threading.Event()
+    _wire(gui, _blocking(block, "lifecycle"))
+    button = gui.progress_dialog.findChild(QtWidgets.QPushButton)
+    assert button is None or not button.isVisible()
+    gui._run_on_network(1.0)
+    qtbot.waitUntil(lambda: gui.progress_dialog.isVisible(), timeout=WAIT_TIMEOUT_MS)
+    button = gui.progress_dialog.findChild(QtWidgets.QPushButton)
+    assert button is not None and button.isEnabled()
+    block.set()
+    _wait_idle(qtbot, gui)
+    button = gui.progress_dialog.findChild(QtWidgets.QPushButton)
+    assert button is None or not button.isVisible()
+
+
+def test_brian2_edit_button_adds_or_replaces_the_model(
+    gui: ProjectWorkspace, monkeypatch: MonkeyPatch
+) -> None:
+    class _Replacement:
+        # Stand-in for the edited B2Model; btn_edit_clicked asks its size.
+        def get_defined_neuron_count(self) -> int:
+            return 0
+
+    replacement = _Replacement()
+
+    class _Dialog:
+        def __init__(self, *args, **kwargs):
+            self.b2model = replacement
+
+        def exec(self) -> bool:
+            return True
+
+    monkeypatch.setattr(neuroseq.project_workspace, "ModelEditorDialog", _Dialog)
+    monkeypatch.setattr(gui, "update_project", lambda project: None)
+    monkeypatch.setattr(gui.project, "update_limits", lambda: None)
+    gui.btn_edit_clicked()
+    assert require_brian2_network(gui.project).model is replacement

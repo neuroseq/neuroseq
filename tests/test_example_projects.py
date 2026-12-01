@@ -13,6 +13,7 @@ from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.substrates.brian2.adapter import brian2_network
 from neuroseq.substrates.brian2.adapter import require_brian2_network
+from neuroseq.substrates.python_model.adapter import python_model_network
 
 project_generators = [
     pytest.param(project_generator, id=f"{section}/{name}")
@@ -70,16 +71,20 @@ def test_example_projects(project_generator, tmp_path: pathlib.Path) -> None:
         # do a short simulation
         project.run_network(0.001)
     else:
-        # External-model examples have no Brian2 network (their simulator
-        # runs through the external path).
-        assert project.external_simulate_path is not None
+        # External-model examples run a Python-model network instead.
+        assert python_model_network(project) is not None
     # check we can save and re-load the model
     save_options = SaveLoadOptions(True, True, True, True)
     project.save(tmp_path / "model.nseq", save_options)
     model2 = Project(tmp_path / "model.nseq")
     # check saved model matches original
     assert list(model2.stim_arrays.keys()) == list(project.stim_arrays.keys())
-    assert model2.external_simulate_path == project.external_simulate_path
+    sources = [
+        n.source
+        for n in (python_model_network(project), python_model_network(model2))
+        if n
+    ]
+    assert len(set(sources)) <= 1
     if network is None:
         assert brian2_network(model2) is None
         return

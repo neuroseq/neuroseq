@@ -24,6 +24,7 @@ from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.python_model.adapter import add_python_model_network
 
 
 def _save_options() -> SaveLoadOptions:
@@ -39,9 +40,7 @@ def _build_legacy_elise_project(tfinal_ms: int = 100) -> Project:
     """A Project shaped like a pre-kinetic ELISE archive: opsin stims
     with values in [0, 1] and the legacy ``units="1"``."""
     project = Project()
-    project.external_simulate_path = "neuroseq:elise"
-    project.external_simulate_params = copy.deepcopy(DEFAULT_PARAMS)
-    project.load_NN()
+    add_python_model_network(project, "neuroseq:elise", copy.deepcopy(DEFAULT_PARAMS))
     n_pitches = 13
     exc = np.full((tfinal_ms, n_pitches), 1.0 / 15.0, dtype=np.float32)
     inh = np.full((tfinal_ms, n_pitches), 14.0 / 15.0, dtype=np.float32)

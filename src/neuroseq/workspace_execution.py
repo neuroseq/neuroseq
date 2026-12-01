@@ -23,11 +23,15 @@ class WorkspaceTaskExecutor(TaskExecutor):
         workspace: ProjectWorkspace,
         label: str = "Preparing…",
         running_label: str = "Running…",
+        failure_title: str = "Simulation error",
+        failure_prefix: str = "Could not run simulation:",
     ) -> None:
         self._workspace = workspace
         self.label = label
         #: Shown once the task first reports progress (the run has started).
         self.running_label = running_label
+        self.failure_title = failure_title
+        self.failure_prefix = failure_prefix
 
     def run(
         self,
@@ -68,8 +72,8 @@ class WorkspaceTaskExecutor(TaskExecutor):
             io_task,
             self.label,
             on_done,
-            failure_title="Simulation error",
-            failure_prefix="Could not run simulation:",
+            failure_title=self.failure_title,
+            failure_prefix=self.failure_prefix,
             cancel_callback=cancel,
             on_failure=on_failed,
         )

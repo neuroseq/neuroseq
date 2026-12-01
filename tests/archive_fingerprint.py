@@ -25,6 +25,7 @@ from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
 from neuroseq.project import Project
 from neuroseq.substrates.brian2.adapter import brian2_network
+from neuroseq.substrates.python_model.adapter import python_model_network
 
 
 def array_hash(*arrays: Any) -> str:
@@ -74,6 +75,7 @@ def _brian2(project: Project) -> dict[str, Any] | None:
 
 
 def fingerprint(project: Project) -> dict[str, Any]:
+    python = python_model_network(project)
     stim_arrays = {
         name: {
             "shape": list(stim.values.shape),
@@ -106,8 +108,9 @@ def fingerprint(project: Project) -> dict[str, Any]:
         "datasets": dict(sorted(datasets.items())),
         "data_groups": groups,
         "brian2": _brian2(project),
-        "external_simulate_path": project.external_simulate_path,
-        "external_simulate_params": sorted(project.external_simulate_params),
+        # The external simulate function is a Python-model network now.
+        "external_simulate_path": python.source if python else None,
+        "external_simulate_params": sorted(python.params) if python else [],
         "calcium_videos": [
             {"name": video["name"], "paths": list(video["paths"]), "fps": video["fps"]}
             for video in project.calcium_videos

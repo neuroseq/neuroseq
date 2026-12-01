@@ -6,6 +6,7 @@ from neuroseq.example_projects._registry import register_example_project
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.python_model.adapter import add_python_model_network
 
 
 def _build_pynn_stim_pattern(
@@ -46,9 +47,9 @@ def pynn_demo_project() -> Project:
     from neuroseq.example_models.pynn_demo import DEFAULT_PARAMS
 
     project = Project()
-    project.external_simulate_path = "neuroseq:pynn_demo"
-    project.external_simulate_params = copy.deepcopy(DEFAULT_PARAMS)
-    project.load_NN()
+    add_python_model_network(
+        project, "neuroseq:pynn_demo", copy.deepcopy(DEFAULT_PARAMS), "PyNN AdEx demo"
+    )
 
     n_neurons = int(DEFAULT_PARAMS["n_neurons"]["default"])
     tfinal_ms = 2 * n_neurons * 100  # two full sweeps, exactly periodic

@@ -264,10 +264,12 @@ class ReadAccess:
                 "cellpose_data",
                 "calcium_videos",
                 "imaging_acquisitions",
-                "external_simulate_path",
-                "external_simulate_params",
                 "syscon2_export_template_text",
             )
+        }
+        # Every network of the project, described in its own terms.
+        root["networks"] = {
+            network.id: network.describe() for network in project.networks.values()
         }
         if self.private_data:
             root.update(dict.fromkeys(PRIVATE_PROJECT_SECTIONS, PRIVATE_DATA_NOTICE))

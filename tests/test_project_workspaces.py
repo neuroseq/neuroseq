@@ -18,6 +18,7 @@ from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.substrates.brian2.adapter import add_brian2_network
 from neuroseq.substrates.brian2.adapter import require_brian2_network
+from neuroseq.substrates.python_model.adapter import add_python_model_network
 from neuroseq.workspace_devices import WorkspaceDevices
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
@@ -158,13 +159,12 @@ def test_hidden_workspace_receives_its_own_background_result(
     def simulate(*args, **kwargs):
         started.set()
         release.wait(WAIT_TIMEOUT_MS / 1000)
-        return Experiment("result", 0.1, [], [])
+        trace = TraceData("v", np.ones((1, 10), np.float32), np.arange(1), "mV", 0.01)
+        return Experiment("result", 0.1, [0.0, 0.1], [trace])
 
-    first.project.external_simulate_function = simulate
-    monkeypatch.setattr(
-        first, "_append_experimental_data", first.project.add_experiment
-    )
-    first._do_external_simulation(0.1)
+    network = add_python_model_network(first.project, "neuroseq:sinus_offset")
+    network.simulator, network.simulate_function = None, simulate
+    first._run_on_network(0.1, network.id)
     qtbot.waitUntil(started.is_set, timeout=WAIT_TIMEOUT_MS)
     second = window._add_workspace(_project())
     try:
@@ -173,8 +173,9 @@ def test_hidden_workspace_receives_its_own_background_result(
     finally:
         release.set()
     qtbot.waitUntil(lambda: not first._background_job.busy, timeout=WAIT_TIMEOUT_MS)
-    assert "result" in first.project.experiments
-    assert "result" not in second.project.experiments
+    group = first.project.session_group_name(network.id)
+    assert group in first.project.experiments
+    assert group not in second.project.experiments
     assert window.active_workspace is second
 
 
@@ -534,9 +535,11 @@ def test_brian2_simulations_are_serialized_across_workspaces(
         label = first._tab_label_for(first.project)
         assert f"'{label}' is already simulating" in qmessagebox_calls[-1]["text"]
         # External simulators may drive Brian2 too and take the same guard.
-        second.project.external_simulate_function = lambda *args, **kwargs: None
-        second._do_external_simulation(0.1)
+        external = add_python_model_network(second.project, "neuroseq:sinus_offset")
+        external.simulate_function = lambda *args, **kwargs: None
+        second._run_on_network(0.1, external.id)
         assert not second._background_job.busy
+        second.project.remove_network(external.id)
         # I/O stays per workspace.
         assert second._dispatch_io_task(lambda report: None, "Saving", lambda _: None)
         qtbot.waitUntil(
@@ -548,7 +551,6 @@ def test_brian2_simulations_are_serialized_across_workspaces(
     second._run_on_network(0.1)
     qtbot.waitUntil(lambda: not second._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     assert runs == [1]
-    second.project.external_simulate_function = None
 
 
 def test_simulation_guard_is_released_on_failure_cancel_and_close(

@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import datetime
-import importlib
 import json
 import logging
 import math
 import os
 import pathlib
 import pickle
-import runpy
 import shutil
 import tempfile
 import uuid
@@ -21,7 +19,6 @@ from collections.abc import Sequence
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
-from typing import Protocol
 from typing import overload
 
 import numpy as np
@@ -89,15 +86,6 @@ class CalciumVideoSpec:
     run_id: str | None = None
     channels: int = 1
     shown_channel: int = 1
-
-
-class ExternalSimulateFn(Protocol):
-    def __call__(
-        self,
-        stims_dict: dict,
-        simulation_time: float,
-        params: Mapping[str, object] | None = None,
-    ) -> Experiment: ...
 
 
 def _metadata_json_default(obj: object) -> object:
@@ -229,15 +217,6 @@ class Project:
         self.max_time_secs = 0.0
         self.max_neurons = 0
 
-        # External-simulation function state. `external_simulate_path` is either
-        # a filesystem path to a `.py` file or a `neuroseq:<module_name>`
-        # sentinel resolving to `neuroseq.example_models.<module_name>.simulate`.
-        # `external_simulate_function` is transient and re-resolved from the
-        # path on load (see `load_NN`).
-        self.external_simulate_path: str | None = None
-        self.external_simulate_params: dict[str, dict] = {}
-        self.external_simulator: object | None = None
-        self.external_simulate_function: ExternalSimulateFn | None = None
         # Schema version of the most recently loaded archive (1 == pre-kinetic).
         # New archives are written at version 2.
         self._loaded_schema_version: int = 1
@@ -256,6 +235,7 @@ class Project:
                     pickle.loads(zf.read("b2_stored_state.pkl")) if has_b2_state else {}
                 )
                 network_entries: list[dict] = []
+                legacy_python_model: tuple = (None, {})
                 self.experiments = load_from_zip("experimental_data", zf)
                 self.stim_arrays = load_from_zip("stim_arrays", zf)
                 # "cellpose_data_v2" holds results in their raw orientation
@@ -268,9 +248,9 @@ class Project:
                 ).get("cellpose_import")
                 if "project_metadata.json" in zf.namelist():
                     _meta = json.loads(zf.read("project_metadata.json"))
-                    self.external_simulate_path = _meta.get("external_simulate_path")
-                    self.external_simulate_params = _meta.get(
-                        "external_simulate_params", {}
+                    legacy_python_model = (
+                        _meta.get("external_simulate_path"),
+                        _meta.get("external_simulate_params", {}),
                     )
                     self.power_luts = {
                         int(wavelength_str): PowerLut.from_serializable(payload)
@@ -318,29 +298,8 @@ class Project:
                         network_entries,
                         report,
                     )
-            if self.external_simulate_path is not None:
-                try:
-                    self.load_NN()
-                except Exception as e:
-                    self.logger.warning(
-                        f"Failed to resolve external_simulate_path "
-                        f"{self.external_simulate_path!r}: {e}"
-                    )
-                    self.external_simulate_function = None
-                else:
-                    migrate_project = getattr(
-                        self.external_simulator, "migrate_project", None
-                    )
-                    if callable(migrate_project):
-                        # A failing migration leaves the archive data as
-                        # stored but must not unload a working backend.
-                        try:
-                            migrate_project(self)
-                        except Exception:
-                            self.logger.exception(
-                                f"External simulation backend migration failed "
-                                f"for {self.external_simulate_path!r}"
-                            )
+                    self._load_v2_python_model(*legacy_python_model)
+            self._migrate_networks()
 
         self.update_limits()
         # Constructing a Project (fresh or loaded from filepath) always
@@ -1902,48 +1861,6 @@ class Project:
                 return True
         return False
 
-    def load_NN(self) -> None:
-        """Resolve `external_simulate_path` into `external_simulate_function`.
-
-        `external_simulate_path` is either a filesystem path to a `.py` file
-        (loaded via `runpy.run_path`) or a `neuroseq:<module_name>` sentinel
-        resolving to `neuroseq.example_models.<module_name>.simulate`.
-        """
-        path = self.external_simulate_path
-        if path is None:
-            self.external_simulator = None
-            self.external_simulate_function = None
-            return
-        if path.startswith("neuroseq:"):
-            module_name = path[len("neuroseq:") :]
-            if module_name == "elise_simulate":
-                module_name = "elise"
-            module = importlib.import_module(f"neuroseq.example_models.{module_name}")
-
-            simulator = None
-            if hasattr(module, "get_simulator"):
-                simulator = module.get_simulator()
-            elif hasattr(module, "NN"):
-                simulator = module.NN()
-            self.external_simulator = simulator
-
-            if simulator is not None and hasattr(simulator, "simulate"):
-                self.external_simulate_function = simulator.simulate
-            elif hasattr(module, "simulate"):
-                self.external_simulate_function = module.simulate
-            else:
-                raise AttributeError(
-                    f"Module neuroseq.example_models.{module_name} has no simulator entry point"
-                )
-        else:
-            self.external_simulator = None
-            self.external_simulate_function = runpy.run_path(path)["simulate"]
-
-    def external_simulate_params_flat(self) -> dict[str, object]:
-        """Flatten `external_simulate_params` to `{name: value}` for the call site."""
-        return {k: v["value"] for k, v in self.external_simulate_params.items()}
-
-    # Networks ------------------------------------------------------------------
     def add_network(self, network: NeuralNetwork) -> None:
         """Add a network (of any substrate). Not undoable: clears the history."""
         adapter = substrate(network.substrate)
@@ -2066,7 +1983,20 @@ class Project:
         self._sync_network_inputs(network)
         clock = float(network.clock_s())
         lengths_before = self._stim_array_lengths()
-        if network.capabilities().state_continuity == StateContinuity.CONTINUOUS:
+        extension = getattr(network, "input_extension", None)
+        mode = (
+            extension()
+            if callable(extension)
+            else (
+                "pad"
+                if network.capabilities().state_continuity == StateContinuity.CONTINUOUS
+                else "none"
+            )
+        )
+        if mode == "tile":
+            # Python models repeat periodic stimuli (ELiSe) rather than pad.
+            self.tile_stim_arrays_to_length(clock + seconds)
+        elif mode == "pad":
             self.pad_stim_arrays(clock + seconds + padding_s)
         if self._stim_array_lengths() != lengths_before:
             # Padding outside the history would make undoing an earlier
@@ -2352,6 +2282,34 @@ class Project:
         if self.active_network_id not in self.networks:
             self.active_network_id = next(iter(self.networks), None)
 
+    def _load_v2_python_model(self, source: str | None, params: dict) -> None:
+        """A version-2 archive's external simulate function as a network."""
+        if not source:
+            return
+        adapter = substrate("python_model")
+        if adapter is None:
+            self.logger.warning(f"Python models are unavailable; {source} not loaded.")
+            return
+        network = adapter.create(
+            {"source": source, "params": params}, name=_python_model_name(source)
+        )
+        self.networks[network.id] = network
+        # Before the refactor an external function took precedence over the
+        # Brian2 model when the user pressed Run.
+        self.active_network_id = network.id
+
+    def _migrate_networks(self) -> None:
+        """Let networks adjust a just-loaded project (e.g. ELiSe stim units).
+        A failing migration leaves the data as stored."""
+        for network in list(self.networks.values()):
+            migrate = getattr(network, "migrate", None)
+            if not callable(migrate):
+                continue
+            try:
+                migrate(self)
+            except Exception:
+                self.logger.exception(f"Migration of network {network.name!r} failed")
+
     def unavailable_networks(self) -> list[UnavailableNetwork]:
         return [n for n in self.networks.values() if isinstance(n, UnavailableNetwork)]
 
@@ -2461,10 +2419,13 @@ class Project:
     ) -> None:
         with zipfile.ZipFile(filepath, "w", zipfile.ZIP_DEFLATED) as zf:
             metadata: dict = {"schema_version": 3}
-            if self.external_simulate_path is not None:
-                metadata["external_simulate_path"] = self.external_simulate_path
-            if self.external_simulate_params:
-                metadata["external_simulate_params"] = self.external_simulate_params
+            # Version-2 keys of the first Python model, so an older NeuroSeq
+            # still finds it (remove after one release of schema 3).
+            python_model = self.network_of_kind("python_model")
+            if python_model is not None and options.include_model:
+                metadata["external_simulate_path"] = python_model.source  # type: ignore[attr-defined]
+                if python_model.params:  # type: ignore[attr-defined]
+                    metadata["external_simulate_params"] = python_model.params  # type: ignore[attr-defined]
             if self.power_luts:
                 metadata["power_luts"] = {
                     str(wavelength_nm): lut.to_serializable()
@@ -2745,3 +2706,8 @@ def _place_block_synapse(
     existing.timestamps = np.concatenate(
         [np.asarray(existing.timestamps, dtype=np.float64)[keep], timestamps]
     ).astype(np.float32)
+
+
+def _python_model_name(source: str) -> str:
+    module = source.split(":", 1)[1] if source.startswith("neuroseq:") else source
+    return f"Python model ({module.rsplit('/', 1)[-1]})"

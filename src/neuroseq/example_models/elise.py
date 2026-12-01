@@ -21,6 +21,7 @@ import sys
 from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
+from typing import Any
 
 import numpy as np
 
@@ -44,7 +45,7 @@ if TYPE_CHECKING:
 FlatParams = dict[str, ParamValue]
 
 # Editable parameter schema. The neuroseq GUI consumes this via
-# ``project.external_simulate_params`` to populate the parameter editor and
+# the Python-model network's ``params`` to populate the parameter editor and
 # passes the flat ``{name: value}`` dict back through ``simulate(params=...)``.
 DEFAULT_PARAMS: dict[str, dict[str, ParamValue | str]] = {
     # Network
@@ -600,9 +601,11 @@ class Elise(NN):
         self._D_inh: np.ndarray | None = None
 
     @staticmethod
-    def migrate_project(project: Project) -> None:
+    def migrate_network(network: Any, project: Project) -> None:
         """Upgrade legacy ELISE stimulus arrays after loading an archive."""
-        _migrate_legacy_elise_stim(project)
+        if network.source != "neuroseq:elise":
+            return
+        _migrate_legacy_elise_stim(project, network.params)
         _migrate_legacy_elise_kinetics_units(project)
 
     def reset(self) -> None:
@@ -1443,11 +1446,12 @@ def create_project() -> Project:
     to ring out.
     """
     from neuroseq.project import Project
+    from neuroseq.substrates.python_model.adapter import add_python_model_network
 
     project = Project()
-    project.external_simulate_path = "neuroseq:elise"
-    project.external_simulate_params = copy.deepcopy(DEFAULT_PARAMS)
-    project.load_NN()
+    add_python_model_network(
+        project, "neuroseq:elise", copy.deepcopy(DEFAULT_PARAMS), "ELiSe"
+    )
 
     tfinal_ms = 1920  # 8 × 240 ms cycles, exactly periodic
     stim_exc, stim_inh = _build_fuer_elise_opsin_stims(tfinal_ms=tfinal_ms)
@@ -1487,16 +1491,14 @@ def _matching_potential_to_opsins(
     return g_exc_vals, g_inh_vals
 
 
-def _migrate_legacy_elise_stim(project: Project) -> None:
+def _migrate_legacy_elise_stim(project: Project, params: dict) -> None:
     """Convert a single `u_inp` ELISE stim into an opsin-activation pair."""
-    if project.external_simulate_path != "neuroseq:elise":
-        return
     if "u_inp" not in project.stim_arrays:
         return
     if "opsin_exc" in project.stim_arrays or "opsin_inh" in project.stim_arrays:
         return
 
-    params = project.external_simulate_params or {}
+    params = params or {}
     E_exc = float(params.get("E_exc", {}).get("value", 0.0))
     E_inh = float(params.get("E_inh", {}).get("value", -75.0))
     old = project.stim_arrays["u_inp"]
@@ -1537,7 +1539,7 @@ def _migrate_legacy_elise_kinetics_units(project: Project) -> None:
     would be ~17 orders of magnitude below the Hill K_M and the
     opsin would never open.
 
-    Detection: external_simulate_path is ELISE, both opsin stims
+    Detection: called for the ELiSe network (migrate_network), both opsin stims
     exist, the loaded archive predates schema_version 2, and the
     stim values are within [-2, 2] (allows small float noise above
     1.0). Migration uses the kinetic defaults from
@@ -1545,8 +1547,6 @@ def _migrate_legacy_elise_kinetics_units(project: Project) -> None:
     already retuned k_a_max etc., they'd have saved at
     schema_version >= 2 and this migration wouldn't fire.
     """
-    if project.external_simulate_path != "neuroseq:elise":
-        return
     if project._loaded_schema_version >= 2:
         return
     if "opsin_exc" not in project.stim_arrays or "opsin_inh" not in project.stim_arrays:

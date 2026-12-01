@@ -6,11 +6,13 @@ from neuroseq.elise_support import workflows as elise_workflows
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.python_model.adapter import add_python_model_network
+from neuroseq.substrates.python_model.adapter import require_python_model_network
 
 
 def test_replay_inputs_use_latest_firing_rate_trace():
     project = Project()
-    project.external_simulate_path = "neuroseq:elise"
+    add_python_model_network(project, "neuroseq:elise")
     stim = StimArray("opsin_exc", StimType.Excitation, np.ones((10, 2)), "1", 0.001)
     project.add_stim_array(stim)
     traces = [
@@ -32,13 +34,14 @@ def test_replay_inputs_use_latest_firing_rate_trace():
     assert result[0] is traces[-1]
     np.testing.assert_array_equal(result[1], stim.values)
     assert result[2] == stim.dt
-    project.external_simulate_path = None
+    # Without the ELiSe network it is not an ELiSe project any more.
+    project.remove_network(require_python_model_network(project).id)
     assert elise_workflows.replay_inputs(project) is None
 
 
 def test_protocol_inputs_require_matching_nonempty_stimulation():
     project = Project()
-    project.external_simulate_path = "neuroseq:elise"
+    add_python_model_network(project, "neuroseq:elise")
     assert elise_workflows.protocol_inputs(project) is None
     for name, kind in (
         ("opsin_exc", StimType.Excitation),
@@ -64,7 +67,7 @@ def _elise_replay_workspace(qtbot, monkeypatch, tmp_path):
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project = gui.project
-    project.external_simulate_path = "neuroseq:elise"
+    add_python_model_network(project, "neuroseq:elise")
     cycle = np.zeros((10, 2))
     cycle[0:5, 0] = 1.0
     cycle[5:10, 1] = 1.0

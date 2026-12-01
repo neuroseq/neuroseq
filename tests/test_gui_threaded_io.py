@@ -15,6 +15,7 @@ from neuroseq.example_projects import default_project
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.substrates.python_model.adapter import add_python_model_network
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -88,10 +89,11 @@ def test_running_job_keeps_progress_and_ownership_when_another_is_requested(
         elif workflow == "brian2":
             gui._run_on_network(0.1)
         elif workflow == "external":
-            gui.project.external_simulate_function = lambda *a, **kw: pytest.fail(
+            network = add_python_model_network(gui.project, "neuroseq:sinus_offset")
+            network.simulate_function = lambda *a, **kw: pytest.fail(
                 "overlapping external simulation started"
             )
-            gui._do_external_simulation(0.1)
+            gui._run_on_network(0.1, network.id)
         else:
             monkeypatch.setattr(
                 gui, "_elise_protocol_inputs", lambda: (None, None, 0.001)

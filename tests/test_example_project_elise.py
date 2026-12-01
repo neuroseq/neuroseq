@@ -13,6 +13,7 @@ from neuroseq.example_models.elise import _FUER_ELISE_PHI_INH_ACTIVE
 from neuroseq.example_models.elise import _FUER_ELISE_PHI_INH_REST
 from neuroseq.example_models.elise import _build_fuer_elise_opsin_stims
 from neuroseq.example_projects import example_projects
+from neuroseq.substrates.python_model.adapter import require_python_model_network
 from neuroseq.utils import detect_period
 
 
@@ -27,8 +28,8 @@ def test_elise_example_project_builds():
 
     assert project.project_name == "ELISE Sequence Learning Network"
     assert project.project_section == "Network"
-    assert project.external_simulate_path == "neuroseq:elise"
-    assert callable(project.external_simulate_function)
+    assert require_python_model_network(project).source == "neuroseq:elise"
+    assert callable(require_python_model_network(project).simulate_function)
     assert "opsin_exc" in project.stim_arrays
     assert "opsin_inh" in project.stim_arrays
 
@@ -62,11 +63,11 @@ def test_elise_example_simulate_runs():
         "opsin_exc": {"array": stim_exc.values, "dt": stim_exc.dt},
         "opsin_inh": {"array": stim_inh.values, "dt": stim_inh.dt},
     }
-    flat_params = project.external_simulate_params_flat()
+    flat_params = require_python_model_network(project).params_flat()
     # Smaller latent population for test speed.
     flat_params["num_lat"] = 8
 
-    exp = project.external_simulate_function(
+    exp = require_python_model_network(project).simulate_function(
         stims_dict, simulation_time=0.1, params=flat_params
     )
 

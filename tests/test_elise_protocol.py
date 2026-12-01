@@ -15,6 +15,7 @@ from neuroseq.example_models.elise import _build_fuer_elise_opsin_stims
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.python_model.adapter import add_python_model_network
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWindow
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
@@ -236,7 +237,7 @@ def test_elise_protocol_action_enables_for_elise_project(qtbot: QtBot) -> None:
         assert not gui.elise_protocol_action.isEnabled()
         assert gui._elise_protocol_inputs() is None
 
-        gui.project.external_simulate_path = "neuroseq:elise"
+        add_python_model_network(gui.project, "neuroseq:elise")
         exc, inh = _build_fuer_elise_opsin_stims(tfinal_ms=480)
         gui.project.add_stim_array(
             StimArray(
@@ -441,8 +442,9 @@ def test_run_protocol_full_dispatch(qtbot: QtBot, monkeypatch) -> None:
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     try:
-        gui.project.external_simulate_path = "neuroseq:elise"
-        gui.project.external_simulate_params = copy.deepcopy(elise_mod.DEFAULT_PARAMS)
+        add_python_model_network(
+            gui.project, "neuroseq:elise", copy.deepcopy(elise_mod.DEFAULT_PARAMS)
+        )
         exc, inh = _build_fuer_elise_opsin_stims(tfinal_ms=480)
         gui.project.add_stim_array(
             StimArray(

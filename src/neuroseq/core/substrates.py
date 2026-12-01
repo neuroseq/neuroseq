@@ -26,7 +26,10 @@ ENTRY_POINT_GROUP = "neuroseq.substrates"
 
 #: Modules that register a built-in adapter when imported. Later phases add
 #: to this tuple.
-BUILTIN_SUBSTRATE_MODULES: tuple[str, ...] = ("neuroseq.substrates.brian2.adapter",)
+BUILTIN_SUBSTRATE_MODULES: tuple[str, ...] = (
+    "neuroseq.substrates.brian2.adapter",
+    "neuroseq.substrates.python_model.adapter",
+)
 
 
 @dataclass

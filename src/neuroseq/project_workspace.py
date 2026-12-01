@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import contextlib
 import gc
-import inspect
 import logging
 import pathlib
 import threading
@@ -29,7 +28,6 @@ from neuroseq.analysis_plugins import AnalysisPlugin
 from neuroseq.background_jobs import BackgroundIOWorker
 from neuroseq.background_jobs import BackgroundJob
 from neuroseq.background_jobs import EliseProtocolWorker
-from neuroseq.background_jobs import ExternalSimWorker
 from neuroseq.background_jobs import SimulationGuard
 from neuroseq.background_jobs import wait_for_jobs
 from neuroseq.console_widget import ConsoleWidget
@@ -45,6 +43,7 @@ from neuroseq.device_control.stimulation_setup_widget import SCANIMAGE_TAB_TITLE
 from neuroseq.device_control.stimulation_setup_widget import SYSCON2_TAB_TITLE
 from neuroseq.device_control.stimulation_setup_widget import StimulationSetupWidget
 from neuroseq.device_control.syscon2_panel import SysCon2Panel
+from neuroseq.elise_support.workflows import elise_network
 from neuroseq.example_projects import default_project
 from neuroseq.example_projects import example_projects
 from neuroseq.export.stimulus_export_dialog import show_stimulus_export_dialog
@@ -85,6 +84,13 @@ from neuroseq.substrates.brian2.adapter import brian2_network
 from neuroseq.substrates.brian2.model import B2Model
 from neuroseq.substrates.brian2.model_editor import ModelEditorDialog
 from neuroseq.substrates.brian2.runtime import apply_codegen_target
+from neuroseq.substrates.python_model.adapter import PythonModelNetwork
+from neuroseq.substrates.python_model.adapter import add_python_model_network
+from neuroseq.substrates.python_model.adapter import (
+    default_name as default_python_model_name,
+)
+from neuroseq.substrates.python_model.adapter import python_model_network
+from neuroseq.substrates.python_model.gui.params_editor import PythonModelParamsDialog
 from neuroseq.synthetic_data_dialog import SyntheticDataDialog
 from neuroseq.utils import add_action
 from neuroseq.utils import add_items_to_combobox
@@ -260,21 +266,6 @@ class ToolbarProgressWidget(QtWidgets.QWidget):
         self.progress_bar.setValue(0)
         self.cancel_button.hide()
         self.hide()
-
-
-def _external_simulator_accepts_progress(simulate_fn: Callable) -> bool:
-    """True if ``simulate_fn`` advertises a ``progress`` keyword argument.
-
-    Used so old-style third-party simulators (``simulate(stims_dict,
-    simulation_time, params=None)``) keep working unchanged, while the
-    bundled :class:`NN`-based backends receive the progress callback the
-    main window's progress dialog needs.
-    """
-    try:
-        sig = inspect.signature(simulate_fn)
-    except (TypeError, ValueError):
-        return False
-    return "progress" in sig.parameters
 
 
 # File drops (issue #597): imaging files and what can be done with them.
@@ -1196,32 +1187,35 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         return True
 
     def btn_edit_clicked(self) -> None:
+        active = self.project.active_network()
+        if isinstance(active, PythonModelNetwork):
+            params_dialog = PythonModelParamsDialog(active, parent=self)
+            if params_dialog.exec():
+                active.params = params_dialog.params
+                self.project.mark_dirty()
+            return
         network = brian2_network(self.project)
-        # External-model projects edit their parameters in the same dialog;
-        # without a Brian2 network it starts from an empty model.
+        # Without a Brian2 network the editor starts from an empty model.
         model = network.model if network is not None else B2Model()
         old_neuron_count = model.get_defined_neuron_count()
         mdiag = ModelEditorDialog(model, parent=self, project=self.project)
         if mdiag.exec():
             self.project.mark_dirty()
-            if mdiag.external_simulate_params is not None:
-                self.project.external_simulate_params = mdiag.external_simulate_params
+            if network is not None:
+                network.replace_model(mdiag.b2model)
             else:
-                if network is not None:
-                    network.replace_model(mdiag.b2model)
-                else:
-                    network = add_brian2_network(self.project, model=mdiag.b2model)
-                    self._attach_executors()
-                # keep the stim arrays in step with the (possibly changed)
-                # neuron count: grow to cover more neurons, or trim back when
-                # the count is reduced. Grow-only on increase/unchanged edits
-                # so a deliberately wider stim (e.g. from Cellpose) isn't lost.
-                new_neuron_count = mdiag.b2model.get_defined_neuron_count()
-                if 0 < new_neuron_count < old_neuron_count:
-                    self.project.resize_stim_arrays_to_neuron_count(new_neuron_count)
-                else:
-                    self.project.pad_stim_arrays_to_neuron_count(new_neuron_count)
-                self._warn_if_cellpose_model_mismatch()
+                network = add_brian2_network(self.project, model=mdiag.b2model)
+                self._attach_executors()
+            # keep the stim arrays in step with the (possibly changed)
+            # neuron count: grow to cover more neurons, or trim back when
+            # the count is reduced. Grow-only on increase/unchanged edits
+            # so a deliberately wider stim (e.g. from Cellpose) isn't lost.
+            new_neuron_count = mdiag.b2model.get_defined_neuron_count()
+            if 0 < new_neuron_count < old_neuron_count:
+                self.project.resize_stim_arrays_to_neuron_count(new_neuron_count)
+            else:
+                self.project.pad_stim_arrays_to_neuron_count(new_neuron_count)
+            self._warn_if_cellpose_model_mismatch()
             self.project.update_limits()
             self.update_project(self.project)
 
@@ -1853,9 +1847,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
         if simulation_time is None:
             return
-        if self.project.external_simulate_path is not None:
-            self._do_external_simulation(simulation_time)
-            return
         self._run_on_network(simulation_time)
 
     def _append_experimental_data(
@@ -1890,96 +1881,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             )
             self.logger.exception(e)
             return
-
-    def _do_external_simulation(self, simulation_time: float) -> None:
-        if self.project.external_simulate_function is None:
-            return
-        if self._background_job.busy:
-            self.logger.warning(
-                "External simulation dispatch ignored - another background job is running."
-            )
-            return
-        # External simulators are arbitrary code and may drive Brian2 (e.g.
-        # run_brian2_externally.py, the PyNN brian2 backend).
-        if not self._acquire_simulation_guard():
-            return
-
-        cumulative_so_far = 0.0
-        sim = getattr(self.project, "external_simulator", None)
-        if sim is not None and hasattr(sim, "simulated_time_seconds"):
-            cumulative_so_far = float(sim.simulated_time_seconds)
-        target_seconds = cumulative_so_far + simulation_time
-        self.project.tile_stim_arrays_to_length(target_seconds)
-        self.stim_editor.set_project(self.project)
-        stims_dict = {
-            k: {"array": v.stim_array.values, "dt": v.stim_array.dt}
-            for k, v in self.stim_editor.stims_dict.items()
-        }
-        params = self.project.external_simulate_params_flat()
-        accepts_progress = _external_simulator_accepts_progress(
-            self.project.external_simulate_function
-        )
-
-        cancel_event = threading.Event()
-        self._prepare_background_job("Simulating...", cancellable=True)
-
-        worker = ExternalSimWorker(
-            simulate_fn=self.project.external_simulate_function,
-            stims_dict=stims_dict,
-            simulation_time=simulation_time,
-            params=params,
-            accepts_progress=accepts_progress,
-            cancel_event=cancel_event,
-        )
-        self._background_job.start(
-            worker,
-            on_progress=self._on_external_sim_progress,
-            on_finished=self._on_external_sim_finished,
-            on_failed=self._on_external_sim_failed,
-            on_cancelled=self._on_external_sim_cancelled,
-            cancel=cancel_event.set,
-        )
-
-    def _teardown_external_sim(self) -> None:
-        self._teardown_background_job()
-
-    @QtCore.Slot(float)
-    def _on_external_sim_progress(self, fraction: float) -> None:
-        clamped = max(0.0, min(1.0, float(fraction)))
-        self.progress_dialog.setValue(int(round(clamped * 100)))
-
-    @QtCore.Slot(object)
-    def _on_external_sim_finished(self, experiment: Experiment) -> None:
-        self._teardown_external_sim()
-        self.progress_dialog.setValue(100)
-        self.progress_dialog.reset()
-        self.logger.info(
-            f"External simulation complete: '{experiment.name}' "
-            f"{experiment.duration}s, {len(experiment.data)} data objects"
-        )
-        self._append_experimental_data(experiment)
-
-    @QtCore.Slot()
-    def _on_external_sim_cancelled(self) -> None:
-        self._teardown_external_sim()
-        self.progress_dialog.reset()
-        self.logger.info("External simulation cancelled by user.")
-        QtWidgets.QMessageBox.information(
-            self,
-            "Simulation cancelled",
-            "Simulation cancelled - no data was added to the project.",
-        )
-
-    @QtCore.Slot(str)
-    def _on_external_sim_failed(self, message: str) -> None:
-        self._teardown_external_sim()
-        self.progress_dialog.reset()
-        self.logger.error(f"External simulation failed: {message}")
-        QtWidgets.QMessageBox.critical(
-            self,
-            "External Simulation error",
-            f"Could not run external simulation: {message}",
-        )
 
     def _set_simulation_actions_enabled(self, enabled: bool) -> None:
         for attr in ("continue_simulation_action", "_do_external_simulation_action"):
@@ -2124,6 +2025,14 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return WorkspaceTaskExecutor(
                 self, "Preparing Brian2 simulation…", "Simulating Brian2..."
             )
+        if network.substrate == "python_model":
+            return WorkspaceTaskExecutor(
+                self,
+                "Simulating...",
+                "Simulating...",
+                "External Simulation error",
+                "Could not run external simulation:",
+            )
         return WorkspaceTaskExecutor(
             self, f"Preparing {network.name}…", f"Running {network.name}…"
         )
@@ -2213,6 +2122,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         handle.on_done(lambda _readout: self._on_network_run_finished())
         handle.on_failed(dynamic.dynamic_input_simulation_failed)
+        handle.on_cancelled(self._on_network_run_cancelled)
 
     def _accept_compile_warnings(
         self, network_id: str, report: Any, routine: bool
@@ -2244,6 +2154,15 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 return None
             self._accepted_warnings.update((network_id, i.code) for i in new)
         return codes
+
+    def _on_network_run_cancelled(self) -> None:
+        self.logger.info("Run cancelled by user.")
+        QtWidgets.QMessageBox.information(
+            self,
+            "Simulation cancelled",
+            "Simulation cancelled - no data was added to the project.",
+        )
+        self.dynamic_input_controller.dynamic_input_simulation_failed("cancelled")
 
     def _on_network_run_finished(self) -> None:
         self.logger.info("Run finished.")
@@ -2277,7 +2196,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         return False
 
     def btn_do_external_simulation_clicked(self) -> None:
-        if self.project.external_simulate_function is None:
+        network = python_model_network(self.project)
+        if network is None:
             QtWidgets.QMessageBox.information(
                 self,
                 "No external simulation function",
@@ -2290,7 +2210,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
         if simulation_time is None:
             return
-        self._do_external_simulation(simulation_time)
+        self._run_on_network(simulation_time, network.id)
 
     def btn_playback_speed_clicked(self) -> None:
         new_speed, ok = QtWidgets.QInputDialog.getText(
@@ -2883,28 +2803,37 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
 
     def _load_external_simulation_function(self, filename: str) -> None:
+        """Make the project's Python-model network run ``filename``'s
+        ``simulate`` (replacing the source of an existing one) and make it
+        the active network."""
         if filename == "":
             return
         path = pathlib.Path(filename).resolve()
-        try:
-            self.project.external_simulate_path = str(path)
-            self.project.load_NN()
-            self.logger.info(f"Loaded custom simulate function from {path}")
-            QtWidgets.QMessageBox.information(
-                self,
-                "Custom simulate function loaded",
-                f"Custom simulate function loaded from {path}. You can run this simulation using the Experiment → Run External Input Function menu item.",
-            )
-        except Exception as e:
-            self.project.external_simulate_path = None
-            self.project.external_simulator = None
-            self.project.external_simulate_function = None
+        network = python_model_network(self.project)
+        if network is None:
+            network = add_python_model_network(self.project, str(path))
+        else:
+            network.source = str(path)
+            network.name = default_python_model_name(str(path))
+            network.reload()
+            self.project.set_active_network(network.id)
+            self.project.mark_dirty()
+        if network.simulate_function is None:
+            self.project.remove_network(network.id)
             QtWidgets.QMessageBox.critical(
                 self,
                 "Error loading simulate function",
-                f"Could not load simulate function from {path}: {e}",
+                f"Could not load simulate function from {path}: "
+                f"{network.fault_message}",
             )
-            self.logger.exception(e)
+            return
+        self.logger.info(f"Loaded custom simulate function from {path}")
+        QtWidgets.QMessageBox.information(
+            self,
+            "Custom simulate function loaded",
+            f"Custom simulate function loaded from {path}. You can run this "
+            "simulation using the Experiment → Run External Input Function menu item.",
+        )
 
     # Export wrappers
 
@@ -4021,7 +3950,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         entirely rather than merely disabled (issue #535) - enabled only
         once their specific inputs are actually ready.
         """
-        is_elise_project = self.project.external_simulate_path == "neuroseq:elise"
+        is_elise_project = elise_network(self.project) is not None
         replay_action = getattr(self, "elise_replay_action", None)
         if replay_action is not None:
             replay_action.setVisible(is_elise_project)
@@ -4076,7 +4005,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             "opsin_exc": opsin_exc.astype(float),
             "opsin_inh": opsin_inh.astype(float),
             "stim_dt_s": stim_dt_s,
-            "base_params": self.project.external_simulate_params_flat(),
+            "base_params": _require_elise(self.project).params_flat(),
             **dialog.get_values(),
         }
 
@@ -4420,3 +4349,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         self.dispose()
         super().closeEvent(event)
+
+
+def _require_elise(project: Project) -> PythonModelNetwork:
+    network = elise_network(project)
+    if network is None:
+        raise ValueError("This project has no ELiSe network.")
+    return network

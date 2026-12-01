@@ -21,17 +21,29 @@ from neuroseq.elise_support.plugin_keys import TARGET_ATTR
 from neuroseq.elise_support.plugin_keys import TARGET_DT_ATTR
 from neuroseq.elise_support.plugin_keys import TARGET_MSE_PLUGIN_ID
 from neuroseq.project import Project
+from neuroseq.substrates.python_model.adapter import PythonModelNetwork
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWindow
 
 if TYPE_CHECKING:
     from neuroseq.project_workspace import ProjectWorkspace
 
 
+ELISE_SOURCE = "neuroseq:elise"
+
+
+def elise_network(project: Project) -> PythonModelNetwork | None:
+    """The project's ELiSe network (a Python-model network), if any."""
+    for network in project.networks.values():
+        if isinstance(network, PythonModelNetwork) and network.source == ELISE_SOURCE:
+            return network
+    return None
+
+
 def replay_inputs(
     project: Project,
 ) -> tuple[TraceData, np.ndarray, float] | None:
     """Return (firing_rate_r, opsin_exc_values, opsin_dt_s) if available."""
-    if project.external_simulate_path != "neuroseq:elise":
+    if elise_network(project) is None:
         return None
     trace = None
     for experiment in project.experiments.values():
@@ -62,7 +74,8 @@ def analyse_replay(window: ProjectWorkspace) -> None:
         )
         return
     trace, opsin_exc, stim_dt_s = inputs
-    params_dict = window.project.external_simulate_params or {}
+    network = elise_network(window.project)
+    params_dict = network.params if network is not None else {}
 
     def _param(key: str, default: float) -> float:
         entry = params_dict.get(key)
@@ -192,7 +205,7 @@ def protocol_inputs(
     project: Project,
 ) -> tuple[np.ndarray, np.ndarray, float] | None:
     """Return (opsin_exc, opsin_inh, stim_dt_s) if this is an ELiSe project."""
-    if project.external_simulate_path != "neuroseq:elise":
+    if elise_network(project) is None:
         return None
     exc = project.stim_arrays.get("opsin_exc")
     inh = project.stim_arrays.get("opsin_inh")
