@@ -153,3 +153,50 @@ DO NOT
   • Do not merge two FOVs into one network.
   • Do not make ScanImage or SysCon2 connections per project; they stay
     app-level and are leased.
+
+
+IMPLEMENTATION NOTES — 08a (2026-12-01)
+────────────────────────────────────────────────────────────────────────────────
+
+  Split as suggested: 08a moves the state and adds the registry; 08b moves
+  execution (actuator/sensor/readout, HANDOFF, leases).
+
+  • substrates/slice/: state.py (SliceState + state_to_metadata /
+    state_from_metadata, the same key layout as the version-2 flat
+    metadata), registry.py (Cellpose → NeuronRegistry, locator kind
+    "cellpose_roi" with {"index", "roi", "x", "y"}; cellpose_neuron_count
+    moved here from project.py), adapter.py (SliceNetwork, SliceAdapter,
+    slice_networks / slice_network helpers). No "opsin+" tags: nothing
+    records per-ROI opsin expression today.
+  • DEVIATION — Project keeps the eight attribute names (cellpose_data,
+    calcium_videos, selected_calcium_video_id, imaging_acquisitions,
+    power_luts, syscon_export_settings, syscon2_export_template_text,
+    device_folders) as properties that read/write the CURRENT slice
+    network's state (active network if it is a slice, else the first
+    slice network). Removing them would have touched ~400 call sites in
+    importers/visualization/export/device_control, which R4 forbids from
+    importing substrates anyway; the properties keep R4 intact. Remove
+    them in phase 10/12 when per-network panels pick their network
+    explicitly.
+  • Without a slice network the state is held on the project ("detached")
+    and becomes a slice network named "Slice" the moment it holds
+    anything (setter or the next read after an in-place change). That
+    implicit network does not become active and does not clear the undo
+    history.
+  • Slice networks are not runnable yet: execution_modes {NONE}, compile
+    is an ERROR "slice_delivery_via_panel". Project.active_network() falls
+    back to the first RUNNABLE network, and loading sets
+    active_network_id only to a runnable one, so a slice never steals Run.
+  • Archive: networks/<id>/manifest.json "state" + "cellpose.zip" blob
+    (written with "Data groups", as before — the data's Cellpose ids
+    refer to it). Slice networks are saved even without "Networks
+    (definitions)" (adapter attribute always_saved). The current slice
+    network's state is also written as the version-2 flat keys and
+    cellpose_data_v2 for one release; on load these are adopted as a
+    slice network only when the archive has none (v2 and early v3).
+  • Fingerprint gained "slice_networks"; v2_bio_only loads into exactly
+    one slice network, the others into none.
+  • Not done in 08a: importer "attach to which slice network" combo boxes
+    (they write through the properties into the current slice network);
+    experiment.network_id mapping for migrated recordings (acquisition
+    records do not name their data group reliably).

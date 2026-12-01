@@ -19,6 +19,7 @@ from collections.abc import Sequence
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
+from typing import Any
 from typing import overload
 
 import numpy as np
@@ -51,8 +52,6 @@ from neuroseq.data_names import unique_group_name
 from neuroseq.data_names import unique_name
 from neuroseq.export.power_lut import PowerLut
 from neuroseq.export.syscon2_export_service import SysconExportSettings
-from neuroseq.export.syscon2_export_service import export_settings_from_dict
-from neuroseq.export.syscon2_export_service import export_settings_to_dict
 from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.importers.importer_cellpose import resolve_stimulus_to_cellpose_mapping
 from neuroseq.importers.importer_scanimage import compact_index
@@ -72,6 +71,10 @@ from neuroseq.stimulation.stim_timing import seconds_to_samples_ceil
 from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
 from neuroseq.stimulation.stim_timing import stim_dt_matches
 from neuroseq.stimulation.stim_timing import validate_stim_dt_seconds
+from neuroseq.substrates.slice.registry import cellpose_neuron_count
+from neuroseq.substrates.slice.state import SliceState
+from neuroseq.substrates.slice.state import state_from_metadata
+from neuroseq.substrates.slice.state import state_to_metadata
 from neuroseq.utils import append_data
 from neuroseq.utils import find_by_name_and_type
 from neuroseq.utils import get_downsample_factor
@@ -130,30 +133,6 @@ def _experiment_data_neuron_count(
     return _synapse_data_neuron_count(data)
 
 
-def _cellpose_neuron_count(cellpose_data: CellposeImportResult | None) -> int:
-    """Neuron/stimulus-index-space count implied by ``cellpose_data`` alone.
-
-    Before a stimulus-to-Cellpose mapping is chosen, every segmented ROI is
-    assumed to become its own neuron (1:1), so the full segmentation count
-    applies. Once a mapping picks a subset of ROIs to actually be neurons
-    (e.g. "Custom with areas of interest"), the neuron/stimulus index space
-    is the mapping's size, not the total number of segmented ROIs - the rest
-    of the segmentation is only ever addressed by Cellpose id, never by
-    neuron index, so counting it here would inflate every neuron-indexed
-    plot (trace/stim/spike) with empty rows the mapping deliberately dropped.
-    """
-    if cellpose_data is None:
-        return 0
-    if cellpose_data.stimulus_to_cellpose_mapping is not None:
-        return len(cellpose_data.stimulus_to_cellpose_mapping)
-    if cellpose_data.original_cellpose_ids is not None:
-        return int(np.asarray(cellpose_data.original_cellpose_ids).size)
-    if cellpose_data.segmentation_array is None:
-        return 0
-    unique_ids = np.unique(cellpose_data.segmentation_array)
-    return int(np.sum(unique_ids >= 0))
-
-
 @dataclass
 class ImportedComponents:
     """Parts read from another project file; ``None`` means not imported."""
@@ -166,6 +145,23 @@ class ImportedComponents:
 
 #: Substrates whose data is simulated (until routines run on any network).
 SIMULATED_SUBSTRATES = frozenset({"brian2", "python_model"})
+
+
+def _runnable(network: NeuralNetwork) -> bool:
+    """Whether blocks can run on ``network`` (slice networks: not yet)."""
+    return bool(network.capabilities().execution_modes - {ExecutionMode.NONE})
+
+
+def _slice_property(name: str) -> Any:
+    """A Project attribute kept in the current slice network's state."""
+
+    def getter(project: Project) -> Any:
+        return getattr(project._slice_state(), name)
+
+    def setter(project: Project, value: Any) -> None:
+        project._set_slice_field(name, value)
+
+    return property(getter, setter, doc=f"The current slice network's {name}.")
 
 
 class Project:
@@ -197,20 +193,12 @@ class Project:
         self.project_section: str | None = None
         self.experiments: dict[str, Experiment] = {}
         self.stim_arrays: dict[str, StimArray] = {}
-        self.cellpose_data: CellposeImportResult | None = None
-        # Each video: {"id", "name", "paths", "fps"} plus "run_id" for a
-        # ScanImage recording, whose index lives in imaging_acquisitions.
-        self.calcium_videos: list[dict] = []
-        self.selected_calcium_video_id: str | None = None
-        self.imaging_acquisitions: list[dict] = []
-        self.syscon2_export_template_text: str | None = None
-        self.power_luts: dict[int, PowerLut] = {}
-        # Holographic export options, shared by the SysCon2 panel and the dynamic
-        # input routines; kept with the project so switching projects keeps them.
-        self.syscon_export_settings: SysconExportSettings | None = None
-        # Folders last used by this project's device workflows, by purpose
-        # ("syscon_export", "scanimage_recording"); open projects do not share them.
-        self.device_folders: dict[str, str] = {}
+        # Slice state (segmentation, calcium videos, ScanImage acquisitions,
+        # SysCon2 export settings, ...) belongs to a slice network; the
+        # properties below expose the current slice network's. Without one it
+        # is kept here until it holds something, then becomes a slice network.
+        self._detached_slice = SliceState()
+        self._loading_slice = False
         # Files listed in an import dialog, by purpose (e.g. the raw calcium
         # TIFFs, #643), so reopening the dialog offers them again.
         self.import_file_lists: dict[str, list[str]] = {}
@@ -242,11 +230,16 @@ class Project:
                 drive_migrated = False
                 self.experiments = load_from_zip("experimental_data", zf)
                 self.stim_arrays = load_from_zip("stim_arrays", zf)
+                # Version-2 archives (and version-3 ones written before slice
+                # networks) keep the slice state as flat metadata keys; newer
+                # archives keep the same keys for one release. Read them here,
+                # into the detached state, and decide after the networks load.
+                self._loading_slice = True
                 # "cellpose_data_v2" holds results in their raw orientation
                 # (#601); older NeuroSeq versions do not read it, so they see no
                 # segmentation instead of a mirrored one. Older archives keep
                 # "cellpose_data", which io.py migrates on load.
-                self.cellpose_data = (
+                legacy_cellpose = (
                     load_from_zip("cellpose_data_v2", zf)
                     or load_from_zip("cellpose_data", zf)
                 ).get("cellpose_import")
@@ -256,38 +249,13 @@ class Project:
                         _meta.get("external_simulate_path"),
                         _meta.get("external_simulate_params", {}),
                     )
-                    self.power_luts = {
-                        int(wavelength_str): PowerLut.from_serializable(payload)
-                        for wavelength_str, payload in _meta.get(
-                            "power_luts", {}
-                        ).items()
-                    }
-                    if "syscon_export_settings" in _meta:
-                        self.syscon_export_settings = export_settings_from_dict(
-                            _meta["syscon_export_settings"]
-                        )
-                    self.device_folders = dict(_meta.get("device_folders", {}))
+                    self._detached_slice = state_from_metadata(_meta)
                     self.import_file_lists = {
                         str(purpose): [str(path) for path in paths]
                         for purpose, paths in _meta.get("import_file_lists", {}).items()
                     }
-                    self.syscon2_export_template_text = _meta.get(
-                        "syscon2_export_template_text"
-                    )
-                    self.imaging_acquisitions = _meta.get("imaging_acquisitions", [])
-                    for acquisition in self.imaging_acquisitions:
-                        if "recording" in acquisition:
-                            acquisition["recording"] = compact_index(
-                                acquisition["recording"]
-                            )
-                        if acquisition.get("status") in {
-                            "requested",
-                            "starting",
-                            "recording",
-                            "waiting_for_first_frame",
-                        }:
-                            acquisition["status"] = "interrupted"
-                    self._load_calcium_videos(_meta)
+                    if "calcium_videos" not in _meta:
+                        self._load_single_calcium_video(_meta)
                     self._loaded_schema_version = int(_meta.get("schema_version", 1))
                     network_entries = list(_meta.get("networks", []))
                     drive_migrated = bool(_meta.get("drive_migration"))
@@ -304,6 +272,9 @@ class Project:
                         report,
                     )
                     self._load_v2_python_model(*legacy_python_model)
+            self._detached_slice.cellpose_data = legacy_cellpose
+            self._loading_slice = False
+            self._adopt_legacy_slice_state()
             self._migrate_networks()
             if not drive_migrated:
                 self._migrate_to_drive()
@@ -313,6 +284,75 @@ class Project:
         # yields a clean baseline, regardless of anything above that
         # happened to route through a mutating method.
         self.dirty = False
+
+    # Slice state: the current slice network's (see _slice_state).
+    cellpose_data = _slice_property("cellpose_data")
+    calcium_videos = _slice_property("calcium_videos")
+    selected_calcium_video_id = _slice_property("selected_calcium_video_id")
+    imaging_acquisitions = _slice_property("imaging_acquisitions")
+    power_luts = _slice_property("power_luts")
+    syscon_export_settings = _slice_property("syscon_export_settings")
+    syscon2_export_template_text = _slice_property("syscon2_export_template_text")
+    device_folders = _slice_property("device_folders")
+
+    def _current_slice_network(self) -> NeuralNetwork | None:
+        """The active network if it is a slice network, else the first one."""
+        active = self.networks.get(self.active_network_id or "")
+        if active is not None and hasattr(active, "slice_state"):
+            return active
+        return next(
+            (n for n in self.networks.values() if hasattr(n, "slice_state")), None
+        )
+
+    def _slice_state(self) -> SliceState:
+        """State behind the slice properties: the current slice network's.
+
+        Without a slice network the state is kept on the project; once it
+        holds anything (e.g. a caller appended a video to the list it got),
+        it becomes a new slice network."""
+        network = self._current_slice_network()
+        if network is not None:
+            return network.slice_state  # type: ignore[attr-defined]
+        if not self._loading_slice and not self._detached_slice.is_empty():
+            network = self._attach_slice_network()
+            if network is not None:
+                return network.slice_state  # type: ignore[attr-defined]
+        return self._detached_slice
+
+    def _set_slice_field(self, name: str, value: Any) -> None:
+        if self._loading_slice:
+            setattr(self._detached_slice, name, value)
+            return
+        state = self._slice_state()
+        setattr(state, name, value)
+        if state is self._detached_slice and not state.is_empty():
+            self._attach_slice_network()
+
+    def _attach_slice_network(self) -> NeuralNetwork | None:
+        """Turn the project's detached slice state into a slice network.
+
+        Implicit, so it neither becomes the active network nor touches the
+        undo history; the change that filled the state marked the project
+        dirty already."""
+        adapter = substrate("slice")
+        if adapter is None:
+            return None
+        network = adapter.create(
+            {}, name=unique_name("Slice", (n.name for n in self.networks.values()))
+        )
+        network.slice_state = self._detached_slice  # type: ignore[attr-defined]
+        self._detached_slice = SliceState()
+        self.networks[network.id] = network
+        return network
+
+    def _adopt_legacy_slice_state(self) -> None:
+        """After loading: flat (version-2 style) slice state becomes a slice
+        network unless the archive had slice networks (then it duplicates
+        theirs)."""
+        if self._current_slice_network() is not None:
+            self._detached_slice = SliceState()
+        elif not self._detached_slice.is_empty():
+            self._attach_slice_network()
 
     def mark_dirty(self) -> None:
         """Flag this project as having changes not yet saved to filepath.
@@ -816,14 +856,7 @@ class Project:
             )
         self.mark_dirty()
 
-    def _load_calcium_videos(self, meta: dict) -> None:
-        if "calcium_videos" in meta:
-            self.calcium_videos = meta["calcium_videos"]
-            for video in self.calcium_videos:
-                if "index" in video:
-                    video["index"] = compact_index(video["index"])
-            self.selected_calcium_video_id = meta.get("selected_calcium_video_id")
-            return
+    def _load_single_calcium_video(self, meta: dict) -> None:
         # Projects saved before multiple videos stored a single selected one.
         index = meta.get("calcium_scanimage_index")
         recording = self.scanimage_recording((index or {}).get("run_id"))
@@ -1180,7 +1213,7 @@ class Project:
             self.max_neurons = max(self.max_neurons, n_stim_neurons)
         self.max_neurons = max(
             self.max_neurons,
-            _cellpose_neuron_count(self.cellpose_data),
+            cellpose_neuron_count(self.cellpose_data),
         )
 
     def issues_with_appending_experimental_data(
@@ -1338,7 +1371,7 @@ class Project:
 
     def cellpose_neuron_count(self) -> int:
         """Neuron/stimulus-index-space count implied by the Cellpose data."""
-        return _cellpose_neuron_count(self.cellpose_data)
+        return cellpose_neuron_count(self.cellpose_data)
 
     def remap_cellpose_indices(self) -> list[str]:
         """
@@ -1869,7 +1902,8 @@ class Project:
         return False
 
     def add_network(self, network: NeuralNetwork) -> None:
-        """Add a network (of any substrate). Not undoable: clears the history."""
+        """Add a network (of any substrate). Not undoable: clears the history.
+        It becomes the active network when there is none."""
         adapter = substrate(network.substrate)
         limit = getattr(adapter, "max_per_project", None) if adapter else None
         same_kind = [
@@ -1911,7 +1945,11 @@ class Project:
     def active_network(self) -> NeuralNetwork | None:
         if self.active_network_id in self.networks:
             return self.networks[self.active_network_id]  # type: ignore[index]
-        return next(iter(self.networks.values()), None)
+        # Without a choice, the first network blocks can run on.
+        return next(
+            (n for n in self.networks.values() if _runnable(n)),
+            None,
+        )
 
     def set_active_network(self, network_id: str | None) -> None:
         if network_id is not None and network_id not in self.networks:
@@ -2301,7 +2339,9 @@ class Project:
                     )
             self.networks[network.id] = network
         if self.active_network_id not in self.networks:
-            self.active_network_id = next(iter(self.networks), None)
+            self.active_network_id = next(
+                (n.id for n in self.networks.values() if _runnable(n)), None
+            )
 
     def _load_v2_python_model(self, source: str | None, params: dict) -> None:
         """A version-2 archive's external simulate function as a network."""
@@ -2551,34 +2591,20 @@ class Project:
                 metadata["external_simulate_path"] = python_model.source  # type: ignore[attr-defined]
                 if python_model.params:  # type: ignore[attr-defined]
                     metadata["external_simulate_params"] = python_model.params  # type: ignore[attr-defined]
-            if self.power_luts:
-                metadata["power_luts"] = {
-                    str(wavelength_nm): lut.to_serializable()
-                    for wavelength_nm, lut in self.power_luts.items()
-                }
-            if self.calcium_videos:
-                metadata["calcium_videos"] = self.calcium_videos
-                metadata["selected_calcium_video_id"] = self.selected_calcium_video_id
+            # The current slice network's state also as the version-2 flat
+            # keys, so an older NeuroSeq still finds it (remove after one
+            # release of slice networks).
+            slice_state = self._slice_state()
+            metadata.update(state_to_metadata(slice_state))
+            metadata.pop("preparation", None)
             if self.calcium_video_paths:
                 # Lets earlier NeuroSeq versions still open the selected video.
                 metadata["calcium_video_paths"] = [
                     str(path) for path in self.calcium_video_paths
                 ]
                 metadata["calcium_video_fps"] = self.calcium_video_fps
-            if self.imaging_acquisitions:
-                metadata["imaging_acquisitions"] = self.imaging_acquisitions
-            if self.syscon_export_settings is not None:
-                metadata["syscon_export_settings"] = export_settings_to_dict(
-                    self.syscon_export_settings
-                )
-            if self.device_folders:
-                metadata["device_folders"] = self.device_folders
             if self.import_file_lists:
                 metadata["import_file_lists"] = self.import_file_lists
-            if self.syscon2_export_template_text is not None:
-                metadata["syscon2_export_template_text"] = (
-                    self.syscon2_export_template_text
-                )
             brian2 = self._network_of_kind("brian2") if options.include_model else None
             entries: list[dict] = []
             for network in self.networks.values():
@@ -2587,11 +2613,16 @@ class Project:
                     "name": network.name,
                     "kind": network.substrate,
                 }
-                if not options.include_model:
+                adapter = substrate(network.substrate)
+                always_saved = bool(getattr(adapter, "always_saved", False))
+                if not options.include_model and not always_saved:
                     entries.append({**entry, "excluded": True})
                     continue
                 payload = self._network_payload(
-                    network, options.include_simulation_data
+                    network,
+                    options.include_experimental_data
+                    if always_saved
+                    else options.include_simulation_data,
                 )
                 folder = f"networks/{network.id}/"
                 zf.writestr(folder + "manifest.json", json.dumps(payload.manifest))
@@ -2626,9 +2657,11 @@ class Project:
             # Todo: We could consider another option for cellpose data. I originally leaned towards that, but after merging  #388 and #390 this cellpose data may be in experimental data anyway, and seems inextricably related to it.
             if options.include_experimental_data:
                 append_to_zip(self.experiments, "experimental_data", zf)
-                if self.cellpose_data is not None:
+                if slice_state.cellpose_data is not None:
                     append_to_zip(
-                        {"cellpose_import": self.cellpose_data}, "cellpose_data_v2", zf
+                        {"cellpose_import": slice_state.cellpose_data},
+                        "cellpose_data_v2",
+                        zf,
                     )
 
 

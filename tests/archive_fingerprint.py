@@ -26,6 +26,7 @@ from neuroseq.data import TraceData
 from neuroseq.project import Project
 from neuroseq.substrates.brian2.adapter import brian2_network
 from neuroseq.substrates.python_model.adapter import python_model_network
+from neuroseq.substrates.slice.adapter import slice_networks
 
 
 def array_hash(*arrays: Any) -> str:
@@ -111,6 +112,9 @@ def fingerprint(project: Project) -> dict[str, Any]:
         # The external simulate function is a Python-model network now.
         "external_simulate_path": python.source if python else None,
         "external_simulate_params": sorted(python.params) if python else [],
+        # Slice state (segmentation, videos, SysCon2 settings) is a slice
+        # network's since phase 08.
+        "slice_networks": len(slice_networks(project)),
         "calcium_videos": [
             {"name": video["name"], "paths": list(video["paths"]), "fps": video["fps"]}
             for video in project.calcium_videos
