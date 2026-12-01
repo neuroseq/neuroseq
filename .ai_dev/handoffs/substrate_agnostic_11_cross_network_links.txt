@@ -111,3 +111,35 @@ DO NOT
   • Do not add streaming (D4).
   • Do not let a transducer bypass compile (every block is compiled and
     checked on its target network).
+
+
+IMPLEMENTATION NOTES (2026-12-01)
+────────────────────────────────────────────────────────────────────────────────
+
+  Done:
+  • Project.links with add_link/update_link/remove_link/links_of (clear
+    the history); persisted in project_metadata "links" (only links whose
+    two networks were saved); remove_network drops its links.
+  • Binding.via(neuron_map).
+  • substrates/slice/fov_matching.py: match_fovs(first, second,
+    offset_px=None, max_distance_px) on registry centroids; the offset
+    comes from the caller (stage metadata) or is estimated as the shift
+    most cells agree on; pairs nearest first.
+  • Broadcast: Project.compile_broadcast / run_broadcast, a broadcast_id
+    in RunProvenance; workspace "Run on several networks…" (BroadcastDialog)
+    compiles all first, shows all errors at once, then runs the networks
+    one after another (each waits for the previous run).
+  • observation.py (top level, not core: it builds neuroseq.data
+    datasets, which R1 keeps out of core): ObservationModel,
+    CalciumObservation (spikes → ΔF/F + frame-timed deconvolved spikes).
+    It is new code; the synthetic-data dialog was NOT moved onto it.
+  • transduce.py (top level, same reason): Transducer, SpikesToPulses.
+  • stimulation/dynamic_input/cross_network.py: CrossNetworkLoop — two
+    networks drive each other block by block; every block is written
+    through Project.replace_stim_values and compiled on its network.
+
+  Deferred: FOV pair review in the cell overlay and a "Link networks…"
+  GUI; "Create model twin…" and attaching an observation model to a TWIN
+  link (so running the twin yields slice-shaped readouts automatically);
+  PhotostimulationConstraints; RateToDrive; a comparison view lining up
+  a broadcast's groups; the model-in-the-loop routine dialog.

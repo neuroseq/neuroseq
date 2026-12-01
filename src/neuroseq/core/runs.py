@@ -55,9 +55,11 @@ class RunProvenance:
     finished_at: str | None = None
     accepted_issues: tuple[str, ...] = ()
     time_scale: float = 1.0
+    #: Ties together the runs of one broadcast (one input, several networks).
+    broadcast_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "run_id": self.run_id,
             "network_id": self.network_id,
             "network_name": self.network_name,
@@ -72,6 +74,9 @@ class RunProvenance:
             "accepted_issues": list(self.accepted_issues),
             "time_scale": self.time_scale,
         }
+        if self.broadcast_id is not None:
+            payload["broadcast_id"] = self.broadcast_id
+        return payload
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> RunProvenance:
@@ -90,6 +95,7 @@ class RunProvenance:
             payload.get("finished_at"),
             tuple(payload.get("accepted_issues", ())),
             float(payload.get("time_scale", 1.0)),
+            payload.get("broadcast_id"),
         )
 
 

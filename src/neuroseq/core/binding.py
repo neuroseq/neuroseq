@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 from typing import Any
 
 from neuroseq.core.neurons import NeuronId
 from neuroseq.core.neurons import NeuronRegistry
+
+if TYPE_CHECKING:
+    from neuroseq.core.links import NeuronMap
 
 
 @dataclass(frozen=True)
@@ -35,6 +39,17 @@ class Binding:
 
     def channels_for(self, neuron_id: NeuronId) -> tuple[int, ...]:
         return tuple(i for i, target in enumerate(self.targets) if target == neuron_id)
+
+    def via(self, neuron_map: NeuronMap) -> Binding:
+        """This binding carried over a link: each channel drives the neuron
+        its target maps to (unmapped targets become unbound, which the
+        generic compile checks report)."""
+        return Binding(
+            tuple(
+                None if target is None else neuron_map.target_for(target)
+                for target in self.targets
+            )
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {"targets": [None if t is None else int(t) for t in self.targets]}

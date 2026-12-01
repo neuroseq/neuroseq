@@ -5,6 +5,7 @@ import gc
 import logging
 import pathlib
 import threading
+import uuid
 from collections.abc import Callable
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
@@ -33,6 +34,7 @@ from neuroseq.background_jobs import wait_for_jobs
 from neuroseq.console_widget import ConsoleWidget
 from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.network import NeuralNetwork
+from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunStatus
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
@@ -71,6 +73,7 @@ from neuroseq.main_scroll import ZoomControl
 from neuroseq.main_scroll import make_main_scroll_area
 from neuroseq.network_calibration_dialog import NetworkCalibrationDialog
 from neuroseq.network_pane import NETWORKS_TAB_TITLE
+from neuroseq.network_pane import BroadcastDialog
 from neuroseq.network_pane import NetworksPane
 from neuroseq.project import CalciumVideoSpec
 from neuroseq.project import ImportedComponents
@@ -1849,6 +1852,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.critical(self, "Error", f"{error}")
             return
 
+    #: Handle of the last run _run_on_network started (broadcasts chain on it).
+    _last_run_handle: RunHandle | None = None
+
     def show_networks(self) -> None:
         """Bring the Networks tab of the Stimulation setup pane to the front."""
         self._auto_show_widget(self.stimulation_setup)
@@ -1876,6 +1882,53 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             action = menu.addAction("No networks - add one in the Networks tab")
             assert action is not None
             action.setEnabled(False)
+
+    def run_on_several_networks_clicked(self) -> None:
+        """Run the input on several networks, one after another, tied together
+        by one broadcast id (each readout in its network's session group)."""
+        dialog = BroadcastDialog(self.project, self)
+        if not dialog.exec():
+            return
+        self.broadcast(dialog.network_ids(), dialog.seconds())
+
+    def broadcast(self, network_ids: list[str], seconds: float) -> str | None:
+        if not network_ids:
+            return None
+        blocks = self.project.compile_broadcast(
+            network_ids, seconds, self.settings.stim_padding_secs
+        )
+        errors = [b for b in blocks if not b.report.ok]
+        if errors:
+            QtWidgets.QMessageBox.critical(
+                self,
+                "Cannot run",
+                "\n\n".join(
+                    f"{self.project.network(b.network_id).name}:\n{b.report.summary()}"
+                    for b in errors
+                ),
+            )
+            return None
+        broadcast_id = uuid.uuid4().hex[:12]
+        queue = list(network_ids)
+
+        def next_run() -> None:
+            if not queue:
+                return
+            if self._background_job.busy:
+                QtCore.QTimer.singleShot(50, next_run)
+                return
+            network_id = queue.pop(0)
+            self._last_run_handle = None
+            self._run_on_network(seconds, network_id, broadcast_id=broadcast_id)
+            handle = self._last_run_handle
+            if handle is None:
+                queue.clear()  # refused or cancelled: stop the broadcast
+                return
+            for subscribe in (handle.on_done, handle.on_failed):
+                subscribe(lambda *_args: QtCore.QTimer.singleShot(0, next_run))
+
+        next_run()
+        return broadcast_id
 
     def run_on_network_clicked(self, network_id: str) -> None:
         simulation_time = getSimulationTime(
@@ -2137,6 +2190,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         network_id: str | None = None,
         *,
         routine: bool = False,
+        broadcast_id: str | None = None,
     ) -> None:
         """Run ``simulation_time`` seconds of the stim arrays on a network
         (default: the active one; for a routine, the Brian2 network).
@@ -2201,7 +2255,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         network.set_executor(self._executor_for(network))  # type: ignore[attr-defined]
         try:
-            handle = project.submit_block(block, accepted_issue_codes=accepted)
+            handle = project.submit_block(
+                block, accepted_issue_codes=accepted, broadcast_id=broadcast_id
+            )
         except Exception as exc:
             self.logger.exception("Could not start the run")
             QtWidgets.QMessageBox.critical(
@@ -2212,6 +2268,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         handle.on_done(lambda _readout: self._on_network_run_finished())
         handle.on_failed(dynamic.dynamic_input_simulation_failed)
         handle.on_cancelled(self._on_network_run_cancelled)
+        self._last_run_handle = handle
         if handle.status == RunStatus.AWAITING_IMPORT:
             run = getattr(network, "pending_run", lambda _id: None)(handle.run_id)
             where = f"\n\n{run['seq_path']}" if run else ""
@@ -3393,6 +3450,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.menu_run_on = QtWidgets.QMenu("Run &on…", menu)
         self.menu_run_on.aboutToShow.connect(self._fill_run_on_menu)
         menu.addMenu(self.menu_run_on)
+        add_action(
+            "Run on &several networks…",
+            self.run_on_several_networks_clicked,
+            menu,
+            None,
+        )
         add_action(
             "&Networks…",
             self.show_networks,

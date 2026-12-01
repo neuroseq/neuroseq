@@ -31,6 +31,9 @@ from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.capabilities import modality_for_stim_type
 from neuroseq.core.compile import BlockRequest
 from neuroseq.core.compile import CompiledBlock
+from neuroseq.core.links import LinkKind
+from neuroseq.core.links import NetworkLink
+from neuroseq.core.links import NeuronMap
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
@@ -190,6 +193,8 @@ class Project:
         self.active_network_id: str | None = None
         # Network id -> name of the data group its runs are stored in.
         self._network_sessions: dict[str, str] = {}
+        # Links between networks (same tissue, model twin, derived).
+        self.links: list[NetworkLink] = []
         self.project_name: str | None = None
         self.project_section: str | None = None
         self.experiments: dict[str, Experiment] = {}
@@ -227,6 +232,7 @@ class Project:
                     pickle.loads(zf.read("b2_stored_state.pkl")) if has_b2_state else {}
                 )
                 network_entries: list[dict] = []
+                link_entries: list[dict] = []
                 legacy_python_model: tuple = (None, {})
                 drive_migrated = False
                 self.experiments = load_from_zip("experimental_data", zf)
@@ -262,6 +268,7 @@ class Project:
                     drive_migrated = bool(_meta.get("drive_migration"))
                     self.active_network_id = _meta.get("active_network_id")
                     self._network_sessions = dict(_meta.get("network_sessions", {}))
+                    link_entries = list(_meta.get("links", []))
                 if any("dir" in entry for entry in network_entries):
                     self._load_networks(zf, network_entries, report)
                 else:
@@ -273,6 +280,11 @@ class Project:
                         report,
                     )
                     self._load_v2_python_model(*legacy_python_model)
+            self.links = [
+                link
+                for link in (NetworkLink.from_dict(e) for e in link_entries)
+                if link.source_id in self.networks and link.target_id in self.networks
+            ]
             self._detached_slice.cellpose_data = legacy_cellpose
             self._loading_slice = False
             self._adopt_legacy_slice_state()
@@ -1924,14 +1936,64 @@ class Project:
         self.mark_dirty()
 
     def remove_network(self, network_id: str) -> None:
-        """Remove a network; its data groups stay in the project."""
+        """Remove a network and its links; its data groups stay."""
         del self.networks[network_id]
+        self.links = [
+            link
+            for link in self.links
+            if network_id not in (link.source_id, link.target_id)
+        ]
         self._network_sessions.pop(network_id, None)
         if self.active_network_id == network_id:
             self.active_network_id = next(iter(self.networks), None)
         self.history.clear()
         self.update_limits()
         self.mark_dirty()
+
+    def add_link(
+        self,
+        kind: LinkKind,
+        source_id: str,
+        target_id: str,
+        neuron_map: NeuronMap | None = None,
+        note: str = "",
+    ) -> NetworkLink:
+        """Link two networks of the project (not undoable: clears the history)."""
+        if source_id == target_id:
+            raise ValueError("A link joins two different networks.")
+        for network_id in (source_id, target_id):
+            if network_id not in self.networks:
+                raise KeyError(network_id)
+        link = NetworkLink(
+            uuid.uuid4().hex[:12],
+            LinkKind(kind),
+            source_id,
+            target_id,
+            neuron_map or NeuronMap(),
+            note,
+        )
+        self.links.append(link)
+        self.history.clear()
+        self.mark_dirty()
+        return link
+
+    def update_link(self, link: NetworkLink) -> None:
+        index = next(i for i, old in enumerate(self.links) if old.id == link.id)
+        self.links[index] = link
+        self.history.clear()
+        self.mark_dirty()
+
+    def remove_link(self, link_id: str) -> None:
+        self.links = [link for link in self.links if link.id != link_id]
+        self.history.clear()
+        self.mark_dirty()
+
+    def links_of(self, network_id: str) -> list[NetworkLink]:
+        return [
+            link
+            for link in self.links
+            if network_id in (link.source_id, link.target_id)
+        ]
 
     def rename_network(self, network_id: str, name: str) -> None:
         name = name.strip()
@@ -2077,10 +2139,12 @@ class Project:
         *,
         accepted_issue_codes: Sequence[str] = (),
         group: str | None = None,
+        broadcast_id: str | None = None,
     ) -> RunHandle:
         """Run a compiled block; its readout is stored when it arrives, in the
         network's session group or in ``group`` (one group per routine run, or
-        per hardware delivery)."""
+        per hardware delivery). ``broadcast_id`` ties the runs of one input
+        broadcast to several networks together in their provenance."""
         network = self.networks[block.network_id]
         started_at = _now_iso()
         handle = network.submit(block)
@@ -2104,6 +2168,7 @@ class Project:
                 finished_at=_now_iso(),
                 accepted_issues=tuple(accepted_issue_codes),
                 time_scale=float(readout.time_scale),
+                broadcast_id=broadcast_id,
             )
             self.store_readout(network, readout, provenance, group=group)
 
@@ -2136,6 +2201,42 @@ class Project:
             experiment.network_id = network.id
             experiment.runs = [*experiment.runs, provenance.to_dict()]
         self.mark_dirty()
+
+    def compile_broadcast(
+        self, network_ids: Sequence[str], seconds: float, padding_s: float = 0.0
+    ) -> list[CompiledBlock]:
+        """Compile the stim arrays for each network (``seconds`` from its own
+        clock), all before any runs, so every report can be shown at once."""
+        blocks = []
+        for network_id in network_ids:
+            window = self.prepare_run(network_id, seconds, padding_s)
+            blocks.append(self.compile_block(network_id, window))
+        return blocks
+
+    def run_broadcast(
+        self, network_ids: Sequence[str], seconds: float, padding_s: float = 0.0
+    ) -> tuple[str, list[RunHandle]]:
+        """Run the same input on several networks, one after another (scripts
+        and tests; the GUI waits for each run). Raises ``ValueError`` with the
+        reports when any block has errors. Returns the broadcast id."""
+        blocks = self.compile_broadcast(network_ids, seconds, padding_s)
+        problems = [
+            f"{self.networks[b.network_id].name}:\n{b.report.summary()}"
+            for b in blocks
+            if not b.report.ok
+        ]
+        if problems:
+            raise ValueError("\n\n".join(problems))
+        broadcast_id = uuid.uuid4().hex[:12]
+        handles = [
+            self.submit_block(
+                block,
+                accepted_issue_codes=[i.code for i in block.report.warnings],
+                broadcast_id=broadcast_id,
+            )
+            for block in blocks
+        ]
+        return broadcast_id, handles
 
     def run_network(
         self,
@@ -2663,7 +2764,12 @@ class Project:
                     zf.writestr(folder + blob_name, data)
                 entries.append({**entry, "dir": folder})
             metadata["networks"] = entries
-            metadata["links"] = []
+            saved = {entry["id"] for entry in entries if "dir" in entry}
+            metadata["links"] = [
+                link.to_dict()
+                for link in self.links
+                if link.source_id in saved and link.target_id in saved
+            ]
             # Stim arrays were migrated to drive (0-1) on load; never again.
             metadata["drive_migration"] = 1
             if self.active_network_id is not None:

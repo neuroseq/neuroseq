@@ -144,3 +144,35 @@ def test_the_same_input_runs_on_every_network(
         assert group.runs[-1]["network_name"] == network.name
     assert len(fake.submitted) == 1
     assert np.isclose(fake.submitted[0].request.window_s[1], 0.05)
+
+
+def test_broadcast_runs_one_network_after_another(
+    qtbot: QtBot, gui: ProjectWorkspace, test_project: Project, mocker
+) -> None:
+    from neuroseq.network_pane import BroadcastDialog
+
+    gui.update_project(test_project)
+    brian2 = require_brian2_network(gui.project)
+    fake = FakeNetwork(
+        n_neurons=2,
+        name="Chip",
+        capabilities=spiking_capabilities(),
+        auto_complete=True,
+        readout_factory=threshold_readout(0.5),
+    )
+    gui.project.add_network(fake)
+    dialog = BroadcastDialog(gui.project, gui)
+    assert dialog.network_ids() == [brian2.id, fake.id]
+
+    def accept(self: BroadcastDialog) -> int:
+        self.spn_seconds.setValue(0.05)
+        return 1
+
+    mocker.patch.object(BroadcastDialog, "exec", accept)
+    gui.run_on_several_networks_clicked()
+    qtbot.waitUntil(lambda: len(fake.submitted) == 1, timeout=WAIT_TIMEOUT_MS)
+    _wait_idle(qtbot, gui)
+    group = gui.project.experiments[gui.project.session_group_name(brian2.id)]
+    fake_group = gui.project.experiments[gui.project.session_group_name(fake.id)]
+    broadcast_id = group.runs[-1]["broadcast_id"]
+    assert broadcast_id and fake_group.runs[-1]["broadcast_id"] == broadcast_id
