@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import brian2.numpy_ as np
+import numpy as np
 from qtpy import QtWidgets
 
 from neuroseq.data import SynapseData

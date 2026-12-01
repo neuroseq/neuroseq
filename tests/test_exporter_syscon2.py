@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -1965,7 +1965,8 @@ def test_generate_syscon2_sequence_text_raises_when_segmentation_array_is_none()
 
     no_seg = _CellposeImportResult(
         image_path=Path("dummy.png"),
-        segmentation_array=None,
+        # A result without segmentation can reach the exporter at runtime.
+        segmentation_array=None,  # type: ignore[arg-type]
         overlay_image=_np.zeros((2, 4, 3), dtype=_np.uint8),
         trace_data=None,
         spike_data=None,

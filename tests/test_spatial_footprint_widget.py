@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import brian2.numpy_ as np
+import numpy as np
 from PIL import Image
 from pytest import MonkeyPatch
 from pytestqt.qtbot import QtBot
@@ -43,6 +43,13 @@ from neuroseq.visualization_support.footprint_colors import footprint_legend
 from neuroseq.visualization_support.footprint_colors import footprint_neuron_ids
 from neuroseq.visualization_support.spatial_footprint_state import SpatialFootprintState
 from tests.wait_timeout import WAIT_TIMEOUT_MS
+
+
+def _image_values(graphic: Any) -> np.ndarray:
+    """Pixels of a fastplotlib ImageGraphic. Its ``data`` is a buffer
+    feature holding them in ``.value``; fastplotlib annotates it as an
+    ndarray, hence the ``Any``."""
+    return np.asarray(graphic.data.value)
 
 
 def _right_click_event() -> SimpleNamespace:
@@ -253,7 +260,7 @@ def test_show_segmentation_checkbox_reveals_the_stored_background_image(
     widget.set_data(result)
     image_graphic = widget.overlay_widget.overlay_view._image_graphic
     assert image_graphic is not None
-    before_image = np.asarray(image_graphic.data.value).copy()
+    before_image = _image_values(image_graphic).copy()
     # The stored overlay is re-blended over the background with the cells'
     # trace colours (#649).
     np.testing.assert_array_equal(
@@ -262,7 +269,7 @@ def test_show_segmentation_checkbox_reveals_the_stored_background_image(
 
     widget.show_segmentation_checkbox.setChecked(False)
 
-    after_image = np.asarray(image_graphic.data.value)
+    after_image = _image_values(image_graphic)
     np.testing.assert_array_equal(after_image, background_image)
     assert not np.array_equal(after_image, before_image)
 
@@ -304,14 +311,14 @@ def test_show_segmentation_checkbox_reloads_background_from_disk_when_missing(
 
     image_graphic = widget.overlay_widget.overlay_view._image_graphic
     assert image_graphic is not None
-    before_image = np.asarray(image_graphic.data.value).copy()
+    before_image = _image_values(image_graphic).copy()
     np.testing.assert_array_equal(
         before_image, _recoloured_overlay(background_image, segmentation, result)
     )
 
     widget.show_segmentation_checkbox.setChecked(False)
 
-    after_image = np.asarray(image_graphic.data.value)
+    after_image = _image_values(image_graphic)
     np.testing.assert_array_equal(after_image, result.background_image)
     assert not np.array_equal(after_image, before_image)
 
@@ -435,7 +442,7 @@ def test_set_overlay_image_swaps_pixels_without_touching_segmentation_or_labels(
 
     image_graphic = widget.overlay_view._image_graphic
     assert image_graphic is not None
-    np.testing.assert_array_equal(np.asarray(image_graphic.data.value), new_image)
+    np.testing.assert_array_equal(_image_values(image_graphic), new_image)
     # the segmentation color layer is untouched - same graphic, not rebuilt
     assert widget.overlay_view._segmentation_graphic is segmentation_graphic
 
@@ -459,11 +466,11 @@ def test_set_overlay_image_is_a_noop_with_a_mismatched_shape_or_no_graphic_yet(
     )
     image_graphic = widget.overlay_view._image_graphic
     assert image_graphic is not None
-    before = np.asarray(image_graphic.data.value).copy()
+    before = _image_values(image_graphic).copy()
 
     widget.set_overlay_image(np.zeros((5, 5, 3), dtype=np.uint8))  # wrong shape
 
-    np.testing.assert_array_equal(np.asarray(image_graphic.data.value), before)
+    np.testing.assert_array_equal(_image_values(image_graphic), before)
 
 
 def test_checkbox_row_sits_at_the_bottom_of_the_cell_tab(qtbot: QtBot) -> None:
@@ -658,12 +665,12 @@ def test_selecting_a_cell_dims_the_other_unselected_cells(qtbot: QtBot) -> None:
     widget.set_data(result)
     image_graphic = widget.overlay_widget.overlay_view._image_graphic
     assert image_graphic is not None
-    before_image = np.asarray(image_graphic.data.value).copy()
+    before_image = _image_values(image_graphic).copy()
 
     # select cell 0 - cell 1 becomes hidden from trace/stim, and dimmed here
     widget.overlay_widget.neuron_clicked.emit(0)
 
-    after_image = np.asarray(image_graphic.data.value)
+    after_image = _image_values(image_graphic)
     np.testing.assert_allclose(
         after_image[result.segmentation_array == 1].astype(np.float32),
         before_image[result.segmentation_array == 1].astype(np.float32)
@@ -678,14 +685,14 @@ def test_clearing_the_selection_restores_full_brightness(qtbot: QtBot) -> None:
     widget.set_data(_cellpose_result(mapping={0: 0, 1: 1, 2: 2}))
     image_graphic = widget.overlay_widget.overlay_view._image_graphic
     assert image_graphic is not None
-    original_image = np.asarray(image_graphic.data.value).copy()
+    original_image = _image_values(image_graphic).copy()
 
     widget.overlay_widget.neuron_clicked.emit(0)
-    assert not np.array_equal(np.asarray(image_graphic.data.value), original_image)
+    assert not np.array_equal(_image_values(image_graphic), original_image)
 
     widget.clear_selection()
 
-    np.testing.assert_array_equal(np.asarray(image_graphic.data.value), original_image)
+    np.testing.assert_array_equal(_image_values(image_graphic), original_image)
 
 
 def test_selecting_a_previously_hidden_cell_shows_it_again(qtbot: QtBot) -> None:
@@ -905,7 +912,7 @@ def test_selected_cell_renders_red_black_ring(qtbot: QtBot) -> None:
 
     widget.overlay_widget.neuron_clicked.emit(1)
 
-    after_image = np.asarray(image_graphic.data.value)
+    after_image = _image_values(image_graphic)
     cell_colors = after_image[segmentation == 1][:, :3].astype(np.float32) / 255.0
     assert np.any(
         np.all(np.isclose(cell_colors, SELECTION_OUTLINE_RED, atol=1 / 255), axis=1)
@@ -939,11 +946,11 @@ def test_hovering_a_cell_boosts_its_brightness(qtbot: QtBot) -> None:
     widget.set_data(result)
     image_graphic = widget.overlay_widget.overlay_view._image_graphic
     assert image_graphic is not None
-    before_image = np.asarray(image_graphic.data.value).copy()
+    before_image = _image_values(image_graphic).copy()
 
     widget._state.set_hovered_stim_id(1)  # -> cellpose cell 1
 
-    after_image = np.asarray(image_graphic.data.value)
+    after_image = _image_values(image_graphic)
     np.testing.assert_allclose(
         after_image[segmentation == 1].astype(np.float32),
         np.clip(
@@ -985,11 +992,11 @@ def test_hovering_a_dimmed_unselected_cell_restores_full_brightness(
     widget.overlay_widget.neuron_clicked.emit(0)  # selects 0, dims 1
     image_graphic = widget.overlay_widget.overlay_view._image_graphic
     assert image_graphic is not None
-    dimmed_image = np.asarray(image_graphic.data.value).copy()
+    dimmed_image = _image_values(image_graphic).copy()
 
     widget._state.set_hovered_stim_id(1)  # hover the dimmed cell 1
 
-    hovered_image = np.asarray(image_graphic.data.value)
+    hovered_image = _image_values(image_graphic)
     assert not np.array_equal(
         hovered_image[segmentation == 1], dimmed_image[segmentation == 1]
     )
@@ -1015,11 +1022,11 @@ def test_active_stim_id_boosts_the_cell_brightness(qtbot: QtBot) -> None:
     widget.set_data(result)
     image_graphic = widget.overlay_widget.overlay_view._image_graphic
     assert image_graphic is not None
-    before_image = np.asarray(image_graphic.data.value).copy()
+    before_image = _image_values(image_graphic).copy()
 
     widget._state.set_active_stim_ids({1})  # -> cellpose cell 1
 
-    after_image = np.asarray(image_graphic.data.value)
+    after_image = _image_values(image_graphic)
     np.testing.assert_allclose(
         after_image[segmentation == 1].astype(np.float32),
         np.clip(

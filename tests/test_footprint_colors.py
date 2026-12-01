@@ -1,6 +1,6 @@
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 
 from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.utils import neuron_indices_to_colors

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import contextlib
 
-import brian2.numpy_ as np
+import numpy as np
 from qtpy import QtCore
 from qtpy import QtWidgets
 from scipy.ndimage import binary_erosion

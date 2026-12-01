@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 
 from neuroseq.example_models.elise import _build_fuer_elise_opsin_stims

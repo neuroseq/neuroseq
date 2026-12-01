@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 
 from neuroseq.stimulation.stim import StimArray
 

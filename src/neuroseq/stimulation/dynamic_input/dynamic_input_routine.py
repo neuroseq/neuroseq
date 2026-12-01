@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Protocol
 
-import brian2.numpy_ as np
+import numpy as np
 
 
 class SimulationHost(Protocol):

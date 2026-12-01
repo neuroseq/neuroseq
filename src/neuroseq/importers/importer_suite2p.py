@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import brian2.numpy_ as np
+import numpy as np
 import numpy.typing as npt
 
 from neuroseq.data import SpikeData

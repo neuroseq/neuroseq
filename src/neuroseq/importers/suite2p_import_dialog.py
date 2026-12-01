@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 from qtpy import QtWidgets
 from qtpy.compat import getopenfilename
 

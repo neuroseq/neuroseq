@@ -23,7 +23,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from typing import cast
 
-import brian2.numpy_ as np
+import numpy as np
 import tifffile
 from qtpy import QtCore
 from qtpy import QtWidgets

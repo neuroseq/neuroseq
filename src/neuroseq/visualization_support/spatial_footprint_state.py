@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-import brian2.numpy_ as np
+import numpy as np
 from qtpy import QtCore
 
 from neuroseq.importers.importer_cellpose import CellposeImportResult

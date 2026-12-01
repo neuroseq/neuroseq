@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 from typing import Literal
 from typing import overload
 
-import brian2.numpy_ as np
+import numpy as np
+from numpy.typing import NDArray
 from qtpy import QtCore
 from qtpy import QtWidgets
 from qtpy.compat import getopenfilename
@@ -103,7 +104,7 @@ class StimEditor(QtWidgets.QWidget):
         self.draw_stim_units = ""
         self.stim_type = StimType.Excitation
         self.stims_dict: dict[str, StimArrayModifier] = {}
-        self.copy_values = np.zeros((0, 0))
+        self.copy_values: NDArray[np.floating] = np.zeros((0, 0))
         #: Set by the main window; routine dialogs offer a SysCon2 target when present.
         self.stimulation_host: SysCon2StimulationHost | None = None
         #: Runs dynamic input blocks on BrainScaleS-2 (set by the workspace).
@@ -1017,7 +1018,7 @@ class StimEditor(QtWidgets.QWidget):
         if not self._is_valid_slice(new_neuron_slice, new_time_slice):
             return
         if self.select_mode == SelectMode.PASTE_INVERTED:
-            max_value = np.max(self.copy_values)
+            max_value = float(np.max(self.copy_values))
             if max_value == 0:
                 max_value = max(self.draw_stim.value1, self.draw_stim.value2)
             new_values = max_value - self.copy_values

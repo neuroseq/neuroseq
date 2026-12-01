@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import IntEnum
 
-import brian2.numpy_ as np
+import numpy as np
 from numpy.typing import NDArray
 
 
@@ -30,7 +30,7 @@ class StimArray:
 
     name: str
     stim_type: StimType
-    values: NDArray[np.float32]
+    values: NDArray[np.floating]  # stored as float32 by __post_init__
     units: str
     dt: float
 

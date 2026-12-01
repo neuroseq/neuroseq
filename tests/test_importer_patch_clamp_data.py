@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 from typing import cast
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 
 from neuroseq.data import TraceData

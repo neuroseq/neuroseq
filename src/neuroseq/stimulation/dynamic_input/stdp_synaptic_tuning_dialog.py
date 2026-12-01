@@ -5,7 +5,7 @@ from math import copysign
 from typing import TYPE_CHECKING
 from typing import cast
 
-import brian2.numpy_ as np
+import numpy as np
 from matplotlib.ticker import MultipleLocator
 from pyqtgraph.widgets.MatplotlibWidget import MatplotlibWidget
 from qtpy import QtCore

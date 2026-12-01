@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 from pytestqt.qtbot import QtBot
 

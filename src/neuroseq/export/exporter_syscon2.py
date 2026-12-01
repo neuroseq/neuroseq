@@ -9,7 +9,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from dataclasses import field
 
-import brian2.numpy_ as np
+import numpy as np
 from scipy.ndimage import distance_transform_edt
 
 from neuroseq.export.power_lut import PowerLut

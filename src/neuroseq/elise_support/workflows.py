@@ -9,7 +9,7 @@ from __future__ import annotations
 import pathlib
 from typing import TYPE_CHECKING
 
-import brian2.numpy_ as np
+import numpy as np
 from qtpy import QtWidgets
 from qtpy.compat import getsavefilename
 

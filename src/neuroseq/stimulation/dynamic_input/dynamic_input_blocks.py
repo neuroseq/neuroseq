@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from typing import Protocol
 
-import brian2.numpy_ as np
+import numpy as np
 
 if TYPE_CHECKING:
     from neuroseq.project import Project

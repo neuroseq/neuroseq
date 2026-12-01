@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-import brian2.numpy_ as np
+import numpy as np
 
 from neuroseq.export.exporter_syscon2 import SysconExportReport
 from neuroseq.export.exporter_syscon2 import check_syscon2_input_sanity

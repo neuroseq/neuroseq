@@ -11,7 +11,7 @@ resolved exactly as the trace importers resolve it (``remap_raw_cellpose_ids``).
 
 from __future__ import annotations
 
-import brian2.numpy_ as np
+import numpy as np
 
 from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.importers.importer_cellpose import resolve_stimulus_to_cellpose_mapping

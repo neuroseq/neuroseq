@@ -13,7 +13,7 @@ target attached) shows a helpful message instead of failing silently.
 
 from __future__ import annotations
 
-import brian2.numpy_ as np
+import numpy as np
 from qtpy import QtWidgets
 
 from neuroseq.data import TraceData

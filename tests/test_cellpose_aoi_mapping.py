@@ -3,7 +3,7 @@ from __future__ import annotations
 import zipfile
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 from PIL import Image
 from pytestqt.qtbot import QtBot

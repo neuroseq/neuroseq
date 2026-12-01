@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import brian2.numpy_ as np
+import numpy as np
 
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType

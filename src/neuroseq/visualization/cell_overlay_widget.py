@@ -10,7 +10,7 @@ from typing import Any
 from typing import Protocol
 from typing import TypedDict
 
-import brian2.numpy_ as np
+import numpy as np
 import pygfx
 from matplotlib.path import Path as MplPath
 from qtpy import QtCore

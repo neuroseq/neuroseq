@@ -11,7 +11,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 from typing import cast
 
-import brian2.numpy_ as np
+import numpy as np
 from qtpy import QtCore
 from qtpy import QtWidgets
 from qtpy.compat import getexistingdirectory
@@ -808,6 +808,7 @@ class StimulationGeneratorDialog(QtWidgets.QDialog):
                 QtWidgets.QMessageBox.StandardButton.Yes,
             )
             if apply_choice == QtWidgets.QMessageBox.StandardButton.Yes:
+                assert sanitized_values is not None  # has_sanitized_update
                 changed = self._replace_stim_values_preserving_undo(
                     stim_name,
                     sanitized_values,
@@ -838,6 +839,7 @@ class StimulationGeneratorDialog(QtWidgets.QDialog):
             )
             if fix_clicked and is_pulse_overrun:
                 fix_values = sanity_report.pulse_overrun_fix_values
+                assert fix_values is not None  # is_pulse_overrun
                 self._replace_stim_values_preserving_undo(stim_name, fix_values)
                 self._log_status(
                     "Applied pulse overrun fix to '%s'. Re-run sanity check to verify.",

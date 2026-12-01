@@ -71,6 +71,10 @@ HELPERS LEAVING SHARED MODULES
     • line 15 `import brian2.numpy_ as np` → `import numpy as np` (none of
       its np calls receive Quantities; the Brian2 report callback only
       computes int(100 * completed)).
+      Expect mypy to surface latent type errors in every module that
+      leaves brian2.numpy_ (it was untyped, so np annotations were Any) —
+      phase 01 hit 45 such errors. Fix them without behaviour change; see
+      the IMPLEMENTATION NOTES in handoff 01.
     • After this, project_workspace.py should have no brian2 import left:
       remove it from the allowlist. If something remains, leave it and
       list what in the PR description.

@@ -15,7 +15,7 @@ message instead of failing.
 
 from __future__ import annotations
 
-import brian2.numpy_ as np
+import numpy as np
 
 from neuroseq.elise_support.plugin_keys import CURVES_ATTR
 from neuroseq.elise_support.plugin_keys import LEARNING_CURVES_PLUGIN_ID

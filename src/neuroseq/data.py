@@ -1,7 +1,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-import brian2.numpy_ as np
+import numpy as np
 from numpy.typing import NDArray
 
 
@@ -23,11 +23,12 @@ class TraceData:
     """
 
     name: str
-    traces: NDArray[np.float32]
-    indices: NDArray[np.uint32]
+    # Any float/integer arrays are accepted; __post_init__ stores float32/uint32.
+    traces: NDArray[np.floating]
+    indices: NDArray[np.integer]
     units: str
     dt: float
-    raw_cellpose_ids: NDArray[np.uint32] | None = None
+    raw_cellpose_ids: NDArray[np.integer] | None = None
 
     def __post_init__(self) -> None:
         self.traces = np.asarray(self.traces, dtype=np.float32)
@@ -78,9 +79,10 @@ class SpikeData:
     """
 
     name: str
-    spike_indices: NDArray[np.uint32]
-    spike_times: NDArray[np.float32]
-    raw_cellpose_ids: NDArray[np.uint32] | None = None
+    # Any integer/float arrays are accepted; __post_init__ stores uint32/float32.
+    spike_indices: NDArray[np.integer]
+    spike_times: NDArray[np.floating]
+    raw_cellpose_ids: NDArray[np.integer] | None = None
 
     def __post_init__(self) -> None:
         self.spike_indices = np.asarray(self.spike_indices, dtype=np.uint32)

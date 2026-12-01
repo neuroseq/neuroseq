@@ -6,7 +6,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-import brian2.numpy_ as np
+import numpy as np
 from qtpy import QtCore
 from qtpy import QtWidgets
 

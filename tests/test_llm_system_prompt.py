@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pathlib
 
-import brian2.numpy_ as np
+import numpy as np
 
 from neuroseq.llm.system_prompt import DOCS_DIR
 from neuroseq.llm.system_prompt import build_context_snapshot

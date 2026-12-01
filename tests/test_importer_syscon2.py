@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 from qtpy import QtWidgets
 

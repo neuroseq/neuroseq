@@ -222,3 +222,42 @@ DO NOT
   • Do not add a numpy compatibility shim module (`neuroseq.np` or
     similar). Plain `import numpy as np` everywhere.
   • Do not touch example_projects/ or example_models/.
+
+
+IMPLEMENTATION NOTES (2026-12-01)
+────────────────────────────────────────────────────────────────────────────────
+
+  • mypy treats brian2.numpy_ as untyped (Any), so `np.*` annotations in
+    the LIST A modules were effectively unchecked. Switching to real numpy
+    surfaced 45 type errors. None were runtime failures (full suite green
+    before and after); they were fixed without behaviour change:
+      - data.py TraceData/SpikeData and stimulation/stim.py StimArray
+        annotate their array fields with what the constructor accepts
+        (NDArray[np.floating] / NDArray[np.integer]); __post_init__ still
+        stores float32 / uint32. This removed ~20 call-site errors.
+      - narrowing asserts in custom_analysis_widget.py and
+        stimulation_generator_dialog.py; copy_values annotation and a
+        float() in stim_editor.py (numpy-2 promotion keeps float32).
+      - tests: a typed pixel helper in test_spatial_footprint_widget.py
+        (fastplotlib annotates ImageGraphic.data as ndarray; at runtime it
+        is a buffer feature with .value), an assert in
+        test_custom_analysis_widget.py, a reasoned type: ignore in
+        test_exporter_syscon2.py.
+  • The pre-commit mypy runs in an isolated env without neuroseq
+    installed: a TEST file checked alone sees neuroseq as Any, but checked
+    together with any src file it gets real types. Some test errors
+    (the 17 ImageGraphic `.value` ones) pre-date this phase and appear
+    whenever such a test is staged with any src file. Expect the same in
+    later phases; fix them when they surface.
+  • The 27 Brian2-free test modules were swapped; 6 (conftest,
+    test_b2model, test_project, test_example_projects, test_io,
+    test_stim_editor) still use brian2.numpy_ because they build or
+    inspect Brian2 objects.
+  • Reference archives: generate with
+    `uv run python -m tests.data.archives.make_v2_archives` (module form,
+    from the repo root). Fingerprint logic lives in
+    tests/archive_fingerprint.py — later phases adapt THAT module to the
+    new Project API, not v2_expected.json. A listed-but-empty Brian2
+    dataset (never-run model) is recorded as null.
+  • Test counts: 3099 → 3114 passed (+10 confinement, +5 archive compat),
+    18 skipped before and after.

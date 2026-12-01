@@ -6,7 +6,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-import brian2.numpy_ as np
+import numpy as np
 from PIL import Image
 from PIL import ImageSequence
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import datetime
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 from qtpy import QtCore
 

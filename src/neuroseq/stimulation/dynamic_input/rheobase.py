@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import brian2.numpy_ as np
+import numpy as np
 
 
 def count_spikes(trace_mv: np.ndarray, threshold_mv: float = -20.0) -> int:
