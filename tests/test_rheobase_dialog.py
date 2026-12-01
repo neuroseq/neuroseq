@@ -11,13 +11,11 @@ from qtpy import QtWidgets
 from neuroseq import theme
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.device_control.bss2_protocol import Bss2Settings
 from neuroseq.export.exporter_syscon2 import _SYSCON2_TTL_PULSE_QUANTUM_S
 from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
-from tests.fake_stimulation_host import FakeBss2Host
 from tests.fake_stimulation_host import FakeStimulationHost
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
@@ -78,7 +76,6 @@ class _FakeEditor:
         self.routine_running = False
         self.routine_stim_name: str | None = None
         self.stimulation_host = None
-        self.bss2_host = None
         self.followed_run_groups: set[str] = set()
         stim = StimArray(
             "Exc_stimulation",
@@ -1245,130 +1242,6 @@ def test_syscon2_manual_dff_readout_uses_the_imported_trace(qtbot) -> None:
     assert len(host.sent) == 2
 
 
-def _bss2_dialog(qtbot):
-    project, editor, dialog = _make_dialog(qtbot)
-    host = FakeBss2Host()
-    editor.bss2_host = host  # type: ignore[assignment]
-    dialog.refresh()
-    dialog.cmb_target.setCurrentText(dialog.BSS2_TARGET)
-    _use_fixed_duration_strategy(dialog)
-    dialog.spn_neuron.setValue(1)
-    dialog.spn_min_amplitude.setValue(0.1)
-    dialog.spn_max_amplitude.setValue(1.0)
-    dialog.spn_tolerance.setValue(0.3)
-    dialog.spn_recovery_ms.setValue(100.0)
-    dialog.spn_repeats.setValue(1)  # one trial per probe unless a test says
-    return project, editor, dialog, host
-
-
-def test_bss2_target_needs_a_host(qtbot) -> None:
-    _project, _editor, dialog = _make_dialog(qtbot)
-    assert not dialog.cmb_target.model().item(2).isEnabled()
-    _project, _editor, dialog, _host = _bss2_dialog(qtbot)
-    assert dialog.cmb_target.currentText() == dialog.BSS2_TARGET
-    assert not dialog.hardware.isVisibleTo(dialog)
-    assert not dialog.btn_data_imported.isVisibleTo(dialog)
-    assert not dialog.cmb_trace.isEnabled()
-
-
-def test_bss2_search_converges_from_chip_spikes(qtbot) -> None:
-    project, _editor, dialog, host = _bss2_dialog(qtbot)
-    dialog.start()
-    assert dialog._running
-    assert host.owner is dialog
-    assert "i_offset max (500)" in dialog.log.toPlainText()
-    for _ in range(20):
-        if not dialog._running:
-            break
-        start, stop, record_neuron = host.sent[-1]
-        assert (start, stop) == dialog._block_range
-        assert record_neuron == 1
-        onset = dialog._pulse_onset_seconds - start * 0.001
-        # Like the chip readback: times relative to the block, neuron 1 fires
-        # during strong enough pulses.
-        times = [onset + 0.002] if dialog._pending_amplitude >= 0.5 else []
-        spikes = SpikeData(
-            "BSS-2 rheobase spikes",
-            np.ones(len(times), dtype=np.uint32),
-            np.array(times),
-        )
-        host.complete(
-            {"spikes": "run :: BSS-2 rheobase spikes", "block_spikes": spikes}
-        )
-
-    assert not dialog._running
-    assert 0.5 <= dialog._rheobase <= 0.5 + dialog.spn_tolerance.value()
-    assert "Spikes after the probe on BrainScaleS-2: 1." in dialog.log.toPlainText()
-    # All probes of the run go to one data group, not one group each.
-    assert len(set(host.groups)) == 1
-    assert host.groups[0].startswith("BSS-2 rheobase ")
-
-
-def test_bss2_rejects_amplitudes_above_one_and_unavailable_hardware(qtbot) -> None:
-    _project, _editor, dialog, host = _bss2_dialog(qtbot)
-    dialog.spn_max_amplitude.setValue(5.0)
-    dialog.start()
-    assert not host.sent and not dialog._running
-    assert "fraction of i_offset max" in dialog.log.toPlainText()
-    dialog.spn_max_amplitude.setValue(1.0)
-    host.unavailable_reason = "Connect to BrainScaleS-2 first."
-    dialog.start()
-    assert not host.sent and not dialog._running
-
-
-def test_bss2_failure_or_missing_readback_stops_the_routine(qtbot) -> None:
-    _project, _editor, dialog, host = _bss2_dialog(qtbot)
-    dialog.start()
-    host.block_failed.emit(object(), "someone else's block")
-    assert dialog._running
-    host.block_failed.emit(dialog, "chip went away")
-    assert not dialog._running
-    assert "BrainScaleS-2 failed: chip went away" in dialog.log.toPlainText()
-    _project, _editor, dialog, host = _bss2_dialog(qtbot)
-    dialog.start()
-    host.complete({"spikes": "Removed :: spikes"})  # no block_spikes
-    assert not dialog._running
-    assert "readback of this probe is missing" in dialog.log.toPlainText()
-
-
-def test_bss2_stop_cancels_its_block(qtbot) -> None:
-    _project, _editor, dialog, host = _bss2_dialog(qtbot)
-    dialog.start()
-    dialog.stop()
-    assert host.cancelled == 1
-    assert not host.busy
-
-
-def test_bss2_routine_keeps_one_scale_and_locks_its_target(qtbot) -> None:
-    """Review: the tab's settings may change mid-search, and the target must not."""
-    project, _editor, dialog, host = _bss2_dialog(qtbot)
-    dialog.start()
-    assert not dialog.cmb_target.isEnabled()
-    snapshot = host.sent_settings[0]
-    assert snapshot.i_offset_max == 500
-    host.settings = Bss2Settings(i_offset_max=900)  # changed in the tab
-    onset = dialog._pulse_onset_seconds - dialog._block_range[0] * 0.001
-    spikes = SpikeData("spikes", np.ones(1, dtype=np.uint32), np.array([onset + 0.002]))
-    host.complete(
-        {
-            "block_spikes": spikes,
-            "warnings": ["Only the first 512 channels are delivered."],
-        }
-    )
-    assert host.sent_settings[1] is snapshot
-    spikes = SpikeData("spikes", np.ones(0, dtype=np.uint32), np.array([]))
-    host.complete(
-        {
-            "block_spikes": spikes,
-            "warnings": ["Only the first 512 channels are delivered."],
-        }
-    )
-    log = dialog.log.toPlainText()
-    assert log.count("BrainScaleS-2: Only the first 512 channels are delivered.") == 1
-    dialog.stop()
-    assert dialog.cmb_target.isEnabled()
-
-
 def test_calcium_readout_is_locked_while_running(qtbot) -> None:
     _project, _editor, dialog, _host = _syscon2_dialog(qtbot)
     assert dialog.cmb_calcium_readout.isEnabled()
@@ -1387,99 +1260,6 @@ def test_dispose_disconnects_exactly_what_it_connected(qtbot) -> None:
     old.block_sent.emit(dialog, None)
     old.block_completed.emit(dialog, None)
     assert not dialog._running
-
-
-def test_each_target_keeps_its_own_amplitudes(qtbot) -> None:
-    """Brian2 amplitudes are stim units; hardware ones fractions (0-1)."""
-    _project, editor, dialog = _make_dialog(qtbot)
-    editor.bss2_host = FakeBss2Host()  # type: ignore[assignment]
-    dialog.refresh()
-    assert (dialog.spn_min_amplitude.value(), dialog.spn_max_amplitude.value()) == (
-        1.0,
-        100.0,
-    )
-    dialog.spn_max_amplitude.setValue(80.0)
-    dialog.cmb_target.setCurrentText(dialog.BSS2_TARGET)
-    assert (
-        dialog.spn_min_amplitude.value(),
-        dialog.spn_max_amplitude.value(),
-        dialog.spn_fixed_amplitude.value(),
-    ) == dialog.HARDWARE_AMPLITUDES[:3]
-    assert dialog.lbl_units.text() == "× i_offset max"
-    dialog.spn_max_amplitude.setValue(0.7)
-    dialog.cmb_target.setCurrentText(dialog.SIMULATION_TARGET)
-    assert dialog.spn_max_amplitude.value() == 80.0
-    dialog.cmb_target.setCurrentText(dialog.BSS2_TARGET)
-    assert dialog.spn_max_amplitude.value() == 0.7
-
-
-def test_bss2_starts_with_valid_amplitudes_and_logs_once(qtbot) -> None:
-    """The reported run: switching target and pressing Start must not be refused,
-    and a refusal is logged once."""
-    _project, editor, dialog = _make_dialog(qtbot)
-    host = FakeBss2Host()
-    editor.bss2_host = host  # type: ignore[assignment]
-    dialog.refresh()
-    dialog.cmb_target.setCurrentText(dialog.BSS2_TARGET)
-    dialog.start()
-    assert dialog._running and len(host.sent) == 1
-    dialog.stop()
-    assert dialog.log.toPlainText().count("Routine stopped.") == 1
-
-
-def test_bss2_can_be_connected_from_the_dialog(qtbot) -> None:
-    _project, editor, dialog = _make_dialog(qtbot)
-    host = FakeBss2Host()
-    editor.bss2_host = host  # type: ignore[assignment]
-    dialog.refresh()
-    assert not dialog.bss2_row.isVisibleTo(dialog)
-    dialog.cmb_target.setCurrentText(dialog.BSS2_TARGET)
-    assert dialog.bss2_row.isVisibleTo(dialog)
-    assert dialog.lbl_bss2_status.text() == "Not connected"
-    assert dialog.btn_bss2_connect.isEnabled()
-    dialog.btn_bss2_connect.click()
-    assert host.connect_calls == 1
-    assert dialog.lbl_bss2_status.text() == "Starting the container…"
-    assert not dialog.btn_bss2_connect.isEnabled()
-    host.status = "Connected to chip_a"
-    host.connection_changed.emit(host.status)
-    assert dialog.lbl_bss2_status.text() == "Connected to chip_a"
-    dialog.cmb_target.setCurrentText(dialog.SIMULATION_TARGET)
-    assert not dialog.bss2_row.isVisibleTo(dialog)
-
-
-def test_hardware_targets_repeat_probes_and_brian2_does_not(qtbot) -> None:
-    _project, editor, dialog = _make_dialog(qtbot)
-    editor.bss2_host = FakeBss2Host()  # type: ignore[assignment]
-    dialog.refresh()
-    assert dialog.spn_repeats.value() == 1
-    estimate = dialog._estimated_probe_count()
-    dialog.cmb_target.setCurrentText(dialog.BSS2_TARGET)
-    assert dialog.spn_repeats.value() == dialog.HARDWARE_REPEATS
-    assert dialog._estimated_probe_count() == 3 * dialog._estimated_probe_amplitudes()
-    dialog.cmb_target.setCurrentText(dialog.SIMULATION_TARGET)
-    assert dialog.spn_repeats.value() == 1
-    assert dialog._estimated_probe_count() == estimate
-
-
-def test_bss2_repeats_each_probe_and_takes_the_majority(qtbot) -> None:
-    project, _editor, dialog, host = _bss2_dialog(qtbot)
-    dialog.spn_repeats.setValue(3)
-    dialog.start()
-    for i in range(80):
-        if not dialog._running:
-            break
-        onset = dialog._pulse_onset_seconds - dialog._block_range[0] * 0.001
-        above = dialog._pending_amplitude >= 0.5
-        fires = above != (i % 3 == 2)  # every third trial disagrees
-        times = [onset + 0.002] if fires else []
-        spikes = SpikeData(
-            "spikes", np.ones(len(times), dtype=np.uint32), np.array(times)
-        )
-        host.complete({"block_spikes": spikes})
-    assert not dialog._running
-    assert 0.5 <= dialog._rheobase <= 0.5 + dialog.spn_tolerance.value()
-    assert len(host.sent) == 3 * len(dialog._samples)
 
 
 def test_summary_reports_a_chronaxie_bound_as_a_bound(qtbot) -> None:
@@ -1601,19 +1381,6 @@ def test_syscon2_continue_still_appends_to_the_same_array(qtbot, monkeypatch) ->
     assert editor.followed_run_groups == set()
 
 
-def test_bss2_new_arrays_use_the_runs_data_group_name(qtbot, monkeypatch) -> None:
-    _project, editor, dialog, host = _bss2_dialog(qtbot)
-    previous, kept = _previous_run(editor, monkeypatch, "new")
-
-    dialog.start()
-
-    stim = editor.current_stim_modifier.stim_array
-    assert stim.name == f"Exc_stimulation {dialog._bss2_group}"
-    np.testing.assert_array_equal(previous.values, kept)
-    assert host.sent[0][0] == 0
-    assert host.groups[0] == dialog._bss2_group
-
-
 def test_simulation_target_does_not_offer_new_arrays(qtbot, monkeypatch) -> None:
     _project, editor, dialog = _make_dialog(qtbot)
     _use_fixed_duration_strategy(dialog)
@@ -1672,3 +1439,175 @@ def test_rheobase_invalid_settings_leave_input_untouched(
     assert editor.current_stim_modifier.stim_array.values[5, 0] == 1.0
     assert not dialog.isMinimized()
     assert "Maximum amplitude must be greater" in dialog.log.toPlainText()
+
+
+# --- network targets (refactor phase 09): any network, chosen from the project
+
+
+def _network_dialog(qtbot, continuity=None, threshold: float = 0.5, auto=True):
+    from neuroseq.core.capabilities import StateContinuity
+    from neuroseq.project import Project
+    from tests.fake_network import FakeNetwork
+    from tests.fake_network import spiking_capabilities
+    from tests.fake_network import threshold_readout
+
+    _fake, editor, _dialog = _make_dialog(qtbot)
+    project = Project()
+    stim = editor.current_stim_modifier.stim_array
+    stim.units = "drive"
+    project.stim_arrays[stim.name] = stim
+    network = FakeNetwork(
+        n_neurons=2,
+        name="Chip",
+        capabilities=spiking_capabilities(continuity or StateContinuity.EPISODIC),
+        auto_complete=auto,
+        readout_factory=threshold_readout(threshold),
+    )
+    project.add_network(network)
+    editor.project = project  # type: ignore[assignment]
+    dialog = RheobaseDialog(editor)  # type: ignore[arg-type]
+    qtbot.addWidget(dialog)
+    dialog.refresh()
+    dialog.cmb_target.setCurrentIndex(dialog.cmb_target.findData(network.id))
+    _use_fixed_duration_strategy(dialog)
+    dialog.spn_neuron.setValue(1)
+    dialog.spn_min_amplitude.setValue(0.1)
+    dialog.spn_max_amplitude.setValue(1.0)
+    dialog.spn_tolerance.setValue(0.05)
+    dialog.spn_recovery_ms.setValue(100.0)
+    dialog.spn_repeats.setValue(1)
+    return project, editor, dialog, network
+
+
+@pytest.mark.parametrize("continuity", ["episodic", "continuous"])
+def test_rheobase_converges_on_any_network(qtbot, continuity) -> None:
+    """The routine is substrate-agnostic (manuscript Fig. 4): the same search
+    finds a synthetic threshold whether the network restarts per block or
+    carries its state over."""
+    from neuroseq.core.capabilities import StateContinuity
+
+    project, _editor, dialog, network = _network_dialog(
+        qtbot, StateContinuity(continuity), threshold=0.42
+    )
+    assert dialog.cmb_target.currentText() == "Chip (fake)"
+    dialog.start()
+    assert not dialog._running
+    assert 0.42 <= dialog._rheobase <= 0.42 + dialog.spn_tolerance.value()
+    assert "Spikes after the probe on Chip: 1." in dialog.log.toPlainText()
+    # One data group for the run, with provenance per probe.
+    (group,) = [g for g in project.experiments.values() if g.network_id == network.id]
+    assert group.name.startswith("Chip rheobase ")
+    assert len(group.runs) == len(network.submitted)
+    if continuity == "continuous":
+        # Each block runs from the network's clock: no gaps in its timeline.
+        windows = [b.request.window_s for b in network.submitted]
+        assert all(
+            a[1] == pytest.approx(b[0])
+            for a, b in zip(windows, windows[1:], strict=False)
+        )
+
+
+def test_network_targets_need_spikes_or_voltage(qtbot) -> None:
+    from neuroseq.core.capabilities import Capabilities
+    from tests.fake_network import FakeNetwork
+
+    project, _editor, dialog, _network = _network_dialog(qtbot)
+    project.add_network(FakeNetwork(name="Mute", capabilities=Capabilities()))
+    dialog.refresh()
+    index = dialog.cmb_target.findText("Mute (fake)")
+    item = dialog.cmb_target.model().item(index)
+    assert not item.isEnabled()
+    assert item.toolTip() == "The network takes no input blocks."
+
+
+def test_network_target_amplitudes_are_drive(qtbot) -> None:
+    _project, _editor, dialog, network = _network_dialog(qtbot)
+    assert dialog.lbl_units.text() == "drive"
+    dialog.spn_max_amplitude.setValue(5.0)
+    dialog.start()
+    assert not network.submitted and not dialog._running
+    assert "amplitudes are drive" in dialog.log.toPlainText()
+
+
+def test_network_failure_or_empty_readout_stops_the_routine(qtbot) -> None:
+    from neuroseq.core.runs import Readout
+
+    _project, _editor, dialog, network = _network_dialog(qtbot, auto=False)
+    dialog.start()
+    assert dialog._running and network.pending is not None
+    network.fail("chip went away")
+    assert not dialog._running
+    assert "Chip failed: chip went away" in dialog.log.toPlainText()
+    _project, _editor, dialog, network = _network_dialog(qtbot, auto=False)
+    dialog.start()
+    network.complete(Readout())
+    assert not dialog._running
+    assert "has no spikes or membrane voltage" in dialog.log.toPlainText()
+
+
+def test_network_stop_cancels_its_block_and_drops_it(qtbot) -> None:
+    _project, editor, dialog, network = _network_dialog(qtbot, auto=False)
+    dialog.start()
+    assert not dialog.cmb_target.isEnabled()
+    dialog.stop()
+    assert network.pending is None
+    assert dialog.cmb_target.isEnabled()
+    assert editor.trimmed_after == 0.0
+
+
+def test_network_repeats_each_probe_and_takes_the_majority(qtbot) -> None:
+    from neuroseq.core.runs import Readout
+
+    _project, _editor, dialog, network = _network_dialog(qtbot, auto=False)
+    dialog.spn_repeats.setValue(3)
+    dialog.spn_tolerance.setValue(0.3)
+    dialog.start()
+    factory = network.readout_factory
+    for i in range(80):
+        if not dialog._running:
+            break
+        readout = factory(network._pending_block)
+        if i % 3 == 2:  # every third trial disagrees
+            fired = len(readout.datasets[0].spike_times) > 0
+            readout = (
+                Readout(
+                    t0_s=readout.t0_s,
+                    kinds=readout.kinds,
+                    datasets=[
+                        type(readout.datasets[0])(
+                            "spikes", np.array([], np.uint32), np.array([])
+                        )
+                    ],
+                )
+                if fired
+                else factory_fire(network._pending_block, dialog)
+            )
+        network.complete(readout)
+    assert not dialog._running
+    assert 0.5 <= dialog._rheobase <= 0.5 + dialog.spn_tolerance.value()
+    assert len(network.submitted) == 3 * len(dialog._samples)
+
+
+def factory_fire(block, dialog):
+    from neuroseq.core.capabilities import ObservableKind
+    from neuroseq.core.runs import Readout
+
+    onset = dialog._pulse_onset_seconds - block.request.window_s[0]
+    spikes = SpikeData(
+        "spikes", np.ones(2, np.uint32), np.array([onset, onset + 0.002])
+    )
+    return Readout(
+        [spikes], {"spikes": ObservableKind.SPIKES}, t0_s=block.request.window_s[0]
+    )
+
+
+def test_network_new_arrays_use_the_runs_data_group_name(qtbot, monkeypatch) -> None:
+    _project, editor, dialog, network = _network_dialog(qtbot, auto=False)
+    previous, kept = _previous_run(editor, monkeypatch, "new")
+    dialog.start()
+    stim = editor.current_stim_modifier.stim_array
+    group = dialog._session.group
+    assert stim.name == f"Exc_stimulation {group}"
+    np.testing.assert_array_equal(previous.values, kept)
+    assert network.submitted[0].request.window_s[0] == 0.0
+    assert network.submitted[0].request.stim_arrays[0] is stim

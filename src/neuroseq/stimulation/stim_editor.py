@@ -46,7 +46,6 @@ from neuroseq.visualization_support.constrained_pan_zoom_controller import (
 
 if TYPE_CHECKING:
     from neuroseq.device_control.syscon2_stimulation_host import SysCon2StimulationHost
-    from neuroseq.substrates.bss2.host import Bss2StimulationHost
 
 
 class DrawMode(Enum):
@@ -108,7 +107,6 @@ class StimEditor(QtWidgets.QWidget):
         #: Set by the main window; routine dialogs offer a SysCon2 target when present.
         self.stimulation_host: SysCon2StimulationHost | None = None
         #: Runs dynamic input blocks on BrainScaleS-2 (set by the workspace).
-        self.bss2_host: Bss2StimulationHost | None = None
         # Captures the time index the user clicked at, so a Ramp drag can
         # use it as the ramp's left edge for every subsequent mouse_dragged
         # emit (the signal's `initial_time_index` is the *previous* position

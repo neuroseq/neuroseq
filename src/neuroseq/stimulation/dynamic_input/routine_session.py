@@ -1,0 +1,158 @@
+"""Run a closed-loop routine's blocks on any network of the project (Qt-free).
+
+A routine (rheobase, ...) writes a block into its input array and hands the
+block's sample range to a :class:`RoutineSession`, which compiles it for the
+chosen network, submits it through the project (so the readout lands in the
+routine run's data group with provenance) and returns the run handle. What
+the routine measures comes from the readout, by observable kind, never from
+the substrate's name.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
+from typing import Any
+
+import numpy as np
+
+from neuroseq.core.capabilities import Capabilities
+from neuroseq.core.capabilities import ObservableKind
+from neuroseq.core.capabilities import StateContinuity
+from neuroseq.core.capabilities import modality_for_stim_type
+from neuroseq.core.compile import CompileIssue
+from neuroseq.core.network import NeuralNetwork
+from neuroseq.core.runs import Readout
+from neuroseq.core.runs import RunHandle
+from neuroseq.data import SpikeData
+from neuroseq.data import TraceData
+from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
+    measure_calcium_spike_count,
+)
+
+if TYPE_CHECKING:
+    from neuroseq.project import Project
+
+#: Observables a spike-counting routine can measure from.
+SPIKE_KINDS = (ObservableKind.SPIKES, ObservableKind.DECONVOLVED_SPIKES)
+
+
+def spike_response_requirement(capabilities: Capabilities) -> str | None:
+    """Why a network cannot serve a spike-counting routine, or None."""
+    if not capabilities.controllable:
+        return "The network takes no input blocks."
+    if any(capabilities.observable(kind) is not None for kind in SPIKE_KINDS):
+        return None
+    if capabilities.observable(ObservableKind.MEMBRANE_VOLTAGE) is not None:
+        return None
+    return "The network reports neither spikes nor membrane voltage."
+
+
+def drive_hint(network: NeuralNetwork, stim_type: int) -> str:
+    """What drive 1 means on ``network`` for a stim array of ``stim_type``,
+    e.g. "1 = 500 i_offset" (empty when the network has no calibration)."""
+    modality = modality_for_stim_type(int(stim_type))
+    calibration = network.calibration().lookup(modality, None)
+    if calibration is None:
+        return ""
+    return f"1 = {calibration.gain:g} {calibration.native_unit}"
+
+
+class RoutineSession:
+    """One routine run on one network: every block's readout goes to ``group``."""
+
+    def __init__(self, project: Project, network_id: str, *, group: str) -> None:
+        self.project = project
+        self.network_id = network_id
+        self.group = group
+        self.handle: RunHandle | None = None
+        #: Warnings of the last compiled block (the routine logs them).
+        self.warnings: list[CompileIssue] = []
+        self._warned: set[str] = set()
+
+    @property
+    def network(self) -> NeuralNetwork:
+        return self.project.network(self.network_id)
+
+    def window(self, stim_name: str, start: int, stop: int) -> tuple[float, float]:
+        """Protocol-time window that delivers samples ``[start, stop)``.
+
+        An EPISODIC network runs just the block (it starts from rest); a
+        CONTINUOUS one runs from its clock, so the time since its last block
+        (the recovery) is part of the run."""
+        dt = float(self.project.stim_arrays[stim_name].dt)
+        begin, end = start * dt, stop * dt
+        capabilities = self.network.capabilities()
+        if capabilities.state_continuity == StateContinuity.CONTINUOUS:
+            begin = min(begin, float(self.network.clock_s()))
+        return begin, end
+
+    def submit(
+        self, stim_name: str, start: int, stop: int, *, label: str = ""
+    ) -> RunHandle:
+        """Compile and submit samples ``[start, stop)`` of ``stim_name``. A
+        block with compile errors returns a failed handle with the report."""
+        network = self.network
+        self.project.pad_stim_arrays_to_neuron_count(len(network.neurons()))
+        window = self.window(stim_name, start, stop)
+        block = self.project.compile_block(self.network_id, window, [stim_name], label)
+        new = [i for i in block.report.warnings if i.code not in self._warned]
+        self._warned.update(i.code for i in new)
+        self.warnings = new
+        if not block.report.ok:
+            self.handle = RunHandle.failed(block.report.summary())
+            return self.handle
+        self.handle = self.project.submit_block(
+            block,
+            accepted_issue_codes=[i.code for i in block.report.warnings],
+            group=self.group,
+        )
+        return self.handle
+
+    def cancel(self) -> None:
+        if self.handle is not None and not self.handle.finished:
+            self.handle.cancel()
+
+
+def _of_kind(readout: Readout, kinds: Sequence[ObservableKind], cls: type) -> Any:
+    for datum in readout.datasets:
+        if isinstance(datum, cls):
+            kind = readout.kinds.get(getattr(datum, "name", ""))
+            if kind is not None and kind in kinds:
+                return datum
+    return None
+
+
+def readout_spike_count(
+    readout: Readout | None,
+    neuron: int,
+    onset_s: float,
+    window_ms: float,
+    *,
+    threshold_mv: float = 0.0,
+) -> int | None:
+    """Spikes of ``neuron`` within ``window_ms`` after ``onset_s`` (protocol
+    time). From spike datasets when the readout has them, else counted as
+    upward threshold crossings of a membrane-voltage trace (in mV). None when
+    the readout holds neither."""
+    if readout is None:
+        return None
+    onset = float(onset_s) - float(readout.t0_s)
+    spikes = _of_kind(readout, SPIKE_KINDS, SpikeData)
+    if spikes is not None:
+        return measure_calcium_spike_count(spikes, int(neuron), onset, window_ms)
+    trace = _of_kind(readout, (ObservableKind.MEMBRANE_VOLTAGE,), TraceData)
+    if trace is None:
+        return None
+    rows = np.flatnonzero(np.asarray(trace.indices) == int(neuron))
+    if rows.size == 0:
+        return None
+    values = np.asarray(trace.traces[rows[0]], dtype=np.float64)
+    volts = trace.units in ("V", "volt")
+    threshold = threshold_mv / 1000.0 if volts else threshold_mv
+    dt = float(trace.dt)
+    first = max(0, int(np.floor(onset / dt)))
+    last = min(values.size, int(np.ceil((onset + window_ms / 1000.0) / dt)) + 1)
+    segment = values[first:last]
+    above = segment >= threshold
+    return int(np.count_nonzero(above[1:] & ~above[:-1]))

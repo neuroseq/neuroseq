@@ -141,3 +141,53 @@ class FakeAdapter:
         return self.create(
             payload.manifest.get("config", {}), name=name, network_id=network_id
         )
+
+
+def spiking_capabilities(
+    continuity: StateContinuity = StateContinuity.EPISODIC,
+) -> Capabilities:
+    """A network driven by excitatory drive that reports spikes."""
+    from neuroseq.core.capabilities import InputCapability
+    from neuroseq.core.capabilities import InputModality
+    from neuroseq.core.capabilities import ObservableCapability
+    from neuroseq.core.capabilities import ObservableKind
+
+    return Capabilities(
+        inputs=(InputCapability(InputModality.EXCITATORY, "drive"),),
+        observables=(ObservableCapability(ObservableKind.SPIKES, "spikes"),),
+        state_continuity=continuity,
+    )
+
+
+def threshold_readout(
+    threshold: float, latency_s: float = 0.002
+) -> Callable[[CompiledBlock], Readout]:
+    """Readout factory of a neuron model with a hard threshold: each input
+    channel whose drive reaches ``threshold`` in the block spikes once,
+    ``latency_s`` after it first does (times relative to the window start)."""
+    import numpy as np
+
+    from neuroseq.core.capabilities import ObservableKind
+    from neuroseq.core.compile import window_rows
+    from neuroseq.data import SpikeData
+
+    def factory(block: CompiledBlock) -> Readout:
+        stim = block.request.stim_arrays[0]
+        rows = window_rows(stim, block.request.window_s)
+        values = np.asarray(stim.values)[rows]
+        indices, times = [], []
+        for neuron in range(values.shape[1] if values.ndim == 2 else 0):
+            above = np.flatnonzero(values[:, neuron] >= threshold)
+            if above.size:
+                indices.append(neuron)
+                times.append(above[0] * float(stim.dt) + latency_s)
+        spikes = SpikeData(
+            "spikes", np.array(indices, dtype=np.uint32), np.array(times)
+        )
+        return Readout(
+            [spikes],
+            {"spikes": ObservableKind.SPIKES},
+            t0_s=float(block.request.window_s[0]),
+        )
+
+    return factory

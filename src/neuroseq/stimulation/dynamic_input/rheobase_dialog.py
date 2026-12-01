@@ -16,10 +16,10 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 
 from neuroseq import theme as theme_module
+from neuroseq.core.runs import Readout
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.data_names import split_data_name
-from neuroseq.device_control.bss2_protocol import Bss2Settings
 from neuroseq.device_control.syscon2_stimulation_host import routine_run_name
 from neuroseq.export.exporter_syscon2 import SYSCON2_WINDOW_MS
 from neuroseq.qt_helpers import SelfRaisingDialog
@@ -51,6 +51,12 @@ from neuroseq.stimulation.dynamic_input.hardware_targets import delivery_setting
 from neuroseq.stimulation.dynamic_input.hardware_targets import hardware_start_sample
 from neuroseq.stimulation.dynamic_input.rheobase import bisection_converged
 from neuroseq.stimulation.dynamic_input.rheobase import next_bracket
+from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
+from neuroseq.stimulation.dynamic_input.routine_session import drive_hint
+from neuroseq.stimulation.dynamic_input.routine_session import readout_spike_count
+from neuroseq.stimulation.dynamic_input.routine_session import (
+    spike_response_requirement,
+)
 from neuroseq.stimulation.stim_timing import format_milliseconds
 from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
 from neuroseq.stimulation.stim_timing import snap_milliseconds_to_dt
@@ -559,7 +565,6 @@ class RheobaseDialog(SelfRaisingDialog):
     FIXED_DURATION_VARYING_AMPLITUDE_STRATEGY = "Fixed duration, varying amplitude"
     SIMULATION_TARGET = "Brian2 simulation"
     SYSCON2_TARGET = "SysCon2 (calcium imaging)"
-    BSS2_TARGET = "BrainScaleS-2 (neuromorphic)"
     DFF_READOUT = "Calcium response (ΔF/F)"
     SPIKES_READOUT = "Deconvolved spikes"
     #: Baseline before each probe pulse for the calcium response.
@@ -622,10 +627,10 @@ class RheobaseDialog(SelfRaisingDialog):
         #: The (signal, slot) pairs this dialog connected, by stimulation host.
         self._host_connections = HostConnections()
         #: BrainScaleS-2 settings snapshot of the running routine (fixed scale).
-        self._bss2_settings: Bss2Settings | None = None
         #: Data group collecting this run's BrainScaleS-2 readbacks.
-        self._bss2_group: str | None = None
-        self._bss2_warnings_logged = False
+        #: The run on a network target (any substrate), see routine_session.
+        self._session: RoutineSession | None = None
+        self._network_readout: Readout | None = None
         self.setWindowTitle("Minimal input for spiking (rheobase)")
         self.resize(640, 620)
 
@@ -757,14 +762,12 @@ class RheobaseDialog(SelfRaisingDialog):
             "trial-to-trial noise of hardware (odd numbers avoid ties)."
         )
         self.cmb_target = QtWidgets.QComboBox(self)
-        self.cmb_target.addItems(
-            [self.SIMULATION_TARGET, self.SYSCON2_TARGET, self.BSS2_TARGET]
-        )
+        self.cmb_target.addItems([self.SIMULATION_TARGET, self.SYSCON2_TARGET])
         self.cmb_target.setToolTip(
             "Brian2: simulate the probes. SysCon2: deliver each probe to the cells "
-            "through SysCon2 and measure their calcium response. BrainScaleS-2: run "
-            "each probe as a constant current on the neuromorphic chip (connect in "
-            "Stimulation setup > BrainScaleS-2) and count its spikes."
+            "through SysCon2 and measure their calcium response. A network of the "
+            "project (e.g. BrainScaleS-2): run each probe as a block on it and count "
+            "the spikes it reports; amplitudes are drive (0-1)."
         )
         #: Amplitude settings (min, max, fixed, tolerance) per target, so switching
         #: between Brian2 (stim units) and hardware (fractions) keeps both.
@@ -804,21 +807,6 @@ class RheobaseDialog(SelfRaisingDialog):
         )
         form.addRow("Stimulation target:", self.cmb_target)
         # BrainScaleS-2 connection, so a run need not start in the setup pane.
-        self.bss2_row = QtWidgets.QWidget(self)
-        bss2_layout = QtWidgets.QHBoxLayout(self.bss2_row)
-        bss2_layout.setContentsMargins(0, 0, 0, 0)
-        self.lbl_bss2_status = QtWidgets.QLabel("Not connected", self.bss2_row)
-        self.btn_bss2_connect = QtWidgets.QPushButton("Connect", self.bss2_row)
-        self.btn_bss2_connect.setToolTip(
-            "Connect to BrainScaleS-2 with the settings of the BrainScaleS-2 tab "
-            "(container image, setup, token)."
-        )
-        self.btn_bss2_connect.clicked.connect(self._connect_bss2)
-        bss2_layout.addWidget(self.btn_bss2_connect)
-        bss2_layout.addWidget(self.lbl_bss2_status)
-        bss2_layout.addStretch(1)
-        self.lbl_bss2_row = QtWidgets.QLabel("BrainScaleS-2:", self)
-        form.addRow(self.lbl_bss2_row, self.bss2_row)
         form.addRow("Calcium readout:", self.cmb_calcium_readout)
         form.addRow("Trace to analyze:", self.cmb_trace)
         form.addRow("Spike data (calcium):", self.cmb_spikes)
@@ -1088,15 +1076,12 @@ class RheobaseDialog(SelfRaisingDialog):
             self.cmb_spikes.setCurrentText(selected_spikes)
         syscon2_available = self.editor.stimulation_host is not None
         self.hardware.set_host(self.editor.stimulation_host)
-        bss2_available = self.editor.bss2_host is not None
+        self._list_network_targets()
         model = cast(QtGui.QStandardItemModel, self.cmb_target.model())
-        for row, available in ((1, syscon2_available), (2, bss2_available)):
-            item = model.item(row)
-            if item is not None:
-                item.setEnabled(available)
-        if (not syscon2_available and self._target_is_syscon2()) or (
-            not bss2_available and self._target_is_bss2()
-        ):
+        item = model.item(1)
+        if item is not None:
+            item.setEnabled(syscon2_available)
+        if not syscon2_available and self._target_is_syscon2():
             self.cmb_target.setCurrentIndex(0)
         modifier = self.editor.current_stim_modifier
         if modifier is not None:
@@ -1135,7 +1120,7 @@ class RheobaseDialog(SelfRaisingDialog):
         if problem is not None:
             self._append_log(problem)
             return
-        hardware = self._target_is_syscon2() or self._target_is_bss2()
+        hardware = self._target_is_syscon2() or self._target_is_network()
         choice = confirm_start_routine(self, self.editor, offer_new=hardware)
         if choice == "cancel":
             self._append_log("Routine cancelled.")
@@ -1145,8 +1130,8 @@ class RheobaseDialog(SelfRaisingDialog):
         if self._target_is_syscon2():
             self._start_syscon2(choice)
             return
-        if self._target_is_bss2():
-            self._start_bss2(choice)
+        if self._target_is_network():
+            self._start_network(choice)
             return
         prepare_seconds = 0.0
         if choice == "clear":
@@ -1222,13 +1207,50 @@ class RheobaseDialog(SelfRaisingDialog):
     def _target_is_syscon2(self) -> bool:
         return self.cmb_target.currentText() == self.SYSCON2_TARGET
 
-    def _target_is_bss2(self) -> bool:
-        return self.cmb_target.currentText() == self.BSS2_TARGET
+    def _target_network_id(self) -> str | None:
+        """The project network the routine runs on, for a network target."""
+        data = self.cmb_target.currentData()
+        return str(data) if data else None
+
+    def _target_is_network(self) -> bool:
+        return self._target_network_id() is not None
+
+    def _list_network_targets(self) -> None:
+        """One target per project network a spike-counting routine can use
+        (besides Brian2 and the slice, which have their own targets); others
+        are listed disabled, with the reason as tooltip."""
+        current = self.cmb_target.currentData()
+        model = cast(QtGui.QStandardItemModel, self.cmb_target.model())
+        while self.cmb_target.count() > 2:
+            self.cmb_target.removeItem(2)
+        networks = list(getattr(self.project, "networks", {}).values())
+        for network in networks:
+            if network.substrate in ("brian2", "slice"):
+                continue
+            self.cmb_target.addItem(f"{network.name} ({network.substrate})", network.id)
+            reason = spike_response_requirement(network.capabilities())
+            if reason is not None:
+                item = model.item(self.cmb_target.count() - 1)
+                assert item is not None
+                item.setEnabled(False)
+                item.setToolTip(reason)
+        if current:
+            index = self.cmb_target.findData(current)
+            self.cmb_target.blockSignals(True)
+            self.cmb_target.setCurrentIndex(index if index >= 0 else 0)
+            self.cmb_target.blockSignals(False)
 
     def _amplitude_units(self, stim_units: str) -> str:
         """What amplitudes mean for the current target."""
-        if self._target_is_bss2():
-            return "× i_offset max"
+        network_id = self._target_network_id()
+        if network_id is not None and self.project is not None:
+            hint = drive_hint(
+                self.project.network(network_id),
+                int(self._require_stim().stim_type)
+                if self.editor.current_stim_modifier is not None
+                else 1,
+            )
+            return f"drive ({hint})" if hint else "drive"
         if self._target_is_syscon2():
             return "× target power"
         return stim_units
@@ -1267,7 +1289,10 @@ class RheobaseDialog(SelfRaisingDialog):
         self._update_target_controls()
 
     def _hardware_name(self) -> str:
-        return "BrainScaleS-2" if self._target_is_bss2() else "SysCon2"
+        network_id = self._target_network_id()
+        if network_id is not None and self.project is not None:
+            return self.project.network(network_id).name
+        return "SysCon2"
 
     def _automatic(self) -> bool:
         """SysCon2 blocks are run and recorded without the user (issue #651)."""
@@ -1278,7 +1303,7 @@ class RheobaseDialog(SelfRaisingDialog):
 
     def _update_target_controls(self, *_args: object) -> None:
         syscon2 = self._target_is_syscon2()
-        bss2 = self._target_is_bss2()
+        network = self._target_is_network()
         automatic = self._automatic()
         self.btn_syscon_dt.setVisible(syscon2)
         self.btn_syscon_dt.setEnabled(not self._running)
@@ -1290,25 +1315,22 @@ class RheobaseDialog(SelfRaisingDialog):
         self.hardware.show_readout(dff)
         # Automatic blocks bring their own datasets; manual ones are picked here.
         # BrainScaleS-2 blocks bring their own spikes, so no dataset is picked.
-        self.cmb_trace.setEnabled(not bss2 and (not syscon2 or (dff and not automatic)))
-        self.spn_threshold_mv.setEnabled(not syscon2 and not bss2)
+        # A network target brings its own readout, so no dataset is picked.
+        self.cmb_trace.setEnabled(
+            not network and (not syscon2 or (dff and not automatic))
+        )
+        # Used when a network reports membrane voltage rather than spikes.
+        self.spn_threshold_mv.setEnabled(not syscon2)
         self.cmb_spikes.setEnabled(syscon2 and not dff and not automatic)
         self.btn_data_imported.setVisible(syscon2 and not automatic)
         # The routine dispatches on the target; it must not change mid-run.
         self.cmb_target.setEnabled(not self._running)
-        self.lbl_bss2_row.setVisible(bss2)
-        self.bss2_row.setVisible(bss2)
-        if syscon2 or bss2:
+        if syscon2:
             self._connect_hosts()
-        self._show_bss2_connection()
 
     def _hosts(self) -> list[Any]:
         """The hardware hosts available to this dialog (SysCon2, BrainScaleS-2)."""
-        return [
-            host
-            for host in (self.editor.stimulation_host, self.editor.bss2_host)
-            if host is not None
-        ]
+        return [host for host in (self.editor.stimulation_host,) if host is not None]
 
     def _host_slots(self, host: Any) -> list[tuple[Any, Callable]]:
         slots: list[tuple[Any, Callable]] = [
@@ -1320,23 +1342,7 @@ class RheobaseDialog(SelfRaisingDialog):
             # Only SysCon2 reports imported (not yet run) blocks.
             slots.append((syscon2.block_sent, self._on_block_sent))
             slots.append((syscon2.block_note, self._on_block_note))
-        bss2 = self.editor.bss2_host
-        if bss2 is not None and host is bss2:
-            slots.append((bss2.connection_changed, self._show_bss2_connection))
         return slots
-
-    def _connect_bss2(self) -> None:
-        host = self.editor.bss2_host
-        if host is not None:
-            host.connect_hardware()
-        self._show_bss2_connection()
-
-    def _show_bss2_connection(self, *_args: object) -> None:
-        host = self.editor.bss2_host
-        if host is None:
-            return
-        self.lbl_bss2_status.setText(host.connection_status())
-        self.btn_bss2_connect.setEnabled(host.can_connect and not self._running)
 
     def _connect_hosts(self) -> None:
         for host in self._hosts():
@@ -1371,7 +1377,7 @@ class RheobaseDialog(SelfRaisingDialog):
         name = self.editor.add_empty_stim_array_like_current(f"{base} {run_label}")
         self.editor.followed_run_groups.add(run_label)
         self.refresh()
-        recorded = self._target_is_bss2() or self._automatic()
+        recorded = self._target_is_network() or self._automatic()
         self._append_log(
             f"'{old_name}' is kept; this run uses the new input array '{name}'"
             + (f" and the new data group '{run_label}'." if recorded else ".")
@@ -1427,30 +1433,28 @@ class RheobaseDialog(SelfRaisingDialog):
             )
         self._begin_search(clear_log=False)
 
-    def _start_bss2(self, choice: str) -> None:
-        """Begin a routine whose probes run on BrainScaleS-2."""
-        host = self.editor.bss2_host
-        if host is None:
-            self._append_log("BrainScaleS-2 is not available.")
+    def _start_network(self, choice: str) -> None:
+        """Begin a routine whose probes run as blocks on a project network."""
+        network_id = self._target_network_id()
+        project = self._require_project()
+        if network_id is None or network_id not in project.networks:
+            self._append_log("The selected network is no longer in the project.")
             return
-        reason = host.unavailable()
+        network = project.network(network_id)
+        reason = spike_response_requirement(network.capabilities())
         if reason is not None:
-            self._append_log(reason)
+            self._append_log(f"{network.name}: {reason}")
             return
-        self._bss2_group = f"BSS-2 rheobase {datetime.now():%Y-%m-%d %H-%M-%S}"
-        self._append_start_sample = self._hardware_start_sample(
-            choice, self._bss2_group
-        )
+        group = f"{network.name} rheobase {datetime.now():%Y-%m-%d %H-%M-%S}"
+        self._session = RoutineSession(project, network_id, group=group)
+        self._append_start_sample = self._hardware_start_sample(choice, group)
         # Nothing delivered yet: ending now keeps the array up to here.
         self._delivered_end_sample = self._append_start_sample
-        # One scale and speed-up for the whole search, whatever happens in the tab.
-        self._bss2_settings = host.current_settings()
-        self._bss2_warnings_logged = False
+        hint = self._amplitude_units(self._require_stim().units)
         self._append_log(
-            "BrainScaleS-2 target: amplitudes are fractions (0-1) of the BrainScaleS-2 "
-            f"tab's i_offset max ({self._bss2_settings.i_offset_max}). Each probe runs as its own "
-            "constant-current block on the chip, starting from rest; input channel i is "
-            "hardware neuron i, and its spikes after the pulse are counted."
+            f"Network target '{network.name}' ({network.substrate}): amplitudes are "
+            f"{hint}. Each probe runs as its own block; input channel i drives the "
+            "network's neuron i, and its spikes after the pulse are counted."
         )
         self._begin_search(clear_log=False)
 
@@ -1468,7 +1472,7 @@ class RheobaseDialog(SelfRaisingDialog):
             and self.spn_max_pulse_ms.value() < self.spn_pulse_ms.value()
         ):
             return "Maximum pulse duration must be at least the minimum."
-        if self._target_is_syscon2() or self._target_is_bss2():
+        if self._target_is_syscon2() or self._target_is_network():
             amplitudes = (
                 [self.spn_fixed_amplitude.value()]
                 if fixed_amplitude
@@ -1481,8 +1485,8 @@ class RheobaseDialog(SelfRaisingDialog):
                     "For SysCon2 the amplitudes must be above 0 and at most 1 "
                     "(fraction of the export target power)."
                     if self._target_is_syscon2()
-                    else "For BrainScaleS-2 the amplitudes must be above 0 and at "
-                    "most 1 (fraction of i_offset max)."
+                    else "For a network target the amplitudes are drive: above 0 "
+                    "and at most 1."
                 )
         return None
 
@@ -1557,7 +1561,7 @@ class RheobaseDialog(SelfRaisingDialog):
         # Simulation amplitudes are in the model's units; a drive (0-1) array
         # gets them through the model's calibration.
         if self.project is not None and not (
-            self._target_is_syscon2() or self._target_is_bss2()
+            self._target_is_syscon2() or self._target_is_network()
         ):
             block = self.project.native_to_drive(stim.name, block)
         start = self._array_cursor.place_block(self.editor, stim, block)
@@ -1568,8 +1572,8 @@ class RheobaseDialog(SelfRaisingDialog):
         self._backend.request_simulation(seconds)
 
     def request_simulation(self, seconds: float) -> None:
-        if self._target_is_bss2():
-            self._request_bss2_block()
+        if self._target_is_network():
+            self._request_network_block()
             return
         if not self._target_is_syscon2():
             self.simulation_requested.emit(seconds)
@@ -1622,26 +1626,32 @@ class RheobaseDialog(SelfRaisingDialog):
         )
         self.btn_data_imported.setEnabled(True)
 
-    def _request_bss2_block(self) -> None:
-        host = self.editor.bss2_host
-        if host is None or self.project is None:
-            self._finish("BrainScaleS-2 is not available.")
+    def _request_network_block(self) -> None:
+        session = self._session
+        if session is None or self.project is None:
+            self._finish("The network target is not available.")
             return
         start, stop = self._block_range
-        self._append_log("Running the probe on BrainScaleS-2...")
-        # A failure is reported through host.block_failed -> _on_block_failed.
-        host.send_block(
-            self.project,
-            self._require_stim(),
-            start,
-            stop,
-            "rheobase",
-            owner=self,
-            record_neuron=self.spn_neuron.value(),
-            settings=self._bss2_settings,
-            # One data group for the whole run, not one per probe.
-            group=self._bss2_group,
+        self._append_log(f"Running the probe on {session.network.name}...")
+        handle = session.submit(
+            self._require_stim().name, start, stop, label="rheobase"
         )
+        for issue in session.warnings:
+            self._append_log(f"{session.network.name}: {issue.message}")
+        handle.on_done(self._on_network_block_done)
+        handle.on_failed(self._on_network_block_failed)
+
+    def _on_network_block_done(self, readout: Readout | None) -> None:
+        if not self._running or self._session is None:
+            return
+        # Kept in the array when the routine ends (see _on_backend_finished).
+        self._delivered_end_sample = self._block_range[1]
+        self._network_readout = readout
+        self._backend.simulation_finished()
+
+    def _on_network_block_failed(self, message: str) -> None:
+        if self._running and self._session is not None:
+            self._finish(f"{self._hardware_name()} failed: {message}")
 
     def _on_block_note(self, owner: object, message: str) -> None:
         if owner is self and self._running:
@@ -1695,8 +1705,8 @@ class RheobaseDialog(SelfRaisingDialog):
         if self._target_is_syscon2():
             self._advance_syscon2()
             return
-        if self._target_is_bss2():
-            self._advance_bss2()
+        if self._target_is_network():
+            self._advance_network()
             return
         trace = self.project.get_data(self.cmb_trace.currentText(), TraceData)
         if trace is None:
@@ -1709,34 +1719,29 @@ class RheobaseDialog(SelfRaisingDialog):
             return
         self._backend.record_probe_result(spike_count)
 
-    def _advance_bss2(self) -> None:
-        """Count the probed neuron's spikes in the block BrainScaleS-2 just ran."""
-        assert self.project is not None
-        payload = self._block_payload
-        self._block_payload = None
-        if isinstance(payload, dict) and not self._bss2_warnings_logged:
-            for warning in payload.get("warnings") or ():
-                self._append_log(f"BrainScaleS-2: {warning}")
-            self._bss2_warnings_logged = True
-        name = payload.get("spikes") if isinstance(payload, dict) else None
-        spikes = payload.get("block_spikes") if isinstance(payload, dict) else None
-        if not isinstance(spikes, SpikeData):
+    def _advance_network(self) -> None:
+        """Count the probed neuron's spikes in the readout of the block just run."""
+        readout = self._network_readout
+        self._network_readout = None
+        window_ms = self._current_duration_ms + self.spn_response_ms.value()
+        count = readout_spike_count(
+            readout,
+            self.spn_neuron.value(),
+            self._pulse_onset_seconds,
+            window_ms,
+            threshold_mv=self.spn_threshold_mv.value(),
+        )
+        name = self._hardware_name()
+        if count is None:
             self._finish(
-                "The BrainScaleS-2 readback of this probe is missing from the "
-                "project; the routine was stopped."
+                f"The readout of this probe on {name} has no spikes or membrane "
+                "voltage; the routine was stopped."
             )
             return
         self.refresh()
-        # The readback's time axis starts with the block.
-        onset = self._pulse_onset_seconds - self._block_range[0] * float(
-            self._require_stim().dt
-        )
-        window_ms = self._current_duration_ms + self.spn_response_ms.value()
-        count = measure_calcium_spike_count(
-            spikes, self.spn_neuron.value(), onset, window_ms
-        )
-        self._append_log(f"Spikes after the probe on BrainScaleS-2: {count}.")
-        self._last_measured_dataset = str(name)
+        self._append_log(f"Spikes after the probe on {name}: {count}.")
+        if self._session is not None:
+            self._last_measured_dataset = self._session.group
         self._backend.record_probe_result(count)
 
     def _advance_syscon2(self) -> None:
@@ -2139,6 +2144,9 @@ class RheobaseDialog(SelfRaisingDialog):
     def _finish(self, message: str) -> None:
         for host in self._hosts():
             host.cancel(owner=self)
+        if self._session is not None:
+            session, self._session = self._session, None
+            session.cancel()
         self.btn_data_imported.setEnabled(False)
         self._backend.finish(message)
         self.btn_start.setEnabled(True)
@@ -2221,7 +2229,7 @@ class RheobaseDialog(SelfRaisingDialog):
         # tail. It is also what restores the dialog after start() minimized
         # it out of the way of the stim array/traces.
         self.showNormal()
-        if self._target_is_syscon2() or self._target_is_bss2():
+        if self._target_is_syscon2() or self._target_is_network():
             # Delivered blocks are not simulated: keep them, drop only the
             # padding (and a block placed but never delivered) after them.
             dt = float(self._require_stim().dt)

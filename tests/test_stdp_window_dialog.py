@@ -82,7 +82,6 @@ class _FakeEditor:
         self.routine_running = False
         self.routine_stim_name: str | None = None
         self.stimulation_host = None
-        self.bss2_host = None
         stim = StimArray(
             "Exc_stimulation",
             StimType.Excitation,

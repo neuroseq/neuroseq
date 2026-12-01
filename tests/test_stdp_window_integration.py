@@ -22,7 +22,6 @@ class _BrianEditor:
         self.routine_running = False
         self.routine_stim_name: str | None = None
         self.stimulation_host = None
-        self.bss2_host = None
         self.current_stim_modifier = SimpleNamespace(
             stim_array=project.stim_arrays["Exc_stimulation"]
         )

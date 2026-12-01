@@ -4973,11 +4973,26 @@ def test_main_menu_export_uses_stored_folder_and_settings(qtbot, monkeypatch, tm
     gui._close_confirmed = True
 
 
+def _gui_chip(project):
+    """A fake spiking network standing in for BrainScaleS-2 (refactor 09)."""
+    from tests.fake_network import FakeNetwork
+    from tests.fake_network import spiking_capabilities
+    from tests.fake_network import threshold_readout
+
+    network = FakeNetwork(
+        n_neurons=2,
+        name="Chip",
+        capabilities=spiking_capabilities(),
+        readout_factory=threshold_readout(0.5),
+    )
+    project.add_network(network)
+    return network
+
+
 def test_hardware_rheobase_keeps_its_delivered_pulses_in_the_stim_array(qtbot):
-    """The probes delivered to BrainScaleS-2 stay in the input array when the
+    """The probes delivered to a network stay in the input array when the
     sweep ends; only the padding after the last delivered probe goes."""
     from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
-    from tests.fake_stimulation_host import FakeBss2Host
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
@@ -4985,12 +5000,11 @@ def test_hardware_rheobase_keeps_its_delivered_pulses_in_the_stim_array(qtbot):
     gui.update_project(project)
     stim = gui.stim_editor.current_stim_modifier.stim_array
     gui.stim_editor.zero_current_stim_array()
-    host = FakeBss2Host()
-    gui.stim_editor.bss2_host = host  # type: ignore[assignment]
+    network = _gui_chip(project)
     dialog = RheobaseDialog(gui.stim_editor)
     qtbot.addWidget(dialog)
     dialog.refresh()
-    dialog.cmb_target.setCurrentText(dialog.BSS2_TARGET)
+    dialog.cmb_target.setCurrentIndex(dialog.cmb_target.findData(network.id))
     dialog.cmb_sweeping_strategy.setCurrentText(
         dialog.FIXED_DURATION_VARYING_AMPLITUDE_STRATEGY
     )
@@ -5000,11 +5014,7 @@ def test_hardware_rheobase_keeps_its_delivered_pulses_in_the_stim_array(qtbot):
     for _ in range(20):
         if not dialog._running:
             break
-        onset = dialog._pulse_onset_seconds - dialog._block_range[0] * float(stim.dt)
-        times = [onset + 0.002] if dialog._pending_amplitude >= 0.5 else []
-        host.complete(
-            {"block_spikes": SpikeData("s", np.zeros(len(times)), np.array(times))}
-        )
+        network.complete()
     assert not dialog._running
     stim = gui.stim_editor.current_stim_modifier.stim_array
     last_block_end = dialog._delivered_end_sample
@@ -5018,21 +5028,19 @@ def test_hardware_rheobase_keeps_its_delivered_pulses_in_the_stim_array(qtbot):
 
 def test_hardware_rheobase_drops_a_probe_that_was_never_delivered(qtbot):
     from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
-    from tests.fake_stimulation_host import FakeBss2Host
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project = default_project()
     gui.update_project(project)
     gui.stim_editor.zero_current_stim_array()
-    host = FakeBss2Host()
-    gui.stim_editor.bss2_host = host  # type: ignore[assignment]
+    network = _gui_chip(project)
     dialog = RheobaseDialog(gui.stim_editor)
     qtbot.addWidget(dialog)
     dialog.refresh()
-    dialog.cmb_target.setCurrentText(dialog.BSS2_TARGET)
+    dialog.cmb_target.setCurrentIndex(dialog.cmb_target.findData(network.id))
     dialog.start()
-    dialog.stop()  # before the chip ran the first probe
+    dialog.stop()  # before the network ran the first probe
     stim = gui.stim_editor.current_stim_modifier.stim_array
     assert not np.any(stim.values)
     project.dirty = False
@@ -5041,7 +5049,6 @@ def test_hardware_rheobase_drops_a_probe_that_was_never_delivered(qtbot):
 def test_refused_hardware_rheobase_keeps_the_existing_input(qtbot, monkeypatch):
     from neuroseq.stimulation.dynamic_input import rheobase_dialog
     from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
-    from tests.fake_stimulation_host import FakeBss2Host
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
@@ -5049,7 +5056,7 @@ def test_refused_hardware_rheobase_keeps_the_existing_input(qtbot, monkeypatch):
     gui.update_project(project)
     before = gui.stim_editor.current_stim_modifier.stim_array.values.copy()
     assert np.any(before)
-    gui.stim_editor.bss2_host = FakeBss2Host()  # type: ignore[assignment]
+    network = _gui_chip(project)
     # The start prompt is answered "continue after the last stimulus".
     monkeypatch.setattr(
         rheobase_dialog, "confirm_start_routine", lambda *_args, **_kwargs: "continue"
@@ -5057,7 +5064,7 @@ def test_refused_hardware_rheobase_keeps_the_existing_input(qtbot, monkeypatch):
     dialog = RheobaseDialog(gui.stim_editor)
     qtbot.addWidget(dialog)
     dialog.refresh()
-    dialog.cmb_target.setCurrentText(dialog.BSS2_TARGET)
+    dialog.cmb_target.setCurrentIndex(dialog.cmb_target.findData(network.id))
     dialog.spn_max_amplitude.setValue(5.0)  # refused: above 1
     dialog.start()
     assert not dialog._running
