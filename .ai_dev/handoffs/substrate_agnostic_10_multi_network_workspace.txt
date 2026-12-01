@@ -101,3 +101,31 @@ DO NOT
 
   • Do not allow more than one Brian2 network (D6) — the wizard greys it out.
   • Do not hide unavailable networks; show them with the reason.
+
+
+IMPLEMENTATION NOTES (2026-12-01)
+────────────────────────────────────────────────────────────────────────────────
+
+  Done:
+  • network_gui_registry.py (top level, Qt): SubstrateGui(kind, label,
+    add, edit) with register_substrate_gui()/substrate_guis(); built-ins:
+    Brian2 (empty model), Python model (file dialog; params editor),
+    BrainScaleS-2 (default settings), slice (name; preparation editor
+    SlicePreparationDialog: slice id, DIV, indicator, opsins, notes —
+    opsins drive the INHIBITORY input of slice capabilities).
+  • network_pane.py: NetworksPane, the first tab of the Stimulation setup
+    pane ("Networks"): list with substrate and state (fault/unavailable
+    reason), bold = active; Add (per substrate, disabled with the reason
+    when max_per_project is reached or the adapter is unavailable),
+    Make active, Rename, Edit, Remove (confirms; data groups stay).
+  • Simulate menu: "Run on…" (every network; non-runnable ones disabled)
+    and "Networks…". Run keeps acting on the active network.
+  • Test: one stim array run on Brian2, a Python model and a fake network
+    from "Run on…" (tests/test_network_pane.py).
+
+  Deferred (next PR): the full SubstrateGui contract (new-network wizard
+  pages, setup_panel per network replacing the per-rig tabs, calibration
+  and settings pages); Duplicate; data-view grouping by network and
+  provenance tooltips; the binding editor; "(removed network …)" labels;
+  moving model-editor/checkpoint/SysCon2/BSS-2 actions into network
+  context menus; screenshots.

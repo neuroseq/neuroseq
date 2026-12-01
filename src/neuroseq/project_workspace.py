@@ -31,6 +31,7 @@ from neuroseq.background_jobs import EliseProtocolWorker
 from neuroseq.background_jobs import SimulationGuard
 from neuroseq.background_jobs import wait_for_jobs
 from neuroseq.console_widget import ConsoleWidget
+from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.runs import RunStatus
 from neuroseq.data import Experiment
@@ -69,6 +70,8 @@ from neuroseq.main_scroll import WorkspaceZoom
 from neuroseq.main_scroll import ZoomControl
 from neuroseq.main_scroll import make_main_scroll_area
 from neuroseq.network_calibration_dialog import NetworkCalibrationDialog
+from neuroseq.network_pane import NETWORKS_TAB_TITLE
+from neuroseq.network_pane import NetworksPane
 from neuroseq.project import CalciumVideoSpec
 from neuroseq.project import ImportedComponents
 from neuroseq.project import Project
@@ -556,6 +559,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.syscon2_panel.set_current_stim_provider(self._current_stim_array)
         # One pane, one tab per stimulus-delivery target.
         self.stimulation_setup = StimulationSetupWidget(parent=self)
+        # Every network of the project, whatever its substrate (phase 10).
+        self.networks_pane = NetworksPane(parent=self)
+        self.networks_pane.networks_changed.connect(self._on_networks_changed)
+        self.stimulation_setup.add_setup(self.networks_pane, NETWORKS_TAB_TITLE)
         self.stimulation_setup.add_setup(self.syscon2_panel, SYSCON2_TAB_TITLE)
         self.bss2_panel = Bss2Panel(
             self.devices.bss2_session(self), parent=self, settings=self.settings
@@ -1361,6 +1368,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.chat_widget.set_project(self.project)
         self.syscon2_panel.set_project(self.project)
         self.bss2_panel.set_project(self.project)
+        self.networks_pane.set_project(self.project)
         self.acquisition_controller.project_changed()
         self._refresh_video_selector()
         self._update_combo_boxes()
@@ -1840,6 +1848,43 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         except ValueError as error:
             QtWidgets.QMessageBox.critical(self, "Error", f"{error}")
             return
+
+    def show_networks(self) -> None:
+        """Bring the Networks tab of the Stimulation setup pane to the front."""
+        self._auto_show_widget(self.stimulation_setup)
+        self.stimulation_setup.show_setup(NETWORKS_TAB_TITLE)
+
+    def _on_networks_changed(self) -> None:
+        self._attach_executors()
+        self.update_project(self.project, preserve_dynamic_input=True)
+
+    def _fill_run_on_menu(self) -> None:
+        """One entry per network blocks can run on; the others disabled."""
+        menu = self.menu_run_on
+        menu.clear()
+        for network in self.project.networks.values():
+            action = menu.addAction(f"{network.name} ({network.substrate})")
+            assert action is not None
+            runnable = bool(
+                network.capabilities().execution_modes - {ExecutionMode.NONE}
+            )
+            action.setEnabled(runnable)
+            action.triggered.connect(
+                lambda _checked=False, n=network.id: self.run_on_network_clicked(n)
+            )
+        if menu.isEmpty():
+            action = menu.addAction("No networks - add one in the Networks tab")
+            assert action is not None
+            action.setEnabled(False)
+
+    def run_on_network_clicked(self, network_id: str) -> None:
+        simulation_time = getSimulationTime(
+            self,
+            default_seconds=self.project.suggested_simulation_time_seconds(),
+        )
+        if simulation_time is None:
+            return
+        self._run_on_network(simulation_time, network_id)
 
     def btn_continue_simulation_clicked(self) -> None:
         simulation_time = getSimulationTime(
@@ -3344,6 +3389,17 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             toolbar,
             shortcut="Ctrl+R",
             icon="mdi6.rocket-launch-outline",
+        )
+        self.menu_run_on = QtWidgets.QMenu("Run &on…", menu)
+        self.menu_run_on.aboutToShow.connect(self._fill_run_on_menu)
+        menu.addMenu(self.menu_run_on)
+        add_action(
+            "&Networks…",
+            self.show_networks,
+            menu,
+            None,
+            shortcut=None,
+            icon=None,
         )
         add_action(
             "&Store Simulation Checkpoint",
