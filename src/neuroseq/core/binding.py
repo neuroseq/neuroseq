@@ -1,0 +1,46 @@
+"""Which neuron of a network each stimulus channel drives."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from neuroseq.core.neurons import NeuronId
+from neuroseq.core.neurons import NeuronRegistry
+
+
+@dataclass(frozen=True)
+class Binding:
+    """Channel k (StimArray column k) to a neuron id, or None (unbound)."""
+
+    targets: tuple[NeuronId | None, ...] = ()
+
+    @classmethod
+    def identity(cls, n_channels: int) -> Binding:
+        return cls(tuple(NeuronId(i) for i in range(n_channels)))
+
+    @classmethod
+    def from_registry(cls, registry: NeuronRegistry) -> Binding:
+        return cls(registry.ids())
+
+    @property
+    def n_channels(self) -> int:
+        return len(self.targets)
+
+    def neuron_for(self, channel: int) -> NeuronId | None:
+        if 0 <= channel < len(self.targets):
+            return self.targets[channel]
+        return None
+
+    def channels_for(self, neuron_id: NeuronId) -> tuple[int, ...]:
+        return tuple(i for i, target in enumerate(self.targets) if target == neuron_id)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"targets": [None if t is None else int(t) for t in self.targets]}
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> Binding:
+        return cls(
+            tuple(None if t is None else NeuronId(int(t)) for t in payload["targets"])
+        )

@@ -52,3 +52,23 @@ def test_core_does_not_import_analysis_plugins() -> None:
             if module.startswith("neuroseq.resources.analysis_plugins")
         )
     assert not violations, "\n".join(violations)
+
+
+CORE_ALLOWED_THIRD_PARTY = ("numpy",)
+
+
+def test_core_imports_no_qt_brian2_or_substrates() -> None:
+    """Rule R1: core/ stays free of Qt, Brian2 and every other neuroseq package."""
+    violations: list[str] = []
+    for path in sorted((SRC / "core").rglob("*.py")):
+        relative = path.relative_to(SRC).as_posix()
+        for line, module in module_runtime_imports(path):
+            top = module.split(".")[0]
+            if top == "neuroseq":
+                if not (
+                    module == "neuroseq.core" or module.startswith("neuroseq.core.")
+                ):
+                    violations.append(f"{relative}:{line} imports {module}")
+            elif top in ("qtpy", "PyQt5", "PyQt6", "PySide2", "PySide6", "brian2"):
+                violations.append(f"{relative}:{line} imports {module}")
+    assert not violations, "\n".join(violations)
