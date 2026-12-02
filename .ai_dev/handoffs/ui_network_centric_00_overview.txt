@@ -1,0 +1,157 @@
+ui_network_centric_00_overview — a UI that shows Inputs → Networks → Data
+=========================================================================
+
+MASTER document of the UI rework that follows the substrate-agnostic
+refactor (PR #686, handoffs substrate_agnostic_00…12). Read it in full,
+plus substrate_agnostic_00_overview.txt (vocabulary: network, substrate,
+adapter, capabilities, drive, calibration, binding, block, readout,
+provenance, link), before implementing any ui_network_centric_NN handoff.
+
+Phase handoffs (in order, one PR each; each PR must leave the app usable):
+
+    ui_network_centric_01_project_tree.txt
+    ui_network_centric_02_run_bar_and_menus.txt
+    ui_network_centric_03_network_panel_and_devices.txt
+    ui_network_centric_04_slice_panel.txt
+    ui_network_centric_05_network_structure_view.txt
+    ui_network_centric_06_data_provenance.txt
+    ui_network_centric_07_routines_on_the_active_network.txt
+    ui_network_centric_08_settings_and_welcome.txt
+
+01–02 are written at line level against the code as of 2026-12-02
+(branch substrate_agnostic_refactor, head 5c514537). 03–08 are contract
+level: re-read the code then current and refine paths before starting.
+
+
+────────────────────────────────────────────────────────────────────────────────
+1. WHY
+────────────────────────────────────────────────────────────────────────────────
+
+The model is network-centric now; the window is not. Seen in the
+2026-12-02 screenshots (main window, example project, offscreen):
+
+  • Networks are a list in the 1st tab of the "Stimulation setup" pane,
+    next to per-DEVICE tabs (SysCon2 (HOLO4D), BrainScaleS-2, ScanImage).
+    Which networks exist, which is active and in what state is invisible
+    unless that pane is open on that tab.
+  • Brian2 vocabulary everywhere: "Simulate" menu, "Run simulation" /
+    "Continue simulation", "Store/Restore Simulation Checkpoint", "Edit
+    Model" in the File toolbar (opens the Brian2 editor), "Experiment →
+    Connect (Brian2) External Input Function / Run External Input
+    Function" (a Python-model network now), Settings → "Brian2 Simulation
+    Backend", "Synapse Matrix RAM Limit".
+  • A slice network's state (segmentation, imaging) is shown in the
+    "Spatial Footprints" pane (Cell segmentation / Imaging tabs) as if it
+    were global; its actuator (SysCon2) and sensor (ScanImage) are device
+    tabs elsewhere.
+  • Data has no origin: the toolbar combos "Input data", "Neuron data",
+    "Spike data", "Synapse data", "All data" list "group :: dataset"
+    flat. Nothing says which network produced a group, whether it was
+    simulated, delivered, handed off or imported.
+  • The input editor does not say the array is drive (0–1), which
+    networks read it, or what drive 1 means on each.
+  • Routine dialogs choose a "target" in their own combos.
+  • The synapse heatmap pane is Brian2-only.
+
+
+────────────────────────────────────────────────────────────────────────────────
+2. DECISIONS (user, 2026-12-02)
+────────────────────────────────────────────────────────────────────────────────
+
+  U1  A Project tree REPLACES the toolbar data combos (Input/Neuron/
+      Spike/Synapse/All data). No duplicate selection UI is kept.
+  U2  The Network panel shows the SELECTED network only (no tab per
+      network). It scales to any number of networks.
+  U3  The Brian2 synapse heatmap becomes a GENERIC "Network structure"
+      view that every substrate fills in as far as it can.
+  U4  For now a SINGLE ACTIVE network is the target of Run; "Run on…"
+      and "Run on several networks…" (broadcast) stay as menu actions.
+  U5  Handoffs first; implementation phase by phase afterwards.
+
+Carried over from the refactor (still binding): one Brian2 network per
+project (D6); drive 0–1 with per-network calibration (D2); block-based
+control (D4); device connections are app-level and leased, never per
+project.
+
+
+────────────────────────────────────────────────────────────────────────────────
+3. TARGET LAYOUT
+────────────────────────────────────────────────────────────────────────────────
+
+  ┌ Project ───────────┐┌ Input editor ─────────────────────┐┌ Network ─────────────┐
+  │ ▾ Inputs           ││ stimulus · drive 0–1              ││ Slice A  slice  ●    │
+  │    stimulus        ││ read by: Brian2 (1 = 2 nS),       ││ ▸ Overview           │
+  │ ▾ Networks         ││          Slice A (1 = 23 mW)      ││ ▸ Setup (substrate)  │
+  │    ● Brian2 model  │├ Traces / Spikes / All data ───────┤│ ▸ Calibration        │
+  │    ◐ Slice A       ││ datasets badged by network colour ││ ▸ Links              │
+  │    ○ Chip (BSS-2)  ││                                   ││                      │
+  │ ▾ Data             │├ Network structure ────────────────┤│                      │
+  │    ▾ Brian2 model  ││ neurons · connectivity · layout   ││                      │
+  │       Brian2 model ││                                   ││                      │
+  │    ▾ Slice A       ││                                   ││                      │
+  │       rec 1        ││                                   ││                      │
+  │    ▾ Unattached    ││                                   ││                      │
+  │ ▾ Links            ││                                   ││                      │
+  └────────────────────┘└───────────────────────────────────┘└──────────────────────┘
+   Run bar: [Slice A ▾] ▶ Run  Run for…  ■  mode: hand-off  clock 12.4 s  ⚑ 1 pending
+   Status:  SysCon2 ● (this tab) · ScanImage ● idle · BSS-2 ○ · CPU … RAM …
+
+  Menus:  File (project) · Network · Run · Data · Routines · View ·
+          Tools · Settings · Help
+          (Simulate, Experiment and Playback fold into Run / Network /
+          View; see 02.)
+
+  Selection drives everything: selecting a network in the tree makes the
+  Network panel and the Network structure view show it; the Run bar's
+  picker is the ACTIVE network (U4), which the tree marks bold and the
+  user changes from either place. Selecting an input opens it in the
+  editor; selecting a dataset shows it in the matching view.
+
+
+────────────────────────────────────────────────────────────────────────────────
+4. RULES FOR EVERY PHASE
+────────────────────────────────────────────────────────────────────────────────
+
+  • Logic vs widgets: Qt-free models (tree items, selection state,
+    run-bar state, badges) live in their own modules with their own tests;
+    widgets are thin. Coordination goes in controllers, not in
+    project_workspace.py (CLAUDE.md "How files are grouped").
+    project_workspace.py must SHRINK each phase (4586 lines at start).
+  • Substrate-specific UI comes from the substrate's GUI contribution
+    (network_gui_registry.SubstrateGui, grown in 03/05/08); the shell never
+    branches on substrate names. Layering R1–R4 still hold; add a test that
+    network_pane/project_tree/run_bar modules import no substrates.
+  • Every data change goes through Project methods (undo history).
+  • No re-export shims; tests move with the code.
+  • Each PR attaches before/after screenshots (gui-screenshots skill,
+    same script against origin/main) of every area it changes, and states
+    that the run was offscreen with synthetic data.
+  • Persisted per-user layout (GuiSettings panel visibility, splitter
+    sizes) must migrate: a user who hid a pane that no longer exists gets
+    the new default, not a broken layout.
+  • Docs/CLAUDE.md are NOT edited in these phases (user instruction, still
+    in force); every handoff ends with an implementation note listing the
+    doc changes owed, collected for a docs PR later.
+
+
+────────────────────────────────────────────────────────────────────────────────
+5. WHAT MOVES WHERE (summary; details in the phases)
+────────────────────────────────────────────────────────────────────────────────
+
+  Today                                   → Target                 Phase
+  toolbar Input/Neuron/Spike/Synapse/All  → Project tree           01
+  Manage Data dialog                      → tree context menus     01
+  Networks tab (Stimulation setup)        → tree "Networks" branch 01
+  Simulate menu, Run simulation button    → Run menu + Run bar     02
+  Experiment menu (external function)     → Network ▸ Add Python   02
+  File ▸ Edit Model                        → Network ▸ Edit…        02
+  checkpoint actions                      → Network menu, gated    02
+  Stimulation setup pane (device tabs)    → Network panel + status 03
+  SysCon2 / BSS-2 / ScanImage connections → status-bar devices     03
+  Spatial Footprints (Cell seg./Imaging)  → slice Network panel    04
+  "Image acquisition" toolbar button      → slice panel / Run bar  04
+  Heatmap pane                            → Network structure view 05
+  dataset names "group :: name"           → badges + provenance    06
+  routine target combos                   → active network         07
+  Settings (Brian2 backend, RAM limits)   → per-substrate pages    08
+  startup "New project"                   → + "Add a network"      08

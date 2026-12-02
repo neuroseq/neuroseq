@@ -1,0 +1,118 @@
+ui_network_centric_01_project_tree — one tree for inputs, networks, data and links
+==================================================================================
+
+Read ui_network_centric_00_overview.txt first (U1, §3, §4). LINE-LEVEL
+handoff (code as of 2026-12-02, head 5c514537; verify before editing).
+
+
+CONTEXT
+────────────────────────────────────────────────────────────────────────────────
+
+  Selection today is five QComboBoxes owned by ProjectWorkspace
+  (project_workspace.py):
+    cmb_trace, cmb_spike, cmb_synapse, cmb_data   created ~l.448–455,
+        filled by _update_combo_boxes() (~l.960) from
+        project.get_data_names(TraceData|SpikeData|SynapseData); cmb_data
+        lists "<name> [trace|spike|synapse]".
+        Wired at ~l.772–775 to set_neuron / set_synapse / set_spike /
+        set_data (set_synapse ~l.1623, set_spike ~l.1788, set_data ~l.1809).
+    cmb_stim   created in _create_actions_data (~l.4077), passed into
+        StimEditor(cmb_stim=…); StimEditor uses it as its selection state
+        (stimulation/stim_editor.py l.74–320: select_stim, refill,
+        routine lock, rename handling).
+  References: cmb_trace src 42 / tests 47, cmb_spike 9/9, cmb_synapse
+  17/7, cmb_data 21/9, cmb_stim 23/86.
+  Networks: network_pane.NetworksPane (first tab of the Stimulation setup
+  pane) — list + Add/Make active/Rename/Edit/Attach data/Remove.
+  Data management: data_manager_dialog.DataManagerDialog (QTreeWidget of
+  groups/datasets: rename, describe, delete), opened by File ▸ Manage
+  Data.
+
+
+TARGET
+────────────────────────────────────────────────────────────────────────────────
+
+  1. workspace_selection.py (Qt-free): WorkspaceSelection
+       input: str | None          (the stim array the editor shows)
+       trace / spike / synapse / any_data: str | None  ("group :: name")
+       network_id: str | None     (the network the panel/structure show;
+                                   NOT the active network — see 02)
+       subscribe(callback(field, value)) -> unsubscribe
+       set_<field>(value) notifies only on change.
+     It replaces the combos as the single source of truth. Every former
+     `cmb_x.currentText()` reads selection.x; every
+     `cmb_x.setCurrentText(v)` calls selection.set_x(v). Data names that
+     vanish (group deleted) are cleared by a `reconcile(project)` method.
+
+  2. project_tree_model.py (Qt-free): build_tree(project, selection)
+       -> list[TreeNode] with kinds INPUT, NETWORK, GROUP, DATASET, LINK,
+       SECTION; each node carries id, label, icon key, tooltip, bold
+       (active network), state text (network state; group "3 runs";
+       dataset kind once 06 lands), and the actions it allows
+       (rename, describe, delete, make_active, attach_to, remove_network,
+       edit_network, add_network).
+       Branches: Inputs; Networks (project order, unavailable ones with
+       their reason); Data grouped by Experiment.network_id under the
+       network's name, then "Unattached"; groups of removed networks
+       under "(removed network <name>)" using the network_name in their
+       last RunProvenance; Links ("A ⇄ B · same tissue").
+
+  3. project_tree.py (Qt): ProjectTree(QTreeView over a QStandardItemModel
+     rebuilt from build_tree, preserving expansion and selection by node
+     id). Single click selects (updates WorkspaceSelection); double click
+     on a network makes it active; context menu runs the node's actions
+     through Project methods (rename_experiment / data set rename /
+     describe / delete — move the logic from DataManagerDialog into a
+     Qt-free `data_actions.py` used by the tree; add_network via
+     network_gui_registry; remove_network with the confirm text "data
+     groups stay"). Drag a dataset onto a network = attach (optional).
+     A filter line edit on top (substring over labels).
+
+  4. Workspace:
+       • Dock the tree as the leftmost widget of the main horizontal
+         splitter (left of the input editor column); a View action
+         "Show Project tree" (default visible).
+       • Delete cmb_trace/cmb_spike/cmb_synapse/cmb_data/cmb_stim and
+         their toolbar labels; the Data toolbar keeps only its non-combo
+         actions (overlay toggles, stim array ops button).
+       • StimEditor takes the WorkspaceSelection instead of cmb_stim; its
+         "enable/disable while a routine runs" becomes the tree refusing
+         to change selection.input while editor.routine_running (with a
+         status-bar message).
+       • Remove the Networks tab from the Stimulation setup pane and
+         delete network_pane.NetworksPane (its BroadcastDialog moves to
+         run_dialogs.py for 02); keep network_gui_registry.
+       • File ▸ Manage Data focuses the tree's Data branch; delete
+         DataManagerDialog.
+       • update_project / _update_data rebuild the tree instead of the
+         combos.
+
+  5. Layout migration: GuiSettings stores tree visibility and width;
+     users with old settings get the default.
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • grep finds no cmb_trace/cmb_spike/cmb_synapse/cmb_data/cmb_stim and
+    no NetworksPane/DataManagerDialog.
+  • Tests ported (≈160 references): selecting through the tree or the
+    selection model shows the same data as the combos did; existing view
+    tests keep their assertions.
+  • New tests: build_tree for a project with Brian2 + slice + recorded
+    networks, unattached and removed-network groups and a link (Qt-free);
+    tree actions rename/delete/attach/make active are undoable where the
+    Project method is; selection survives a tree rebuild.
+  • Screenshots before/after of the main window (example project, and a
+    project with three networks).
+  • project_workspace.py is shorter than before.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not keep hidden combos as a compatibility layer.
+  • Do not put substrate-specific nodes or icons in the tree model beyond
+    what NeuralNetwork / Experiment expose (icons come from the
+    SubstrateGui by kind).
+  • Do not change data naming ("group :: dataset") here; 06 adds badges.

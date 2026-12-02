@@ -1,0 +1,74 @@
+ui_network_centric_07_routines_on_the_active_network — routines run where Run runs
+==================================================================================
+
+Read ui_network_centric_00_overview.txt first (U4). Depends on: 02, 03,
+04. Finishes substrate_agnostic_09's deferred part. CONTRACT-LEVEL.
+
+
+CONTEXT (verify)
+────────────────────────────────────────────────────────────────────────────────
+
+  stimulation/dynamic_input/: rheobase_dialog (targets: SIMULATION_TARGET,
+  SYSCON2_TARGET, plus one entry per other project network via
+  RoutineSession since refactor 09), stdp_window_dialog and
+  stdp_synaptic_tuning_dialog (SIMULATION_TARGET / SYSCON2_TARGET).
+  Brian2 routine blocks go through the workspace (_run_on_network with
+  routine=True); SysCon2 blocks through SysCon2StimulationHost
+  (editor.stimulation_host) with manual/automatic modes, HostConnections,
+  hardware_start_sample, delivery_settings_note, hardware_settings_widget.
+  routine_session.RoutineSession runs blocks on any network through the
+  project (group per run, provenance per block); slice networks run
+  DIRECT (SysCon2 + ScanImage, readout DFF/DECONVOLVED_SPIKES) or HANDOFF.
+
+
+TARGET
+────────────────────────────────────────────────────────────────────────────────
+
+  1. Every routine dialog runs on the ACTIVE network (U4): its target
+     combo is replaced by a read-only line "Runs on: <network> (<kind>)"
+     with a link "change…" that focuses the run bar picker; changing the
+     active network while a routine runs is refused (picker disabled with
+     the reason).
+  2. All delivery through RoutineSession:
+       Brian2       CONTINUOUS; readout of the block from the session
+                    (no more reading the "Brian2 model" group by name)
+       slice        DIRECT = today's automatic mode; HANDOFF = today's
+                    manual mode (the dialog waits on the pending run; the
+                    tree/run bar attach of an import completes it); the
+                    hardware settings widget's recording options become
+                    the slice network's direct_options (slice panel, 04)
+       others       as since refactor 09
+     Measurement by readout kind (routine_session.readout_spike_count;
+     add a DFF rise measurement next to it, moved from rheobase's
+     calcium_rise_fraction use).
+  3. Routines declare `requires(capabilities) -> str | None` and the
+     dialog shows the reason when the active network does not qualify;
+     STDP requires MEMBRANE_VOLTAGE (EPSPs) and decides per its docstring
+     what to do on EPISODIC networks (refuse or induction+test in one
+     block).
+  4. Delete: SIMULATION_TARGET, SYSCON2_TARGET, editor.stimulation_host,
+     HostConnections, PerTargetValues, hardware_start_sample,
+     delivery_settings_note; SysCon2StimulationHost's routine-facing API
+     (keep only what the slice network's DIRECT delivery uses, moved into
+     substrates/slice/ as refactor 08 planned); Bss2StimulationHost if the
+     BSS-2 panel no longer needs it (03).
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • Rheobase and both STDP routines pass their integration tests on
+    Brian2, a fake slice (fake host + fake acquisition) in DIRECT and in
+    HANDOFF, and a FakeNetwork.
+  • grep: no "_TARGET" constants, no stimulation_host/bss2_host in
+    stimulation/, no isinstance on concrete network classes there; R4
+    allowlist for stimulation/ empty.
+  • Routine algorithms unchanged (bisection, STDP pairing, tuning).
+  • Screenshots: rheobase dialog with Brian2 / slice / BSS-2 active.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not change routine algorithms.
+  • Do not let routines import substrates.

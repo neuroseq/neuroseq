@@ -1,0 +1,71 @@
+ui_network_centric_05_network_structure_view — what a network is made of, for any substrate
+==========================================================================================
+
+Read ui_network_centric_00_overview.txt first (U3). Depends on: 01, 03.
+CONTRACT-LEVEL handoff.
+
+
+CONTEXT (verify)
+────────────────────────────────────────────────────────────────────────────────
+
+  visualization/heatmap_widget.HeatmapWidget (fastplotlib) shows a
+  SynapseData weight matrix chosen in the Synapse data combo (now the
+  tree), synced to the time slider (weights over time from a Brian2 run's
+  synapse monitor), with a normalisation dialog and hover text. It is a
+  pane on the right of the input editor. References: heatmap_widget src
+  38 / tests 139.
+
+
+TARGET
+────────────────────────────────────────────────────────────────────────────────
+
+  1. Core contract (core/structure.py, Qt-free, numpy only):
+       NetworkStructure
+         neurons: NeuronRegistry                    (always)
+         positions: (n, 2|3) array | None           (µm or px + unit)
+         connectivity: ConnectivitySource | None
+         groups: Mapping[str, tuple[NeuronId,...]]  (populations, tags)
+       ConnectivitySource
+         static() -> sparse/dense weights (n×n) | None
+         over_time: dataset name of SynapseData in a data group | None
+     NeuralNetwork gains optional `structure() -> NetworkStructure`
+     (BaseNetwork default: neurons only). Update core tests.
+  2. Adapters fill it:
+       brian2       groups = NeuronGroups; positions if the model defines
+                    x/y; connectivity static from the model's synapses,
+                    over_time from the session group's SynapseData
+       slice        positions = ROI centroids (registry locators); groups
+                    by tag (opsin+ when known); no connectivity (or links'
+                    "same tissue" pairs as overlays)
+       bss2         neurons; connectivity from the network config if any
+       python_model neurons; whatever the module exposes (optional hook)
+       recorded     neurons only
+  3. visualization/network_structure_view.py replaces the Heatmap pane
+     ("Network structure"), following selection.network_id, with tabs
+     that appear only when the structure has the data:
+       Neurons       table: id, label, group, locator fields, tags
+       Connectivity  today's heatmap widget (reused, not rewritten) on the
+                     static matrix or, when a SynapseData is selected in
+                     the tree, on that dataset over time
+       Layout        scatter of positions coloured by group; selection
+                     syncs with traces (same neuron ids)
+     Neuron selection is shared with the trace/spike views.
+  4. The Synapse RAM limit setting stays with Brian2 (08).
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • Brian2 example network: Connectivity tab equals today's heatmap for
+    the same synapse dataset (pixel test or array equality).
+  • Slice network: Layout shows the ROI centroids; no Connectivity tab.
+  • Fake network with neurons only: Neurons tab only.
+  • Heatmap tests ported (139 references); time-slider sync unchanged.
+  • Screenshots for Brian2, slice, BSS-2.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not invent connectivity for substrates that do not report it.
+  • Do not import substrates in the view (R4); it reads core types.

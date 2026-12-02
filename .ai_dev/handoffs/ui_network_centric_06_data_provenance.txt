@@ -1,0 +1,56 @@
+ui_network_centric_06_data_provenance — every dataset says where it came from
+=============================================================================
+
+Read ui_network_centric_00_overview.txt first. Depends on: 01.
+CONTRACT-LEVEL handoff.
+
+
+CONTEXT (verify)
+────────────────────────────────────────────────────────────────────────────────
+
+  Experiment has network_id, runs (RunProvenance dicts: network, substrate,
+  execution mode, stim arrays, content hash, window, accepted issues,
+  broadcast id, time scale) and kinds (dataset name -> ObservableKind).
+  data_kinds.infer_kind guesses kinds from units/names. Trace/spike/data
+  views label datasets with "group :: name". Trace comparison windows
+  (visualization/trace_comparison_window.py) line up several datasets.
+
+
+TARGET
+────────────────────────────────────────────────────────────────────────────────
+
+  1. network_colors.py (Qt-free): a stable colour per network id (palette
+     indexed by network order; persisted in project metadata
+     "network_colors" so it survives reorder; theme-aware light/dark).
+  2. data_badges.py (Qt-free): badge(project, group, dataset) -> label,
+     colour, icon key, tooltip lines:
+       "Brian2 model · brian2 · simulated", "Slice A · slice · hand-off
+       run 3 · stim 'probe' · 0.0–1.2 s", "recorded · imported",
+       "broadcast 4f2… with: Chip, Brian2", kind ("ΔF/F", "spikes",
+       "membrane voltage"), accepted compile warnings.
+  3. Show badges: tree (group and dataset nodes), trace/spike/data view
+     titles and legends, trace comparison rows. Hover = tooltip lines.
+  4. Tree filter "Show data from this network" (context menu on a
+     network) and a "kind" filter (spikes / voltage / ΔF/F …).
+  5. Broadcast: tree context "Compare broadcast" on a group with a
+     broadcast id opens the trace comparison with all groups of that
+     broadcast lined up on protocol time (reuse trace_comparison).
+  6. Input editor header: "stimulus · drive 0–1 · read by: Brian2 (1 = 2
+     nS), Slice A (1 = 23 mW)" from the networks' calibrations
+     (routine_session.drive_hint generalised to a Qt-free helper).
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • badge() tests for simulated, hand-off, direct, imported, recorded,
+    unattached and removed-network groups, and a broadcast.
+  • Colours stable across save/load and network reorder.
+  • Compare broadcast opens one row per network.
+  • Screenshots: tree with badges, trace view legend, input header.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not rename datasets or groups to carry the network (badges only).

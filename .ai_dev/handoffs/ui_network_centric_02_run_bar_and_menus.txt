@@ -1,0 +1,132 @@
+ui_network_centric_02_run_bar_and_menus — run the active network; menus by object
+==================================================================================
+
+Read ui_network_centric_00_overview.txt first (U4, §3). Depends on: 01.
+LINE-LEVEL for the menus (verify against the code after 01).
+
+
+CONTEXT
+────────────────────────────────────────────────────────────────────────────────
+
+  project_workspace.py menus (_create_menus_and_toolbars ~l.3235):
+    File      New, Open example project ▸, Open/Import from Project, Cell
+              segmentation, Save/Save As, Import data ▸ (Input:
+              Optogenetics, Patch Clamp; Output: Calcium raw .tif,
+              Suite2p, Patch Clamp), Export ▸, Edit Model, Generate
+              Synthetic Data…, Manage Data, Exit
+    Simulate  Run simulation (continue_simulation_action, Ctrl+R; renamed
+              "Continue simulation" when the active clock > 0), Run on… ▸,
+              Run on several networks…, Networks…, Store/Restore
+              Simulation Checkpoint (_create_actions_simulate ~l.3477)
+    Playback  speed, skip/stop/play
+    View      Show <pane> toggles, selection text, grid, short inputs,
+              all input arrays
+    Experiment Connect External Input Function, Connect Brian2 External
+              Input Function, Run External Input Function
+              (_create_action_experiment)
+    Settings  Brian2 Simulation Backend, Network Calibration…, Input
+              Automatic Padding, LLM Assistant, Synapse Matrix RAM Limit,
+              Trace Plot RAM Limit, Theme ▸
+    Tools     Fiji, Cellpose, Fiji path   ·   Help
+  Toolbars: File (New, Open, Import, Save, Edit Model, Synthetic, Manage
+  Data), Simulate (Run, Store/Restore checkpoint), Playback, Data, View,
+  plus "Design static input", "Design dynamic input", "Image acquisition"
+  buttons and the imaging-video combo (cmb_video).
+  Run path: _run_on_network(seconds, network_id=None, routine=False,
+  broadcast_id=None); run_on_network_clicked; broadcast();
+  btn_continue_simulation_clicked asks the duration (getSimulationTime).
+  Python model handlers: btn_do_external_simulation_clicked,
+  _load_external_simulation_function; Brian2 editor: btn_edit_clicked.
+
+
+TARGET
+────────────────────────────────────────────────────────────────────────────────
+
+  1. run_bar_state.py (Qt-free): RunBarState.from_project(project,
+     selection) -> active network (id, name, substrate, state, clock_s,
+     fault text), whether Run is possible and why not (no network /
+     not runnable / busy / unavailable), execution modes offered by the
+     capabilities and the current one (slice: slice_state.execution_mode),
+     checkpointable, pending hand-off runs count, the suggested duration.
+
+  2. run_bar.py (Qt): a toolbar row:
+       [network picker ▾] ▶ Run   Run for…   ■ Stop   mode ▾   clock   ⚑ n
+     • picker lists runnable networks (non-runnable shown disabled with
+       the reason); choosing one calls project.set_active_network.
+     • Run = run the default duration (today's suggested time); Run for…
+       asks the duration (getSimulationTime); Stop cancels the running
+       job (today's cancel path).
+     • mode ▾ only when the network offers both DIRECT and HANDOFF; it
+       sets the network's mode through a Project method
+       (set_execution_mode — add it, mark dirty).
+     • ⚑ n = pending hand-off runs of the active network; clicking lists
+       them with their .seq paths and an "Attach a data group…" action
+       (Project.attach_import_to_pending_run).
+     • Disabled controls carry the reason as tooltip.
+     Run label never says "simulation"; "Continue" wording goes.
+
+  3. Menus by object (top level): File · Network · Run · Data · Routines
+     · View · Tools · Settings · Help.
+       File     New, Open example project ▸, Open, Import from project,
+                Save, Save As, Export ▸, Exit
+       Network  Add ▸ (one entry per SubstrateGui, disabled with reason),
+                Edit… (substrate config editor: Brian2 model editor,
+                Python params), Rename…, Remove…, Make active, Calibration…
+                (moved from Settings), Store checkpoint / Restore
+                checkpoint (enabled only if capabilities.checkpointable),
+                Links… (placeholder until a link editor exists: lists links)
+       Run      Run, Run for…, Stop, Run on… ▸, Run on several networks…,
+                Playback ▸ (the former Playback menu)
+       Data     Import ▸ (unchanged entries), Generate synthetic data…,
+                Cell segmentation… (moves in 04), Manage (focus tree)
+       Routines Design static input…, Design dynamic input…
+       View     pane toggles (+ Project tree), display toggles
+     Delete the Simulate, Experiment and Playback menus. The Experiment
+     entries become: Network ▸ Add ▸ Python model (.py)… (already a
+     SubstrateGui) and running it is Run with that network active.
+     "Connect Brian2 External Input Function"
+     (connect_external_simulation_function_with_brian2) only loads the
+     bundled script ./external_simulation_example/run_brian2_externally.py
+     — by a path relative to the working directory, which breaks outside
+     the repo — as a Python-model network. It becomes an example project
+     ("Brian2 run as a Python model", example_projects/); move the script
+     into src/neuroseq/example_models/ so installed copies have it
+     (external_simulation_example/ is outside the package and excluded
+     from ruff/mypy — keep that folder's other file as is), and the menu
+     action goes.
+     Shortcuts: Ctrl+R = Run, Ctrl+Shift+R = Run for… (restore
+     checkpoint loses its shortcut; checkpoints are rare), Ctrl+Shift+S
+     unchanged for store checkpoint.
+
+  4. Toolbars: File toolbar keeps project file actions only; the Simulate
+     toolbar is replaced by the run bar; "Edit Model" leaves the toolbar
+     (Network menu / tree context menu / panel in 03).
+
+  5. Code placement: menu building moves out of project_workspace.py
+     into workspace_menus.py (builds menus from a small action table) and
+     run_controller.py (run, run for, stop, broadcast, run on, pending
+     runs; what _run_on_network does today, unchanged in behaviour).
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • Every former action is reachable (table in the PR: old path → new
+    path); tests that triggered menu actions by text are ported.
+  • RunBarState tests: no network, Brian2 (checkpointable), slice
+    (modes, pending runs), recorded (not runnable), busy.
+  • GUI tests: picker changes the active network; Run on a fake network
+    stores a session group; mode switch on a slice network changes the
+    compiled block's execution_mode; pending runs list attaches a group.
+  • No visible string contains "simulation" where any network can be
+    meant (grep the menu/toolbar texts; Brian2-only places may keep it).
+  • Screenshots: menu bar + every top-level menu open, run bar for
+    Brian2 / slice / no network.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not change run semantics (padding, compile-warning dialog,
+    executor, broadcast order).
+  • Do not add multi-target runs (U4).
