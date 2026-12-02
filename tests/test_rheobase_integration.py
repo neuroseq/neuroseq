@@ -36,7 +36,7 @@ def test_rheobase_closed_loop_finds_threshold_on_real_model(
     project.stim_arrays["stimulus"].units = "nS"
 
     controller = ConstrainedPanZoomController()
-    editor = StimEditor(controller, QtWidgets.QComboBox(), QtWidgets.QToolBar())
+    editor = StimEditor(controller, None, QtWidgets.QToolBar())
     qtbot.addWidget(editor)
     editor.set_project(project)
 

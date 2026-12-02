@@ -45,7 +45,6 @@ from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
 from neuroseq.data_kinds import infer_kind
-from neuroseq.data_manager_dialog import DataManagerDialog
 from neuroseq.device_control.bss2_panel import Bss2Panel
 from neuroseq.device_control.stimulation_setup_widget import BSS2_TAB_TITLE
 from neuroseq.device_control.stimulation_setup_widget import SCANIMAGE_TAB_TITLE
@@ -77,12 +76,12 @@ from neuroseq.main_scroll import WorkspaceZoom
 from neuroseq.main_scroll import ZoomControl
 from neuroseq.main_scroll import make_main_scroll_area
 from neuroseq.network_calibration_dialog import NetworkCalibrationDialog
-from neuroseq.network_pane import NETWORKS_TAB_TITLE
-from neuroseq.network_pane import BroadcastDialog
-from neuroseq.network_pane import NetworksPane
 from neuroseq.project import CalciumVideoSpec
 from neuroseq.project import ImportedComponents
 from neuroseq.project import Project
+from neuroseq.project_tree import ProjectTree
+from neuroseq.project_tree_model import SECTION_NETWORKS
+from neuroseq.run_dialogs import BroadcastDialog
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.save_load_options import SaveLoadOptionsDialog
 from neuroseq.stimulation.dynamic_input.dynamic_input_controller import (
@@ -107,7 +106,6 @@ from neuroseq.substrates.python_model.adapter import python_model_network
 from neuroseq.substrates.python_model.gui.params_editor import PythonModelParamsDialog
 from neuroseq.synthetic_data_dialog import SyntheticDataDialog
 from neuroseq.utils import add_action
-from neuroseq.utils import add_items_to_combobox
 from neuroseq.utils import getSimulationTime
 from neuroseq.utils import with_wait_cursor
 from neuroseq.visualization.calcium_video_widget import CalciumVideoWidget
@@ -129,6 +127,9 @@ from neuroseq.visualization_support.spatial_footprint_state import SpatialFootpr
 from neuroseq.visualization_support.trace_widget_state import TraceWidgetState
 from neuroseq.workspace_acquisition_controller import WorkspaceAcquisitionController
 from neuroseq.workspace_execution import WorkspaceTaskExecutor
+from neuroseq.workspace_selection import DATA_FIELDS
+from neuroseq.workspace_selection import WorkspaceSelection
+from neuroseq.workspace_selection import split_any_data
 
 if TYPE_CHECKING:
     from neuroseq.importers.patch_clamp_data_output_import_dialog import (
@@ -445,14 +446,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.import_folders = ImportFolders(lambda: self.project, self.settings)
         self._unsubscribe_project_history: Callable[[], None] | None = None
         self.setWindowTitle("NeuroSeq")
-        self.cmb_trace = QtWidgets.QComboBox()
-        self.cmb_trace.setMinimumWidth(120)
-        self.cmb_spike = QtWidgets.QComboBox()
-        self.cmb_spike.setMinimumWidth(120)
-        self.cmb_synapse = QtWidgets.QComboBox()
-        self.cmb_synapse.setMinimumWidth(120)
-        self.cmb_data = QtWidgets.QComboBox()
-        self.cmb_data.setMinimumWidth(120)
+        #: What the workspace shows (input, data sets, network); the Project
+        #: tree writes it, the input editor and the data views follow it.
+        self.selection = WorkspaceSelection()
         self.controller = ConstrainedPanZoomController()
         self.trace_controller = ConstrainedPanZoomController()
         self.spike_controller = ConstrainedPanZoomController()
@@ -540,7 +536,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.toolbar_stim_editor = QtWidgets.QToolBar()
         self.toolbar_stim_editor.setOrientation(QtCore.Qt.Orientation.Vertical)
         self._configure_toolbar_icon_style(self.toolbar_stim_editor)
-        main_horizontal_layout.addWidget(self.toolbar_stim_editor)
         # left/right splitters between custom analysis and console
         split_left_right = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
         self.custom_analysis_widget = CustomAnalysisWidget(parent=self)
@@ -567,10 +562,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.syscon2_panel.set_current_stim_provider(self._current_stim_array)
         # One pane, one tab per stimulus-delivery target.
         self.stimulation_setup = StimulationSetupWidget(parent=self)
-        # Every network of the project, whatever its substrate (phase 10).
-        self.networks_pane = NetworksPane(parent=self)
-        self.networks_pane.networks_changed.connect(self._on_networks_changed)
-        self.stimulation_setup.add_setup(self.networks_pane, NETWORKS_TAB_TITLE)
         self.stimulation_setup.add_setup(self.syscon2_panel, SYSCON2_TAB_TITLE)
         self.bss2_panel = Bss2Panel(
             self.devices.bss2_session(self), parent=self, settings=self.settings
@@ -608,7 +599,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         split_timeseries.setChildrenCollapsible(False)
         self.stim_editor = StimEditor(
             controller=self.controller,
-            cmb_stim=self.cmb_stim,
+            selection=self.selection,
             toolbar=self.toolbar_stim_editor,
             parent=self,
         )
@@ -710,7 +701,20 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         split_vertical.addWidget(split_left_right)
         # Reserve 25% of the initial workspace height for the console row.
         split_vertical.setSizes([750, 250])
-        main_horizontal_layout.addWidget(split_vertical)
+        # The Project tree sits left of everything else (inputs, networks,
+        # data and links); the rest keeps its layout.
+        self.project_tree = ProjectTree(self.selection, parent=self)
+        self.project_tree.input_menu = self.stim_array_ops_menu
+        self.project_tree.project_changed.connect(self._on_project_tree_changed)
+        self.project_tree.networks_changed.connect(self._on_networks_changed)
+        self.project_tree.message.connect(self._show_status_message)
+        content = QtWidgets.QWidget()
+        content_layout = QtWidgets.QHBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.addWidget(self.toolbar_stim_editor)
+        content_layout.addWidget(split_vertical)
+        self.split_tree = self.project_tree.dock_beside(content, self.settings)
+        main_horizontal_layout.addWidget(self.split_tree)
         outer_widget = QtWidgets.QWidget()
         outer_layout = QtWidgets.QVBoxLayout(outer_widget)
         outer_layout.setContentsMargins(0, 0, 0, 0)
@@ -769,10 +773,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self._custom_analysis
         )
         self._install_detach_context_menus()
-        self.cmb_trace.currentTextChanged.connect(self.set_neuron)
-        self.cmb_synapse.currentTextChanged.connect(self.set_synapse)
-        self.cmb_spike.currentTextChanged.connect(self.set_spike)
-        self.cmb_data.currentTextChanged.connect(self.set_data)
+        self.selection.subscribe(self._on_selection_changed)
         self.stim_editor.limits_modified.connect(self.update_limits)
         self.stim_editor.limits_modified.connect(self._rewindow_simulation_views)
         # Longest stim length last used to window simulated data; lets
@@ -937,7 +938,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if refresh_stim_editor:
             self.stim_editor.set_project(self.project, keep_undo_history)
         self.update_limits()
-        self._update_combo_boxes()
+        self._update_data_selection()
         self._refresh_elise_replay_action()
         if hasattr(self, "spatial_footprint_widget"):
             self.spatial_footprint_widget.set_data(self.project.cellpose_data)
@@ -955,31 +956,41 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 shown_channel=self.project.calcium_video_channels[1],
             )
 
-    def _update_combo_box(
-        self,
-        cmb: QtWidgets.QComboBox,
-        data_type: type[TraceData | SpikeData | SynapseData],
-    ) -> None:
-        cmb_text = cmb.currentText()
-        cmb.clear()
-        if self.project is not None:
-            add_items_to_combobox(cmb, self.project.get_data_names(data_type))
-            cmb.setCurrentText(cmb_text)
+    def _on_selection_changed(self, field: str, value: str | None) -> None:
+        if field in DATA_FIELDS:
+            self._show_selected_data(field)
 
-    def _update_combo_boxes(self) -> None:
-        self._update_combo_box(self.cmb_trace, TraceData)
-        self._update_combo_box(self.cmb_spike, SpikeData)
-        self._update_combo_box(self.cmb_synapse, SynapseData)
-        cmb_data_text = self.cmb_data.currentText()
-        self.cmb_data.clear()
-        if self.project is not None:
-            add_items_to_combobox(
-                self.cmb_data,
-                [f"{d} [trace]" for d in self.project.get_data_names(TraceData)]
-                + [f"{d} [spike]" for d in self.project.get_data_names(SpikeData)]
-                + [f"{d} [synapse]" for d in self.project.get_data_names(SynapseData)],
-            )
-            self.cmb_data.setCurrentText(cmb_data_text)
+    def _show_selected_data(self, field: str) -> None:
+        name = getattr(self.selection, field) or ""
+        {
+            "trace": self.set_neuron,
+            "spike": self.set_spike,
+            "synapse": self.set_synapse,
+            "any_data": self.set_data,
+        }[field](name)
+
+    def _update_data_selection(self) -> None:
+        """Refresh the Project tree and the data views after the project's
+        data changed: names that vanished fall back to the first one left,
+        and every view re-reads the data it shows."""
+        changed: set[str] = set()
+        unsubscribe = self.selection.subscribe(lambda f, _v: changed.add(f))
+        try:
+            self.selection.reconcile(self.project, (*DATA_FIELDS, "network_id"))
+        finally:
+            unsubscribe()
+        self.project_tree.set_project(self.project)
+        for field in DATA_FIELDS:
+            if field not in changed and getattr(self.selection, field):
+                self._show_selected_data(field)
+
+    def _on_project_tree_changed(self) -> None:
+        self.update_project(self.project, preserve_dynamic_input=True)
+
+    def _show_status_message(self, text: str) -> None:
+        status_bar = self.statusBar()
+        if status_bar is not None:
+            status_bar.showMessage(text, 5000)
 
     def _prompt_save_before_action(
         self, title: str, message: str, proceed: Callable[[], None]
@@ -1138,7 +1149,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         dialog.exec()
         # Refresh combo boxes if new data was added
         if dialog.data_added:
-            self._update_combo_boxes()
+            self._update_data_selection()
 
     def btn_save_clicked(self) -> None:
         self._save_project()
@@ -1253,11 +1264,14 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.update_project(self.project)
 
     def btn_manage_data_clicked(self) -> None:
-        dialog = DataManagerDialog(self.project, parent=self)
-        # Each deletion refreshes the GUI; closing the dialog changes nothing,
-        # so no extra refresh (it would reset the saved vertical views).
-        dialog.data_changed.connect(lambda: self.update_project(self.project))
-        dialog.exec()
+        """Data is managed in the Project tree: show its Data branch."""
+        self._show_project_tree()
+        self.project_tree.focus_data()
+
+    def _show_project_tree(self) -> None:
+        action = self._view_actions.get(self.project_tree)
+        if action is not None and not action.isChecked():
+            action.trigger()
 
     def load_project(
         self, project: str | pathlib.Path | Project, new_tab: bool = True
@@ -1393,10 +1407,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.chat_widget.set_project(self.project)
         self.syscon2_panel.set_project(self.project)
         self.bss2_panel.set_project(self.project)
-        self.networks_pane.set_project(self.project)
         self.acquisition_controller.project_changed()
         self._refresh_video_selector()
-        self._update_combo_boxes()
+        self._update_data_selection()
         self._refresh_elise_replay_action()
         if hasattr(self, "spatial_footprint_widget"):
             self.spatial_footprint_widget.set_data(self.project.cellpose_data)
@@ -1560,18 +1573,18 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         # not a new user selection. While the project is being replaced the
         # selectors can still name the previous project's data (issue #595),
         # which this project may not have; those are refilled right after.
-        trace_name = self._current_data_name(self.cmb_trace, TraceData)
+        trace_name = self.selection.existing(self.project, "trace")
         if trace_name:
             self.project.max_ram_trace_plot_matrix = (
                 self.settings.max_ram_trace_plot_matrix
             )
             self.trace_widget.set_data(self.project.get_data(trace_name, TraceData))
             self._keep_cell_selection(self.trace_widget)
-        spike_name = self._current_data_name(self.cmb_spike, SpikeData)
+        spike_name = self.selection.existing(self.project, "spike")
         if spike_name:
             self.spike_widget.set_data(self.project.get_data(spike_name, SpikeData))
             self._keep_cell_selection(self.spike_widget)
-        synapse_name = self._current_data_name(self.cmb_synapse, SynapseData)
+        synapse_name = self.selection.existing(self.project, "synapse")
         if synapse_name:
             self.project.max_ram_synapse_plot_matrix = (
                 self.settings.max_ram_synapse_plot_matrix
@@ -1579,25 +1592,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.heatmap_widget.set_data(
                 self.project.get_data(synapse_name, SynapseData)
             )
-        data_name = self.cmb_data.currentText()
-        for data_type, suffix in (
-            (TraceData, " [trace]"),
-            (SpikeData, " [spike]"),
-            (SynapseData, " [synapse]"),
-        ):
-            if data_name.endswith(suffix) and data_name[: -len(suffix)] in (
-                self.project.get_data_names(data_type)
-            ):
-                self._apply_data_selection(data_name)
-
-    def _current_data_name(
-        self,
-        combo: QtWidgets.QComboBox,
-        data_type: type[TraceData | SpikeData | SynapseData],
-    ) -> str:
-        """The combo's selection, or "" if this project has no such data."""
-        name = combo.currentText()
-        return name if name in self.project.get_data_names(data_type) else ""
+        if self.selection.existing(self.project, "any_data"):
+            self._apply_data_selection(self.selection.any_data or "")
 
     def _keep_cell_selection(self, widget: TimeseriesWidget | DataWidget) -> None:
         """New data shows every neuron; hide again those that the cells
@@ -1789,15 +1785,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self._apply_spike_selection(cmb_name)
 
     def _apply_data_selection(self, cmb_name: str) -> None:
-        data: TraceData | SpikeData | SynapseData | None = None
-        if cmb_name.endswith(" [trace]") and not self.data_widget.isVisible():
+        name, data_type = split_any_data(cmb_name)
+        if data_type is TraceData and not self.data_widget.isVisible():
             return
-        if cmb_name.endswith(" [trace]"):
-            data = self.project.get_data(cmb_name[:-8], TraceData)
-        elif cmb_name.endswith(" [spike]"):
-            data = self.project.get_data(cmb_name[:-8], SpikeData)
-        elif cmb_name.endswith(" [synapse]"):
-            data = self.project.get_data(cmb_name[:-10], SynapseData)
+        data = self.project.get_data(name, data_type) if data_type else None
         self.data_widget.set_data(data)
         self._keep_cell_selection(self.data_widget)
         if isinstance(data, TraceData):
@@ -1878,9 +1869,13 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     _last_run_handle: RunHandle | None = None
 
     def show_networks(self) -> None:
-        """Bring the Networks tab of the Stimulation setup pane to the front."""
-        self._auto_show_widget(self.stimulation_setup)
-        self.stimulation_setup.show_setup(NETWORKS_TAB_TITLE)
+        """Show the Networks branch of the Project tree."""
+        self._show_project_tree()
+        index = self.project_tree.index_of(SECTION_NETWORKS)
+        if index.isValid():
+            self.project_tree.view.setExpanded(index, True)
+            self.project_tree.view.setCurrentIndex(index)
+        self.project_tree.view.setFocus()
 
     def _on_networks_changed(self) -> None:
         self._attach_executors()
@@ -1901,7 +1896,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 lambda _checked=False, n=network.id: self.run_on_network_clicked(n)
             )
         if menu.isEmpty():
-            action = menu.addAction("No networks - add one in the Networks tab")
+            action = menu.addAction("No networks - add one in the Project tree")
             assert action is not None
             action.setEnabled(False)
 
@@ -2023,7 +2018,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.project.add_network(network)
             choice = network.id
         self.project.attach_group(group, choice)
-        self.networks_pane.refresh()
+        self.project_tree.refresh()
 
     def _offer_pending_run_attachment(self, group: str) -> None:
         """Offer to attach the just-imported data group to a block a slice
@@ -2507,13 +2502,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
         self._load_external_simulation_function(filename)
 
-    def _select_experiment_data(self, experiment_name):
+    def _select_experiment_data(self, experiment_name: str) -> None:
         """Select the experiment within the GUI, for example after an import."""
-        for cmb in (self.cmb_trace, self.cmb_spike, self.cmb_synapse, self.cmb_data):
-            for i in range(cmb.count()):
-                if cmb.itemText(i).startswith(f"{experiment_name} ::"):
-                    cmb.setCurrentIndex(i)
-                    break
+        self.selection.select_group(self.project, experiment_name)
 
     def btn_import_suite2p_data_clicked(self) -> None:
         """Open dialog to import experimental traces/spikes from Suite2p/CSV data"""
@@ -2720,7 +2711,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
     def _on_recording_added(self) -> None:
         self._refresh_calcium_video_widgets()
-        self._update_combo_boxes()
+        self._update_data_selection()
         self.update_limits()
 
     def _on_block_recorded(self, _run_id: str, payload: object) -> None:
@@ -2765,7 +2756,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 self.progress_dialog.reset()
 
     def _on_bss2_experiment_added(self, name: str) -> None:
-        self._update_combo_boxes()
+        self._update_data_selection()
         self.update_limits()
         self._select_experiment_data(name)
 
@@ -2896,7 +2887,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     ) -> None:
         """Run a stimulus import dialog and select the imported stim array."""
         if self._complete_import(dialog, path) and dialog.selected_stim_name:
-            self.cmb_stim.setCurrentText(dialog.selected_stim_name)
+            self.selection.set_input(dialog.selected_stim_name)
 
     def btn_import_syscon2_seq_clicked(
         self, *, path: pathlib.Path | None = None
@@ -2929,11 +2920,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         combo_label = (
             f"{dialog.selected_experiment_name} :: {dialog.selected_trace_name}"
         )
-        self.cmb_trace.setCurrentText(combo_label)
-        # update_project() clears the trace widget; if the combo label did not
+        # update_project() clears the trace widget; if the selection did not
         # change (for example importing into the currently selected TraceData),
-        # currentTextChanged will not fire, so refresh explicitly.
-        self._apply_trace_selection(combo_label)
+        # nothing is notified, so refresh explicitly.
+        if not self.selection.set_trace(combo_label):
+            self._apply_trace_selection(combo_label)
 
     def _delete_cellpose_data(self) -> None:
         """Remove stored cellpose data from both GUI and project."""
@@ -3052,7 +3043,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.project,
             "patch-clamp",
             parent=self,
-            current_stim_name=self.cmb_stim.currentText(),
+            current_stim_name=self.selection.input or "",
         )
 
     def btn_export_light_stimulus_clicked(self) -> None:
@@ -3060,7 +3051,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.project,
             "light",
             parent=self,
-            current_stim_name=self.cmb_stim.currentText(),
+            current_stim_name=self.selection.input or "",
             open_syscon2_generator=lambda: self.syscon2_panel.open_generator_dialog(
                 send_to_syscon=False
             ),
@@ -3070,9 +3061,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         """File > Export > Traces/Spikes as NumPy array, preselecting the shown data."""
         from neuroseq.export.numpy_export_dialog import NumpyExportDialog
 
-        current = self.cmb_trace if kind == "traces" else self.cmb_spike
+        current = self.selection.trace if kind == "traces" else self.selection.spike
         dialog = NumpyExportDialog(
-            self.project, kind, current_name=current.currentText(), parent=self
+            self.project, kind, current_name=current or "", parent=self
         )
         try:
             dialog.exec()
@@ -3569,6 +3560,15 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar
     ) -> None:
         self._view_actions: dict[QtWidgets.QWidget, QtWidgets.QAction] = {}
+        self._view_actions[self.project_tree] = add_action(
+            "Show &Project tree",
+            self._set_project_tree_visible,
+            menu,
+            toolbar,
+            icon="mdi6.file-tree-outline",
+            checkable=True,
+            is_checked=self.settings.project_tree_visible,
+        )
         for name, widget, icon, is_checked in [
             ("&Input", self.stim_editor, "mdi6.chart-timeline", True),
             ("&Traces", self.trace_widget, "mdi.waves", False),
@@ -3694,6 +3694,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         toolbar.addWidget(self.cmb_video)
         self._refresh_video_selector()
 
+    def _set_project_tree_visible(self, toggled: bool) -> None:
+        self._set_widget_visible(self.project_tree, toggled)
+        self.project_tree.remember_visible(toggled)
+
     def _set_widget_visible(self, widget: QtWidgets.QWidget, toggled: bool) -> None:
         if toggled:
             # Showing a panel that's currently only visible as a plain
@@ -3705,7 +3709,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 detached_window.close()
         widget.setVisible(toggled)
         if toggled and widget is self.data_widget:
-            self.set_data(self.cmb_data.currentText())
+            self.set_data(self.selection.any_data or "")
 
     def show_image_acquisition(self) -> None:
         """Bring the ScanImage tab of the Stimulation setup pane to the front."""
@@ -3803,16 +3807,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         ):
             return self.spatial_footprint_widget
         return widget
-
-    def _current_data_selection(self) -> TraceData | SpikeData | SynapseData | None:
-        cmb_name = self.cmb_data.currentText()
-        if cmb_name.endswith(" [trace]"):
-            return self.project.get_data(cmb_name[:-8], TraceData)
-        if cmb_name.endswith(" [spike]"):
-            return self.project.get_data(cmb_name[:-8], SpikeData)
-        if cmb_name.endswith(" [synapse]"):
-            return self.project.get_data(cmb_name[:-10], SynapseData)
-        return None
 
     def _build_detached_widget(
         self,
@@ -3917,14 +3911,14 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
         # Before set_data(): the row count includes silent neurons up to the limit.
         widget.set_limits(*self._plot_limits())
-        widget.set_data(self.project.get_data(self.cmb_spike.currentText(), SpikeData))
+        widget.set_data(self.selection.data(self.project, "spike"))
         widget.custom_analysis_requested.connect(self._custom_analysis)
         return widget
 
     def _build_fresh_data_widget(self) -> DataWidget:
         widget = DataWidget(self.controller, parent=None)
         widget.set_limits(*self._plot_limits())
-        widget.set_data(self._current_data_selection())
+        widget.set_data(self.selection.data(self.project, "any_data"))
         widget.trace_widget.custom_analysis_requested.connect(self._custom_analysis)
         widget.trace_widget.compare_traces_requested.connect(self._compare_traces)
         widget.spike_widget.custom_analysis_requested.connect(self._custom_analysis)
@@ -3935,9 +3929,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
     def _build_fresh_heatmap_widget(self) -> HeatmapWidget:
         widget = HeatmapWidget(parent=None)
-        widget.set_data(
-            self.project.get_data(self.cmb_synapse.currentText(), SynapseData)
-        )
+        widget.set_data(self.selection.data(self.project, "synapse"))
         return widget
 
     def _build_fresh_spatial_footprint_widget(self) -> SpatialFootprintWidget:
@@ -4074,15 +4066,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     ) -> None:
         if toolbar is None:
             return
-        self.cmb_stim = QtWidgets.QComboBox()
-        toolbar.addWidget(QtWidgets.QLabel("  Input data: "))
-        toolbar.addWidget(self.cmb_stim)
         # The stim array ops button is inserted here once self.stim_editor
-        # exists - see _add_stim_array_ops_button_to_data_toolbar().
-        self._stim_array_ops_anchor_action = toolbar.addWidget(
-            QtWidgets.QLabel("  Neuron data: ")
-        )
-        toolbar.addWidget(self.cmb_trace)
+        # exists - see _add_stim_array_ops_button_to_data_toolbar(). What the
+        # views show is picked in the Project tree.
+        self._stim_array_ops_anchor_action = toolbar.addSeparator()
         self.action_overlay_stim_on_traces = add_action(
             "Overlay input on traces",
             self._toggle_stim_trace_overlay,
@@ -4093,14 +4080,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             checkable=True,
             is_checked=False,
         )
-        toolbar.addSeparator()
-        toolbar.addWidget(QtWidgets.QLabel("  Spike data: "))
-        toolbar.addWidget(self.cmb_spike)
-        toolbar.addWidget(QtWidgets.QLabel("  Synapse data: "))
-        toolbar.addWidget(self.cmb_synapse)
-        toolbar.addSeparator()
-        toolbar.addWidget(QtWidgets.QLabel("  All data: "))
-        toolbar.addWidget(self.cmb_data)
         self.action_overlay_stim_on_data_traces = add_action(
             "Overlay input on All data traces",
             self._toggle_data_stim_trace_overlay,

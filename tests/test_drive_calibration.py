@@ -212,9 +212,7 @@ def test_editor_clamps_drawing_and_converts(qtbot, monkeypatch) -> None:
     )
 
     project = single_lif_neuron()
-    editor = StimEditor(
-        ConstrainedPanZoomController(), QtWidgets.QComboBox(), QtWidgets.QToolBar()
-    )
+    editor = StimEditor(ConstrainedPanZoomController(), None, QtWidgets.QToolBar())
     qtbot.addWidget(editor)
     editor.set_project(project)
     monkeypatch.setattr(

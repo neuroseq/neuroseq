@@ -119,3 +119,25 @@ def test_feature_packages_do_not_import_substrates(package: str) -> None:
             or module.startswith("neuroseq.substrates.")
         )
     assert not violations, "\n".join(violations)
+
+
+#: The workspace shell's network-facing modules (UI rework): substrate UI comes
+#: from network_gui_registry, never from importing a substrate here.
+SHELL_MODULES = (
+    "workspace_selection.py",
+    "project_tree_model.py",
+    "project_tree.py",
+    "data_actions.py",
+    "run_dialogs.py",
+)
+
+
+@pytest.mark.parametrize("module_file", SHELL_MODULES)
+def test_shell_modules_do_not_import_substrates(module_file: str) -> None:
+    path = SRC / module_file
+    violations = [
+        f"{module_file}:{line} imports {module}"
+        for line, module in module_runtime_imports(path)
+        if module == "neuroseq.substrates" or module.startswith("neuroseq.substrates.")
+    ]
+    assert not violations, "\n".join(violations)

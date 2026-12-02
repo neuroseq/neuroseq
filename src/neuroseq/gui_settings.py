@@ -95,6 +95,9 @@ class GuiSettings:
     #: Never contains the EBRAINS token.
     bss2_settings: dict = field(default_factory=dict)
     recent_projects: list[str] = field(default_factory=list)
+    #: The Project tree (left of the input editor) is shown, and its width.
+    project_tree_visible: bool = True
+    project_tree_width: int = 260
 
     def __init__(self) -> None:
         self.logger: logging.Logger
@@ -156,6 +159,8 @@ class GuiSettings:
             "fov_auto_brightness": self.fov_auto_brightness,
             "bss2_settings": _without_secrets(self.bss2_settings),
             "recent_projects": self.recent_projects,
+            "project_tree_visible": self.project_tree_visible,
+            "project_tree_width": self.project_tree_width,
         }
 
     def save_config_settings(self, only: str | None = None) -> None:
@@ -221,6 +226,14 @@ class GuiSettings:
             fov_auto_brightness = config.get("fov_auto_brightness", True)
             recent_projects = config.get("recent_projects", [])
             bss2_settings = config.get("bss2_settings", {})
+            # Settings files from before the Project tree lack these keys:
+            # such users get the default layout.
+            tree_visible = config.get("project_tree_visible", True)
+            if isinstance(tree_visible, bool):
+                self.__dict__["project_tree_visible"] = tree_visible
+            tree_width = config.get("project_tree_width", 260)
+            if isinstance(tree_width, int) and 120 <= tree_width <= 2000:
+                self.__dict__["project_tree_width"] = tree_width
 
             # setting values
             if brian2_backend in ["cython", "numpy"]:

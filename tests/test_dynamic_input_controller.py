@@ -67,9 +67,7 @@ def _two_array_project() -> Project:
 
 
 def _editor(qtbot, project: Project) -> StimEditor:
-    editor = StimEditor(
-        ConstrainedPanZoomController(), QtWidgets.QComboBox(), QtWidgets.QToolBar()
-    )
+    editor = StimEditor(ConstrainedPanZoomController(), None, QtWidgets.QToolBar())
     qtbot.addWidget(editor)
     editor.set_project(project, stim_to_select="b")
     return editor
@@ -90,7 +88,7 @@ def test_running_routine_locks_array_selection_and_undo(qtbot) -> None:
 
     dialog._running = True
 
-    assert not editor.cmb_stim.isEnabled()
+    assert editor.selection.lock_reason("input") is not None
     assert not editor.action_undo.isEnabled()
     editor.undo()
     assert project.stim_arrays["b"].values[0, 0] == 1.0
@@ -98,12 +96,12 @@ def test_running_routine_locks_array_selection_and_undo(qtbot) -> None:
     controller.update_project(project)
     editor.set_project(project)
     assert controller._rheobase_dialog is dialog
-    assert editor.cmb_stim.currentText() == "b"
-    assert not editor.cmb_stim.isEnabled()
+    assert editor.selection.input == "b"
+    assert editor.selection.lock_reason("input") is not None
 
     dialog._running = False
 
-    assert editor.cmb_stim.isEnabled()
+    assert editor.selection.lock_reason("input") is None
     assert editor.action_undo.isEnabled()
     editor.undo()
     assert project.stim_arrays["b"].values[0, 0] == 0.0
@@ -125,7 +123,7 @@ def test_controller_discards_routines_only_for_another_project(qtbot) -> None:
     controller.update_project(_two_array_project())
     assert controller._rheobase_dialog is None
     assert not dialog._running
-    assert editor.cmb_stim.isEnabled()
+    assert editor.selection.lock_reason("input") is None
 
 
 def test_workspace_refresh_keeps_running_routine_and_spares_new_project(
@@ -158,7 +156,7 @@ def test_workspace_refresh_keeps_running_routine_and_spares_new_project(
     assert {
         name: stim.values.shape[0] for name, stim in new_project.stim_arrays.items()
     } == lengths
-    assert gui.stim_editor.cmb_stim.isEnabled()
+    assert gui.stim_editor.selection.lock_reason("input") is None
     gui._close_confirmed = True
     gui.close()
 

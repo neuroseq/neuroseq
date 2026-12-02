@@ -1,7 +1,7 @@
 """GUI contributions of the network substrates (Qt; not in core).
 
-Each substrate registers a :class:`SubstrateGui` saying how the Networks
-pane adds a network of its kind and edits one. The built-in substrates
+Each substrate registers a :class:`SubstrateGui` saying how the Project
+tree adds a network of its kind, edits one and which icon shows it. The built-in substrates
 register here; a plugin substrate may call :func:`register_substrate_gui`.
 """
 
@@ -15,9 +15,14 @@ from typing import TYPE_CHECKING
 from qtpy import QtWidgets
 
 from neuroseq.core.network import NeuralNetwork
+from neuroseq.core.substrates import substrate
+from neuroseq.core.substrates import unavailable_substrates
 
 if TYPE_CHECKING:
     from neuroseq.project import Project
+
+
+DEFAULT_NETWORK_ICON = "mdi6.graph-outline"
 
 
 @dataclass(frozen=True)
@@ -30,6 +35,8 @@ class SubstrateGui:
     add: Callable[[Project, QtWidgets.QWidget], NeuralNetwork | None]
     #: Opens the network's configuration editor (None: nothing to edit).
     edit: Callable[[NeuralNetwork, Project, QtWidgets.QWidget], bool] | None = None
+    #: qtawesome icon name of the substrate's networks.
+    icon: str = DEFAULT_NETWORK_ICON
 
 
 _registry: dict[str, SubstrateGui] = {}
@@ -42,6 +49,23 @@ def register_substrate_gui(gui: SubstrateGui) -> None:
 def substrate_guis() -> dict[str, SubstrateGui]:
     _register_builtins()
     return dict(_registry)
+
+
+def substrate_icon(kind: str) -> str:
+    gui = substrate_guis().get(kind)
+    return gui.icon if gui is not None else DEFAULT_NETWORK_ICON
+
+
+def add_unavailable_reason(project: Project, kind: str) -> str | None:
+    """Why no network of ``kind`` can be added now, or None."""
+    adapter = substrate(kind)
+    if adapter is None:
+        return unavailable_substrates().get(kind, "This substrate is not available.")
+    limit = getattr(adapter, "max_per_project", None)
+    count = sum(1 for n in project.networks.values() if n.substrate == kind)
+    if limit is not None and count >= limit:
+        return f"A project holds at most {limit} {adapter.display_name} network(s)."
+    return None
 
 
 def _add_brian2(project: Project, parent: QtWidgets.QWidget) -> NeuralNetwork | None:
@@ -172,13 +196,27 @@ def _unique(project: Project, base: str) -> str:
 def _register_builtins() -> None:
     if "brian2" in _registry:
         return
-    register_substrate_gui(SubstrateGui("brian2", "Brian2 model", _add_brian2))
+    register_substrate_gui(
+        SubstrateGui("brian2", "Brian2 model", _add_brian2, icon="mdi6.brain")
+    )
     register_substrate_gui(
         SubstrateGui(
-            "python_model", "Python model (.py)…", _add_python_model, _edit_python_model
+            "python_model",
+            "Python model (.py)…",
+            _add_python_model,
+            _edit_python_model,
+            icon="mdi6.language-python",
         )
     )
-    register_substrate_gui(SubstrateGui("bss2", "BrainScaleS-2 chip", _add_bss2))
     register_substrate_gui(
-        SubstrateGui("slice", "Slice field of view…", _add_slice, _edit_slice)
+        SubstrateGui("bss2", "BrainScaleS-2 chip", _add_bss2, icon="mdi6.chip")
+    )
+    register_substrate_gui(
+        SubstrateGui(
+            "slice",
+            "Slice field of view…",
+            _add_slice,
+            _edit_slice,
+            icon="mdi6.microscope",
+        )
     )

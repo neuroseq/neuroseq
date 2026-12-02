@@ -7,7 +7,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from qtpy import QtWidgets
 
 from neuroseq.analysis_plugins import AnalysisPlugin
 from neuroseq.analysis_plugins import discover_analysis_plugins
@@ -129,15 +128,16 @@ def test_an_import_can_start_a_recorded_network(gui) -> None:
     assert gui.project.experiments["cell 2"].network_id == network.id
 
 
-def test_the_pane_attaches_unattached_groups(gui, mocker) -> None:
+def test_the_tree_attaches_unattached_groups(gui) -> None:
     gui.project.add_experiment(Experiment("old", 0.01, [], [_voltage()]))
     network = RecordedNetwork(name="Rig")
     gui.project.add_network(network)
-    pane = gui.networks_pane
-    pane.refresh()
-    pane.list.setCurrentRow(0)
-    mocker.patch.object(QtWidgets.QInputDialog, "getItem", return_value=("old", True))
-    pane.attach_data()
+    tree = gui.project_tree
+    tree.refresh()
+    menu = tree.context_menu(tree.require_node("group:old"))
+    attach = next(a for a in menu.actions() if a.text() == "Attach to network")
+    rig = next(a for a in attach.menu().actions() if a.text() == "Rig")
+    rig.trigger()
     assert gui.project.experiments["old"].network_id == network.id
 
 

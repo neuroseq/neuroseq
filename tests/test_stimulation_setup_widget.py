@@ -31,11 +31,9 @@ def test_workspace_hosts_syscon2_panel_in_stimulation_setup_tab(qtbot: QtBot) ->
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     host = gui.stimulation_setup
-    # The project's networks come first (refactor phase 10), then the rigs.
-    assert host.tabText(0) == "Networks"
-    assert host.widget(0) is gui.networks_pane
-    assert host.tabText(1) == SYSCON2_TAB_TITLE
-    assert host.widget(1) is gui.syscon2_panel
+    # The project's networks are in the Project tree (UI phase 01).
+    assert host.tabText(0) == SYSCON2_TAB_TITLE
+    assert host.widget(0) is gui.syscon2_panel
     assert not host.isVisibleTo(gui)
 
     action = gui._view_actions[host]

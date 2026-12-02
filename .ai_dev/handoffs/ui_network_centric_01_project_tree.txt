@@ -116,3 +116,46 @@ DO NOT
     what NeuralNetwork / Experiment expose (icons come from the
     SubstrateGui by kind).
   • Do not change data naming ("group :: dataset") here; 06 adds badges.
+
+
+IMPLEMENTATION NOTE (2026-12-02, branch ui_network_centric)
+────────────────────────────────────────────────────────────────────────────────
+
+  Done as specified, with these choices:
+  • WorkspaceSelection.any_data keeps the kind suffix ("g :: d [trace]");
+    split_any_data / FIELD_TYPES / DATA_FIELDS / existing / data /
+    select_group live in workspace_selection.py. reconcile() falls back to
+    the FIRST name (what a refilled combo showed), not to None, so views
+    keep showing data after a load; network_id falls back to the active,
+    else the first network.
+  • subscribe_weak() for widgets (StimEditor, ProjectTree), so a deleted
+    widget is not kept alive by the selection.
+  • The input lock is WorkspaceSelection.set_lock/request: the tree's
+    request is refused with the editor's routine message (status bar);
+    the editor's own programmatic switches still work.
+  • Input nodes' context menu IS the input array operations menu
+    (stim_array_ops_menu), not a copy.
+  • Rename/describe use QInputDialog (no in-place editing). Drag-to-attach
+    (optional) not done: "Attach to network ▸" in the group context menu.
+  • GuiSettings had no panel visibility before: added project_tree_visible
+    and project_tree_width (missing keys -> defaults). ProjectTree.dock_beside
+    owns the splitter and remembers both.
+  • SubstrateGui gained `icon` (used by the tree); add_unavailable_reason
+    moved to network_gui_registry; network_summary to project_tree_model.
+  • BroadcastDialog -> run_dialogs.py; tests/test_network_pane.py ->
+    test_run_dialogs.py (run-on / broadcast) + test_project_tree.py.
+  • Dialog-local combos named cmb_trace/cmb_spikes/cmb_synapse/cmb_data in
+    rheobase/STDP/numpy-export dialogs are NOT workspace selection and stay.
+  • project_workspace.py: 4586 -> 4565 lines.
+  • Layering: tests/test_import_layering.py checks that the shell modules
+    (workspace_selection, project_tree_model, project_tree, data_actions,
+    run_dialogs) import no substrate.
+
+  Docs owed (docs PR later): CLAUDE.md architecture/key files (new
+  workspace_selection.py, project_tree.py, project_tree_model.py,
+  data_actions.py, run_dialogs.py; network_pane.py and
+  data_manager_dialog.py gone); docs/getting_started/gui_overview.md
+  (toolbar data combos -> Project tree), docs/readout/experiments.md and
+  docs/data_analysis/simulations_and_experiments.md (Manage Data dialog ->
+  tree context menus), docs/networks/overview.md (Networks tab -> tree),
+  docs/input_design/static_input.md (Input data combo -> tree).

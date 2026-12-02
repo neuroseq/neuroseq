@@ -22,6 +22,7 @@ from neuroseq.stimulation.stim_editor import StimEditor
 from neuroseq.visualization_support.constrained_pan_zoom_controller import (
     ConstrainedPanZoomController,
 )
+from neuroseq.workspace_selection import WorkspaceSelection
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -52,10 +53,10 @@ def _make_editor(
                 0.001,
             )
         )
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    editor = StimEditor(controller, cmb_stim, toolbar)
+    editor = StimEditor(controller, workspace_selection, toolbar)
     static_input = StaticInputController(editor, editor)
     qtbot.addWidget(editor)
     editor.show()
@@ -369,7 +370,7 @@ def test_dialog_context_updates_when_user_switches_stim_array(qtbot: QtBot) -> N
     assert dialog.lbl_units.text() == "siemens"
     assert "0–9" in dialog.lbl_neuron_hint.text()
 
-    editor.cmb_stim.setCurrentText("b")
+    editor.selection.set_input("b")
 
     assert dialog.lbl_stim_name.text() == "b"
     assert dialog.lbl_units.text() == "pA"
@@ -702,13 +703,13 @@ def test_new_array_starts_from_default_values(qtbot: QtBot) -> None:
 
     # Re-selecting an array brings back what was entered for it.
     dialog.spin_pulse_ms.setValue(7.0)
-    editor.cmb_stim.setCurrentText("a")
+    editor.selection.set_input("a")
     assert dialog.radio_scope_specific.isChecked()
     assert dialog.edit_neuron_indices.text() == "3, 4"
     assert dialog.radio_ramp.isChecked()
     assert dialog.spin_pulse_ms.value() == 250.0
     assert dialog.spin_start_time_ms.value() == 40.0
-    editor.cmb_stim.setCurrentText("c")
+    editor.selection.set_input("c")
     assert dialog.spin_pulse_ms.value() == 7.0
 
 
@@ -732,10 +733,10 @@ def test_discarded_designer_forgets_the_values_per_array(qtbot: QtBot) -> None:
     editor, project, static_input = _make_editor(qtbot, include_second_stim=True)
     dialog = _open_dialog(static_input)
     dialog.spin_pulse_ms.setValue(250.0)
-    editor.cmb_stim.setCurrentText("b")
+    editor.selection.set_input("b")
     static_input.discard_dialog()
 
-    editor.cmb_stim.setCurrentText("a")
+    editor.selection.set_input("a")
     assert _open_dialog(static_input).spin_pulse_ms.value() == 100.0
 
 

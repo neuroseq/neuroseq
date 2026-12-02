@@ -697,22 +697,18 @@ def test_transport_failure_is_run_scoped_but_ui_errors_are_not(connection, mocke
 def test_empty_imaging_experiment_is_safe_in_gui_and_import_selector(qtbot):
     from neuroseq.add_experiment_data_dialog import AddExperimentDataDialog
     from neuroseq.data import Experiment
-    from neuroseq.data_manager_dialog import DataManagerDialog
     from neuroseq.project_workspace import ProjectWorkspace
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     gui.project.experiments["Imaging"] = Experiment("Imaging", 10, [], [])
     gui.update_project(gui.project)
-    for combo in (gui.cmb_trace, gui.cmb_spike, gui.cmb_synapse, gui.cmb_data):
-        assert all("Imaging" not in combo.itemText(i) for i in range(combo.count()))
-    manager = DataManagerDialog(gui.project)
-    qtbot.addWidget(manager)
-    item = manager.group_item("Imaging")
-    assert item is not None
-    item.setSelected(True)
-    assert item.childCount() == 0
-    assert item.text(3) == "0 data set(s)"
+    for field in ("trace", "spike", "synapse", "any_data"):
+        options = gui.selection.options(gui.project, field)
+        assert all("Imaging" not in name for name in options)
+    group = gui.project_tree.require_node("group:Imaging")
+    assert group is not None
+    assert group.children == []
     dialog = AddExperimentDataDialog(Experiment("Import", 1, [], []), gui.project)
     qtbot.addWidget(dialog)
     dialog.cmb_experiments.setCurrentText("Imaging")

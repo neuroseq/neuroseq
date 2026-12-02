@@ -26,7 +26,6 @@ from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
-from neuroseq.data_manager_dialog import DataManagerDialog
 from neuroseq.example_projects import default_project
 from neuroseq.example_projects import example_projects
 from neuroseq.gui import Gui
@@ -55,6 +54,7 @@ from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWidget
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWindow
 from neuroseq.visualization.data_widget import DataWidget
 from neuroseq.visualization.trace_widget import TraceWidget
+from neuroseq.workspace_selection import WorkspaceSelection
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -205,24 +205,22 @@ def test_tools_menu_holds_fiji_cellpose_and_change_fiji_path(
     assert "Change Fiji Path…" not in settings_texts
 
 
-def test_stim_array_ops_button_sits_next_to_stim_data_combobox_with_full_menu(
+def test_stim_array_ops_button_opens_data_toolbar_with_full_menu(
     qtbot: QtBot,
 ) -> None:
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
     actions = gui.toolbar_data.actions()
-    stim_combo_index = next(
-        i
-        for i, action in enumerate(actions)
-        if gui.toolbar_data.widgetForAction(action) is gui.cmb_stim
-    )
+    # The data pickers moved into the Project tree; the button opens the
+    # toolbar and also serves as the tree's menu for input arrays.
     ops_button_index = next(
         i
         for i, action in enumerate(actions)
         if gui.toolbar_data.widgetForAction(action) is gui.btn_stim_array_ops
     )
-    assert ops_button_index == stim_combo_index + 1
+    assert ops_button_index == 0
+    assert gui.project_tree.input_menu is gui.stim_array_ops_menu
 
     menu_actions = gui.stim_array_ops_menu.actions()
     assert menu_actions[0] is gui.stim_editor.action_create_stim_array
@@ -349,25 +347,16 @@ def test_playback_toolbar_separates_speed_from_transport_controls(
     assert actions[index - 1].isSeparator()
 
 
-def test_data_toolbar_groups_dataset_pairs_with_separators(qtbot: QtBot) -> None:
+def test_data_toolbar_has_no_data_pickers(qtbot: QtBot) -> None:
+    """The Project tree replaced the toolbar's data combos (UI phase 01)."""
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-
     toolbar = gui.toolbar_data
-    actions = toolbar.actions()
-
-    def label_indices(text: str) -> list[int]:
-        return [
-            i
-            for i, a in enumerate(actions)
-            if isinstance(toolbar.widgetForAction(a), QtWidgets.QLabel)
-            and toolbar.widgetForAction(a).text().strip() == text
-        ]
-
-    spike_index = label_indices("Spike data:")[0]
-    all_data_index = label_indices("All data:")[0]
-    assert actions[spike_index - 1].isSeparator()
-    assert actions[all_data_index - 1].isSeparator()
+    widgets = [toolbar.widgetForAction(a) for a in toolbar.actions()]
+    assert not any(
+        isinstance(w, QtWidgets.QComboBox | QtWidgets.QLabel) for w in widgets
+    )
+    assert gui.project_tree.isVisibleTo(gui)
 
 
 def test_manage_data_action_sits_next_to_generate_synthetic_data(
@@ -384,9 +373,11 @@ def test_manage_data_action_sits_next_to_generate_synthetic_data(
     )
     assert actions[generate_index + 1].text().replace("&", "") == "Manage Data"
     actions[generate_index + 1].trigger()
-    dialog = gui.findChild(DataManagerDialog)
-    assert dialog is not None
-    assert dialog.windowTitle() == "Manage Data"
+    # Data is managed in the Project tree now: the action shows its Data branch.
+    assert gui.project_tree.isVisibleTo(gui)
+    assert gui.project_tree.view.currentIndex() == gui.project_tree.index_of(
+        "section:data"
+    )
 
 
 def _make_gui_cellpose_result(
@@ -590,13 +581,13 @@ def _add_detach_panel_test_data(
     )
     project.cellpose_data = _make_gui_cellpose_result()
     gui.update_project(project)
-    gui.cmb_trace.setCurrentText("Experiment :: trace")
+    gui.selection.set_trace("Experiment :: trace")
     gui._apply_trace_selection("Experiment :: trace")
-    gui.cmb_spike.setCurrentText("Experiment :: spikes")
+    gui.selection.set_spike("Experiment :: spikes")
     gui._apply_spike_selection("Experiment :: spikes")
-    gui.cmb_synapse.setCurrentText("Experiment :: synapses")
+    gui.selection.set_synapse("Experiment :: synapses")
     gui.set_synapse("Experiment :: synapses")
-    gui.cmb_data.setCurrentText("Experiment :: trace [trace]")
+    gui.selection.set_any_data("Experiment :: trace [trace]")
     gui.console_widget.input.history = ["project"]
     gui.console_widget.output.setPlainText(">>> project\n<Project>")
     return trace_data, spike_data, synapse_data
@@ -891,17 +882,12 @@ def test_switching_project_ignores_the_previous_projects_data_names(
     previous project's simulation monitors, which this project lacks."""
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    # As while update_project() runs: the selectors are not refilled yet,
-    # and their own change handlers have not run.
-    for combo in (gui.cmb_trace, gui.cmb_spike, gui.cmb_synapse):
-        combo.blockSignals(True)
-        combo.addItem("Simulation :: P")
-        combo.setCurrentText("Simulation :: P")
-        combo.blockSignals(False)
-    gui.cmb_data.blockSignals(True)
-    gui.cmb_data.addItem("Simulation :: P [spike]")
-    gui.cmb_data.setCurrentText("Simulation :: P [spike]")
-    gui.cmb_data.blockSignals(False)
+    # As while update_project() runs: the selection is not reconciled yet,
+    # and its subscribers have not run.
+    gui.selection.trace = "Simulation :: P"
+    gui.selection.spike = "Simulation :: P"
+    gui.selection.synapse = "Simulation :: P"
+    gui.selection.any_data = "Simulation :: P [spike]"
     gui._last_sim_timeline_secs = None
 
     gui._rewindow_simulation_views()  # raised KeyError: 'Simulation :: P'
@@ -921,8 +907,8 @@ def test_cell_selection_applies_to_every_trace_view(qtbot: QtBot) -> None:
     for view in views:
         assert [n for n in range(3) if view.is_neuron_greyed(n)] == [0, 2]
 
-    gui.set_neuron(gui.cmb_trace.currentText())
-    gui.set_spike(gui.cmb_spike.currentText())
+    gui.set_neuron(gui.selection.trace or "")
+    gui.set_spike(gui.selection.spike or "")
     gui._apply_data_selection("Experiment :: spikes [spike]")
     views[2] = gui.data_widget.spike_widget
     for view in views:
@@ -1248,7 +1234,7 @@ def test_closing_a_tab_shows_the_next_projects_own_data(
     assert gui.calcium_video_widget._paths == []
     assert gui.spatial_footprint_widget._cellpose_data is None
     assert gui.trace_widget.data is None
-    assert gui.cmb_trace.count() == 0
+    assert len(gui.selection.options(gui.project, "trace")) == 0
     assert blank.calcium_videos == [] and blank.cellpose_data is None
     assert all(w.project is not closed for w in gui.workspaces)
 
@@ -1461,7 +1447,7 @@ def test_stim_trace_overlay_updates_when_selected_stim_changes(qtbot: QtBot) -> 
     gui.action_overlay_stim_on_traces.trigger()
     assert gui.trace_widget._stim_overlay_array is project.stim_arrays["stim"]
 
-    gui.cmb_stim.setCurrentText("stim2")
+    gui.selection.set_input("stim2")
 
     assert gui.trace_widget._stim_overlay_array is project.stim_arrays["stim2"]
 
@@ -1478,7 +1464,7 @@ def _all_data_trace_overlay_gui(qtbot: QtBot) -> tuple[ProjectWorkspace, Project
     project.stim_arrays["stim"].values[2:4, 1] = 3.0
     gui.update_project(project)
     gui._apply_trace_selection("Experiment :: traces")
-    gui.cmb_data.setCurrentText("Experiment :: traces [trace]")
+    gui.selection.set_any_data("Experiment :: traces [trace]")
     gui._view_actions[gui.data_widget].trigger()  # show the All data panel
     assert gui.data_widget.trace_widget.n_neurons == 3
     return gui, project
@@ -1620,10 +1606,10 @@ def test_all_data_trace_overlay_follows_selected_stim(qtbot: QtBot) -> None:
         )
     )
     gui.update_project(project)
-    gui.cmb_data.setCurrentText("Experiment :: traces [trace]")
+    gui.selection.set_any_data("Experiment :: traces [trace]")
     gui.action_overlay_stim_on_data_traces.trigger()
 
-    gui.cmb_stim.setCurrentText("stim2")
+    gui.selection.set_input("stim2")
 
     assert (
         gui.data_widget.trace_widget._stim_overlay_array is project.stim_arrays["stim2"]
@@ -1691,7 +1677,7 @@ def test_switching_current_stim_array_refreshes_active_stim_highlight(
     gui.update_project(project)
     assert gui._spatial_footprint_state.active_stim_ids == frozenset()
 
-    gui.cmb_stim.setCurrentText("stim2")
+    gui.selection.set_input("stim2")
 
     assert gui._spatial_footprint_state.active_stim_ids == frozenset({2})
 
@@ -1874,7 +1860,7 @@ def test_batch_tif_import_adds_one_data_group_per_file(
     videos = {video["name"]: video["paths"] for video in gui.project.calcium_videos}
     assert videos["a"] == [str(tmp_path / "a.tif")]
     assert videos["a (2)"] == [str(tmp_path / "sub" / "a.tif")]
-    assert gui.cmb_trace.currentText().startswith("Simulation (2) ::")
+    assert (gui.selection.trace or "").startswith("Simulation (2) ::")
     assert gui.project.get_data(
         "Simulation (2) :: Simply averaged ROI traces", TraceData
     )
@@ -2265,12 +2251,12 @@ def test_gui_simulate_and_playback(
     simulation_time_ms = simulation_time_s * 1000
     gui.btn_continue_simulation_clicked()
     _wait_for_brian2_simulation(qtbot, gui)
-    assert gui.cmb_synapse.count() == 1
-    assert gui.cmb_synapse.itemText(0) == "Brian2 model :: Ce / we"
-    assert gui.cmb_trace.count() == 1
-    assert gui.cmb_trace.itemText(0) == "Brian2 model :: P / v"
-    assert gui.cmb_spike.count() == 1
-    assert gui.cmb_spike.itemText(0) == "Brian2 model :: P"
+    assert len(gui.selection.options(gui.project, "synapse")) == 1
+    assert gui.selection.options(gui.project, "synapse")[0] == "Brian2 model :: Ce / we"
+    assert len(gui.selection.options(gui.project, "trace")) == 1
+    assert gui.selection.options(gui.project, "trace")[0] == "Brian2 model :: P / v"
+    assert len(gui.selection.options(gui.project, "spike")) == 1
+    assert gui.selection.options(gui.project, "spike")[0] == "Brian2 model :: P"
     assert gui.heatmap_widget.data is not None
     assert gui.heatmap_widget.timestamps is not None
     n_timesteps = gui.heatmap_widget.timestamps.size
@@ -2405,9 +2391,9 @@ def test_brian2_simulation_finish_updates_only_its_workspace(
     other = gui._add_workspace(default_project())
     _wait_for_brian2_simulation(qtbot, workspace)
     assert float(require_brian2_network(test_project).model.network.t) > 0
-    assert workspace.cmb_trace.count() > 0
+    assert len(workspace.selection.options(workspace.project, "trace")) > 0
     assert gui.active_workspace is other
-    assert other.cmb_trace.count() == 0
+    assert len(other.selection.options(other.project, "trace")) == 0
     test_project.dirty = False
 
 
@@ -3105,7 +3091,7 @@ def test_gui_export_igor2_single_wave_csv(
 
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_stim=SimpleNamespace(currentText=lambda: "stim"),
+        selection=SimpleNamespace(input="stim"),
         logger=logging.getLogger("test_gui_export_igor2_single_wave_csv"),
     )
 
@@ -3113,7 +3099,7 @@ def test_gui_export_igor2_single_wave_csv(
         fake_gui.project,
         "igor-single",
         parent=fake_gui,
-        current_stim_name=fake_gui.cmb_stim.currentText(),
+        current_stim_name=fake_gui.selection.input,
     )
 
     assert output_path.exists()
@@ -3170,7 +3156,7 @@ def test_gui_export_igor2_single_wave_ibw(
 
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_stim=SimpleNamespace(currentText=lambda: "stim"),
+        selection=SimpleNamespace(input="stim"),
         logger=logging.getLogger("test_gui_export_ibw"),
     )
 
@@ -3178,7 +3164,7 @@ def test_gui_export_igor2_single_wave_ibw(
         fake_gui.project,
         "igor-single",
         parent=fake_gui,
-        current_stim_name=fake_gui.cmb_stim.currentText(),
+        current_stim_name=fake_gui.selection.input,
     )
 
     assert output_path.exists()
@@ -3232,7 +3218,7 @@ def test_gui_export_igor2_single_wave_ibw_with_as_sweeps_succeeds(
 
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_stim=SimpleNamespace(currentText=lambda: "stim"),
+        selection=SimpleNamespace(input="stim"),
         logger=logging.getLogger("test_gui_export_ibw_sweeps"),
     )
 
@@ -3240,7 +3226,7 @@ def test_gui_export_igor2_single_wave_ibw_with_as_sweeps_succeeds(
         fake_gui.project,
         "igor-single",
         parent=fake_gui,
-        current_stim_name=fake_gui.cmb_stim.currentText(),
+        current_stim_name=fake_gui.selection.input,
     )
 
     loaded = binarywave.load(output_path)
@@ -3290,7 +3276,7 @@ def test_gui_export_igor2_single_wave_ibw_as_sweeps_falls_back_for_non_periodic(
     )
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_stim=SimpleNamespace(currentText=lambda: "stim"),
+        selection=SimpleNamespace(input="stim"),
         logger=SimpleNamespace(
             info=lambda message, *args: info_messages.append(message % args)
         ),
@@ -3300,7 +3286,7 @@ def test_gui_export_igor2_single_wave_ibw_as_sweeps_falls_back_for_non_periodic(
         fake_gui.project,
         "igor-single",
         parent=fake_gui,
-        current_stim_name=fake_gui.cmb_stim.currentText(),
+        current_stim_name=fake_gui.selection.input,
     )
 
     loaded = binarywave.load(output_path)
@@ -3314,7 +3300,7 @@ def test_gui_export_igor2_single_wave_requires_stim_data(
 ) -> None:
     fake_gui: Any = SimpleNamespace(
         project=Project(),
-        cmb_stim=SimpleNamespace(currentText=lambda: ""),
+        selection=SimpleNamespace(input=""),
         logger=logging.getLogger(
             "test_gui_export_igor2_single_wave_requires_stim_data"
         ),
@@ -3324,7 +3310,7 @@ def test_gui_export_igor2_single_wave_requires_stim_data(
         fake_gui.project,
         "igor-single",
         parent=fake_gui,
-        current_stim_name=fake_gui.cmb_stim.currentText(),
+        current_stim_name=fake_gui.selection.input,
     )
 
     assert len(qmessagebox_calls) == 1
@@ -3443,7 +3429,7 @@ def test_gui_stimulus_export_delegates_format_selection(monkeypatch, handler, mo
     panel = SimpleNamespace(open_generator_dialog=Mock())
     window = SimpleNamespace(
         project=project,
-        cmb_stim=SimpleNamespace(currentText=lambda: "selected"),
+        selection=SimpleNamespace(input="selected"),
         syscon2_panel=panel,
     )
 
@@ -3501,7 +3487,7 @@ def test_gui_export_igor2_single_wave_ibw_passes_unit_and_scaling(
 
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_stim=SimpleNamespace(currentText=lambda: "stim"),
+        selection=SimpleNamespace(input="stim"),
         logger=logging.getLogger("test_gui_export_ibw_extras"),
     )
 
@@ -3509,7 +3495,7 @@ def test_gui_export_igor2_single_wave_ibw_passes_unit_and_scaling(
         fake_gui.project,
         "igor-single",
         parent=fake_gui,
-        current_stim_name=fake_gui.cmb_stim.currentText(),
+        current_stim_name=fake_gui.selection.input,
     )
 
     loaded = binarywave.load(output_path)
@@ -3616,7 +3602,7 @@ def test_stimulus_import_completion(
         SimpleNamespace(
             project=project,
             update_project=events.refresh,
-            cmb_stim=SimpleNamespace(setCurrentText=events.select),
+            selection=SimpleNamespace(set_input=events.select),
         )
     )
     dialog = Mock(selected_stim_name=selection)
@@ -3698,7 +3684,7 @@ def test_gui_import_igor2_wave_updates_selected_stim(
 
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_stim=stim_combo,
+        selection=WorkspaceSelection(),
         update_project=_update_project,
     )
 
@@ -3710,7 +3696,7 @@ def test_gui_import_igor2_wave_updates_selected_stim(
     _bind_import_helpers(fake_gui)
     ProjectWorkspace.btn_import_patch_clamp_input_clicked(fake_gui)
 
-    assert fake_gui.cmb_stim.currentText() == "igor_wave"
+    assert fake_gui.selection.input == "igor_wave"
     assert "igor_wave" in project.stim_arrays
 
 
@@ -3784,9 +3770,10 @@ def test_gui_import_igor2_trace_updates_selected_trace(
         trace_combo.clear()
         trace_combo.addItems(updated_project.get_data_names(TraceData))
 
+    selection = WorkspaceSelection()
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_trace=trace_combo,
+        selection=selection,
         trace_widget=trace_widget,
         update_project=_update_project,
         _focus_neuron_range=lambda n_neurons: None,
@@ -3795,6 +3782,12 @@ def test_gui_import_igor2_trace_updates_selected_trace(
     fake_gui._apply_trace_selection = lambda cmb_name: (
         ProjectWorkspace._apply_trace_selection(  # type: ignore[attr-defined]
             fake_gui, cmb_name
+        )
+    )
+    # As the workspace does: a new trace selection is shown.
+    selection.subscribe(
+        lambda field, value: (
+            fake_gui._apply_trace_selection(value) if field == "trace" else None
         )
     )
 
@@ -3806,7 +3799,7 @@ def test_gui_import_igor2_trace_updates_selected_trace(
     _bind_import_helpers(fake_gui)
     ProjectWorkspace.btn_import_patch_clamp_output_clicked(fake_gui)
 
-    assert fake_gui.cmb_trace.currentText() == "Experiment A :: Igor Trace"
+    assert (fake_gui.selection.trace or "") == "Experiment A :: Igor Trace"
     assert "Experiment A" in project.experiments
     assert project.stim_arrays == {}
     assert captured_data[-1] is not None
@@ -3878,6 +3871,8 @@ def test_gui_import_igor2_trace_refreshes_existing_selected_trace_plot(
     captured_data: list[TraceData | None] = []
     focus_calls: list[int] = []
     trace_combo = FakeComboBox("Experiment A :: Igor Trace")
+    selection = WorkspaceSelection()
+    selection.set_trace("Experiment A :: Igor Trace")
     trace_widget = SimpleNamespace(n_neurons=0)
 
     def _set_trace_data_2(data: TraceData | None) -> None:
@@ -3892,7 +3887,7 @@ def test_gui_import_igor2_trace_refreshes_existing_selected_trace_plot(
 
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_trace=trace_combo,
+        selection=selection,
         trace_widget=trace_widget,
         update_project=_update_project,
         _focus_neuron_range=lambda n_neurons: focus_calls.append(n_neurons),
@@ -3913,7 +3908,7 @@ def test_gui_import_igor2_trace_refreshes_existing_selected_trace_plot(
     _bind_import_helpers(fake_gui)
     ProjectWorkspace.btn_import_patch_clamp_output_clicked(fake_gui)
 
-    assert fake_gui.cmb_trace.currentText() == "Experiment A :: Igor Trace"
+    assert (fake_gui.selection.trace or "") == "Experiment A :: Igor Trace"
     assert captured_data[-1] is not None
     assert captured_data[-1].traces.shape == (2, 2)
     np.testing.assert_array_equal(
@@ -4007,7 +4002,7 @@ def test_gui_imported_igor_stim_can_be_edited_by_click(
 
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_stim=stim_combo,
+        selection=WorkspaceSelection(),
         update_project=_update_project,
     )
     monkeypatch.setattr(
@@ -4021,7 +4016,7 @@ def test_gui_imported_igor_stim_can_be_edited_by_click(
 
     assert fake_editor.current_stim_modifier is not None
     assert fake_editor.current_stim_modifier.stim_array.name == "igor_wave"
-    assert fake_gui.cmb_stim.currentText() == "igor_wave"
+    assert fake_gui.selection.input == "igor_wave"
 
     StimEditor.stim_widget_mouse_clicked(fake_editor, 0, 0, 1)  # type: ignore[arg-type]
 
@@ -4649,9 +4644,9 @@ def test_gui_simulate_external_model(
         == approx(simulation_time_ms + 5000, rel=2)
     )
     # select the newly added simulation data in the dropdowns
-    gui.set_neuron(gui.cmb_trace.itemText(gui.cmb_trace.count() - 1))
-    gui.set_spike(gui.cmb_spike.itemText(gui.cmb_spike.count() - 1))
-    gui.set_synapse(gui.cmb_synapse.itemText(gui.cmb_synapse.count() - 1))
+    gui.set_neuron(gui.selection.options(gui.project, "trace")[-1])
+    gui.set_spike(gui.selection.options(gui.project, "spike")[-1])
+    gui.set_synapse(gui.selection.options(gui.project, "synapse")[-1])
     assert gui.trace_widget.n_neurons == 32
     assert gui.trace_widget.n_timestamps == 2000
     assert gui.spike_widget.n_neurons == 32
@@ -4833,7 +4828,7 @@ def test_gui_export_dialog_opens_on_the_current_input_array(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     gui.load_project(test_project)
-    gui.stim_editor.cmb_stim.setCurrentText("second_stim")
+    gui.stim_editor.selection.set_input("second_stim")
     opened: list[str] = []
 
     class RecordingDialog(syscon2_panel_module.StimulationGeneratorDialog):
@@ -5098,34 +5093,31 @@ def test_file_export_offers_traces_and_spikes_as_numpy_arrays(
     assert opened.call_count == 2
 
 
-def test_renaming_a_data_group_in_manage_data_updates_the_data_selectors(
-    qtbot: QtBot, test_experiments: list[Experiment]
+def test_renaming_a_data_group_in_the_tree_updates_the_selection(
+    qtbot: QtBot, test_experiments: list[Experiment], monkeypatch: MonkeyPatch
 ) -> None:
-    """#654: a rename in Manage Data shows up in the Data toolbar selectors."""
+    """#654: a rename in the Project tree shows up in the shown data names."""
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     gui.project.add_experiment(test_experiments[0])
     gui.update_project(gui.project)
     trace_name = test_experiments[0].data[0].name
     gui.btn_manage_data_clicked()
-    dialog = gui.findChild(DataManagerDialog)
-    assert dialog is not None
-
-    def items(combo: QtWidgets.QComboBox) -> list[str]:
-        return [combo.itemText(i) for i in range(combo.count())]
-
-    dialog.group_item("e1").setText(0, "Calcium")
-    qtbot.waitUntil(
-        lambda: f"Calcium :: {trace_name}" in items(gui.cmb_trace),
-        timeout=WAIT_TIMEOUT_MS,
+    assert gui.project_tree.isVisibleTo(gui)
+    monkeypatch.setattr(
+        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Calcium", True)
     )
-    assert all(not item.startswith("e1 ::") for item in items(gui.cmb_trace))
+    gui.project_tree.rename(gui.project_tree.require_node("group:e1"))
+    names = lambda: gui.selection.options(gui.project, "trace")  # noqa: E731
+    assert f"Calcium :: {trace_name}" in names()
+    assert gui.selection.trace == f"Calcium :: {trace_name}"
+    assert all(not item.startswith("e1 ::") for item in names())
     gui.project.history.undo()
     qtbot.waitUntil(
-        lambda: f"e1 :: {trace_name}" in items(gui.cmb_trace),
+        lambda: gui.project_tree.node("group:e1") is not None,
         timeout=WAIT_TIMEOUT_MS,
     )
-    dialog.close()
+    assert f"e1 :: {trace_name}" in names()
     gui._close_confirmed = True
 
 

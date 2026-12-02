@@ -118,8 +118,8 @@ def test_shared_data_history_refreshes_workspace_and_detaches_replaced_project(w
     data_name = next(
         name for name in project.get_data_names(TraceData) if "imported" in name
     )
-    assert workspace.cmb_trace.findText(data_name) >= 0
-    workspace.cmb_trace.setCurrentText(data_name)
+    assert data_name in workspace.selection.options(workspace.project, "trace")
+    workspace.selection.set_trace(data_name)
     assert workspace.stim_editor.action_undo.isEnabled()
     workspace._set_simulation_actions_enabled(False)
     assert not workspace.stim_editor.action_undo.isEnabled()
@@ -128,7 +128,7 @@ def test_shared_data_history_refreshes_workspace_and_detaches_replaced_project(w
     workspace._set_simulation_actions_enabled(True)
     workspace.stim_editor.action_undo.trigger()
     assert "imported" not in project.experiments
-    assert workspace.cmb_trace.findText(data_name) == -1
+    assert data_name not in workspace.selection.options(workspace.project, "trace")
     rebuilds: list[object] = []
     original_set_project = workspace.stim_editor.set_project
 
@@ -141,12 +141,12 @@ def test_shared_data_history_refreshes_workspace_and_detaches_replaced_project(w
     del workspace.stim_editor.set_project
     assert len(rebuilds) == 1  # one stim-editor rebuild per undo/redo
     assert "imported" in project.experiments
-    assert workspace.cmb_trace.findText(data_name) >= 0
+    assert data_name in workspace.selection.options(workspace.project, "trace")
     replacement = _project()
     workspace.update_project(replacement)
     project.history.undo()
     assert workspace.project is replacement
-    assert workspace.cmb_trace.findText(data_name) == -1
+    assert data_name not in workspace.selection.options(workspace.project, "trace")
     assert not workspace.stim_editor.action_undo.isEnabled()
 
 

@@ -343,7 +343,7 @@ def test_workspace_hosts_bss2_tab_and_blocks_close_during_run(
         )
     )
     gui.bss2_panel.experiment_added.emit("BSS-2 x")
-    assert gui.cmb_spike.currentText().startswith("BSS-2 x ::")
+    assert (gui.selection.spike or "").startswith("BSS-2 x ::")
     gui.dispose()
     assert gui.bss2_panel._closed
 

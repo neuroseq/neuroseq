@@ -1,4 +1,4 @@
-"""The Networks tab and "Run on…" (refactor phase 10)."""
+""" "Run on…" and "Run on several networks…" (refactor phases 10, 11)."""
 
 from __future__ import annotations
 
@@ -7,11 +7,9 @@ import pytest
 from pytestqt.qtbot import QtBot
 from qtpy import QtWidgets
 
-from neuroseq.network_pane import add_unavailable_reason
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.substrates.brian2.adapter import require_brian2_network
-from neuroseq.substrates.slice.adapter import SliceNetwork
 from tests.fake_network import FakeNetwork
 from tests.fake_network import spiking_capabilities
 from tests.fake_network import threshold_readout
@@ -27,82 +25,6 @@ def gui(qtbot: QtBot):
     qtbot.addWidget(widget)
     yield widget
     widget.close()
-
-
-def _select(gui: ProjectWorkspace, name: str) -> None:
-    pane = gui.networks_pane
-    for row in range(pane.list.count()):
-        if pane.list.item(row).text().startswith(name):
-            pane.list.setCurrentRow(row)
-            return
-    raise AssertionError(f"{name} is not listed")
-
-
-def test_networks_are_added_renamed_activated_and_removed(gui, mocker) -> None:
-    gui.update_project(Project())
-    pane = gui.networks_pane
-    assert pane.list.count() == 0
-    gui.show_networks()
-    brian2 = pane.add("brian2")
-    assert brian2 is not None and pane.list.count() == 1
-    # One Brian2 network per project (D6): the menu entry is greyed out.
-    assert add_unavailable_reason(gui.project, "brian2") is not None
-    pane._fill_add_menu()
-    labels = {a.text(): a.isEnabled() for a in pane.add_menu.actions()}
-    assert labels["Brian2 model"] is False and labels["BrainScaleS-2 chip"] is True
-    assert pane.add("brian2") is None
-
-    mocker.patch.object(
-        QtWidgets.QInputDialog, "getText", return_value=("Slice A", True)
-    )
-    slice_network = pane.add("slice")
-    assert isinstance(slice_network, SliceNetwork) and slice_network.name == "Slice A"
-    chip = pane.add("bss2")
-    assert chip is not None and chip.substrate == "bss2"
-
-    _select(gui, "Slice A")
-    mocker.patch.object(
-        QtWidgets.QInputDialog, "getText", return_value=("Slice B", True)
-    )
-    pane.rename()
-    assert slice_network.name == "Slice B"
-    pane.make_active()
-    assert gui.project.active_network_id == slice_network.id
-    assert pane.list.currentItem().font().bold()
-
-    _select(gui, "BrainScaleS-2")
-    mocker.patch.object(
-        QtWidgets.QMessageBox,
-        "question",
-        return_value=QtWidgets.QMessageBox.StandardButton.Yes,
-    )
-    pane.remove()
-    assert chip.id not in gui.project.networks
-    assert pane.list.count() == 2
-
-
-def test_slice_preparation_is_edited_in_the_pane(gui, mocker) -> None:
-    from neuroseq.network_gui_registry import SlicePreparationDialog
-
-    gui.update_project(Project())
-    pane = gui.networks_pane
-    network = SliceNetwork()
-    gui.project.add_network(network)
-    pane.refresh()
-    _select(gui, "Slice")
-    assert pane.btn_edit.isEnabled()
-
-    def accept(dialog: SlicePreparationDialog) -> int:
-        dialog.edits["div"].setText("17")
-        dialog.edits["opsins"].setText("ChrimsonR, somBiPOLES")
-        return 1
-
-    mocker.patch.object(SlicePreparationDialog, "exec", accept)
-    pane.edit()
-    assert network.slice_state.preparation == {
-        "div": 17,
-        "opsins": ["ChrimsonR", "somBiPOLES"],
-    }
 
 
 def test_the_same_input_runs_on_every_network(
@@ -121,7 +43,7 @@ def test_the_same_input_runs_on_every_network(
         readout_factory=threshold_readout(0.5),
     )
     gui.project.add_network(fake)
-    gui.networks_pane.refresh()
+    gui.project_tree.refresh()
     monkeypatch.setattr(
         QtWidgets.QInputDialog, "getText", lambda *a, **k: ("0.05", True)
     )
@@ -149,7 +71,7 @@ def test_the_same_input_runs_on_every_network(
 def test_broadcast_runs_one_network_after_another(
     qtbot: QtBot, gui: ProjectWorkspace, test_project: Project, mocker
 ) -> None:
-    from neuroseq.network_pane import BroadcastDialog
+    from neuroseq.run_dialogs import BroadcastDialog
 
     gui.update_project(test_project)
     brian2 = require_brian2_network(gui.project)

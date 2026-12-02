@@ -43,6 +43,7 @@ from neuroseq.visualization.stim_widget import StimWidget
 from neuroseq.visualization_support.constrained_pan_zoom_controller import (
     ConstrainedPanZoomController,
 )
+from neuroseq.workspace_selection import WorkspaceSelection
 
 if TYPE_CHECKING:
     from neuroseq.device_control.syscon2_stimulation_host import SysCon2StimulationHost
@@ -71,7 +72,7 @@ class StimEditor(QtWidgets.QWidget):
     def __init__(
         self,
         controller: ConstrainedPanZoomController,
-        cmb_stim: QtWidgets.QComboBox,
+        selection: WorkspaceSelection | None,
         toolbar: QtWidgets.QToolBar,
         parent: QtWidgets.QWidget | None = None,
     ) -> None:
@@ -87,7 +88,11 @@ class StimEditor(QtWidgets.QWidget):
         self.routine_running = False
         #: Name of the input array the running routine writes into.
         self.routine_stim_name: str | None = None
-        self.cmb_stim = cmb_stim
+        #: Which input array is shown (the Project tree writes it).
+        self.selection = selection if selection is not None else WorkspaceSelection()
+        self._unsubscribe_selection = self.selection.subscribe_weak(
+            self._on_selection_changed
+        )
         self.current_stim_modifier: StimArrayModifier | None = None
         #: Data groups of hardware routine runs started in new arrays: the
         #: workspace shows each one's traces and spikes once its first block is in.
@@ -154,7 +159,6 @@ class StimEditor(QtWidgets.QWidget):
         self.x_btn_zoom_in.clicked.connect(lambda: controller.zoom((0.5, 0.0), ()))
         layout.addWidget(self.x_btn_zoom_in, 3, 2)
         self.setLayout(layout)
-        self.cmb_stim.currentTextChanged.connect(self.select_stim)
         self.stim_widget.mouse_clicked.connect(self.stim_widget_mouse_clicked)
         self.stim_widget.mouse_dragged.connect(self.stim_widget_mouse_dragged)
         self.stim_widget.escape_pressed.connect(self.cancel_paste_selected_stim)
@@ -165,6 +169,7 @@ class StimEditor(QtWidgets.QWidget):
         # to access it after Qt has destroyed this container (same pattern as
         # ProjectWorkspace.dispose, DataWidget.closeEvent, CellOverlayWidget.closeEvent).
         self.disconnect_history()
+        self._unsubscribe_selection()
         self.stim_widget.close()
         super().closeEvent(event)
 
@@ -175,7 +180,7 @@ class StimEditor(QtWidgets.QWidget):
 
     def _history_changed(self, event: str) -> None:
         if event in ("undo", "redo") and self.project is not None:
-            selected = self.cmb_stim.currentText()
+            selected = self.selection.input or ""
             self.set_project(
                 self.project, keep_undo_history=True, stim_to_select=selected
             )
@@ -187,8 +192,12 @@ class StimEditor(QtWidgets.QWidget):
             is not self.current_stim_modifier.stim_array.values
         ):
             # A project-level edit replaced the displayed input's buffer.
-            self.select_stim(self.cmb_stim.currentText())
+            self.select_stim(self.selection.input or "")
         self._stim_values_updated()
+
+    def _on_selection_changed(self, field: str, value: str | None) -> None:
+        if field == "input":
+            self.select_stim(value or "")
 
     def set_routine_running(self, running: bool) -> None:
         """Lock the input-array selection and undo/redo while a routine runs.
@@ -200,11 +209,11 @@ class StimEditor(QtWidgets.QWidget):
         """
         running = bool(running)
         if running and not self.routine_running:
-            self.routine_stim_name = self.cmb_stim.currentText() or None
+            self.routine_stim_name = self.selection.input
         elif not running:
             self.routine_stim_name = None
         self.routine_running = running
-        self.cmb_stim.setEnabled(not running and len(self.stims_dict) > 0)
+        self.selection.set_lock("input", self.routine_edit_blocked_message())
         self._stim_values_updated()
 
     def _history_allowed(self) -> bool:
@@ -249,7 +258,7 @@ class StimEditor(QtWidgets.QWidget):
                     )
                     self.stims_dict[k].stim_array = self.project.stim_arrays[k]
             self.current_stim_modifier = None
-            self.select_stim(self.cmb_stim.currentText())
+            self.select_stim(self.selection.input or "")
             return
         self.stims_dict = {}
         if self.project is not None and self.project.stim_arrays is not None:
@@ -258,26 +267,23 @@ class StimEditor(QtWidgets.QWidget):
                 for k, v in self.project.stim_arrays.items()
             }
         have_stims = self.project is not None and len(self.stims_dict) > 0
-        self.cmb_stim.clear()
         self.stim_widget.clear_data()
         self.stim_widget.setEnabled(have_stims)
-        self.cmb_stim.setEnabled(have_stims and not self.routine_running)
         self.controller.set_limits(
             float(self.project.max_time_secs),
             max(1, int(self.project.max_neurons)),
         )
         if not have_stims:
+            self.selection.set_input(None)
             self.current_stim_modifier = None
             self.current_stim_changed.emit(None)
             self._stim_values_updated()
             return
         self.limits_modified.emit()
-        self.cmb_stim.addItems(list(self.stims_dict.keys()))
-        if stim_to_select in self.stims_dict:
-            self.cmb_stim.setCurrentText(stim_to_select)
-        else:
-            self.cmb_stim.setCurrentIndex(0)
-        self.select_stim(self.cmb_stim.currentText())
+        if stim_to_select not in self.stims_dict:
+            stim_to_select = next(iter(self.stims_dict))
+        self.selection.set_input(stim_to_select)
+        self.select_stim(stim_to_select)
 
     def replace_stim_values_with_undo(
         self,
@@ -298,9 +304,9 @@ class StimEditor(QtWidgets.QWidget):
                 f"current={target_values.shape}, new={new_values.shape}"
             )
 
-        previous_selected_stim = self.cmb_stim.currentText()
+        previous_selected_stim = self.selection.input or ""
         if self.current_stim_modifier is not modifier:
-            self.cmb_stim.setCurrentText(stim_name)
+            self.selection.set_input(stim_name)
         if self.current_stim_modifier is None:
             raise ValueError("No selected input is available for modification.")
 
@@ -317,7 +323,7 @@ class StimEditor(QtWidgets.QWidget):
             and previous_selected_stim in self.stims_dict
             and previous_selected_stim != stim_name
         ):
-            self.cmb_stim.setCurrentText(previous_selected_stim)
+            self.selection.set_input(previous_selected_stim)
 
     def pad_stim_array(self) -> None:
         if self.current_stim_modifier is None or self.project is None:

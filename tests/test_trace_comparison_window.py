@@ -456,18 +456,18 @@ def test_workspace_trace_context_menu_opens_comparison_dialog(qtbot: QtBot) -> N
     assert window.windowTitle().startswith("Trace comparison - ")
 
     # Joining into a new array lists it in the data selectors; undo removes it.
-    shown_before = gui.cmb_trace.currentText()
+    shown_before = gui.selection.trace or ""
     dialog = gui._compare_traces(gui.project.get_data("Rep 1 :: dF/F", TraceData), [0])
     dialog.select_all_arrays_button.click()
     dialog.view_buttons[ComparisonView.CONCATENATED].setChecked(True)
     dialog.add_to_project_checkbox.setChecked(True)
     dialog.accept()
     new_name = "Concatenated: Rep 1 + Rep 2 :: dF/F"
-    combo_items = [gui.cmb_trace.itemText(i) for i in range(gui.cmb_trace.count())]
+    combo_items = gui.selection.options(gui.project, "trace")
     assert new_name in combo_items
-    assert gui.cmb_trace.currentText() == shown_before
+    assert (gui.selection.trace or "") == shown_before
     gui.project.history.undo()
-    combo_items = [gui.cmb_trace.itemText(i) for i in range(gui.cmb_trace.count())]
+    combo_items = gui.selection.options(gui.project, "trace")
     assert new_name not in combo_items
 
     # Detached copies of the trace panel and the all-data panel are wired too.
