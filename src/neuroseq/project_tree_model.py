@@ -18,7 +18,10 @@ from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
+from neuroseq.data_badges import KIND_LABELS
+from neuroseq.data_badges import badge
 from neuroseq.data_names import NAME_SEPARATOR
+from neuroseq.network_colors import network_color
 
 if TYPE_CHECKING:
     from neuroseq.core.network import NeuralNetwork
@@ -48,6 +51,8 @@ class Action(StrEnum):
     EDIT_NETWORK = "edit_network"
     ADD_NETWORK = "add_network"
     INPUT_OPERATIONS = "input_operations"
+    COMPARE_BROADCAST = "compare_broadcast"
+    FILTER_BY_NETWORK = "filter_by_network"
 
 
 SECTION_INPUTS = "section:inputs"
@@ -72,6 +77,8 @@ class TreeNode:
     icon: str = ""
     tooltip: str = ""
     bold: bool = False
+    #: Hex colour of the network the node's data came from ("" for none).
+    color: str = ""
     #: Short status shown after the label (network state, "3 runs", ...).
     state: str = ""
     actions: tuple[Action, ...] = ()
@@ -146,7 +153,9 @@ def _input_nodes(project: Project) -> list[TreeNode]:
     return nodes
 
 
-def _network_node(network: NeuralNetwork, active: NeuralNetwork | None) -> TreeNode:
+def _network_node(
+    project: Project, network: NeuralNetwork, active: NeuralNetwork | None, theme: str
+) -> TreeNode:
     state = str(network.state())
     reason = network_fault(network)
     if reason:
@@ -160,7 +169,12 @@ def _network_node(network: NeuralNetwork, active: NeuralNetwork | None) -> TreeN
         tooltip.append("Active: Run acts on this network.")
     elif not is_runnable:
         tooltip.append("Blocks cannot run on this network (data only).")
-    actions = [Action.RENAME, Action.EDIT_NETWORK, Action.REMOVE_NETWORK]
+    actions = [
+        Action.RENAME,
+        Action.EDIT_NETWORK,
+        Action.FILTER_BY_NETWORK,
+        Action.REMOVE_NETWORK,
+    ]
     if is_runnable and network is not active:
         actions.insert(0, Action.MAKE_ACTIVE)
     return TreeNode(
@@ -170,33 +184,45 @@ def _network_node(network: NeuralNetwork, active: NeuralNetwork | None) -> TreeN
         icon=f"substrate:{network.substrate}",
         tooltip="\n".join(tooltip),
         bold=network is active,
+        color=network_color(project, network.id, theme),
         state=state,
         actions=tuple(actions),
         payload={"network_id": network.id, "substrate": network.substrate},
     )
 
 
-def _group_node(key: str, experiment: Experiment, attachable: bool) -> TreeNode:
+def _group_node(
+    project: Project, key: str, experiment: Experiment, attachable: bool, theme: str
+) -> TreeNode:
     runs = len(experiment.runs)
     state = f"{runs} run{'s' if runs != 1 else ''}" if runs else ""
-    tooltip = [f"Data group '{key}', {experiment.duration:.3f} s"]
+    group_badge = badge(project, key, theme=theme)
+    tooltip = [f"Data group '{key}', {experiment.duration:.3f} s", *group_badge.lines]
     if experiment.description:
         tooltip.append(experiment.description)
     actions = [Action.RENAME, Action.DESCRIBE, Action.DELETE]
     if attachable:
         actions.append(Action.ATTACH_TO)
+    if group_badge.broadcast_id:
+        actions.insert(0, Action.COMPARE_BROADCAST)
     node = TreeNode(
         f"group:{key}",
         NodeKind.GROUP,
         key,
         icon="mdi6.folder-outline",
         tooltip="\n".join(tooltip),
+        color=group_badge.color if group_badge.network_id else "",
         state=state,
         actions=tuple(actions),
-        payload={"group": key},
+        payload={
+            "group": key,
+            "network_id": experiment.network_id,
+            "broadcast_id": group_badge.broadcast_id,
+        },
     )
     for datum in experiment.data:
         kind, selection_field = _DATASET_KINDS.get(type(datum), ("data", ""))
+        data_badge = badge(project, key, datum.name, theme=theme)
         node.children.append(
             TreeNode(
                 dataset_node_id(key, datum),
@@ -207,8 +233,11 @@ def _group_node(key: str, experiment: Experiment, attachable: bool) -> TreeNode:
                     "spike": "mdi6.chart-scatter-plot",
                     "synapse": "mdi6.grid",
                 }.get(kind, ""),
-                tooltip=f"{kind}: {_dataset_details(datum)}",
-                state=kind,
+                tooltip="\n".join(
+                    [f"{kind}: {_dataset_details(datum)}", *data_badge.lines]
+                ),
+                color=node.color,
+                state=KIND_LABELS.get(data_badge.kind or "", kind),
                 actions=(Action.RENAME, Action.DELETE),
                 payload={
                     "group": key,
@@ -216,6 +245,7 @@ def _group_node(key: str, experiment: Experiment, attachable: bool) -> TreeNode:
                     "data_kind": kind,
                     "data_type": type(datum),
                     "field": selection_field,
+                    "kind": data_badge.kind,
                     "name": f"{experiment.name}{NAME_SEPARATOR}{datum.name}",
                 },
             )
@@ -231,7 +261,7 @@ def _removed_network_name(experiment: Experiment) -> str:
     return experiment.network_id or "?"
 
 
-def _data_nodes(project: Project) -> list[TreeNode]:
+def _data_nodes(project: Project, theme: str) -> list[TreeNode]:
     folders: dict[str, TreeNode] = {}
     for network in project.networks.values():
         folders[network.id] = TreeNode(
@@ -256,7 +286,9 @@ def _data_nodes(project: Project) -> list[TreeNode]:
     for key, experiment in project.experiments.items():
         network_id = experiment.network_id
         if network_id in folders:
-            folders[network_id].children.append(_group_node(key, experiment, False))  # type: ignore[index]
+            folders[network_id].children.append(  # type: ignore[index]
+                _group_node(project, key, experiment, False, theme)
+            )
         elif network_id is not None:
             folder = removed.get(network_id)
             if folder is None:
@@ -270,9 +302,11 @@ def _data_nodes(project: Project) -> list[TreeNode]:
                     payload={"removed_network_id": network_id},
                 )
                 removed[network_id] = folder
-            folder.children.append(_group_node(key, experiment, True))
+            folder.children.append(_group_node(project, key, experiment, True, theme))
         else:
-            unattached.children.append(_group_node(key, experiment, True))
+            unattached.children.append(
+                _group_node(project, key, experiment, True, theme)
+            )
     nodes = [f for f in folders.values() if f.children]
     nodes += list(removed.values())
     if unattached.children:
@@ -306,7 +340,9 @@ def _link_nodes(project: Project) -> list[TreeNode]:
 
 
 def build_tree(
-    project: Project, selection: WorkspaceSelection | None = None
+    project: Project,
+    selection: WorkspaceSelection | None = None,
+    theme: str = "light",
 ) -> list[TreeNode]:
     """The four top-level sections: Inputs, Networks, Data and Links."""
     active = project.active_network()
@@ -323,14 +359,16 @@ def build_tree(
         "Networks",
         tooltip="The project's networks. The active one (bold) is what Run acts on.",
         actions=(Action.ADD_NETWORK,),
-        children=[_network_node(n, active) for n in project.networks.values()],
+        children=[
+            _network_node(project, n, active, theme) for n in project.networks.values()
+        ],
     )
     data = TreeNode(
         SECTION_DATA,
         NodeKind.SECTION,
         "Data",
         tooltip="Data groups, under the network they came from.",
-        children=_data_nodes(project),
+        children=_data_nodes(project, theme),
     )
     sections = [inputs, networks, data]
     links = _link_nodes(project)

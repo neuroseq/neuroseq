@@ -168,7 +168,7 @@ def test_brian2_connectivity_is_the_runs_synapse_data(
     np.testing.assert_array_equal(gui.heatmap_widget.data, selected.values.T)
     # Without a selected data set: the network's own weights over time.
     gui.selection.set_synapse(None)
-    gui._show_network_structure()
+    gui.data_views.show_network_structure()
     assert view.connectivity_source == "over_time"
     # The Heatmap view action still shows it (now in the structure view).
     gui._auto_show_widget(gui.heatmap_widget)

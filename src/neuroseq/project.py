@@ -184,6 +184,8 @@ class Project:
         self.focused_slice_id: str | None = None
         # Network id -> name of the data group its runs are stored in.
         self._network_sessions: dict[str, str] = {}
+        #: Network id -> palette slot of its colour (network_colors.py).
+        self.network_colors: dict[str, int] = {}
         # Links between networks (same tissue, model twin, derived).
         self.links: list[NetworkLink] = []
         self.project_name: str | None = None
@@ -259,6 +261,10 @@ class Project:
                     drive_migrated = bool(_meta.get("drive_migration"))
                     self.active_network_id = _meta.get("active_network_id")
                     self._network_sessions = dict(_meta.get("network_sessions", {}))
+                    self.network_colors = {
+                        str(k): int(v)
+                        for k, v in dict(_meta.get("network_colors", {})).items()
+                    }
                     link_entries = list(_meta.get("links", []))
                 if any("dir" in entry for entry in network_entries):
                     self._load_networks(zf, network_entries, report)
@@ -2860,6 +2866,9 @@ class Project:
                 metadata["active_network_id"] = self.active_network_id
             if self._network_sessions:
                 metadata["network_sessions"] = self._network_sessions
+            colors = {i: c for i, c in self.network_colors.items() if i in saved}
+            if colors:
+                metadata["network_colors"] = colors
             zf.writestr(
                 "project_metadata.json",
                 json.dumps(metadata, default=_metadata_json_default),

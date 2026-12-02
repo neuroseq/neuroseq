@@ -54,3 +54,39 @@ DO NOT
 ────────────────────────────────────────────────────────────────────────────────
 
   • Do not rename datasets or groups to carry the network (badges only).
+
+
+IMPLEMENTATION NOTE (2026-12-02, branch ui_network_centric)
+────────────────────────────────────────────────────────────────────────────────
+
+  Done:
+  • network_colors.py: palette slot per network id in Project.network_colors
+    (saved as metadata "network_colors" for saved networks), lowest free
+    slot for new networks, light/dark palettes, grey for none/removed.
+  • data_badges.py: badge(project, group, dataset, theme) -> Badge (label,
+    colour, icon key, lines: "<net> · <substrate> · simulated|delivered|
+    hand-off run|recorded|imported", "run n · input '…' · t0–t1 s",
+    "broadcast 4f2… with: …", kind label, accepted warnings);
+    broadcast_groups/broadcast_traces; drive_header(project, stim) (the
+    routine_session.drive_hint idea, generalised; calibration only for
+    drive arrays).
+  • Tree: group/data set/network icons in the network colour, badge lines
+    in tooltips, data set state = kind label ("ΔF/F", "membrane voltage").
+    "Show data from this network" (network context menu; a removable
+    "Data of X ✕" chip) and a kind combo filter. "Compare broadcast" on a
+    group with a broadcast id opens a trace comparison of the first trace
+    data set of each of the broadcast's groups.
+  • Views: a floating badge (qt_helpers.FloatingBadge, outside the layouts
+    so the aligned time axes stay put) over Traces, Spikes and All data with
+    the badge text + tooltip; the input editor's header "stimulus · drive
+    0–1 · read by: …". data_views_controller.py holds this and the
+    structure view refresh (moved out of the workspace).
+  • project_workspace.py: 3346 -> 3344 lines.
+
+  Deviations: the plots' own titles/legends and the trace comparison's row
+  labels are unchanged (the badge floats over each view instead); "Compare
+  broadcast" overlays one trace data set per group.
+
+  Docs owed: data/provenance docs (badges, colours, tree filters, Compare
+  broadcast, input header); CLAUDE.md (network_colors.py, data_badges.py,
+  data_views_controller.py, FloatingBadge in qt_helpers).

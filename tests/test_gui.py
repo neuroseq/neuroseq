@@ -4168,7 +4168,7 @@ def test_set_synapse_does_not_auto_show_for_a_never_simulated_monitor() -> None:
         ),
         heatmap_widget=heatmap_widget,
         _auto_show_widget=lambda widget: auto_show_calls.append(widget),
-        _show_network_structure=lambda: None,
+        data_views=SimpleNamespace(show_network_structure=lambda: None),
     )
 
     # set_synapse is @with_wait_cursor-wrapped, which touches the live

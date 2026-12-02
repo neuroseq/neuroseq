@@ -15,6 +15,7 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 
 from neuroseq import data_actions
+from neuroseq.data_badges import KIND_LABELS
 from neuroseq.icon_manager import icons
 from neuroseq.network_gui_registry import add_unavailable_reason
 from neuroseq.network_gui_registry import addable_substrate_guis
@@ -44,6 +45,8 @@ class ProjectTree(QtWidgets.QWidget):
     networks_changed = QtCore.Signal()
     #: A short message for the status bar (e.g. why a selection was refused).
     message = QtCore.Signal(str)
+    #: "Compare broadcast" on a group: the broadcast id.
+    compare_broadcast_requested = QtCore.Signal(str)
 
     def __init__(
         self,
@@ -67,7 +70,27 @@ class ProjectTree(QtWidgets.QWidget):
         self.filter_edit.setPlaceholderText("Filter…")
         self.filter_edit.setClearButtonEnabled(True)
         self.filter_edit.textChanged.connect(lambda _text: self._apply_filter())
-        layout.addWidget(self.filter_edit)
+        #: Data filters: only one network's data, only one kind of data.
+        self.network_filter: str | None = None
+        self.kind_filter: str | None = None
+        #: Colours follow the theme (set_theme).
+        self.theme = "light"
+        filters = QtWidgets.QHBoxLayout()
+        filters.setContentsMargins(0, 0, 0, 0)
+        filters.addWidget(self.filter_edit, 1)
+        self.cmb_kind = QtWidgets.QComboBox(self)
+        self.cmb_kind.setToolTip("Show only data of one kind")
+        self.cmb_kind.activated.connect(self._kind_chosen)
+        filters.addWidget(self.cmb_kind)
+        layout.addLayout(filters)
+        self.btn_network_filter = QtWidgets.QToolButton(self)
+        self.btn_network_filter.setToolButtonStyle(
+            QtCore.Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        )
+        self.btn_network_filter.setToolTip("Show the data of every network again")
+        self.btn_network_filter.clicked.connect(lambda: self.set_network_filter(None))
+        self.btn_network_filter.hide()
+        layout.addWidget(self.btn_network_filter)
         self.model = QtGui.QStandardItemModel(self)
         self.view = QtWidgets.QTreeView(self)
         self.view.setModel(self.model)
@@ -130,12 +153,15 @@ class ProjectTree(QtWidgets.QWidget):
         current = self._node_at(self.view.currentIndex())
         current_id = current.id if current is not None else None
         self.model.clear()
-        self.nodes = build_tree(self.project, self.selection) if self.project else []
+        self.nodes = (
+            build_tree(self.project, self.selection, self.theme) if self.project else []
+        )
         self._by_id = {n.id: n for root in self.nodes for n in root.walk()}
         root_item = self.model.invisibleRootItem()
         assert root_item is not None
         for node in self.nodes:
             root_item.appendRow(self._item(node))
+        self._fill_kind_filter()
         self._restore_expansion()
         self._mark_selection()
         if current_id is not None:
@@ -153,7 +179,11 @@ class ProjectTree(QtWidgets.QWidget):
         if icon_name.startswith("substrate:"):
             icon_name = substrate_icon(icon_name.removeprefix("substrate:"))
         if icon_name:
-            item.setIcon(icons.icon(icon_name))
+            # Data and networks wear their network's colour.
+            if node.color:
+                item.setIcon(icons.icon(icon_name, color=node.color))
+            else:
+                item.setIcon(icons.icon(icon_name))
         if node.bold or node.kind == NodeKind.SECTION:
             font = item.font()
             font.setBold(True)
@@ -231,28 +261,94 @@ class ProjectTree(QtWidgets.QWidget):
             yield str(item.data(_ID_ROLE)), item
             stack.extend(item.child(row) for row in range(item.rowCount()))
 
+    def _passes_data_filters(self, node: TreeNode) -> bool:
+        """Groups of the filtered network only; data sets of the filtered kind
+        only (a group shows when one of its data sets does)."""
+        if node.kind == NodeKind.GROUP:
+            if (
+                self.network_filter
+                and node.payload["network_id"] != self.network_filter
+            ):
+                return False
+            if self.kind_filter:
+                return any(self._passes_data_filters(c) for c in node.children)
+            return True
+        if node.kind == NodeKind.DATASET:
+            return not self.kind_filter or node.payload.get("kind") == self.kind_filter
+        return True
+
     def _apply_filter(self) -> None:
         text = self.filter_edit.text().strip().lower()
 
-        def visit(parent: QtCore.QModelIndex) -> bool:
+        def visit(parent: QtCore.QModelIndex, parent_ok: bool) -> bool:
             any_visible = False
             for row in range(self.model.rowCount(parent)):
                 index = self.model.index(row, 0, parent)
                 node = self._by_id.get(str(index.data(_ID_ROLE)))
-                child_visible = visit(index)
-                own = not text or (node is not None and text in node.label.lower())
-                visible = (
-                    own
-                    or child_visible
-                    or (node is not None and node.kind == NodeKind.SECTION)
+                passes = node is None or self._passes_data_filters(node)
+                child_visible = visit(index, parent_ok and passes)
+                own = (
+                    parent_ok
+                    and passes
+                    and (not text or (node is not None and text in node.label.lower()))
                 )
+                is_section = node is not None and node.kind == NodeKind.SECTION
+                is_folder = node is not None and node.kind == NodeKind.DATA_FOLDER
+                if is_folder and (self.network_filter or self.kind_filter):
+                    own = False  # a folder shows when its groups do
+                visible = own or child_visible or is_section
                 self.view.setRowHidden(row, parent, not visible)
                 if visible and text and child_visible:
                     self.view.setExpanded(index, True)
                 any_visible = any_visible or own or child_visible
             return any_visible
 
-        visit(QtCore.QModelIndex())
+        visit(QtCore.QModelIndex(), True)
+
+    def set_network_filter(self, network_id: str | None) -> None:
+        """Show only the data of ``network_id`` (None: every network's)."""
+        self.network_filter = network_id
+        network = self.project.networks.get(network_id or "") if self.project else None
+        if network is not None:
+            self.btn_network_filter.setText(f"Data of {network.name}  ✕")
+            self.btn_network_filter.show()
+        else:
+            self.network_filter = None
+            self.btn_network_filter.hide()
+        self._apply_filter()
+
+    def set_kind_filter(self, kind: str | None) -> None:
+        self.kind_filter = kind or None
+        index = self.cmb_kind.findData(self.kind_filter)
+        self.cmb_kind.setCurrentIndex(max(0, index))
+        self._apply_filter()
+
+    def _kind_chosen(self, index: int) -> None:
+        self.set_kind_filter(self.cmb_kind.itemData(index))
+
+    def _fill_kind_filter(self) -> None:
+        kinds = sorted(
+            {
+                n.payload["kind"]
+                for n in self._by_id.values()
+                if n.kind == NodeKind.DATASET and n.payload.get("kind")
+            }
+        )
+        self.cmb_kind.blockSignals(True)
+        self.cmb_kind.clear()
+        self.cmb_kind.addItem("All kinds", None)
+        for kind in kinds:
+            self.cmb_kind.addItem(KIND_LABELS.get(kind, kind), kind)
+        if self.kind_filter not in kinds:
+            self.kind_filter = None
+        self.cmb_kind.setCurrentIndex(max(0, self.cmb_kind.findData(self.kind_filter)))
+        self.cmb_kind.blockSignals(False)
+        self.cmb_kind.setVisible(bool(kinds))
+
+    def set_theme(self, theme: str) -> None:
+        if theme != self.theme:
+            self.theme = theme
+            self.refresh()
 
     # -------------------------------------------------------------- lookups
     def _node_at(self, index: QtCore.QModelIndex) -> TreeNode | None:
@@ -369,6 +465,13 @@ class ProjectTree(QtWidgets.QWidget):
                     action.setToolTip(reason)
                 action.triggered.connect(lambda _c=False, k=kind: self.add_network(k))
             add_menu.setToolTipsVisible(True)
+        if Action.COMPARE_BROADCAST in node.actions:
+            add(
+                "Compare broadcast",
+                lambda: self.compare_broadcast_requested.emit(
+                    node.payload["broadcast_id"]
+                ),
+            )
         if Action.MAKE_ACTIVE in node.actions:
             add("Make active", lambda: self.make_active(node))
         if Action.RENAME in node.actions:
@@ -392,6 +495,11 @@ class ProjectTree(QtWidgets.QWidget):
                 action = attach_menu.addAction("No networks")
                 assert action is not None
                 action.setEnabled(False)
+        if Action.FILTER_BY_NETWORK in node.actions:
+            add(
+                "Show data from this network",
+                lambda: self.set_network_filter(node.payload["network_id"]),
+            )
         if Action.DELETE in node.actions:
             menu.addSeparator()
             add("Delete…", self.delete_selected)

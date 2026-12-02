@@ -139,6 +139,10 @@ SHELL_MODULES = (
     "device_control/device_status.py",
     "slice_views_controller.py",
     "importers/slice_target.py",
+    "data_views_controller.py",
+    "data_badges.py",
+    "network_colors.py",
+    "detached_panels.py",
 )
 
 

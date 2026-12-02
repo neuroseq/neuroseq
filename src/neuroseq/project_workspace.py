@@ -39,7 +39,7 @@ from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
 from neuroseq.data_kinds import infer_kind
-from neuroseq.data_names import NAME_SEPARATOR
+from neuroseq.data_views_controller import DataViewsController
 from neuroseq.detached_panels import build_detached_widget
 from neuroseq.device_control.bss2_panel import Bss2Panel
 from neuroseq.device_control.device_status import DeviceStatusBar
@@ -711,6 +711,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.project_tree.project_changed.connect(self._on_project_tree_changed)
         self.project_tree.networks_changed.connect(self._on_networks_changed)
         self.project_tree.message.connect(self._show_status_message)
+        #: Badges, input header, broadcast comparison and structure view.
+        self.data_views = DataViewsController(self)
+        self.project_tree.compare_broadcast_requested.connect(
+            self.data_views.compare_broadcast
+        )
         content = QtWidgets.QWidget()
         content_layout = QtWidgets.QHBoxLayout(content)
         content_layout.setContentsMargins(0, 0, 0, 0)
@@ -951,8 +956,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def _on_selection_changed(self, field: str, value: str | None) -> None:
         if field in DATA_FIELDS:
             self._show_selected_data(field)
-        elif field == "network_id":
-            self._show_network_structure()
+        elif field == "network_id" and hasattr(self, "data_views"):
+            self.data_views.show_network_structure()
         if field == "network_id" and value in self.project.networks:
             # The slice views and slice imports follow the selected slice.
             network = self.project.networks[value]
@@ -972,20 +977,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             "synapse": self.set_synapse,
             "any_data": self.set_data,
         }[field](name)
-
-    def _show_network_structure(self) -> None:
-        """The Network structure view shows the selected network (with the
-        SynapseData chosen in the Project tree, if any, in Connectivity)."""
-        network = self.project.networks.get(self.selection.network_id or "")
-        synapse = self.selection.data(self.project, "synapse")
-        group, _, _ = (self.selection.synapse or "").partition(NAME_SEPARATOR)
-        experiment = self.project.experiments.get(group)
-        if (
-            network is not None
-            and getattr(experiment, "network_id", None) != network.id
-        ):
-            synapse = None  # another network's weights
-        self.network_structure_view.show_network(self.project, network, synapse)
+        if hasattr(self, "data_views"):
+            self.data_views.show_badges()
 
     def _update_data_selection(self) -> None:
         """Refresh the Project tree and the data views after the project's
@@ -1001,7 +994,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         for field in DATA_FIELDS:
             if field not in changed and getattr(self.selection, field):
                 self._show_selected_data(field)
-        self._show_network_structure()
+        self.data_views.show_network_structure()
+        self.data_views.show_badges()
+        self.data_views.show_input_header()
 
     def _on_project_tree_changed(self) -> None:
         self.update_project(self.project, preserve_dynamic_input=True)
@@ -1615,7 +1610,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
         data = self.project.get_data(cmb_name, SynapseData)
         self.heatmap_widget.set_data(data)
-        self._show_network_structure()
+        self.data_views.show_network_structure()
         # set_data() itself treats a shapeless/zero-length SynapseData (e.g. a
         # model that defines synapses but was never simulated) as empty and
         # leaves self.data unset - check that, not the pre-fetch value, so an
@@ -1671,6 +1666,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
     def _on_current_stim_changed(self, stim_array: StimArray | None) -> None:
         self._refresh_stim_overlays(stim_array)
+        if hasattr(self, "data_views"):
+            self.data_views.show_input_header()
         self._on_time_changed(self.time_slider.t_ms)
 
     def _stim_overlay_trace_widgets(self) -> list[TraceWidget]:
@@ -2632,6 +2629,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         theme_module.apply_app_theme(QtWidgets.QApplication.instance(), theme)
         self._apply_right_splitter_style(theme)
         icons.apply_theme(theme)
+        self.project_tree.set_theme(theme)
         for widget in self.plot_widgets:
             widget.apply_theme(theme)
         self.custom_analysis_widget.apply_theme(theme)
