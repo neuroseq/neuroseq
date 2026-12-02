@@ -766,18 +766,18 @@ def test_early_project_indexes_upgrade_without_descriptions(tmp_path, recording)
     assert "description" not in json.dumps(metadata["imaging_acquisitions"])
 
 
-def test_image_acquisition_is_a_tab_of_the_stimulation_setup_pane(qtbot):
+def test_image_acquisition_opens_the_scanimage_device_popover(qtbot):
     from qtpy import QtWidgets
 
-    from neuroseq.device_control.stimulation_setup_widget import SCANIMAGE_TAB_TITLE
+    from neuroseq.device_control.workspace_devices import SCANIMAGE
     from neuroseq.project_workspace import ProjectWorkspace
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    # Not a window of its own (#651), and not above the Video tab's canvas,
-    # which must keep mirroring the Cell segmentation tab.
-    assert gui.scanimage_controls.window() is gui.window()
-    assert gui.stimulation_setup.isAncestorOf(gui.scanimage_controls)
+    popover = gui.device_status.popovers[SCANIMAGE]
+    # Not above the Video tab's canvas, which must keep mirroring the Cell
+    # segmentation tab.
+    assert popover.isAncestorOf(gui.scanimage_controls)
     assert not gui.calcium_video_widget.isAncestorOf(gui.scanimage_controls)
     toolbar = gui.btn_design_dynamic_input.parentWidget()
     assert isinstance(toolbar, QtWidgets.QToolBar)
@@ -790,11 +790,10 @@ def test_image_acquisition_is_a_tab_of_the_stimulation_setup_pane(qtbot):
         gui.cmb_video,
     ]
     assert not gui.cmb_video.isEnabled()
-    assert not gui.stimulation_setup.isVisibleTo(gui)
+    assert popover.isHidden()
     gui.btn_image_acquisition.click()
-    assert gui.stimulation_setup.isVisibleTo(gui)
-    index = gui.stimulation_setup.currentIndex()
-    assert gui.stimulation_setup.tabText(index) == SCANIMAGE_TAB_TITLE
+    assert not popover.isHidden() and not gui.scanimage_controls.isHidden()
+    popover.close()
     gui._close_confirmed = True
 
 

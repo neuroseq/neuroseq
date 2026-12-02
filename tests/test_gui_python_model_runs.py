@@ -21,6 +21,8 @@ from qtpy import QtWidgets
 import neuroseq
 import neuroseq.network_gui_registry
 import neuroseq.run_controller
+import neuroseq.substrates.brian2.gui.editing
+import neuroseq.substrates.python_model.gui.params_editor
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
 from neuroseq.project import Project
@@ -215,7 +217,9 @@ def test_edit_button_writes_the_params_back(
         return True
 
     monkeypatch.setattr(
-        neuroseq.project_workspace.PythonModelParamsDialog, "exec", accept
+        neuroseq.substrates.python_model.gui.params_editor.PythonModelParamsDialog,
+        "exec",
+        accept,
     )
     gui.btn_edit_clicked()
     assert network.params["n"]["value"] == 5
@@ -379,7 +383,9 @@ def test_brian2_edit_button_adds_or_replaces_the_model(
         def exec(self) -> bool:
             return True
 
-    monkeypatch.setattr(neuroseq.project_workspace, "ModelEditorDialog", _Dialog)
+    monkeypatch.setattr(
+        neuroseq.substrates.brian2.gui.editing, "ModelEditorDialog", _Dialog
+    )
     monkeypatch.setattr(gui, "update_project", lambda project: None)
     monkeypatch.setattr(gui.project, "update_limits", lambda: None)
     gui.btn_edit_clicked()

@@ -21,7 +21,8 @@ from neuroseq import theme as theme_module
 from neuroseq.example_projects import example_projects
 from neuroseq.icon_manager import icons
 from neuroseq.network_gui_registry import add_unavailable_reason
-from neuroseq.network_gui_registry import substrate_guis
+from neuroseq.network_gui_registry import addable_substrate_guis
+from neuroseq.project_tree_model import Action
 from neuroseq.run_bar import RunBar
 from neuroseq.utils import add_action
 
@@ -172,7 +173,7 @@ def _network(ws: ProjectWorkspace, menu: QtWidgets.QMenu) -> None:
 
     def fill_add_menu() -> None:
         add_menu.clear()
-        for kind, gui in substrate_guis().items():
+        for kind, gui in addable_substrate_guis().items():
             action = add_menu.addAction(icons.icon(gui.icon), gui.label)
             assert action is not None
             reason = add_unavailable_reason(ws.project, kind)
@@ -186,12 +187,21 @@ def _network(ws: ProjectWorkspace, menu: QtWidgets.QMenu) -> None:
     add_menu.aboutToShow.connect(fill_add_menu)
     fill_add_menu()
     ws.action_edit_network = add_action(
-        "&Edit…", ws.edit_network, menu, shortcut="Ctrl+E", icon="ph.polygon-light"
+        "&Edit…",
+        lambda: _edit_menu_network(ws),
+        menu,
+        shortcut="Ctrl+E",
+        icon="ph.polygon-light",
     )
-    ws.action_rename_network = add_action("&Rename…", ws.rename_network, menu)
-    ws.action_remove_network = add_action("Re&move…", ws.remove_network, menu)
+    tree = ws.project_tree
+    ws.action_rename_network = add_action(
+        "&Rename…", lambda: tree.act_on_menu_network("rename"), menu
+    )
+    ws.action_remove_network = add_action(
+        "Re&move…", lambda: tree.act_on_menu_network("remove"), menu
+    )
     ws.action_make_active = add_action(
-        "Make &active", ws.make_selected_network_active, menu
+        "Make &active", lambda: tree.act_on_menu_network("make_active"), menu
     )
     menu.addSeparator()
     ws.action_calibration = add_action(
@@ -212,9 +222,38 @@ def _network(ws: ProjectWorkspace, menu: QtWidgets.QMenu) -> None:
         icon="mdi.ray-start-arrow",
     )
     menu.addSeparator()
-    add_action("&Links…", ws.show_links, menu, icon="mdi6.link-variant")
+    add_action("&Links…", tree.show_links, menu, icon="mdi6.link-variant")
     add_action("Show in &Project tree", ws.show_networks, menu)
-    menu.aboutToShow.connect(ws._refresh_network_actions)
+    menu.aboutToShow.connect(lambda: refresh_network_actions(ws))
+
+
+def refresh_network_actions(ws: ProjectWorkspace) -> None:
+    """Enable the Network menu's actions for the network it acts on."""
+    node = ws.project_tree.menu_network_node()
+    ws.action_rename_network.setEnabled(node is not None)
+    ws.action_remove_network.setEnabled(node is not None)
+    ws.action_make_active.setEnabled(
+        node is not None and Action.MAKE_ACTIVE in node.actions
+    )
+    checkpoints = ws.run_controller.checkpoint_network() is not None
+    for action in (ws.action_store_checkpoint, ws.action_restore_checkpoint):
+        action.setEnabled(checkpoints)
+        action.setToolTip(
+            "" if checkpoints else "No network of this project supports checkpoints."
+        )
+
+
+def _edit_menu_network(ws: ProjectWorkspace) -> None:
+    """Network ▸ Edit…: the network's configuration editor (the Brian2 model
+    editor for Brian2 networks and for a project without networks)."""
+    node = ws.project_tree.menu_network_node()
+    if node is None or node.payload["substrate"] == "brian2":
+        ws.btn_edit_clicked()
+    elif node.payload["substrate"] == "python_model":
+        ws.project.set_active_network(node.payload["network_id"])
+        ws.btn_edit_clicked()
+    else:
+        ws.project_tree.edit_network(node)
 
 
 # ----------------------------------------------------------------------- Run
@@ -383,6 +422,15 @@ def _view(
         checkable=True,
         is_checked=ws.settings.project_tree_visible,
     )
+    ws._view_actions[ws.network_panel] = add_action(
+        "Show &Network panel",
+        lambda toggled: _set_network_panel_visible(ws, toggled),
+        menu,
+        toolbar,
+        icon="mdi6.card-account-details-outline",
+        checkable=True,
+        is_checked=ws.settings.network_panel_visible,
+    )
     for name, widget, icon, is_checked in [
         ("&Input", ws.stim_editor, "mdi6.chart-timeline", True),
         ("&Traces", ws.trace_widget, "mdi.waves", False),
@@ -393,7 +441,6 @@ def _view(
         ("&Custom Analysis", ws.custom_analysis_widget, "mdi6.chart-histogram", False),
         ("&Console", ws.console_widget, "mdi6.console", True),
         ("&Chat", ws.chat_widget, "mdi6.robot-happy-outline", False),
-        ("&Stimulation setup", ws.stimulation_setup, "mdi6.laser-pointer", False),
     ]:
         w: QtWidgets.QWidget = widget  # type: ignore[assignment]
         ws._view_actions[w] = add_action(
@@ -446,6 +493,12 @@ def _view(
     menu.addAction(ws.stim_editor.action_show_all_stim_arrays)
     toolbar.addAction(ws.stim_editor.action_show_all_stim_arrays)
     _design_buttons(ws, toolbar)
+
+
+def _set_network_panel_visible(ws: ProjectWorkspace, toggled: bool) -> None:
+    ws._set_widget_visible(ws.network_panel, toggled)
+    if ws.settings.network_panel_visible != toggled:
+        ws.settings.network_panel_visible = toggled
 
 
 def _design_buttons(ws: ProjectWorkspace, toolbar: QtWidgets.QToolBar) -> None:

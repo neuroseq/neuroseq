@@ -260,6 +260,11 @@ class WorkspaceDevices(QtCore.QObject):
         held = self._leases.get(kind)
         return held[0].holder if held else None
 
+    def lease_label(self, kind: str) -> str | None:
+        """The label of the lease holder (e.g. "project B"), if any."""
+        held = self._leases.get(kind)
+        return held[0].label if held else None
+
     def _release(self, lease: DeviceLease) -> None:
         held = self._leases.get(lease.kind, [])
         if lease in held:

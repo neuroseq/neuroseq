@@ -98,6 +98,8 @@ class GuiSettings:
     #: The Project tree (left of the input editor) is shown, and its width.
     project_tree_visible: bool = True
     project_tree_width: int = 260
+    #: The Network panel (right of the plots) is shown.
+    network_panel_visible: bool = True
 
     def __init__(self) -> None:
         self.logger: logging.Logger
@@ -109,6 +111,12 @@ class GuiSettings:
         self.__dict__["llm_private_project_data"] = {}
         self.load_config_settings()
         apply_codegen_target(self.brian2_backend)
+
+    def set_brian2_backend(self, backend: str) -> None:
+        """Use ``backend`` ("numpy"/"cython") for Brian2 code generation now
+        and in later sessions."""
+        apply_codegen_target(backend)
+        self.brian2_backend = backend
 
     def add_recent_project(self, path: str) -> None:
         """Record ``path`` as the most recently opened/saved project file,
@@ -161,6 +169,7 @@ class GuiSettings:
             "recent_projects": self.recent_projects,
             "project_tree_visible": self.project_tree_visible,
             "project_tree_width": self.project_tree_width,
+            "network_panel_visible": self.network_panel_visible,
         }
 
     def save_config_settings(self, only: str | None = None) -> None:
@@ -231,6 +240,9 @@ class GuiSettings:
             tree_visible = config.get("project_tree_visible", True)
             if isinstance(tree_visible, bool):
                 self.__dict__["project_tree_visible"] = tree_visible
+            panel_visible = config.get("network_panel_visible", True)
+            if isinstance(panel_visible, bool):
+                self.__dict__["network_panel_visible"] = panel_visible
             tree_width = config.get("project_tree_width", 260)
             if isinstance(tree_width, int) and 120 <= tree_width <= 2000:
                 self.__dict__["project_tree_width"] = tree_width

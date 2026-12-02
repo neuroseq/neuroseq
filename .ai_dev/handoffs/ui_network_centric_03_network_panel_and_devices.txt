@@ -96,3 +96,52 @@ DO NOT
   • Do not make device connections per project or per network.
   • Do not change the .seq export or the BSS-2 helper protocol.
   • Do not show more than one network's panel at a time (U2).
+
+
+IMPLEMENTATION NOTE (2026-12-02, branch ui_network_centric)
+────────────────────────────────────────────────────────────────────────────────
+
+  Done:
+  • SubstrateGui: icon (01), setup_panel(network, project, context), add
+    may be None (recorded networks come from imports; registered for their
+    setup panel), Brian2 now registers `edit` (substrates/brian2/gui/
+    editing.py: the model editor + stim resize, formerly in the workspace).
+    NetworkPanelContext (network_gui_registry.py): devices, selection,
+    refresh, edit_brian2_model, store/restore_checkpoint, bss2_delivery,
+    acquisition.
+  • network_panel.py (+ Qt-free network_overview.py): Overview / Setup /
+    Calibration (embedded NetworkCalibrationEditor + Apply; read-only drive
+    lines for networks without port calibration) / Links; follows
+    selection.network_id; setup panels cached per network id and dropped
+    (with release()) when the network goes. Right of the plots in the
+    tree splitter; View ▸ Show Network panel; GuiSettings
+    network_panel_visible (default True).
+  • Setup panels in substrates/<kind>/gui/setup_panel.py: brian2 (model
+    summary, Edit model…, checkpoints), python_model (source, Reload, the
+    params tree embedded with Apply/Revert), bss2 (hosts the tab's shared
+    BSS-2 input/readback/Deliver controls), slice (summary placeholder for
+    04), recorded (source editable, attached groups, kinds).
+  • device_control/device_status.py: ●/○ indicator per device in each
+    workspace's status bar with the lease holder ("this tab" / "project B"),
+    refreshed on lease_changed and connection signals; clicking opens a
+    non-modal popover with the device's controls. WorkspaceDevices.lease_label.
+  • Bss2Panel is built as connection_widget (container, connection, log ->
+    BSS-2 popover) and delivery_widget (input/readback/Deliver -> BSS-2
+    network setup panel). StimulationSetupWidget and its View toggle deleted;
+    "Image acquisition" opens the ScanImage popover.
+  • project_workspace.py: 3616 -> 3552 lines (Network menu helpers moved to
+    project_tree.menu_network_node/act_on_menu_network/show_links and
+    workspace_menus.refresh_network_actions).
+  • project_workspace.py imports no substrate module (layering test, with
+    network_panel/network_overview/device_status); GuiSettings.
+    set_brian2_backend applies the codegen target.
+
+  Deviation: syscon2_panel is NOT split yet. The whole panel sits in the
+  SysCon2 popover; its per-network part (export settings, power LUTs,
+  template, slice_state) moves to the slice setup panel in 04 as planned.
+
+  Docs owed: docs naming the "Stimulation setup" pane and its tabs
+  (SysCon2 (HOLO4D), BrainScaleS-2, ScanImage (imaging)) -> status-bar
+  devices and the Network panel; CLAUDE.md device_control/ description
+  (stimulation_setup_widget.py gone, device_status.py), the network panel
+  and substrates/<kind>/gui/ setup panels.

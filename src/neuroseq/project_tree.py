@@ -17,6 +17,7 @@ from qtpy import QtWidgets
 from neuroseq import data_actions
 from neuroseq.icon_manager import icons
 from neuroseq.network_gui_registry import add_unavailable_reason
+from neuroseq.network_gui_registry import addable_substrate_guis
 from neuroseq.network_gui_registry import substrate_guis
 from neuroseq.network_gui_registry import substrate_icon
 from neuroseq.project_tree_model import SECTION_DATA
@@ -357,7 +358,7 @@ class ProjectTree(QtWidgets.QWidget):
         if Action.ADD_NETWORK in node.actions:
             add_menu = menu.addMenu("Add network")
             assert add_menu is not None
-            for kind, gui in substrate_guis().items():
+            for kind, gui in addable_substrate_guis().items():
                 action = add_menu.addAction(icons.icon(gui.icon), gui.label)
                 assert action is not None
                 reason = (
@@ -413,7 +414,10 @@ class ProjectTree(QtWidgets.QWidget):
             QtWidgets.QMessageBox.information(self, "Add network", reason)
             return None
         try:
-            network = substrate_guis()[kind].add(self.project, self)
+            add = substrate_guis()[kind].add
+            if add is None:
+                return None
+            network = add(self.project, self)
         except Exception as exc:
             QtWidgets.QMessageBox.critical(self, "Add network", str(exc))
             return None
@@ -497,6 +501,43 @@ class ProjectTree(QtWidgets.QWidget):
             return
         if gui.edit(network, self.project, self):
             self._changed(networks=True)
+
+    # ---------------------------------------------- the Network menu's target
+    def menu_network_node(self) -> TreeNode | None:
+        """The network the Network menu acts on: the one selected in the
+        tree, else the active one."""
+        if self.project is None:
+            return None
+        network_id = self.selection.network_id
+        if network_id not in self.project.networks:
+            active = self.project.active_network()
+            network_id = active.id if active is not None else None
+        return self.node(f"network:{network_id}")
+
+    def act_on_menu_network(self, action: str) -> None:
+        """Network ▸ Rename… / Remove… / Make active."""
+        node = self.menu_network_node()
+        if node is not None:
+            {
+                "rename": self.rename,
+                "remove": self.remove_network,
+                "make_active": self.make_active,
+            }[action](node)
+
+    def show_links(self) -> None:
+        """Network ▸ Links… (until a link editor exists: lists the links)."""
+        lines = [
+            node.label
+            for root in self.nodes
+            for node in root.walk()
+            if node.kind == NodeKind.LINK
+        ]
+        QtWidgets.QMessageBox.information(
+            self,
+            "Links",
+            "\n".join(lines)
+            or "No links. Links say which neurons of two networks are the same cells.",
+        )
 
     def remove_network(self, node: TreeNode) -> None:
         if self.project is None:

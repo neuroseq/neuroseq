@@ -133,6 +133,10 @@ SHELL_MODULES = (
     "run_bar.py",
     "run_controller.py",
     "workspace_menus.py",
+    "network_panel.py",
+    "network_overview.py",
+    "project_workspace.py",
+    "device_control/device_status.py",
 )
 
 

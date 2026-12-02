@@ -15,7 +15,6 @@ from neuroseq.data import TraceData
 from neuroseq.device_control import bss2_protocol as bp
 from neuroseq.device_control.bss2_connection import STATE_DISCONNECTED
 from neuroseq.device_control.bss2_panel import Bss2Panel
-from neuroseq.device_control.stimulation_setup_widget import BSS2_TAB_TITLE
 from neuroseq.device_control.workspace_devices import WorkspaceDevices
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project
@@ -320,14 +319,29 @@ def test_stop_aborts_run_and_disconnect(qtbot, panel, devices, mocker) -> None:
     assert panel.identifier_label.text() == "–"
 
 
-def test_workspace_hosts_bss2_tab_and_blocks_close_during_run(
+def test_workspace_places_bss2_controls_and_blocks_close_during_run(
     qtbot: QtBot, monkeypatch
 ) -> None:
+    from neuroseq.device_control.workspace_devices import BSS2
+    from neuroseq.substrates.bss2.adapter import Bss2Network
+
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    host = gui.stimulation_setup
-    assert host.show_setup(BSS2_TAB_TITLE)
-    assert host.currentWidget() is gui.bss2_panel
+    # The connection is device level (status-bar popover) ...
+    popover = gui.device_status.show_device(BSS2)
+    assert popover.isAncestorOf(gui.bss2_panel.connection_widget)
+    popover.close()
+    # ... the input/readback/Deliver controls belong to a BSS-2 network.
+    network = Bss2Network(name="Chip")
+    gui.project.add_network(network)
+    gui.update_project(gui.project)
+    gui.selection.set_network_id(network.id)
+    panel = gui.network_panel.setup_panels[network.id]
+    assert panel is not None and panel.isAncestorOf(gui.bss2_panel.delivery_widget)
+    gui.project.remove_network(network.id)
+    gui.update_project(gui.project)
+    # Dropping the network's panel hands the shared controls back.
+    assert gui.bss2_panel.isAncestorOf(gui.bss2_panel.delivery_widget)
     assert gui.close_blockers() == []
     gui.bss2_panel._run = ("rid", "opsin", 1000.0)
     blockers = gui.close_blockers()

@@ -20,6 +20,7 @@ from neuroseq.run_bar_state import RunBarState
 from neuroseq.substrates.brian2.adapter import add_brian2_network
 from neuroseq.substrates.recorded.adapter import RecordedNetwork
 from neuroseq.substrates.slice.adapter import slice_network
+from neuroseq.workspace_menus import refresh_network_actions
 from tests.fake_network import FakeNetwork
 from tests.fake_network import spiking_capabilities
 from tests.fake_network import threshold_readout
@@ -239,10 +240,10 @@ def test_no_visible_simulation_wording_where_any_network_is_meant(
 
 def test_checkpoint_actions_follow_the_capabilities(gui: ProjectWorkspace) -> None:
     gui.update_project(Project())
-    gui._refresh_network_actions()
+    refresh_network_actions(gui)
     assert not gui.action_store_checkpoint.isEnabled()
     add_brian2_network(gui.project)
-    gui._refresh_network_actions()
+    refresh_network_actions(gui)
     assert gui.action_store_checkpoint.isEnabled()
     assert gui.action_restore_checkpoint.isEnabled()
 
@@ -260,7 +261,7 @@ def test_network_menu_acts_on_the_selected_network(
     project.add_link(LinkKind.SAME_TISSUE, first.id, second.id)
     gui.update_project(project)
     gui.selection.set_network_id(second.id)
-    gui._refresh_network_actions()
+    refresh_network_actions(gui)
     assert gui.action_make_active.isEnabled()
     gui.action_make_active.trigger()
     assert project.active_network_id == second.id
@@ -275,7 +276,7 @@ def test_network_menu_acts_on_the_selected_network(
     )
     gui.action_edit_network.trigger()
     assert edited == ["Slice C"]
-    gui.show_links()
+    gui.project_tree.show_links()
     assert qmessagebox_calls[-1]["text"] == "Slice A ⇄ Slice C · same tissue"
     monkeypatch.setattr(
         QtWidgets.QMessageBox,

@@ -40,11 +40,11 @@ from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
 from neuroseq.data_kinds import infer_kind
 from neuroseq.device_control.bss2_panel import Bss2Panel
-from neuroseq.device_control.stimulation_setup_widget import BSS2_TAB_TITLE
-from neuroseq.device_control.stimulation_setup_widget import SCANIMAGE_TAB_TITLE
-from neuroseq.device_control.stimulation_setup_widget import SYSCON2_TAB_TITLE
-from neuroseq.device_control.stimulation_setup_widget import StimulationSetupWidget
+from neuroseq.device_control.device_status import DeviceStatusBar
 from neuroseq.device_control.syscon2_panel import SysCon2Panel
+from neuroseq.device_control.workspace_devices import BSS2
+from neuroseq.device_control.workspace_devices import SCANIMAGE
+from neuroseq.device_control.workspace_devices import SYSCON2
 from neuroseq.device_control.workspace_devices import WorkspaceDevices
 from neuroseq.elise_support.workflows import elise_network
 from neuroseq.example_projects import default_project
@@ -69,14 +69,14 @@ from neuroseq.main_scroll import WorkspaceZoom
 from neuroseq.main_scroll import ZoomControl
 from neuroseq.main_scroll import make_main_scroll_area
 from neuroseq.network_calibration_dialog import NetworkCalibrationDialog
+from neuroseq.network_gui_registry import NetworkPanelContext
+from neuroseq.network_gui_registry import substrate_guis
+from neuroseq.network_panel import NetworkPanel
 from neuroseq.project import CalciumVideoSpec
 from neuroseq.project import ImportedComponents
 from neuroseq.project import Project
 from neuroseq.project_tree import ProjectTree
 from neuroseq.project_tree_model import SECTION_NETWORKS
-from neuroseq.project_tree_model import Action
-from neuroseq.project_tree_model import NodeKind
-from neuroseq.project_tree_model import TreeNode
 from neuroseq.run_bar_state import RunBarState
 from neuroseq.run_controller import RunController
 from neuroseq.save_load_options import SaveLoadOptions
@@ -89,13 +89,6 @@ from neuroseq.stimulation.static_input.static_input_controller import (
 )
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim_editor import StimEditor
-from neuroseq.substrates.brian2.adapter import add_brian2_network
-from neuroseq.substrates.brian2.adapter import brian2_network
-from neuroseq.substrates.brian2.model import B2Model
-from neuroseq.substrates.brian2.model_editor import ModelEditorDialog
-from neuroseq.substrates.brian2.runtime import apply_codegen_target
-from neuroseq.substrates.python_model.adapter import PythonModelNetwork
-from neuroseq.substrates.python_model.gui.params_editor import PythonModelParamsDialog
 from neuroseq.synthetic_data_dialog import SyntheticDataDialog
 from neuroseq.utils import add_action
 from neuroseq.utils import with_wait_cursor
@@ -126,6 +119,7 @@ if TYPE_CHECKING:
         PatchClampDataOutputImportDialog,
     )
     from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.substrates.python_model.adapter import PythonModelNetwork
 
 
 class DetachedPanelWindow(QtWidgets.QWidget):
@@ -553,24 +547,29 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self._spatial_footprint_state.set_targeted_stim_ids
         )
         self.syscon2_panel.set_current_stim_provider(self._current_stim_array)
-        # One pane, one tab per stimulus-delivery target.
-        self.stimulation_setup = StimulationSetupWidget(parent=self)
-        self.stimulation_setup.add_setup(self.syscon2_panel, SYSCON2_TAB_TITLE)
         self.bss2_panel = Bss2Panel(
             self.devices.bss2_session(self), parent=self, settings=self.settings
         )
         self.bss2_panel.set_current_stim_provider(self._current_stim_array)
         self.bss2_panel.experiment_added.connect(self._on_bss2_experiment_added)
-        self.stimulation_setup.add_setup(self.bss2_panel, BSS2_TAB_TITLE)
-        # Acquisition sits beside stimulation, not in a window of its own (#651).
-        self.stimulation_setup.add_setup(
-            self.acquisition_controller.controls, SCANIMAGE_TAB_TITLE
-        )
+        self.bss2_panel.hide()
         # Dynamic input routines record their SysCon2 blocks with ScanImage.
         self.syscon2_panel.stimulation_host.set_acquisition(self.acquisition_controller)
-        self.stimulation_setup.setVisible(False)
-        split_left_right.addWidget(self.stimulation_setup)
-        split_left_right.setSizes([1000, 1000, 1000, 1000])
+        # Lab devices are app-level: indicators in the status bar open their
+        # controls (the BrainScaleS-2 delivery controls go to BSS-2 networks'
+        # setup panels).
+        self.device_status = DeviceStatusBar(
+            self.devices,
+            self.statusBar(),
+            holder_id=self.syscon2_panel._lease_holder,
+            contents={
+                SYSCON2: self.syscon2_panel,
+                SCANIMAGE: self.acquisition_controller.controls,
+                BSS2: self.bss2_panel.connection_widget,
+            },
+            parent=self,
+        )
+        split_left_right.setSizes([1000, 1000, 1000])
         # synapses (heatmap) and cell segmentation (spatial footprint) stacked
         # to the right of the stim editor
         self.split_stim_right = QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
@@ -707,6 +706,13 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         content_layout.addWidget(self.toolbar_stim_editor)
         content_layout.addWidget(split_vertical)
         self.split_tree = self.project_tree.dock_beside(content, self.settings)
+        # The selected network's panel, right of the plots (U2).
+        self.network_panel = NetworkPanel(self.selection, self._network_panel_context)
+        self.network_panel.add_requested.connect(self.project_tree.add_network)
+        self.network_panel.setMinimumWidth(240)
+        self.split_tree.addWidget(self.network_panel)
+        self.split_tree.setSizes([self.settings.project_tree_width, 1400, 320])
+        self.network_panel.setVisible(self.settings.network_panel_visible)
         main_horizontal_layout.addWidget(self.split_tree)
         outer_widget = QtWidgets.QWidget()
         outer_layout = QtWidgets.QVBoxLayout(outer_widget)
@@ -810,8 +816,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return pathlib.Path(project.filepath).name
         if project.project_section and project.project_name:
             return f"{project.project_section} / {project.project_name}"
-        network = brian2_network(project)
-        return (network.model.name if network is not None else None) or "Untitled"
+        return _brian2_model_name(project) or "Untitled"
 
     def _popup_title(self, title: str) -> str:
         return f"{title} - {self._tab_label_for(self.project)}"
@@ -1221,34 +1226,19 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         return True
 
     def btn_edit_clicked(self) -> None:
+        """Edit the active Python model's parameters, else the project's
+        Brian2 model (created when the project has none)."""
         active = self.project.active_network()
-        if isinstance(active, PythonModelNetwork):
-            params_dialog = PythonModelParamsDialog(active, parent=self)
-            if params_dialog.exec():
-                active.params = params_dialog.params
-                self.project.mark_dirty()
+        guis = substrate_guis()
+        if active is not None and active.substrate == "python_model":
+            edit = guis["python_model"].edit
+            if edit is not None:
+                edit(active, self.project, self)
             return
-        network = brian2_network(self.project)
-        # Without a Brian2 network the editor starts from an empty model.
-        model = network.model if network is not None else B2Model()
-        old_neuron_count = model.get_defined_neuron_count()
-        mdiag = ModelEditorDialog(model, parent=self, project=self.project)
-        if mdiag.exec():
-            self.project.mark_dirty()
-            if network is not None:
-                network.replace_model(mdiag.b2model)
-            else:
-                network = add_brian2_network(self.project, model=mdiag.b2model)
-                self.run_controller.attach_executors()
-            # keep the stim arrays in step with the (possibly changed)
-            # neuron count: grow to cover more neurons, or trim back when
-            # the count is reduced. Grow-only on increase/unchanged edits
-            # so a deliberately wider stim (e.g. from Cellpose) isn't lost.
-            new_neuron_count = mdiag.b2model.get_defined_neuron_count()
-            if 0 < new_neuron_count < old_neuron_count:
-                self.project.resize_stim_arrays_to_neuron_count(new_neuron_count)
-            else:
-                self.project.pad_stim_arrays_to_neuron_count(new_neuron_count)
+        edit = guis["brian2"].edit
+        assert edit is not None
+        if edit(self.project.network_of_kind("brian2"), self.project, self):
+            self.run_controller.attach_executors()
             self._warn_if_cellpose_model_mismatch()
             self.project.update_limits()
             self.update_project(self.project)
@@ -1335,8 +1325,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                     f"{self.project.project_section} / {self.project.project_name}"
                 )
             else:
-                network = brian2_network(self.project)
-                title_context = network.model.name if network is not None else ""
+                title_context = _brian2_model_name(self.project)
         model_suffix = f" [{title_context}]" if title_context else ""
         if self.project.filepath is not None:
             self.setWindowTitle(f"{self.project.filepath}{model_suffix} - Neuroseq")
@@ -1396,6 +1385,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.chat_widget.set_project(self.project)
         self.syscon2_panel.set_project(self.project)
         self.bss2_panel.set_project(self.project)
+        self.network_panel.set_project(self.project)
         self.acquisition_controller.project_changed()
         self._refresh_video_selector()
         self._update_data_selection()
@@ -1444,10 +1434,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if self.project is None or self.project.cellpose_data is None:
             return
         cellpose_count = self.project.cellpose_neuron_count()
-        network = brian2_network(self.project)
-        model_count = (
-            network.model.get_defined_neuron_count() if network is not None else 0
-        )
+        model = getattr(self.project.network_of_kind("brian2"), "model", None)
+        model_count = model.get_defined_neuron_count() if model is not None else 0
         if cellpose_count > 0 and model_count > 0 and cellpose_count != model_count:
             QtWidgets.QMessageBox.warning(
                 self,
@@ -1815,76 +1803,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         run_bar.set_state(RunBarState.from_project(self.project, busy=self._run_busy))
         run_bar.set_busy(self._run_busy)
-
-    def _selected_network_node(self) -> TreeNode | None:
-        """The network chosen in the Project tree (else the active one)."""
-        network_id = self.selection.network_id
-        if network_id not in self.project.networks:
-            active = self.project.active_network()
-            network_id = active.id if active is not None else None
-        return self.project_tree.node(f"network:{network_id}")
-
-    def _refresh_network_actions(self) -> None:
-        node = self._selected_network_node()
-        for action in (
-            self.action_rename_network,
-            self.action_remove_network,
-        ):
-            action.setEnabled(node is not None)
-        self.action_make_active.setEnabled(
-            node is not None and Action.MAKE_ACTIVE in node.actions
-        )
-        checkpoints = self.run_controller.checkpoint_network() is not None
-        for action in (self.action_store_checkpoint, self.action_restore_checkpoint):
-            action.setEnabled(checkpoints)
-            action.setToolTip(
-                ""
-                if checkpoints
-                else "No network of this project supports checkpoints."
-            )
-
-    def edit_network(self) -> None:
-        """Network ▸ Edit…: the selected network's configuration editor (the
-        Brian2 model editor for Brian2 networks and empty projects)."""
-        node = self._selected_network_node()
-        if node is None or node.payload["substrate"] == "brian2":
-            self.btn_edit_clicked()
-            return
-        if node.payload["substrate"] == "python_model":
-            self.project.set_active_network(node.payload["network_id"])
-            self.btn_edit_clicked()
-            return
-        self.project_tree.edit_network(node)
-
-    def rename_network(self) -> None:
-        node = self._selected_network_node()
-        if node is not None:
-            self.project_tree.rename(node)
-
-    def remove_network(self) -> None:
-        node = self._selected_network_node()
-        if node is not None:
-            self.project_tree.remove_network(node)
-
-    def make_selected_network_active(self) -> None:
-        node = self._selected_network_node()
-        if node is not None:
-            self.project_tree.make_active(node)
-
-    def show_links(self) -> None:
-        """Network ▸ Links… (until a link editor exists: lists the links)."""
-        lines = [
-            node.label
-            for root in self.project_tree.nodes
-            for node in root.walk()
-            if node.kind == NodeKind.LINK
-        ]
-        QtWidgets.QMessageBox.information(
-            self,
-            "Links",
-            "\n".join(lines)
-            or "No links. Links say which neurons of two networks are the same cells.",
-        )
 
     def _append_experimental_data(
         self,
@@ -2770,8 +2688,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             )
             return
         self.logger.info(f"Setting Brian2 backend to {new_backend}")
-        apply_codegen_target(new_backend)
-        self.settings.brian2_backend = new_backend
+        self.settings.set_brian2_backend(new_backend)
 
     def choose_stim_padding_secs(self) -> None:
         new_padding_secs, ok = QtWidgets.QInputDialog.getText(
@@ -2917,9 +2834,22 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.set_data(self.selection.any_data or "")
 
     def show_image_acquisition(self) -> None:
-        """Bring the ScanImage tab of the Stimulation setup pane to the front."""
-        self._auto_show_widget(self.stimulation_setup)
-        self.stimulation_setup.show_setup(SCANIMAGE_TAB_TITLE)
+        """Open the ScanImage controls (the status bar's ScanImage popover)."""
+        self.device_status.show_device(SCANIMAGE)
+
+    def _network_panel_context(self) -> NetworkPanelContext:
+        return NetworkPanelContext(
+            devices=self.devices,
+            selection=self.selection,
+            refresh=lambda: self.update_project(
+                self.project, preserve_dynamic_input=True
+            ),
+            edit_brian2_model=self.btn_edit_clicked,
+            store_checkpoint=self.run_controller.store_checkpoint,
+            restore_checkpoint=self.run_controller.restore_checkpoint,
+            bss2_delivery=self.bss2_panel.delivery_widget,
+            acquisition=self.acquisition_controller,
+        )
 
     def _auto_show_widget(self, widget: QtWidgets.QWidget) -> None:
         if widget is self.calcium_video_widget:
@@ -3607,6 +3537,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         self.dispose()
         super().closeEvent(event)
+
+
+def _brian2_model_name(project: Project) -> str:
+    """The Brian2 model's name (window and tab titles), or ""."""
+    model = getattr(project.network_of_kind("brian2"), "model", None)
+    return str(getattr(model, "name", "") or "")
 
 
 def _require_elise(project: Project) -> PythonModelNetwork:

@@ -11,6 +11,7 @@ import pathlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from typing import Any
 
 from qtpy import QtWidgets
 
@@ -25,18 +26,50 @@ if TYPE_CHECKING:
 DEFAULT_NETWORK_ICON = "mdi6.graph-outline"
 
 
+@dataclass
+class NetworkPanelContext:
+    """What a substrate's setup panel may use from the workspace, passed
+    explicitly (panels never reach into ProjectWorkspace)."""
+
+    #: The app-level device connections (WorkspaceDevices).
+    devices: Any = None
+    #: The workspace's WorkspaceSelection.
+    selection: Any = None
+    #: Call after changing the project from a panel (refreshes the workspace).
+    refresh: Callable[[], None] = lambda: None
+    #: Opens the Brian2 model editor for the project (keeps inputs in step).
+    edit_brian2_model: Callable[[], None] = lambda: None
+    #: Store / restore a checkpoint of the network (asks for the name).
+    store_checkpoint: Callable[[], None] = lambda: None
+    restore_checkpoint: Callable[[], None] = lambda: None
+    #: The BrainScaleS-2 input/readback/Deliver controls (one per tab).
+    bss2_delivery: QtWidgets.QWidget | None = None
+    #: The workspace's acquisition controller (slice networks, UI phase 04).
+    acquisition: Any = None
+
+
+SetupPanelFactory = Callable[
+    [NeuralNetwork, "Project", NetworkPanelContext], QtWidgets.QWidget | None
+]
+
+
 @dataclass(frozen=True)
 class SubstrateGui:
     kind: str
     #: Label of the "Add network" menu entry.
     label: str
     #: Asks what it needs and adds a network to the project; returns it, or
-    #: None when the user cancelled.
-    add: Callable[[Project, QtWidgets.QWidget], NeuralNetwork | None]
-    #: Opens the network's configuration editor (None: nothing to edit).
-    edit: Callable[[NeuralNetwork, Project, QtWidgets.QWidget], bool] | None = None
+    #: None when the user cancelled. None: not offered in "Add network"
+    #: (e.g. recorded networks come from imports).
+    add: Callable[[Project, QtWidgets.QWidget], NeuralNetwork | None] | None
+    #: Opens the network's configuration editor (None: nothing to edit);
+    #: True when it changed something. Brian2's also takes None (no network
+    #: yet: an empty model becomes the project's Brian2 network).
+    edit: Callable[[Any, Project, QtWidgets.QWidget], bool] | None = None
     #: qtawesome icon name of the substrate's networks.
     icon: str = DEFAULT_NETWORK_ICON
+    #: The network's Setup section in the Network panel (None: nothing).
+    setup_panel: SetupPanelFactory | None = None
 
 
 _registry: dict[str, SubstrateGui] = {}
@@ -49,6 +82,11 @@ def register_substrate_gui(gui: SubstrateGui) -> None:
 def substrate_guis() -> dict[str, SubstrateGui]:
     _register_builtins()
     return dict(_registry)
+
+
+def addable_substrate_guis() -> dict[str, SubstrateGui]:
+    """The substrates "Add network" offers."""
+    return {k: g for k, g in substrate_guis().items() if g.add is not None}
 
 
 def substrate_icon(kind: str) -> str:
@@ -199,6 +237,44 @@ class SlicePreparationDialog(QtWidgets.QDialog):
         return result
 
 
+def _edit_brian2(
+    network: NeuralNetwork | None, project: Project, parent: QtWidgets.QWidget
+) -> bool:
+    from neuroseq.substrates.brian2.gui.editing import edit_brian2_model
+
+    return edit_brian2_model(network, project, parent)  # type: ignore[arg-type]
+
+
+def _brian2_setup(network, project, context):
+    from neuroseq.substrates.brian2.gui.setup_panel import Brian2SetupPanel
+
+    return Brian2SetupPanel(network, project, context)
+
+
+def _python_model_setup(network, project, context):
+    from neuroseq.substrates.python_model.gui.setup_panel import PythonModelSetupPanel
+
+    return PythonModelSetupPanel(network, project, context)
+
+
+def _bss2_setup(network, project, context):
+    from neuroseq.substrates.bss2.gui.setup_panel import Bss2SetupPanel
+
+    return Bss2SetupPanel(network, project, context)
+
+
+def _slice_setup(network, project, context):
+    from neuroseq.substrates.slice.gui.setup_panel import SliceSetupPanel
+
+    return SliceSetupPanel(network, project, context)
+
+
+def _recorded_setup(network, project, context):
+    from neuroseq.substrates.recorded.gui.setup_panel import RecordedSetupPanel
+
+    return RecordedSetupPanel(network, project, context)
+
+
 def _unique(project: Project, base: str) -> str:
     from neuroseq.data_names import unique_name
 
@@ -209,7 +285,14 @@ def _register_builtins() -> None:
     if "brian2" in _registry:
         return
     register_substrate_gui(
-        SubstrateGui("brian2", "Brian2 model", _add_brian2, icon="mdi6.brain")
+        SubstrateGui(
+            "brian2",
+            "Brian2 model",
+            _add_brian2,
+            _edit_brian2,
+            icon="mdi6.brain",
+            setup_panel=_brian2_setup,
+        )
     )
     register_substrate_gui(
         SubstrateGui(
@@ -218,10 +301,26 @@ def _register_builtins() -> None:
             _add_python_model,
             _edit_python_model,
             icon="mdi6.language-python",
+            setup_panel=_python_model_setup,
         )
     )
     register_substrate_gui(
-        SubstrateGui("bss2", "BrainScaleS-2 chip", _add_bss2, icon="mdi6.chip")
+        SubstrateGui(
+            "bss2",
+            "BrainScaleS-2 chip",
+            _add_bss2,
+            icon="mdi6.chip",
+            setup_panel=_bss2_setup,
+        )
+    )
+    register_substrate_gui(
+        SubstrateGui(
+            "recorded",
+            "Recorded data",
+            None,
+            icon="mdi6.database-outline",
+            setup_panel=_recorded_setup,
+        )
     )
     register_substrate_gui(
         SubstrateGui(
@@ -230,5 +329,6 @@ def _register_builtins() -> None:
             _add_slice,
             _edit_slice,
             icon="mdi6.microscope",
+            setup_panel=_slice_setup,
         )
     )

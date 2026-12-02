@@ -148,20 +148,32 @@ class Bss2Panel(QtWidgets.QWidget):
     # ---- UI ------------------------------------------------------------------------
 
     def _build_ui(self) -> None:
+        """Two parts the workspace places apart: ``connection_widget`` (the
+        container, the connection and the log: device level, in the
+        BrainScaleS-2 status-bar popover) and ``delivery_widget`` (input,
+        readback and Deliver: in a BrainScaleS-2 network's setup panel).
+        Standalone, the panel shows both."""
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
+        self.connection_widget = self._scroll_part(
+            self._build_connection_group(), self._build_debug_group()
+        )
+        self.delivery_widget = self._scroll_part(
+            self._build_input_group(), self._build_delivery_group()
+        )
+        outer.addWidget(self.connection_widget)
+        outer.addWidget(self.delivery_widget)
+
+    def _scroll_part(self, *groups: QtWidgets.QWidget) -> QtWidgets.QScrollArea:
         scroll = QtWidgets.QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         content = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(content)
-        layout.addWidget(self._build_connection_group())
-        layout.addWidget(self._build_input_group())
-        layout.addWidget(self._build_delivery_group())
-        layout.addWidget(self._build_debug_group())
+        for group in groups:
+            layout.addWidget(group)
         layout.addStretch(1)
         scroll.setWidget(content)
-        outer.addWidget(scroll)
         wheel_filter = WheelToScrollFilter(scroll)
         value_widgets: list[QtWidgets.QWidget] = [
             *content.findChildren(QtWidgets.QAbstractSpinBox),
@@ -170,6 +182,7 @@ class Bss2Panel(QtWidgets.QWidget):
         for widget in value_widgets:
             widget.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
             widget.installEventFilter(wheel_filter)
+        return scroll
 
     def _spin(self, low: int, high: int, value: int = 0) -> QtWidgets.QSpinBox:
         spin = QtWidgets.QSpinBox()
