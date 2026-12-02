@@ -1229,3 +1229,32 @@ def test_stim_widget_draw_click_on_empty_row_emits_nothing(
 
     assert clicks == [(2, 10, 1)]
     assert drags == [(2, 2, 10, 10, 1)]
+
+
+def test_overlay_graphics_survive_repeated_clears(qtbot):
+    """Clearing deletes every graphic, so the time line, selection box and
+    hover text are rebuilt instead of re-added. Re-adding deleted ones made
+    a second clear raise KeyError under fastplotlib 0.7, which aborted the
+    workspace refresh after a data import (stim view emptied, data combos
+    stale)."""
+    widget = StimWidget(ConstrainedPanZoomController())
+    qtbot.addWidget(widget)
+    values = np.array([[0, 1], [2, 1], [2, 0], [0, 0]], dtype=np.float32)
+    stim = StimArray("Pulses", StimType.Excitation, values, "1", 0.002)
+    widget.set_data(stim)
+    widget.timeline.t = 3.0
+    widget.toggle_selection_text()
+    first = (widget.timeline, widget.roi, widget.text)
+
+    for _ in range(3):
+        widget.clear_data()
+        widget.set_data(stim)
+
+    overlays = (widget.timeline, widget.roi, widget.text)
+    assert all(new is not old for new, old in zip(overlays, first, strict=True))
+    for graphic in overlays:
+        assert not graphic.deleted
+        assert graphic in widget.subplot
+    assert widget.timeline.t == 3.0
+    assert not widget.text.visible
+    assert not widget.roi.text.visible
