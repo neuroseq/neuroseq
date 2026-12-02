@@ -261,12 +261,17 @@ class ReadAccess:
                 "max_time_secs",
                 "stim_arrays",
                 "experiments",
-                "cellpose_data",
-                "calcium_videos",
-                "imaging_acquisitions",
-                "syscon2_export_template_text",
             )
         }
+        # The current slice network's state, as before networks existed.
+        state = project.slice_state()
+        for key in (
+            "cellpose_data",
+            "calcium_videos",
+            "imaging_acquisitions",
+            "syscon2_export_template_text",
+        ):
+            root[key] = getattr(state, key)
         # Every network of the project, described in its own terms.
         root["networks"] = {
             network.id: network.describe() for network in project.networks.values()

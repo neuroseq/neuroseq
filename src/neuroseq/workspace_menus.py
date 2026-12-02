@@ -437,7 +437,7 @@ def _view(
         ("&Spikes", ws.spike_widget, "ph.barcode-light", False),
         ("&Data", ws.data_widget, "mdi6.chart-donut", False),
         ("&Heatmap", ws.heatmap_widget, "mdi6.data-matrix", False),
-        ("&Spatial Footprints", ws.spatial_footprint_widget, "mdi6.movie-open", True),
+        ("&Slice views", ws.spatial_footprint_widget, "mdi6.movie-open", True),
         ("&Custom Analysis", ws.custom_analysis_widget, "mdi6.chart-histogram", False),
         ("&Console", ws.console_widget, "mdi6.console", True),
         ("&Chat", ws.chat_widget, "mdi6.robot-happy-outline", False),
@@ -524,20 +524,6 @@ def _design_buttons(ws: ProjectWorkspace, toolbar: QtWidgets.QToolBar) -> None:
         ws.dynamic_input_controller.open_dynamic_input_designer
     )
     toolbar.addWidget(ws.btn_design_dynamic_input)
-    toolbar.addSeparator()
-    ws.btn_image_acquisition = QtWidgets.QPushButton("Image acquisition")
-    ws.btn_image_acquisition.setToolTip(
-        "Show the ScanImage controls in the Stimulation setup pane"
-    )
-    icons.set_widget_icon(ws.btn_image_acquisition, "mdi6.microscope")
-    ws.btn_image_acquisition.clicked.connect(ws.show_image_acquisition)
-    toolbar.addWidget(ws.btn_image_acquisition)
-    ws.cmb_video = QtWidgets.QComboBox()
-    ws.cmb_video.setMinimumWidth(160)
-    ws.cmb_video.setToolTip("Imaging data shown in the Imaging tab")
-    ws.cmb_video.activated.connect(ws._on_video_selected)
-    toolbar.addWidget(ws.cmb_video)
-    ws._refresh_video_selector()
 
 
 # ------------------------------------------------------ Tools/Settings/Help

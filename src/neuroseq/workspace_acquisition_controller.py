@@ -197,7 +197,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
         """Show the recording folder of the (new) project; one without a folder of
         its own starts from the folder last used in any project (the default for
         new projects), not from whatever the previous project showed."""
-        folder = self._project().device_folders.get(RECORDING_FOLDER)
+        folder = self._project().slice_state().device_folders.get(RECORDING_FOLDER)
         self.controls.set_directory(
             folder or self.controls.settings.scanimage_recording_directory
         )
@@ -627,7 +627,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
     ) -> None:
         # The project recorded into, even if another one is open when this finishes.
         project = self._project()
-        cellpose = project.cellpose_data
+        cellpose = project.slice_state().cellpose_data
         paths = list(result["paths"])
         fps = float(result["fps"])
         channels = list(result["channels"])
@@ -786,7 +786,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             return "Connect to ScanImage first (Stimulation setup > ScanImage)."
         if self.connection.run_id is not None:
             return "ScanImage is still busy with another recording."
-        if self._project().cellpose_data is None:
+        if self._project().slice_state().cellpose_data is None:
             return (
                 "Load a Cellpose segmentation of the field of view first: it defines "
                 "the neurons whose calcium responses are measured."

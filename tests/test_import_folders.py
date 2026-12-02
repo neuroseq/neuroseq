@@ -39,7 +39,7 @@ def test_folder_is_per_project_with_global_fallback(tmp_path: pathlib.Path) -> N
 
     saved = tmp_path / "project.nseq"
     first.save(saved, SaveLoadOptions(True, True, False, True))
-    assert Project(saved).device_folders[IMPORT_FOLDER] == str(folder_x)
+    assert Project(saved).slice_state().device_folders[IMPORT_FOLDER] == str(folder_x)
 
 
 def test_helpers_without_folder_memory_keep_qt_default() -> None:

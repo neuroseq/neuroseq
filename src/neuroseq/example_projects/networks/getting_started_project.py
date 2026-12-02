@@ -45,7 +45,8 @@ def getting_started_project() -> Project:
     project = default_project()
     network = brian2_network(project)
     assert network is not None
-    project.cellpose_data = _getting_started_cellpose_data(
-        network.model.get_defined_neuron_count()
+    project.set_slice_field(
+        "cellpose_data",
+        _getting_started_cellpose_data(network.model.get_defined_neuron_count()),
     )
     return project

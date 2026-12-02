@@ -1627,17 +1627,16 @@ def test_syscon2_import_dialog_updates_generator_template_only_after_import(
     qtbot.addWidget(import_dialog)
     import_dialog._load_file(str(seq_path))
 
-    assert project.syscon2_export_template_text is None
+    assert project.slice_state().syscon2_export_template_text is None
     monkeypatch.setattr(
         QtWidgets.QMessageBox,
         "question",
         lambda *args, **kwargs: QtWidgets.QMessageBox.StandardButton.Yes,
     )
     import_dialog._import_file()
-    assert project.syscon2_export_template_text is not None
-    assert (
-        "SourceConnectorPort0=dummy_2_0 RMI In" in project.syscon2_export_template_text
-    )
+    template = project.slice_state().syscon2_export_template_text
+    assert template is not None
+    assert "SourceConnectorPort0=dummy_2_0 RMI In" in template
 
     generator_dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(generator_dialog)
@@ -1802,7 +1801,7 @@ def _import_dialog_with_project(tmp_path, qtbot):
     project.add_stim_array(
         StimArray("target", StimType.Excitation, np.ones((100, 3)), "1", 0.001)
     )
-    project.syscon2_export_template_text = "previous template"
+    project.set_slice_field("syscon2_export_template_text", "previous template")
     project.dirty = False
     dialog = Syscon2ImportDialog(project)
     qtbot.addWidget(dialog)
@@ -1813,7 +1812,7 @@ def _import_dialog_with_project(tmp_path, qtbot):
 def test_cancel_after_preview_does_not_mutate_project(tmp_path, qtbot):
     dialog, project = _import_dialog_with_project(tmp_path, qtbot)
     dialog.reject()
-    assert project.syscon2_export_template_text == "previous template"
+    assert project.slice_state().syscon2_export_template_text == "previous template"
     assert not project.dirty
     assert np.all(project.stim_arrays["target"].values == 1)
 
@@ -1833,7 +1832,7 @@ def test_conversion_failure_does_not_remap_project(tmp_path, qtbot, mocker):
     dialog._import_file()
     assert project.stim_arrays["target"].values is original
     assert project.stim_arrays["target"].dt == 0.001
-    assert project.syscon2_export_template_text == "previous template"
+    assert project.slice_state().syscon2_export_template_text == "previous template"
     assert not project.dirty
 
 

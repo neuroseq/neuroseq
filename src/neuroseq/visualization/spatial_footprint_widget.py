@@ -286,6 +286,10 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         # above), so self.tabs (a StableSizeTabWidget) is root_layout's only
         # child and already reports a size hint that's stable across tabs -
         # no need for SpatialFootprintWidget to override its own.
+        # Which slice network the views show (UI phase 04), beside the tabs.
+        self.source_label = QtWidgets.QLabel(self.tabs)
+        self.source_label.setContentsMargins(6, 0, 6, 0)
+        self.tabs.setCornerWidget(self.source_label, QtCore.Qt.Corner.TopRightCorner)
         root_layout.addWidget(self.tabs)
         # Both tabs show the same field of view: switching tabs keeps the
         # zoom and pan of the tab being left.
@@ -329,6 +333,11 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         target = self._tab_image_view(index)
         if previous != index and source is not None and target is not None:
             carry_image_view(*source, *target)
+
+    def set_source(self, text: str, tooltip: str = "") -> None:
+        """Name the slice network shown (empty: no slice network)."""
+        self.source_label.setText(text)
+        self.source_label.setToolTip(tooltip)
 
     def set_data(self, cellpose_data: CellposeImportResult | None) -> None:
         self._state.set_data(cellpose_data)

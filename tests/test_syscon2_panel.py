@@ -563,7 +563,7 @@ def test_refreshing_same_project_preserves_export_settings(panel):
 
 def test_routines_get_default_settings_with_the_panel_power(panel):
     project = Project()
-    project.syscon2_export_template_text = "template"
+    project.set_slice_field("syscon2_export_template_text", "template")
     panel.set_project(project)
     panel.target_power_spin.setValue(7.5)
     settings = panel.stimulation_host.export_settings()
@@ -576,7 +576,7 @@ def test_routines_get_default_settings_with_the_panel_power(panel):
     panel.stimulation_host.set_export_settings(
         SysconExportSettings(config_text="x", target_power_mw=12.0)
     )
-    assert project.syscon_export_settings.target_power_mw == 12.0
+    assert project.slice_state().syscon_export_settings.target_power_mw == 12.0
     assert panel.target_power_spin.value() == 12.0
     assert project.dirty
     assert changed
@@ -584,7 +584,7 @@ def test_routines_get_default_settings_with_the_panel_power(panel):
 
 def test_export_folder_is_remembered_per_project(panel, mocker, tmp_path):
     first, second = Project(), Project()
-    first.device_folders["syscon_export"] = str(tmp_path / "first")
+    first.slice_state().device_folders["syscon_export"] = str(tmp_path / "first")
     panel.set_project(first)
     assert panel._export_directory() == tmp_path / "first"
     panel.set_project(second)
@@ -592,8 +592,12 @@ def test_export_folder_is_remembered_per_project(panel, mocker, tmp_path):
     dialog_cls = mocker.patch.object(syscon2_panel_module, "StimulationGeneratorDialog")
     dialog_cls.return_value.output_folder = tmp_path / "second"
     panel.open_generator_dialog()
-    assert second.device_folders["syscon_export"] == str(tmp_path / "second")
-    assert first.device_folders["syscon_export"] == str(tmp_path / "first")
+    assert second.slice_state().device_folders["syscon_export"] == str(
+        tmp_path / "second"
+    )
+    assert first.slice_state().device_folders["syscon_export"] == str(
+        tmp_path / "first"
+    )
 
 
 def test_import_ack_tracks_latest_preview_and_snapshots_file(panel, mocker, tmp_path):
@@ -1095,8 +1099,9 @@ def test_target_power_beside_the_export_button(
 def test_project_without_settings_starts_from_the_default_power(panel):
     """Review finding 5: the previous project's power must not carry over."""
     first = Project()
-    first.syscon_export_settings = SysconExportSettings(
-        config_text="x", target_power_mw=60.0
+    first.set_slice_field(
+        "syscon_export_settings",
+        SysconExportSettings(config_text="x", target_power_mw=60.0),
     )
     panel.set_project(first)
     assert panel.target_power_spin.value() == 60.0
@@ -1105,7 +1110,7 @@ def test_project_without_settings_starts_from_the_default_power(panel):
     panel.set_project(second)
     assert panel.target_power_spin.value() == SysconExportSettings("").target_power_mw
     assert panel.stimulation_host.export_settings().target_power_mw == 1.0
-    assert second.syscon_export_settings is None
+    assert second.slice_state().syscon_export_settings is None
     assert not second.dirty
 
 

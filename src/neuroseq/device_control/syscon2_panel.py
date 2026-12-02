@@ -299,7 +299,11 @@ class SysCon2Panel(QtWidgets.QWidget):
     @property
     def _export_settings(self) -> SysconExportSettings | None:
         """Export options of the project: last used by a dialog export or a routine."""
-        return self._project.syscon_export_settings if self._project else None
+        return (
+            self._project.slice_state().syscon_export_settings
+            if self._project
+            else None
+        )
 
     @_export_settings.setter
     def _export_settings(self, settings: SysconExportSettings | None) -> None:
@@ -1072,7 +1076,7 @@ class SysCon2Panel(QtWidgets.QWidget):
         """The folder this project used last (issue #581), else the folder used last in
         any project, else a default one (issue #614)."""
         stored = (
-            self._project.device_folders.get("syscon_export", "")
+            self._project.slice_state().device_folders.get("syscon_export", "")
             if self._project is not None
             else ""
         ) or (self._settings.syscon_export_directory if self._settings else "")

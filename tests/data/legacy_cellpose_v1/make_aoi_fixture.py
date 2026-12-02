@@ -40,7 +40,7 @@ dialog._regenerate_aoi_mapping()
 dialog.import_button.click()
 gui._apply_cellpose_import_result(dialog.get_imported_data())
 gui.project.save("legacy_aoi_dialog.nseq", SaveLoadOptions(True, True, False, True))
-result = gui.project.cellpose_data
+result = gui.project.slice_state().cellpose_data
 print(result.mapping_strategy, result.stimulus_to_cellpose_mapping, result.aoi_config)
 gui._close_confirmed = True
 gui.close()

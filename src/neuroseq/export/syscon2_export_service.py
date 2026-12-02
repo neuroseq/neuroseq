@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from dataclasses import replace
 from typing import TYPE_CHECKING
+from typing import Any
 
 import numpy as np
 
@@ -83,9 +84,16 @@ timelineviewposy=0
 """
 
 
+def _state_of(project: Any) -> Any:
+    """The slice state the exporter reads (power LUTs, Cellpose data,
+    template): a project's current slice network's, or a slice state
+    passed directly (the slice network's actuator does)."""
+    return project.slice_state() if hasattr(project, "slice_state") else project
+
+
 def default_syscon2_config_text(project: Project | None) -> str:
     """The HOLO4D configuration block: the project's imported template, if any."""
-    template = getattr(project, "syscon2_export_template_text", None)
+    template = getattr(_state_of(project), "syscon2_export_template_text", None)
     return template or DEFAULT_SYSCON2_CONFIG_TEXT
 
 
@@ -115,7 +123,7 @@ class SysconExportResult:
 
 
 def _power_lut(project: Project, wavelength_nm: int) -> PowerLut | None:
-    lut, _ = resolve_power_lut(project.power_luts, wavelength_nm)
+    lut, _ = resolve_power_lut(_state_of(project).power_luts, wavelength_nm)
     return lut
 
 
@@ -147,7 +155,9 @@ def generate_sequence_text(
     """Generate the ``.seq`` text for ``stim_array`` (no sanity gate, no files)."""
     return generate_syscon2_sequence_text(
         stim_array,
-        cellpose_data if cellpose_data is not None else project.cellpose_data,
+        cellpose_data
+        if cellpose_data is not None
+        else _state_of(project).cellpose_data,
         **_export_kwargs(project, settings),  # type: ignore[arg-type]
     )
 
@@ -233,7 +243,7 @@ def export_stim_array(
 
     sanity = check_syscon2_input_sanity(
         stim_array,
-        project.cellpose_data,
+        _state_of(project).cellpose_data,
         **_export_kwargs(project, settings),  # type: ignore[arg-type]
     )
     if not sanity.is_valid:

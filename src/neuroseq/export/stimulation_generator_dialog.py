@@ -588,7 +588,7 @@ class StimulationGeneratorDialog(QtWidgets.QDialog):
         force_binary_intensity = self.binary_mode_checkbox.isChecked()
         return check_syscon2_input_sanity(
             stim_array,
-            self.project.cellpose_data,
+            self.project.slice_state().cellpose_data,
             template_text=self.config_data_edit.toPlainText(),
             tick_resolution_us=500,
             active_threshold=0.0,
@@ -1274,12 +1274,14 @@ class StimulationGeneratorDialog(QtWidgets.QDialog):
 
     def _selected_power_lut(self) -> PowerLut | None:
         wavelength_nm = self._selected_laser_wavelength_nm()
-        lut, _ = resolve_power_lut(self.project.power_luts, wavelength_nm)
+        lut, _ = resolve_power_lut(self.project.slice_state().power_luts, wavelength_nm)
         return lut
 
     def _format_lut_status(self) -> str:
         wavelength_nm = self._selected_laser_wavelength_nm()
-        lut, is_override = resolve_power_lut(self.project.power_luts, wavelength_nm)
+        lut, is_override = resolve_power_lut(
+            self.project.slice_state().power_luts, wavelength_nm
+        )
         if lut is None:
             return f"No LUT loaded for {wavelength_nm} nm"
         tag = "" if is_override else " (default)"

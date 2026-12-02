@@ -103,7 +103,7 @@ def fingerprint(project: Project) -> dict[str, Any]:
         }
         for name, experiment in sorted(project.experiments.items())
     }
-    cellpose = project.cellpose_data
+    cellpose = project.slice_state().cellpose_data
     return {
         "stim_arrays": stim_arrays,
         "datasets": dict(sorted(datasets.items())),
@@ -117,18 +117,18 @@ def fingerprint(project: Project) -> dict[str, Any]:
         "slice_networks": len(slice_networks(project)),
         "calcium_videos": [
             {"name": video["name"], "paths": list(video["paths"]), "fps": video["fps"]}
-            for video in project.calcium_videos
+            for video in project.slice_state().calcium_videos
         ],
         "power_luts": {
             str(wavelength): lut.to_serializable()
-            for wavelength, lut in sorted(project.power_luts.items())
+            for wavelength, lut in sorted(project.slice_state().power_luts.items())
         },
         "syscon_export_settings": (
             None
-            if project.syscon_export_settings is None
+            if project.slice_state().syscon_export_settings is None
             else {
-                "laser_wavelength_nm": project.syscon_export_settings.laser_wavelength_nm,
-                "target_power_mw": project.syscon_export_settings.target_power_mw,
+                "laser_wavelength_nm": project.slice_state().syscon_export_settings.laser_wavelength_nm,
+                "target_power_mw": project.slice_state().syscon_export_settings.target_power_mw,
             }
         ),
         "cellpose": (

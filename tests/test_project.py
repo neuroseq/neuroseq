@@ -739,7 +739,9 @@ def test_update_stim_array_properties_decrease_trims_whole_project_consistently(
     neurons that no longer existed anywhere else. It must trim the whole
     project consistently - the same behavior as Trim to Mapped Neurons."""
     project = Project()
-    project.cellpose_data = _cellpose_result_with_mapping({0: 10, 1: 11, 2: 12, 3: 13})
+    project.set_slice_field(
+        "cellpose_data", _cellpose_result_with_mapping({0: 10, 1: 11, 2: 12, 3: 13})
+    )
     project.add_stim_array(
         StimArray(
             "edited",
@@ -793,8 +795,11 @@ def test_update_stim_array_properties_decrease_trims_whole_project_consistently(
     assert isinstance(reloaded_spikes, SpikeData)
     assert np.array_equal(reloaded_spikes.spike_indices, [0, 1])
     # the cellpose mapping drops entries for the now-removed neurons (2, 3)
-    assert project.cellpose_data is not None
-    assert project.cellpose_data.stimulus_to_cellpose_mapping == {0: 10, 1: 11}
+    assert project.slice_state().cellpose_data is not None
+    assert project.slice_state().cellpose_data.stimulus_to_cellpose_mapping == {
+        0: 10,
+        1: 11,
+    }
 
 
 def test_add_stim_array_coerces_1d_values_to_2d() -> None:
@@ -878,14 +883,17 @@ def test_update_limits_include_cellpose_neuron_count() -> None:
             0.001,
         )
     )
-    project.cellpose_data = CellposeImportResult(
-        image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
-        overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
-        trace_data=None,
-        spike_data=None,
-        original_cellpose_ids=np.arange(100, dtype=np.int32),
-        stimulus_to_cellpose_mapping=None,
+    project.set_slice_field(
+        "cellpose_data",
+        CellposeImportResult(
+            image_path=Path("dummy.png"),
+            segmentation_array=np.zeros((2, 2), dtype=np.int32),
+            overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
+            trace_data=None,
+            spike_data=None,
+            original_cellpose_ids=np.arange(100, dtype=np.int32),
+            stimulus_to_cellpose_mapping=None,
+        ),
     )
 
     project.update_limits()
@@ -910,14 +918,17 @@ def test_update_limits_uses_mapping_size_once_cellpose_ids_are_mapped() -> None:
             0.001,
         )
     )
-    project.cellpose_data = CellposeImportResult(
-        image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
-        overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
-        trace_data=None,
-        spike_data=None,
-        original_cellpose_ids=np.arange(100, dtype=np.int32),
-        stimulus_to_cellpose_mapping={0: 5, 1: 7, 2: 9},
+    project.set_slice_field(
+        "cellpose_data",
+        CellposeImportResult(
+            image_path=Path("dummy.png"),
+            segmentation_array=np.zeros((2, 2), dtype=np.int32),
+            overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
+            trace_data=None,
+            spike_data=None,
+            original_cellpose_ids=np.arange(100, dtype=np.int32),
+            stimulus_to_cellpose_mapping={0: 5, 1: 7, 2: 9},
+        ),
     )
 
     project.update_limits()
@@ -940,7 +951,7 @@ def _cellpose_data_with_mapping(
 
 def test_remap_cellpose_indices_updates_trace_and_spike_data() -> None:
     project = Project()
-    project.cellpose_data = _cellpose_data_with_mapping({4: 0, 7: 1})
+    project.set_slice_field("cellpose_data", _cellpose_data_with_mapping({4: 0, 7: 1}))
     experiment = Experiment(
         "exp",
         1.0,
@@ -964,7 +975,7 @@ def test_remap_cellpose_indices_updates_trace_and_spike_data() -> None:
     )
     project.add_experiment(experiment)
 
-    project.cellpose_data = _cellpose_data_with_mapping({9: 0, 2: 1})
+    project.set_slice_field("cellpose_data", _cellpose_data_with_mapping({9: 0, 2: 1}))
     failed = project.remap_cellpose_indices()
 
     assert failed == []
@@ -981,7 +992,7 @@ def test_remap_cellpose_indices_updates_trace_and_spike_data() -> None:
 
 def test_remap_cellpose_indices_leaves_data_without_raw_ids_untouched() -> None:
     project = Project()
-    project.cellpose_data = _cellpose_data_with_mapping({4: 0})
+    project.set_slice_field("cellpose_data", _cellpose_data_with_mapping({4: 0}))
     patch_clamp_trace = TraceData(
         "patch_clamp",
         np.zeros((1, 10), dtype=np.float32),
@@ -999,7 +1010,7 @@ def test_remap_cellpose_indices_leaves_data_without_raw_ids_untouched() -> None:
 
 def test_remap_cellpose_indices_reports_experiments_with_invalid_mapping() -> None:
     project = Project()
-    project.cellpose_data = _cellpose_data_with_mapping({4: 0, 7: 1})
+    project.set_slice_field("cellpose_data", _cellpose_data_with_mapping({4: 0, 7: 1}))
     trace_data = TraceData(
         "traces",
         np.zeros((2, 10), dtype=np.float32),
@@ -1012,7 +1023,7 @@ def test_remap_cellpose_indices_reports_experiments_with_invalid_mapping() -> No
 
     # Two stimulus IDs target Cellpose id 0 - a duplicate that
     # _resolve_suite2p_indices rejects.
-    project.cellpose_data = _cellpose_data_with_mapping({0: 0, 1: 0})
+    project.set_slice_field("cellpose_data", _cellpose_data_with_mapping({0: 0, 1: 0}))
     failed = project.remap_cellpose_indices()
 
     assert failed == ["exp"]
@@ -1027,16 +1038,19 @@ def test_remap_cellpose_indices_applies_linear_offset() -> None:
     bare None there and silently treat it as no mapping (pure identity),
     dropping the offset entirely."""
     project = Project()
-    project.cellpose_data = CellposeImportResult(
-        image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
-        overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
-        trace_data=None,
-        spike_data=None,
-        original_cellpose_ids=np.array([0, 1, 2, 3], dtype=np.int32),
-        stimulus_to_cellpose_mapping=None,
-        mapping_strategy="Linear",
-        linear_offset=2,
+    project.set_slice_field(
+        "cellpose_data",
+        CellposeImportResult(
+            image_path=Path("dummy.png"),
+            segmentation_array=np.zeros((2, 2), dtype=np.int32),
+            overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
+            trace_data=None,
+            spike_data=None,
+            original_cellpose_ids=np.array([0, 1, 2, 3], dtype=np.int32),
+            stimulus_to_cellpose_mapping=None,
+            mapping_strategy="Linear",
+            linear_offset=2,
+        ),
     )
     trace_data = TraceData(
         "traces",
@@ -1193,20 +1207,23 @@ def test_save_load_preserves_independent_dataset_timing(
 
 def test_project_power_luts_persist_through_save_load(tmp_path: Path) -> None:
     project = Project()
-    project.power_luts = {
-        1100: PowerLut(
-            description="synthetic",
-            tuples=((0.0, 0.0), (100.0, 50.0)),
-        )
-    }
+    project.set_slice_field(
+        "power_luts",
+        {
+            1100: PowerLut(
+                description="synthetic",
+                tuples=((0.0, 0.0), (100.0, 50.0)),
+            )
+        },
+    )
     filepath = tmp_path / "power_lut_project.nseq"
 
     project.save(filepath, SaveLoadOptions(True, True, True, True))
 
     loaded = Project(filepath)
-    assert 1100 in loaded.power_luts
-    assert loaded.power_luts[1100].description == "synthetic"
-    assert loaded.power_luts[1100].tuples == ((0.0, 0.0), (100.0, 50.0))
+    assert 1100 in loaded.slice_state().power_luts
+    assert loaded.slice_state().power_luts[1100].description == "synthetic"
+    assert loaded.slice_state().power_luts[1100].tuples == ((0.0, 0.0), (100.0, 50.0))
 
 
 def test_load_without_metadata_preserves_stim_dt(tmp_path: Path) -> None:
@@ -1281,11 +1298,11 @@ def test_trim_to_mapped_neurons_raises_without_a_mapping() -> None:
     with pytest.raises(ValueError):
         project.trim_to_mapped_neurons()
 
-    project.cellpose_data = _cellpose_result_with_mapping(None)
+    project.set_slice_field("cellpose_data", _cellpose_result_with_mapping(None))
     with pytest.raises(ValueError):
         project.trim_to_mapped_neurons()
 
-    project.cellpose_data = _cellpose_result_with_mapping({})
+    project.set_slice_field("cellpose_data", _cellpose_result_with_mapping({}))
     with pytest.raises(ValueError):
         project.trim_to_mapped_neurons()
 
@@ -1293,7 +1310,9 @@ def test_trim_to_mapped_neurons_raises_without_a_mapping() -> None:
 def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
     # stim ids 0, 1, 3 are mapped (-> cellpose ids 10, 11, 13); 2, 4, 5 are not
     project = Project()
-    project.cellpose_data = _cellpose_result_with_mapping({0: 10, 1: 11, 3: 13})
+    project.set_slice_field(
+        "cellpose_data", _cellpose_result_with_mapping({0: 10, 1: 11, 3: 13})
+    )
     project.add_stim_array(
         StimArray(
             "stim",
@@ -1369,8 +1388,8 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
     assert reloaded_non_square.values.shape == (6, 4, 2)
 
     # the cellpose mapping itself is renumbered to the new contiguous ids
-    assert project.cellpose_data is not None
-    assert project.cellpose_data.stimulus_to_cellpose_mapping == {
+    assert project.slice_state().cellpose_data is not None
+    assert project.slice_state().cellpose_data.stimulus_to_cellpose_mapping == {
         0: 10,
         1: 11,
         2: 13,
@@ -1379,7 +1398,9 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
 
 def test_trim_to_mapped_neurons_is_a_noop_when_already_fully_mapped() -> None:
     project = Project()
-    project.cellpose_data = _cellpose_result_with_mapping({0: 10, 1: 11})
+    project.set_slice_field(
+        "cellpose_data", _cellpose_result_with_mapping({0: 10, 1: 11})
+    )
     original_values = np.array([[1, 2], [3, 4]], dtype=np.float32)
     project.add_stim_array(
         StimArray("stim", StimType.Excitation, original_values.copy(), "mV", dt=0.001)
@@ -1475,10 +1496,10 @@ def test_syscon2_export_template_is_saved_with_the_project(tmp_path):
     project.set_syscon2_export_template_text("template text")
     path = tmp_path / "template.nseq"
     project.save(path, SaveLoadOptions(True, True, False, False))
-    assert Project(path).syscon2_export_template_text == "template text"
+    assert Project(path).slice_state().syscon2_export_template_text == "template text"
     project.set_syscon2_export_template_text(None)
     project.save(path, SaveLoadOptions(True, True, False, False))
-    assert Project(path).syscon2_export_template_text is None
+    assert Project(path).slice_state().syscon2_export_template_text is None
 
 
 def test_save_keeps_dirty_when_project_changes_during_the_write(
@@ -1502,7 +1523,7 @@ def test_save_keeps_dirty_when_project_changes_during_the_write(
 
 def test_import_experimental_data_brings_its_cellpose_data(tmp_path: Path) -> None:
     source = Project()
-    source.cellpose_data = _cellpose_data_with_mapping({4: 0, 7: 1})
+    source.set_slice_field("cellpose_data", _cellpose_data_with_mapping({4: 0, 7: 1}))
     source.add_experiment(
         Experiment(
             "exp",
@@ -1515,35 +1536,46 @@ def test_import_experimental_data_brings_its_cellpose_data(tmp_path: Path) -> No
     source.save(path, SaveLoadOptions(True, True, False, True))
 
     project = Project()
-    project.cellpose_data = _cellpose_data_with_mapping({1: 0})
+    project.set_slice_field("cellpose_data", _cellpose_data_with_mapping({1: 0}))
     project.import_project(path, SaveLoadOptions(False, False, False, True))
     assert set(project.experiments) == {"exp"}
-    assert project.cellpose_data is not None
-    assert project.cellpose_data.stimulus_to_cellpose_mapping == {4: 0, 7: 1}
+    assert project.slice_state().cellpose_data is not None
+    assert project.slice_state().cellpose_data.stimulus_to_cellpose_mapping == {
+        4: 0,
+        7: 1,
+    }
 
     # Importing without experimental data keeps the project's Cellpose data.
-    project.cellpose_data = _cellpose_data_with_mapping({1: 0})
+    project.set_slice_field("cellpose_data", _cellpose_data_with_mapping({1: 0}))
     project.import_project(path, SaveLoadOptions(True, False, False, False))
-    assert project.cellpose_data.stimulus_to_cellpose_mapping == {1: 0}
+    assert project.slice_state().cellpose_data.stimulus_to_cellpose_mapping == {1: 0}
 
     # So does importing data saved without Cellpose data.
-    source.cellpose_data = None
+    source.set_slice_field("cellpose_data", None)
     source.save(path, SaveLoadOptions(True, True, False, True))
     project.import_project(path, SaveLoadOptions(False, False, False, True))
-    assert project.cellpose_data.stimulus_to_cellpose_mapping == {1: 0}
+    assert project.slice_state().cellpose_data.stimulus_to_cellpose_mapping == {1: 0}
 
 
 def test_device_settings_are_saved_with_the_project(tmp_path):
     project = Project()
-    project.syscon_export_settings = SysconExportSettings(
-        config_text="cfg", target_power_mw=23.0, laser_wavelength_nm=1100
+    project.set_slice_field(
+        "syscon_export_settings",
+        SysconExportSettings(
+            config_text="cfg", target_power_mw=23.0, laser_wavelength_nm=1100
+        ),
     )
-    project.device_folders = {"scanimage_recording": "D:/data", "syscon_export": "E:/"}
+    project.set_slice_field(
+        "device_folders", {"scanimage_recording": "D:/data", "syscon_export": "E:/"}
+    )
     path = tmp_path / "devices.nseq"
     project.save(path, SaveLoadOptions(True, True, False, False))
     loaded = Project(path)
-    assert loaded.syscon_export_settings == project.syscon_export_settings
-    assert loaded.device_folders == project.device_folders
+    assert (
+        loaded.slice_state().syscon_export_settings
+        == project.slice_state().syscon_export_settings
+    )
+    assert loaded.slice_state().device_folders == project.slice_state().device_folders
 
 
 def test_device_settings_setters_mark_the_project_dirty_only_on_change():
@@ -1553,8 +1585,8 @@ def test_device_settings_setters_mark_the_project_dirty_only_on_change():
     project.set_syscon_export_settings(settings)
     project.set_device_folder("syscon_export", "E:/exports")
     assert project.dirty
-    assert project.syscon_export_settings is settings
-    assert project.device_folders == {"syscon_export": "E:/exports"}
+    assert project.slice_state().syscon_export_settings is settings
+    assert project.slice_state().device_folders == {"syscon_export": "E:/exports"}
     project.dirty = False
     project.set_syscon_export_settings(SysconExportSettings(config_text="cfg"))
     project.set_device_folder("syscon_export", "E:/exports")
@@ -1884,7 +1916,7 @@ def test_imaging_acquisition_records_go_through_project_methods() -> None:
     copy = project.imaging_acquisition("r1")
     assert copy is not None
     copy["status"] = "edited"
-    assert project.imaging_acquisitions[0]["status"] == "completed"
+    assert project.slice_state().imaging_acquisitions[0]["status"] == "completed"
     assert project.update_imaging_acquisition("missing", {"status": "x"}) is False
     assert project.imaging_acquisition("missing") is None
 
@@ -1918,7 +1950,7 @@ def test_add_experiments_with_videos_is_one_undo_step(tmp_path: Path) -> None:
 
     project = Project()
     project.add_calcium_video([tmp_path / "old.tif"], 30.0)
-    old_id = project.selected_calcium_video_id
+    old_id = project.slice_state().selected_calcium_video_id
 
     project.add_experiments(
         [_make_experiment("a"), _make_experiment("b")],
@@ -1929,27 +1961,34 @@ def test_add_experiments_with_videos_is_one_undo_step(tmp_path: Path) -> None:
         label="Import files",
     )
     assert project.history.undo_label == "Import files"
-    assert [v["name"] for v in project.calcium_videos] == ["old", "a", "b"]
-    added_ids = [v["id"] for v in project.calcium_videos[1:]]
+    assert [v["name"] for v in project.slice_state().calcium_videos] == [
+        "old",
+        "a",
+        "b",
+    ]
+    added_ids = [v["id"] for v in project.slice_state().calcium_videos[1:]]
     # A movie added outside the history in between is left alone by undo.
     project.add_calcium_video([tmp_path / "later.tif"], 30.0)
-    later_id = project.selected_calcium_video_id
+    later_id = project.slice_state().selected_calcium_video_id
 
     project.history.undo()
     assert set(project.experiments) == set()
-    assert [v["name"] for v in project.calcium_videos] == ["old", "later"]
-    assert project.selected_calcium_video_id == later_id
+    assert [v["name"] for v in project.slice_state().calcium_videos] == ["old", "later"]
+    assert project.slice_state().selected_calcium_video_id == later_id
 
     project.history.redo()
     assert set(project.experiments) == {"a", "b"}
-    assert [v["id"] for v in project.calcium_videos][2:] == added_ids
-    assert project.selected_calcium_video_id == added_ids[-1]
-    assert project.calcium_videos[-1]["channels"] == 2
+    assert [v["id"] for v in project.slice_state().calcium_videos][2:] == added_ids
+    assert project.slice_state().selected_calcium_video_id == added_ids[-1]
+    assert project.slice_state().calcium_videos[-1]["channels"] == 2
 
     # Undo restores the earlier selection when the selected movie goes away.
-    project.calcium_videos = [v for v in project.calcium_videos if v["id"] != later_id]
+    project.set_slice_field(
+        "calcium_videos",
+        [v for v in project.slice_state().calcium_videos if v["id"] != later_id],
+    )
     project.history.undo()
-    assert project.selected_calcium_video_id == old_id
+    assert project.slice_state().selected_calcium_video_id == old_id
 
 
 def test_add_experiments_rejects_duplicate_names_and_adds_nothing(
@@ -1967,7 +2006,7 @@ def test_add_experiments_rejects_duplicate_names_and_adds_nothing(
         with pytest.raises(ValueError, match="already exists"):
             project.add_experiments(experiments, [video])
     assert set(project.experiments) == {"a"}
-    assert project.calcium_videos == []
+    assert project.slice_state().calcium_videos == []
 
 
 def test_failed_append_rolls_back_its_movie(tmp_path: Path, monkeypatch) -> None:
@@ -1989,8 +2028,8 @@ def test_failed_append_rolls_back_its_movie(tmp_path: Path, monkeypatch) -> None
             0.0,
             calcium_videos=[CalciumVideoSpec([tmp_path / "x.tif"], 30.0)],
         )
-    assert project.calcium_videos == []
-    assert project.selected_calcium_video_id is None
+    assert project.slice_state().calcium_videos == []
+    assert project.slice_state().selected_calcium_video_id is None
     assert len(project.history) == undo_steps
 
 
@@ -2006,7 +2045,7 @@ def test_append_with_a_movie_is_one_undo_step(tmp_path: Path) -> None:
         None,  # type: ignore[arg-type]
         calcium_videos=[CalciumVideoSpec([tmp_path / "x.tif"], 30.0, name="x")],
     )
-    assert [v["name"] for v in project.calcium_videos] == ["x"]
+    assert [v["name"] for v in project.slice_state().calcium_videos] == ["x"]
     project.history.undo()
-    assert project.calcium_videos == []
+    assert project.slice_state().calcium_videos == []
     assert project.experiments["a"].duration == pytest.approx(3.7)

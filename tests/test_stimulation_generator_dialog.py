@@ -84,7 +84,7 @@ def _build_project(values: np.ndarray, mapping: dict[int, int] | None) -> Projec
         dt=_SYSCON2_TTL_PULSE_QUANTUM_S,
     )
     project.add_stim_array(stim)
-    project.cellpose_data = _cellpose_result(mapping=mapping)
+    project.set_slice_field("cellpose_data", _cellpose_result(mapping=mapping))
     return project
 
 
@@ -289,7 +289,7 @@ def test_stimulation_generator_dialog_generate_passes_spiralling_checkbox(
     dialog._generate_holo4d_script(
         project.stim_arrays["stim"],
         "stim",
-        project.cellpose_data,
+        project.slice_state().cellpose_data,
     )
 
     assert captured["spiralling"] is False
@@ -310,7 +310,7 @@ def test_stimulation_generator_dialog_load_lut_assigns_to_selected_wavelength(
     dialog._apply_lut_from_path(str(lut_path), 1100)
     dialog.laser_combo.setCurrentIndex(dialog.laser_combo.findData(1100))
 
-    assert project.power_luts[1100].description == "1100nm 1 spot"
+    assert project.slice_state().power_luts[1100].description == "1100nm 1 spot"
     # The label-status path is exercised by _format_lut_status; we avoid
     # asserting on dialog.lut_status_label.text() here because setting QLabel
     # text on a never-shown widget can leave a pending paint event that
@@ -331,7 +331,7 @@ def test_stimulation_generator_dialog_passes_target_power_and_lut_to_exporter(
         description="custom",
         tuples=((0.0, 0.0), (100.0, 50.0)),
     )
-    project.power_luts[1100] = custom_lut
+    project.slice_state().power_luts[1100] = custom_lut
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
     dialog.laser_combo.setCurrentIndex(dialog.laser_combo.findData(1100))
@@ -360,7 +360,7 @@ def test_stimulation_generator_dialog_passes_target_power_and_lut_to_exporter(
     dialog._generate_holo4d_script(
         project.stim_arrays["stim"],
         "stim",
-        project.cellpose_data,
+        project.slice_state().cellpose_data,
     )
 
     assert captured["target_power_mw"] == 10.0
@@ -425,7 +425,7 @@ def test_stimulation_generator_dialog_sanity_check_fails_for_inactive_input(
         name="stim", stim_type=StimType.Excitation, values=values, units="1", dt=_DT_S
     )
     project.add_stim_array(stim)
-    project.cellpose_data = _cellpose_result(mapping={0: 0, 1: 1})
+    project.set_slice_field("cellpose_data", _cellpose_result(mapping={0: 0, 1: 1}))
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
     dialog.show()
@@ -630,7 +630,7 @@ def test_stimulation_generator_dialog_generate_writes_seq_and_overview_png(
         dt=_DT_S,
     )
     project.add_stim_array(stim)
-    project.cellpose_data = _cellpose_result(mapping={0: 0})
+    project.set_slice_field("cellpose_data", _cellpose_result(mapping={0: 0}))
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
     dialog.output_folder = tmp_path
@@ -663,7 +663,7 @@ def test_stimulation_generator_dialog_emits_sequence_generated_on_success(
         dt=_DT_S,
     )
     project.add_stim_array(stim)
-    project.cellpose_data = _cellpose_result(mapping={0: 0})
+    project.set_slice_field("cellpose_data", _cellpose_result(mapping={0: 0}))
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
     dialog.output_folder = tmp_path
@@ -699,7 +699,9 @@ def test_stimulation_generator_dialog_sequence_generated_excludes_unmapped_neuro
         name="stim", stim_type=StimType.Excitation, values=values, units="1", dt=_DT_S
     )
     project.add_stim_array(stim)
-    project.cellpose_data = _cellpose_result(mapping={0: 0, 1: 1, 2: 2})
+    project.set_slice_field(
+        "cellpose_data", _cellpose_result(mapping={0: 0, 1: 1, 2: 2})
+    )
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
     dialog.output_folder = tmp_path
@@ -735,7 +737,7 @@ def test_stimulation_generator_dialog_cancels_on_wrong_dt(
         dt=0.001,  # wrong dt
     )
     project.add_stim_array(stim)
-    project.cellpose_data = _cellpose_result()
+    project.set_slice_field("cellpose_data", _cellpose_result())
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
 
@@ -768,7 +770,7 @@ def test_stimulation_generator_dialog_clears_array_when_dt_fix_choice_is_clear(
         dt=0.001,  # wrong dt
     )
     project.add_stim_array(stim)
-    project.cellpose_data = _cellpose_result()
+    project.set_slice_field("cellpose_data", _cellpose_result())
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
 
@@ -1549,7 +1551,7 @@ def test_loaded_940_lut_marks_dirty_and_survives_project_save(qtbot, tmp_path):
     saved = tmp_path / "calibrated.nseq"
     project.save(saved, SaveLoadOptions(True, True, True, True))
     loaded = Project(saved)
-    assert loaded.power_luts[940] == project.power_luts[940]
+    assert loaded.slice_state().power_luts[940] == project.slice_state().power_luts[940]
 
 
 def test_dialog_starts_with_the_given_output_folder(qtbot, tmp_path) -> None:

@@ -27,7 +27,7 @@ def setup(qtbot, tmp_config_dir, tmp_path, mocker):
     qtbot.addWidget(parent)
     connection = ScanImageConnection(parent)
     project = Project()
-    project.device_folders["scanimage_recording"] = str(tmp_path)
+    project.slice_state().device_folders["scanimage_recording"] = str(tmp_path)
     stim = StimArray("Stim", StimType.External, np.ones((10, 2)), "", 0.001)
     controller = WorkspaceAcquisitionController(
         connection,
@@ -67,10 +67,13 @@ def _block(seconds: float = 1.0) -> BlockRecording:
 def _ready_for_blocks(s) -> None:
     s.connection.connected = True
     s.connection._last_status = {"fps": 30.0}
-    s.project.cellpose_data = Mock(
-        stimulus_to_cellpose_mapping=None,
-        segmentation_array=np.array([[-1, 0]]),
-        mapping_strategy=None,
+    s.project.set_slice_field(
+        "cellpose_data",
+        Mock(
+            stimulus_to_cellpose_mapping=None,
+            segmentation_array=np.array([[-1, 0]]),
+            mapping_strategy=None,
+        ),
     )
 
 
@@ -118,7 +121,7 @@ def test_recording_metadata_is_small_and_readable(setup):
     assert "config_text" not in manifest["syscon_export_settings"]
     assert manifest["syscon_export_settings"]["target_power_mw"] == 3.0
     assert len(json.dumps(manifest)) < 2000
-    assert s.project.imaging_acquisitions == [manifest]
+    assert s.project.slice_state().imaging_acquisitions == [manifest]
 
 
 def test_status_of_a_run_the_project_no_longer_has_is_ignored(setup):
@@ -139,7 +142,7 @@ def test_recording_folder_belongs_to_the_project(setup, tmp_path):
     other.mkdir()
     controls.directory_edit.setText(str(other))
     controls._directory_edited()
-    assert s.project.device_folders["scanimage_recording"] == str(other)
+    assert s.project.slice_state().device_folders["scanimage_recording"] == str(other)
 
 
 def test_block_recording_needs_connection_rate_and_segmentation(setup):
@@ -148,7 +151,7 @@ def test_block_recording_needs_connection_rate_and_segmentation(setup):
     assert "Connect to ScanImage" in controller.block_recording_unavailable()
     s.connection.connected = True
     assert "Cellpose" in controller.block_recording_unavailable()
-    s.project.cellpose_data = Mock()
+    s.project.set_slice_field("cellpose_data", Mock())
     assert "frame rate" in controller.block_recording_unavailable()
     s.connection._last_status = {"fps": 30.0}
     assert controller.block_recording_unavailable() is None
@@ -551,7 +554,9 @@ def test_a_network_run_recording_hands_its_data_back_unstored(setup, qtbot, mock
     assert payload["trace"] is None
     assert set(s.project.experiments) == experiments_before
     # The movie still belongs to the slice's imaging data.
-    assert any(v.get("run_id") == run_id for v in s.project.calcium_videos)
+    assert any(
+        v.get("run_id") == run_id for v in s.project.slice_state().calcium_videos
+    )
 
 
 def test_block_measures_the_functional_channel_of_the_scanimage_tab(
@@ -748,7 +753,7 @@ def test_a_project_without_a_folder_starts_from_the_default_and_keeps_it(
     assert controls.directory_edit.text() == str(default)
     request = controls.recording_request(frames=4, external_trigger=False)
     s.controller.start_scanimage_recording(request)
-    assert fresh.device_folders["scanimage_recording"] == str(default)
+    assert fresh.slice_state().device_folders["scanimage_recording"] == str(default)
 
 
 def test_leaving_the_folder_field_unchanged_does_not_dirty_the_project(setup):
@@ -824,8 +829,8 @@ def test_grab_fov_records_averages_and_hands_the_image_to_segmentation(setup, qt
     np.testing.assert_allclose(tifffile.imread(image_path), 50.0)  # channel 2
     # A snapshot for segmentation, not a recording to analyse.
     assert s.project.experiments == {}
-    assert s.project.calcium_videos == []
-    record = s.project.imaging_acquisitions[-1]
+    assert s.project.slice_state().calcium_videos == []
+    record = s.project.slice_state().imaging_acquisitions[-1]
     assert record["fov_image"] == str(image_path)
 
 

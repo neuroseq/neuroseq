@@ -137,6 +137,8 @@ SHELL_MODULES = (
     "network_overview.py",
     "project_workspace.py",
     "device_control/device_status.py",
+    "slice_views_controller.py",
+    "importers/slice_target.py",
 )
 
 

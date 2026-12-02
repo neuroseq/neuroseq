@@ -446,14 +446,20 @@ def test_aoi_drag_import_persists_through_project_save_reload(
     # Mirrors gui.py's _apply_cellpose_import_result, which unconditionally
     # assigns the dialog's result onto the project.
     project = Project()
-    project.cellpose_data = imported
+    project.set_slice_field("cellpose_data", imported)
 
     tmp_file = tmp_path / "project_with_dragged_aoi.nseq"
     project.save(tmp_file, SaveLoadOptions(True, True, False, True))
 
     reloaded = Project(tmp_file)
-    assert reloaded.cellpose_data is not None
-    assert reloaded.cellpose_data.mapping_strategy == CUSTOM_AOI_STRATEGY
-    assert reloaded.cellpose_data.stimulus_to_cellpose_mapping == dragged_mapping
-    assert reloaded.cellpose_data.aoi_config == dragged_config
-    assert reloaded.cellpose_data.segmentation_path == imported.segmentation_path
+    assert reloaded.slice_state().cellpose_data is not None
+    assert reloaded.slice_state().cellpose_data.mapping_strategy == CUSTOM_AOI_STRATEGY
+    assert (
+        reloaded.slice_state().cellpose_data.stimulus_to_cellpose_mapping
+        == dragged_mapping
+    )
+    assert reloaded.slice_state().cellpose_data.aoi_config == dragged_config
+    assert (
+        reloaded.slice_state().cellpose_data.segmentation_path
+        == imported.segmentation_path
+    )

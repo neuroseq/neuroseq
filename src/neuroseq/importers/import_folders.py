@@ -46,7 +46,11 @@ class ImportFolders:
     def directory(self) -> str:
         """The folder to open the next file dialog in ("" lets Qt choose)."""
         project = self._project()
-        folder = project.device_folders.get(IMPORT_FOLDER, "") if project else ""
+        folder = (
+            project.slice_state().device_folders.get(IMPORT_FOLDER, "")
+            if project
+            else ""
+        )
         if not folder and self._settings is not None:
             folder = self._settings.import_directory
         return folder

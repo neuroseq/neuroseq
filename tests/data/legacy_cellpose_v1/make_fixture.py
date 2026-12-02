@@ -67,7 +67,7 @@ stim = StimArray(
 )
 project = Project()
 project.stim_arrays = {"stim": stim}
-project.cellpose_data = result
+project.set_slice_field("cellpose_data", result)
 project.save(here / "legacy.nseq", SaveLoadOptions(True, True, False, True))
 
 seq_text, _ = generate_syscon2_sequence_text(

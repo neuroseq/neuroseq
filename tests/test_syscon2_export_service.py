@@ -12,7 +12,11 @@ from neuroseq.stimulation.stim import StimType
 def export_input(mocker):
     stim = StimArray("stim", StimType.External, np.ones((64, 2)), "", 0.0005208125)
     settings = service.SysconExportSettings(config_text="template", target_power_mw=0)
-    project = SimpleNamespace(cellpose_data=None, power_luts={})
+    state = SimpleNamespace(cellpose_data=None, power_luts={})
+    project = SimpleNamespace(
+        slice_state=lambda: state,
+        set_slice_field=lambda name, value: setattr(state, name, value),
+    )
     sanity = SimpleNamespace(is_valid=True, errors=[], fix_messages=[], warnings=[])
     mocker.patch.object(service, "check_syscon2_input_sanity", return_value=sanity)
     report = SimpleNamespace(debug_csv_text="debug", exported_neuron_ids=frozenset({1}))

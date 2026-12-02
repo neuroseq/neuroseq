@@ -1,0 +1,172 @@
+"""The slice views (Cell segmentation, Imaging) and what feeds them.
+
+They show the focused slice network (the one selected in the Project tree;
+see Project.focus_slice): its segmentation, its videos and which one is
+shown. Slice imports are pointed at a slice network here too.
+"""
+
+from __future__ import annotations
+
+import pathlib
+from typing import TYPE_CHECKING
+
+from qtpy import QtCore
+from qtpy import QtWidgets
+
+from neuroseq.importers.importer_cellpose import clone_cellpose_result
+from neuroseq.importers.slice_target import NEW_SLICE
+from neuroseq.importers.slice_target import ask_slice_target
+from neuroseq.network_gui_registry import substrate_guis
+from neuroseq.visualization.calcium_video_widget import CalciumVideoWidget
+
+if TYPE_CHECKING:
+    from neuroseq.project_workspace import ProjectWorkspace
+
+
+class SliceViewsController(QtCore.QObject):
+    def __init__(self, workspace: ProjectWorkspace) -> None:
+        super().__init__(workspace)
+        self.ws = workspace
+
+    def refresh(self) -> None:
+        """Show the focused slice network's segmentation and imaging."""
+        if not hasattr(self.ws, "spatial_footprint_widget"):
+            return
+        state = self.ws.project.slice_state()
+        if state.cellpose_data is not self.ws.last_cellpose_import:
+            self.ws.last_cellpose_import = clone_cellpose_result(state.cellpose_data)
+            state.cellpose_data = self.ws.last_cellpose_import
+        self.ws.spatial_footprint_widget.set_data(
+            self.ws.project.slice_state().cellpose_data
+        )
+        self.refresh_videos()
+        self.show_source()
+
+    def choose_slice_for_import(self, what: str) -> bool:
+        """Point slice imports at a slice network: the selected one; else,
+        with several slice networks, the one the user picks (or a new one).
+        False when the user cancelled."""
+        selected = self.ws.project.networks.get(self.ws.selection.network_id or "")
+        slices = [
+            n for n in self.ws.project.networks.values() if hasattr(n, "slice_state")
+        ]
+        if selected in slices or len(slices) < 2:
+            return True
+        current = self.ws.project._current_slice_network()
+        choice = ask_slice_target(
+            self.ws,
+            [(n.id, n.name) for n in slices],
+            current.id if current is not None else None,
+            what,
+        )
+        if choice is None:
+            return False
+        if choice == NEW_SLICE:
+            add = substrate_guis()["slice"].add
+            network = add(self.ws.project, self) if add is not None else None
+            if network is None:
+                return False
+            choice = network.id
+        self.ws.selection.set_network_id(choice)
+        self.ws.project.focus_slice(choice)
+        self.ws.update_project(self.ws.project, preserve_dynamic_input=True)
+        return True
+
+    def show_source(self) -> None:
+        if not hasattr(self.ws, "spatial_footprint_widget"):
+            return
+        network = self.ws.project._current_slice_network()
+        selected = self.ws.project.networks.get(self.ws.selection.network_id or "")
+        if network is None:
+            text, tip = "", "No slice network yet: importing a segmentation adds one."
+        else:
+            text = network.name
+            tip = f"Segmentation and imaging of the slice network '{network.name}'."
+            if selected is not None and selected is not network:
+                tip += f" ('{selected.name}' is selected; it is not a slice.)"
+        self.ws.spatial_footprint_widget.set_source(text, tip)
+
+    def remove_video(self) -> None:
+        self.ws.project.remove_calcium_video()
+        self.refresh_videos()
+
+    def locate_video(self, *, path: pathlib.Path | None = None) -> None:
+        """Let the user point the selected video at its files' new place, e.g.
+        after opening the project on another computer."""
+        video = self.ws.project.selected_calcium_video
+        if video is None or not video["paths"]:
+            return
+        missing = [p for p in video["paths"] if not pathlib.Path(p).is_file()]
+        if path is None:
+            first_missing = pathlib.Path(missing[0] if missing else video["paths"][0])
+            start = (
+                self.ws.project.filepath.parent
+                if self.ws.project.filepath is not None
+                else pathlib.Path.home()
+            )
+            suffix = first_missing.suffix or ".tif"
+            chosen, _ = QtWidgets.QFileDialog.getOpenFileName(
+                self.ws,
+                f"Locate {first_missing.name}",
+                str(start / first_missing.name),
+                f"{first_missing.name} (*{suffix});;All files (*)",
+            )
+            if not chosen:
+                return
+            path = pathlib.Path(chosen)
+        try:
+            still_missing = self.ws.project.relocate_calcium_video(video["id"], path)
+        except ValueError as error:
+            QtWidgets.QMessageBox.warning(self.ws, "Wrong imaging file", str(error))
+            return
+        self.refresh_videos()
+        if still_missing:
+            QtWidgets.QMessageBox.warning(
+                self.ws,
+                "Imaging files missing",
+                "These files of the imaging data were not found next to the chosen "
+                "one:\n" + "\n".join(str(p) for p in still_missing),
+            )
+
+    def set_channels(self, channels: int, shown_channel: int) -> None:
+        self.ws.project.set_calcium_video_channels(channels, shown_channel)
+        for widget in self.ws.findChildren(CalciumVideoWidget):
+            widget.set_channels(channels, shown_channel)
+
+    def videos_state(self) -> tuple:
+        """Which movies the project lists and which one is selected."""
+        return (
+            tuple(
+                video["id"] for video in self.ws.project.slice_state().calcium_videos
+            ),
+            self.ws.project.slice_state().selected_calcium_video_id,
+        )
+
+    def refresh_videos(self) -> None:
+        self.ws._calcium_videos_shown = self.videos_state()
+        for widget in self.ws.findChildren(CalciumVideoWidget):
+            widget.set_cellpose_data(self.ws.project.slice_state().cellpose_data)
+            widget.set_stim_arrays(self.ws.project.stim_arrays)
+            widget.set_video_paths(
+                self.ws.project.calcium_video_paths,
+                self.ws.project.calcium_video_fps,
+                scanimage_index=self.ws.project.calcium_scanimage_index,
+                channel=self.ws._recorded_scanimage_channel(
+                    self.ws.project.calcium_scanimage_index,
+                    self.ws.scanimage_controls.channel_spin.value(),
+                ),
+                channels=self.ws.project.calcium_video_channels[0],
+                shown_channel=self.ws.project.calcium_video_channels[1],
+            )
+
+    def select_video(self, video_id: str | None) -> None:
+        """Show a video of the focused slice network in the Imaging view."""
+        if (
+            video_id is None
+            or video_id == self.ws.project.slice_state().selected_calcium_video_id
+        ):
+            return
+        # Missing files are shown in the video panel with a "Locate file…" button.
+        self.ws.project.select_calcium_video(video_id)
+        self.refresh_videos()
+        self.ws._auto_show_widget(self.ws.calcium_video_widget)

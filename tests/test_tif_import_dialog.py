@@ -521,19 +521,22 @@ def test_finalize_roi_average_trace_indices_follow_mapping_after_remap(qtbot, mo
     )
 
     project = Project()
-    project.cellpose_data = cellpose_import
+    project.set_slice_field("cellpose_data", cellpose_import)
     project.add_experiment(
         Experiment("exp", dialog.experiment_duration, [0.0], [traces])
     )
 
     # Mapping strategy changes - Cellpose id 0 is now stim 3, id 3 is now stim 0.
-    project.cellpose_data = CellposeImportResult(
-        image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
-        overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
-        trace_data=None,
-        spike_data=None,
-        stimulus_to_cellpose_mapping={3: 0, 1: 1, 2: 2, 0: 3},
+    project.set_slice_field(
+        "cellpose_data",
+        CellposeImportResult(
+            image_path=Path("dummy.png"),
+            segmentation_array=np.zeros((2, 2), dtype=np.int32),
+            overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
+            trace_data=None,
+            spike_data=None,
+            stimulus_to_cellpose_mapping={3: 0, 1: 1, 2: 2, 0: 3},
+        ),
     )
     failed = project.remap_cellpose_indices()
 

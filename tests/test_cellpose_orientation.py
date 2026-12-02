@@ -35,7 +35,7 @@ def _legacy_project() -> Project:
 
 
 def test_legacy_project_loads_cellpose_data_in_raw_orientation() -> None:
-    result = _legacy_project().cellpose_data
+    result = _legacy_project().slice_state().cellpose_data
     assert result is not None
     np.testing.assert_array_equal(
         result.segmentation_array, np.load(LEGACY / "masks.npy") - 1
@@ -53,7 +53,7 @@ def test_legacy_project_exports_a_byte_identical_seq() -> None:
     project = _legacy_project()
     seq_text, _ = generate_syscon2_sequence_text(
         project.stim_arrays["stim"],
-        project.cellpose_data,
+        project.slice_state().cellpose_data,
         template_text=_template_header(),
         spiralling=False,
         stimulation_spots_per_roi=3,
@@ -62,7 +62,7 @@ def test_legacy_project_exports_a_byte_identical_seq() -> None:
 
 
 def test_legacy_aoi_mapping_is_reproduced() -> None:
-    result = _legacy_project().cellpose_data
+    result = _legacy_project().slice_state().cellpose_data
     assert result is not None and result.aoi_config is not None
     ids = np.unique(result.segmentation_array)
     mapping = generate_aoi_stimulus_mapping(
@@ -84,7 +84,7 @@ def test_resaving_does_not_flip_again_and_hides_data_from_old_readers(
     second = tmp_path / "second.nseq"
     Project(first).save(second, SAVE_ALL)
 
-    reloaded = Project(second).cellpose_data
+    reloaded = Project(second).slice_state().cellpose_data
     assert reloaded is not None
     np.testing.assert_array_equal(
         reloaded.segmentation_array, np.load(LEGACY / "masks.npy") - 1
@@ -141,7 +141,7 @@ def test_reopened_legacy_aoi_project_keeps_shapes_and_mapping(
     re-saving must not move anything or flip the masks again.
     """
     project = Project(LEGACY / "legacy_aoi_dialog.nseq")
-    saved = project.cellpose_data
+    saved = project.slice_state().cellpose_data
     assert saved is not None and saved.aoi_config is not None
     masks = np.load(LEGACY / "masks.npy") - 1
     np.testing.assert_array_equal(saved.segmentation_array, masks)
@@ -170,10 +170,10 @@ def test_reopened_legacy_aoi_project_keeps_shapes_and_mapping(
     dialog.import_button.click()
     reimported = dialog.get_imported_data()
     assert reimported is not None
-    project.cellpose_data = reimported
+    project.set_slice_field("cellpose_data", reimported)
     resaved = tmp_path / "resaved.nseq"
     project.save(resaved, SAVE_ALL)
-    again = Project(resaved).cellpose_data
+    again = Project(resaved).slice_state().cellpose_data
     assert again is not None and again.aoi_config is not None
     np.testing.assert_array_equal(again.segmentation_array, masks)
     assert again.stimulus_to_cellpose_mapping == saved.stimulus_to_cellpose_mapping

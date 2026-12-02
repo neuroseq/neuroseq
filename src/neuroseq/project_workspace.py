@@ -81,6 +81,7 @@ from neuroseq.run_bar_state import RunBarState
 from neuroseq.run_controller import RunController
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.save_load_options import SaveLoadOptionsDialog
+from neuroseq.slice_views_controller import SliceViewsController
 from neuroseq.stimulation.dynamic_input.dynamic_input_controller import (
     DynamicInputController,
 )
@@ -473,17 +474,19 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         # keep this attribute as a compatibility handle for timeline and
         # project synchronization code.
         self.calcium_video_widget = self.spatial_footprint_widget.calcium_video_widget
+        #: Feeds the slice views from the focused slice network.
+        self.slice_views = SliceViewsController(self)
         self.calcium_video_widget.import_requested.connect(
             self._on_calcium_video_import_requested
         )
         self.calcium_video_widget.remove_requested.connect(
-            self._on_calcium_video_remove_requested
+            self.slice_views.remove_video
         )
         self.calcium_video_widget.locate_requested.connect(
-            self._on_calcium_video_locate_requested
+            self.slice_views.locate_video
         )
         self.calcium_video_widget.channels_changed.connect(
-            self._on_calcium_video_channels_changed
+            self.slice_views.set_channels
         )
         self.acquisition_controller = WorkspaceAcquisitionController(
             self.devices.scanimage,
@@ -935,25 +938,21 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.update_limits()
         self._update_data_selection()
         self._refresh_elise_replay_action()
-        if hasattr(self, "spatial_footprint_widget"):
-            self.spatial_footprint_widget.set_data(self.project.cellpose_data)
-            self.calcium_video_widget.set_cellpose_data(self.project.cellpose_data)
-            self.calcium_video_widget.set_stim_arrays(self.project.stim_arrays)
-            self.calcium_video_widget.set_video_paths(
-                self.project.calcium_video_paths,
-                self.project.calcium_video_fps,
-                scanimage_index=self.project.calcium_scanimage_index,
-                channel=self._recorded_scanimage_channel(
-                    self.project.calcium_scanimage_index,
-                    self.scanimage_controls.channel_spin.value(),
-                ),
-                channels=self.project.calcium_video_channels[0],
-                shown_channel=self.project.calcium_video_channels[1],
-            )
+        self.slice_views.refresh()
 
     def _on_selection_changed(self, field: str, value: str | None) -> None:
         if field in DATA_FIELDS:
             self._show_selected_data(field)
+        elif field == "network_id" and value in self.project.networks:
+            # The slice views and slice imports follow the selected slice.
+            network = self.project.networks[value]
+            if (
+                hasattr(network, "slice_state")
+                and self.project.focused_slice_id != value
+            ):
+                self.project.focus_slice(value)
+                self.slice_views.refresh()
+            self.slice_views.show_source()
 
     def _show_selected_data(self, field: str) -> None:
         name = getattr(self.selection, field) or ""
@@ -1273,8 +1272,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
         if isinstance(project, Project):
             self.logger.info("Project loaded from Project object")
-            self.last_cellpose_import = clone_cellpose_result(project.cellpose_data)
-            project.cellpose_data = self.last_cellpose_import
+            self.last_cellpose_import = clone_cellpose_result(
+                project.slice_state().cellpose_data
+            )
+            project.set_slice_field("cellpose_data", self.last_cellpose_import)
             _place(project)
             return
 
@@ -1295,8 +1296,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 return
             self.logger.info(f"Project loaded from {filename}")
             self.settings.add_recent_project(str(filename))
-            self.last_cellpose_import = clone_cellpose_result(result.cellpose_data)
-            result.cellpose_data = self.last_cellpose_import
+            self.last_cellpose_import = clone_cellpose_result(
+                result.slice_state().cellpose_data
+            )
+            result.set_slice_field("cellpose_data", self.last_cellpose_import)
             _place(result)
             self._warn_about_unavailable_networks(result)
 
@@ -1366,9 +1369,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self._last_custom_analysis = None
         if self.project is not None:
             self.last_cellpose_import = clone_cellpose_result(
-                self.project.cellpose_data
+                self.project.slice_state().cellpose_data
             )
-            self.project.cellpose_data = self.last_cellpose_import
+            self.project.set_slice_field("cellpose_data", self.last_cellpose_import)
 
         # A replaced project must not inherit the previous run's Design dynamic
         # input state (plots, log, EPSP history) or static pattern designer;
@@ -1387,25 +1390,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.bss2_panel.set_project(self.project)
         self.network_panel.set_project(self.project)
         self.acquisition_controller.project_changed()
-        self._refresh_video_selector()
         self._update_data_selection()
         self._refresh_run_bar()
         self._refresh_elise_replay_action()
-        if hasattr(self, "spatial_footprint_widget"):
-            self.spatial_footprint_widget.set_data(self.project.cellpose_data)
-            self.calcium_video_widget.set_cellpose_data(self.project.cellpose_data)
-            self.calcium_video_widget.set_stim_arrays(self.project.stim_arrays)
-            self.calcium_video_widget.set_video_paths(
-                self.project.calcium_video_paths,
-                self.project.calcium_video_fps,
-                scanimage_index=self.project.calcium_scanimage_index,
-                channel=self._recorded_scanimage_channel(
-                    self.project.calcium_scanimage_index,
-                    self.scanimage_controls.channel_spin.value(),
-                ),
-                channels=self.project.calcium_video_channels[0],
-                shown_channel=self.project.calcium_video_channels[1],
-            )
+        self.slice_views.refresh()
         self.time_slider.set_current_time_ms(self.time_slider.t_ms)
 
     def _project_history_changed(self, event: str) -> None:
@@ -1416,9 +1404,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             # The stim editor rebuilds itself from its own history listener.
             self._update_data(keep_undo_history=True, refresh_stim_editor=False)
             self._update_window_title()
-            if self._calcium_videos_state() != videos_before:
+            if self.slice_views.videos_state() != videos_before:
                 # Imported data and its movies are undone/redone together.
-                self._refresh_calcium_video_widgets()
+                self.slice_views.refresh_videos()
         # An edit, undo or redo of an input array may have changed the
         # values the trace views overlay (issue #663); other edits (data
         # groups) and clearing the history cannot.
@@ -1431,7 +1419,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         """Warn when Cellpose data is present but its cell count differs from the
         model's neuron count (the two must agree for neuron-to-cell mapping,
         e.g. holographic stimulation export)."""
-        if self.project is None or self.project.cellpose_data is None:
+        if self.project is None or self.project.slice_state().cellpose_data is None:
             return
         cellpose_count = self.project.cellpose_neuron_count()
         model = getattr(self.project.network_of_kind("brian2"), "model", None)
@@ -1519,7 +1507,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.project.update_limits()
         self.update_limits()
         if hasattr(self, "spatial_footprint_widget"):
-            self.spatial_footprint_widget.set_data(self.project.cellpose_data)
+            self.spatial_footprint_widget.set_data(
+                self.project.slice_state().cellpose_data
+            )
         return resized_names
 
     def _focus_neuron_range(self, n_neurons: int) -> None:
@@ -2140,10 +2130,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
     def btn_import_suite2p_data_clicked(self) -> None:
         """Open dialog to import experimental traces/spikes from Suite2p/CSV data"""
+        if not self.slice_views.choose_slice_for_import("this recording"):
+            return
         dialog = Suite2pImportDialog(
             self,
             stimulus_to_cellpose_mapping=resolve_stimulus_to_cellpose_mapping(
-                self.project.cellpose_data
+                self.project.slice_state().cellpose_data
             ),
             import_folders=self.import_folders,
         )
@@ -2164,6 +2156,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         optionally with ``paths`` already listed."""
         from neuroseq.importers.tif_import_dialog import TifImportDialog
 
+        if not self.slice_views.choose_slice_for_import("this recording"):
+            return
         dialog = TifImportDialog(
             self,
             cellpose_import=self.last_cellpose_import,
@@ -2205,7 +2199,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             if hasattr(self, "_auto_show_widget"):
                 self._auto_show_widget(self.spatial_footprint_widget)
         if dialog.imported_tif_paths or dialog.batch_imports:
-            self._refresh_calcium_video_widgets()
+            self.slice_views.refresh_videos()
             if hasattr(self, "_auto_show_widget"):
                 self._auto_show_widget(self.calcium_video_widget)
 
@@ -2262,87 +2256,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         tif_paths = [pathlib.Path(path) for path in paths]
         self.project.add_calcium_video(tif_paths, fps)
-        self._refresh_calcium_video_widgets()
+        self.slice_views.refresh_videos()
         self._auto_show_widget(self.calcium_video_widget)
 
-    def _on_calcium_video_remove_requested(self) -> None:
-        self.project.remove_calcium_video()
-        self._refresh_calcium_video_widgets()
-
-    def _on_calcium_video_locate_requested(
-        self, *, path: pathlib.Path | None = None
-    ) -> None:
-        """Let the user point the selected video at its files' new place, e.g.
-        after opening the project on another computer."""
-        video = self.project.selected_calcium_video
-        if video is None or not video["paths"]:
-            return
-        missing = [p for p in video["paths"] if not pathlib.Path(p).is_file()]
-        if path is None:
-            first_missing = pathlib.Path(missing[0] if missing else video["paths"][0])
-            start = (
-                self.project.filepath.parent
-                if self.project.filepath is not None
-                else pathlib.Path.home()
-            )
-            suffix = first_missing.suffix or ".tif"
-            chosen, _ = QtWidgets.QFileDialog.getOpenFileName(
-                self,
-                f"Locate {first_missing.name}",
-                str(start / first_missing.name),
-                f"{first_missing.name} (*{suffix});;All files (*)",
-            )
-            if not chosen:
-                return
-            path = pathlib.Path(chosen)
-        try:
-            still_missing = self.project.relocate_calcium_video(video["id"], path)
-        except ValueError as error:
-            QtWidgets.QMessageBox.warning(self, "Wrong imaging file", str(error))
-            return
-        self._refresh_calcium_video_widgets()
-        if still_missing:
-            QtWidgets.QMessageBox.warning(
-                self,
-                "Imaging files missing",
-                "These files of the imaging data were not found next to the chosen "
-                "one:\n" + "\n".join(str(p) for p in still_missing),
-            )
-
-    def _on_calcium_video_channels_changed(
-        self, channels: int, shown_channel: int
-    ) -> None:
-        self.project.set_calcium_video_channels(channels, shown_channel)
-        for widget in self.findChildren(CalciumVideoWidget):
-            widget.set_channels(channels, shown_channel)
-
-    def _calcium_videos_state(self) -> tuple:
-        """Which movies the project lists and which one is selected."""
-        return (
-            tuple(video["id"] for video in self.project.calcium_videos),
-            self.project.selected_calcium_video_id,
-        )
-
-    def _refresh_calcium_video_widgets(self) -> None:
-        self._calcium_videos_shown = self._calcium_videos_state()
-        self._refresh_video_selector()
-        for widget in self.findChildren(CalciumVideoWidget):
-            widget.set_cellpose_data(self.project.cellpose_data)
-            widget.set_stim_arrays(self.project.stim_arrays)
-            widget.set_video_paths(
-                self.project.calcium_video_paths,
-                self.project.calcium_video_fps,
-                scanimage_index=self.project.calcium_scanimage_index,
-                channel=self._recorded_scanimage_channel(
-                    self.project.calcium_scanimage_index,
-                    self.scanimage_controls.channel_spin.value(),
-                ),
-                channels=self.project.calcium_video_channels[0],
-                shown_channel=self.project.calcium_video_channels[1],
-            )
-
     def _on_recording_added(self) -> None:
-        self._refresh_calcium_video_widgets()
+        self.slice_views.refresh_videos()
         self._update_data_selection()
         self.update_limits()
 
@@ -2392,38 +2310,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.update_limits()
         self._select_experiment_data(name)
 
-    def _refresh_video_selector(self) -> None:
-        if not hasattr(self, "cmb_video"):
-            return
-        self.cmb_video.blockSignals(True)
-        self.cmb_video.clear()
-        for video in self.project.calcium_videos:
-            label = video["name"]
-            run_id = video.get("run_id")
-            record = next(
-                (r for r in self.project.imaging_acquisitions if r["run_id"] == run_id),
-                None,
-            )
-            if record is not None and record.get("status") != "completed":
-                label = f"{label} · {record.get('status')}"
-            self.cmb_video.addItem(label, video["id"])
-        if not self.project.calcium_videos:
-            self.cmb_video.addItem("No imaging data", None)
-        self.cmb_video.setEnabled(bool(self.project.calcium_videos))
-        self.cmb_video.setCurrentIndex(
-            max(0, self.cmb_video.findData(self.project.selected_calcium_video_id))
-        )
-        self.cmb_video.blockSignals(False)
-
-    def _on_video_selected(self, index: int) -> None:
-        video_id = self.cmb_video.itemData(index)
-        if video_id is None or video_id == self.project.selected_calcium_video_id:
-            return
-        # Missing files are shown in the video panel with a "Locate file…" button.
-        self.project.select_calcium_video(video_id)
-        self._refresh_calcium_video_widgets()
-        self._auto_show_widget(self.calcium_video_widget)
-
     def _recorded_scanimage_channel(self, index: dict | None, channel: int) -> int:
         return self.acquisition_controller.recorded_scanimage_channel(index, channel)
 
@@ -2454,6 +2340,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         that image right away, after automatic brightness/contrast (Fiji's
         Enhance Contrast) if ``auto_brightness``; with ``prefill`` the image
         waits there to be segmented with the options the user picks."""
+        if not self.slice_views.choose_slice_for_import("this segmentation"):
+            return
         dialog = CellposeImportDialog(
             self,
             existing_data=self.last_cellpose_import,
@@ -2584,9 +2472,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         """Permanently keep only Cellpose-mapped neurons across the whole
         project, then require the result to be saved under a new file (never
         silently overwriting the currently-open one)."""
-        if self.project is None or self.project.cellpose_data is None:
+        if self.project is None or self.project.slice_state().cellpose_data is None:
             return
-        mapping = self.project.cellpose_data.stimulus_to_cellpose_mapping
+        mapping = self.project.slice_state().cellpose_data.stimulus_to_cellpose_mapping
         if not mapping:
             QtWidgets.QMessageBox.information(
                 self,
@@ -2849,6 +2737,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             restore_checkpoint=self.run_controller.restore_checkpoint,
             bss2_delivery=self.bss2_panel.delivery_widget,
             acquisition=self.acquisition_controller,
+            segment=self.btn_import_cellpose_data_clicked,
+            select_video=self.slice_views.select_video,
+            show_device=self.device_status.show_device,
+            open_export_settings=lambda: self.syscon2_panel.open_generator_dialog(
+                send_to_syscon=False
+            ),
         )
 
     def _auto_show_widget(self, widget: QtWidgets.QWidget) -> None:
@@ -3077,15 +2971,17 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self._on_calcium_video_import_requested
         )
         widget.calcium_video_widget.remove_requested.connect(
-            self._on_calcium_video_remove_requested
+            self.slice_views.remove_video
         )
         widget.calcium_video_widget.locate_requested.connect(
-            self._on_calcium_video_locate_requested
+            self.slice_views.locate_video
         )
         widget.calcium_video_widget.channels_changed.connect(
-            self._on_calcium_video_channels_changed
+            self.slice_views.set_channels
         )
-        widget.calcium_video_widget.set_cellpose_data(self.project.cellpose_data)
+        widget.calcium_video_widget.set_cellpose_data(
+            self.project.slice_state().cellpose_data
+        )
         widget.calcium_video_widget.set_stim_arrays(self.project.stim_arrays)
         widget.calcium_video_widget.set_video_paths(
             self.project.calcium_video_paths,

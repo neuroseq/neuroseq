@@ -46,6 +46,13 @@ class NetworkPanelContext:
     bss2_delivery: QtWidgets.QWidget | None = None
     #: The workspace's acquisition controller (slice networks, UI phase 04).
     acquisition: Any = None
+    #: Slice networks: segment (Cellpose import into the selected slice),
+    #: show a video in the Imaging view, open a device's controls ("syscon2",
+    #: "scanimage", "bss2") and the SysCon2 export settings dialog.
+    segment: Callable[[], None] = lambda: None
+    select_video: Callable[[str], None] = lambda _video_id: None
+    show_device: Callable[[str], Any] = lambda _kind: None
+    open_export_settings: Callable[[], None] = lambda: None
 
 
 SetupPanelFactory = Callable[

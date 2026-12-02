@@ -90,7 +90,7 @@ def test_gui_keeps_the_channel_choice_per_video(
     gui.project.add_calcium_video(
         [two_channel_movie], 10.0, channels=2, shown_channel=2
     )
-    gui._refresh_calcium_video_widgets()
+    gui.slice_views.refresh_videos()
     video = gui.calcium_video_widget
     assert (video._channels, video._shown_channel) == (2, 2)
 

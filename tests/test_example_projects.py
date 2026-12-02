@@ -172,11 +172,11 @@ def test_getting_started_project_bundles_a_cell_segmentation() -> None:
     plain default_project() (also used as the app's blank "New Project"
     template) must not carry it, or every new project would open with
     someone else's imaging data already attached."""
-    assert default_project().cellpose_data is None
+    assert default_project().slice_state().cellpose_data is None
 
     project = getting_started_project()
 
-    cellpose_data = project.cellpose_data
+    cellpose_data = project.slice_state().cellpose_data
     assert cellpose_data is not None
     assert cellpose_data.segmentation_array is not None
     assert cellpose_data.overlay_image is not None

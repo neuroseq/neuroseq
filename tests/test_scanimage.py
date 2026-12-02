@@ -224,16 +224,21 @@ def test_acquisition_persistence_marks_unfinished_runs_interrupted(tmp_path, rec
     project = Project()
     index = index_recording(recording[0])
     index["run_id"] = "two"
-    project.imaging_acquisitions = [
-        {"run_id": "one", "status": "recording", "directory": "C:/recordings/one"},
-        {"run_id": "two", "status": "completed", "recording": index},
-    ]
+    project.set_slice_field(
+        "imaging_acquisitions",
+        [
+            {"run_id": "one", "status": "recording", "directory": "C:/recordings/one"},
+            {"run_id": "two", "status": "completed", "recording": index},
+        ],
+    )
     project.add_calcium_video([Path(p) for p in recording[0]], 10, run_id="two")
     path = tmp_path / "recording.nseq"
     project.save(path, SaveLoadOptions(True, True, False, False))
     loaded = Project(path)
-    assert loaded.imaging_acquisitions[0]["status"] == "interrupted"
-    assert loaded.imaging_acquisitions[0]["directory"] == "C:/recordings/one"
+    assert loaded.slice_state().imaging_acquisitions[0]["status"] == "interrupted"
+    assert (
+        loaded.slice_state().imaging_acquisitions[0]["directory"] == "C:/recordings/one"
+    )
     assert loaded.calcium_scanimage_index == project.calcium_scanimage_index
 
 
@@ -256,13 +261,13 @@ def test_recording_stays_with_originating_project(qtbot, mocker, recording, tmp_
             "frames": 4,
         }
     )
-    assert original.imaging_acquisitions[0]["status"] == "requested"
+    assert original.slice_state().imaging_acquisitions[0]["status"] == "requested"
     other = window._add_workspace(Project())
     result = index_recording(recording[0])
     result.update(run_id="one", status="completed")
     window.devices.scanimage.recording_ready.emit(result)
     assert "Test" in original.experiments
-    assert not other.project.imaging_acquisitions
+    assert not other.project.slice_state().imaging_acquisitions
     assert original.calcium_video_paths
     original.dirty = False
 
@@ -474,7 +479,7 @@ def test_recording_completion_attaches_and_reopens_movie(
             "settings": {"saved_channels": [1, 2]},
         }
     )
-    record = gui.project.imaging_acquisitions[0]
+    record = gui.project.slice_state().imaging_acquisitions[0]
     assert record["matlab_version"] == "2023a"
     gui.scanimage_connection.error.emit("temporary error")
     assert "error" not in record
@@ -494,8 +499,8 @@ def test_recording_completion_attaches_and_reopens_movie(
     assert gui.calcium_video_widget.recorded_channel == 2
     assert gui.project.calcium_scanimage_index == result
     assert len(gui.calcium_video_widget._frame_refs) == 4
-    assert gui.cmb_video.count() == 1
-    assert gui.cmb_video.currentText() == "Test"
+    assert len(gui.project.slice_state().calcium_videos) == 1
+    assert gui.project.selected_calcium_video["name"] == "Test"
     gui.project.history.undo()
     assert "Test" not in gui.project.experiments
     gui.project.history.undo()
@@ -583,9 +588,10 @@ def test_standard_two_channel_run_has_compact_transport_and_metadata(
     index.update(run_id="long", status="completed")
     assert len(json.dumps({"id": 1, "result": index}).encode()) < 5_000_000
     project = Project()
-    project.imaging_acquisitions = [
-        {"run_id": "long", "status": "completed", "recording": index}
-    ]
+    project.set_slice_field(
+        "imaging_acquisitions",
+        [{"run_id": "long", "status": "completed", "recording": index}],
+    )
     project.add_calcium_video([Path("long.tif")], 30, run_id="long")
     archive = tmp_path / "long.nseq"
     project.save(archive, SaveLoadOptions(True, True, False, False))
@@ -595,7 +601,10 @@ def test_standard_two_channel_run_has_compact_transport_and_metadata(
     assert json.loads(raw)["calcium_videos"][0]["run_id"] == "long"
     assert "index" not in json.loads(raw)["calcium_videos"][0]
     loaded = Project(archive)
-    assert loaded.calcium_scanimage_index is loaded.imaging_acquisitions[0]["recording"]
+    assert (
+        loaded.calcium_scanimage_index
+        is loaded.slice_state().imaging_acquisitions[0]["recording"]
+    )
     assert loaded.calcium_scanimage_index == index
 
 
@@ -652,22 +661,25 @@ def test_new_recording_preserves_imported_movie(
     result = index_recording(recording[0])
     result.update(run_id="new", status="completed")
     window.devices.scanimage.recording_ready.emit(result)
-    assert [video["name"] for video in project.calcium_videos] == ["Imported", "New"]
-    assert project.calcium_videos[0]["paths"] == [str(imported)]
-    assert project.calcium_videos[0]["fps"] == 20
-    assert project.calcium_scanimage_index == result
-    assert project.imaging_acquisitions[0]["recording"] == result
-    if switch_project:
-        window.project_tabs.setCurrentWidget(gui)
-    assert [gui.cmb_video.itemText(i) for i in range(gui.cmb_video.count())] == [
+    assert [video["name"] for video in project.slice_state().calcium_videos] == [
         "Imported",
         "New",
     ]
-    gui.cmb_video.activated.emit(0)
+    assert project.slice_state().calcium_videos[0]["paths"] == [str(imported)]
+    assert project.slice_state().calcium_videos[0]["fps"] == 20
+    assert project.calcium_scanimage_index == result
+    assert project.slice_state().imaging_acquisitions[0]["recording"] == result
+    if switch_project:
+        window.project_tabs.setCurrentWidget(gui)
+    assert [v["name"] for v in gui.project.slice_state().calcium_videos] == [
+        "Imported",
+        "New",
+    ]
+    gui.slice_views.select_video(gui.project.slice_state().calcium_videos[0]["id"])
     assert project.calcium_video_paths == [imported]
     assert project.calcium_scanimage_index is None
     gui.scanimage_controls.channel_spin.setValue(2)
-    gui.cmb_video.activated.emit(1)
+    gui.slice_views.select_video(gui.project.slice_state().calcium_videos[1]["id"])
     assert gui.calcium_video_widget.recorded_channel == 2
     gui.scanimage_controls.channel_spin.setValue(3)
     assert gui.calcium_video_widget.recorded_channel == 1
@@ -755,7 +767,9 @@ def test_early_project_indexes_upgrade_without_descriptions(tmp_path, recording)
             dest.writestr(name, data)
     loaded = Project(archive)
     assert loaded.calcium_scanimage_index["frames"] == columns
-    assert loaded.imaging_acquisitions[0]["recording"]["frames"] == columns
+    assert (
+        loaded.slice_state().imaging_acquisitions[0]["recording"]["frames"] == columns
+    )
     saved = tmp_path / "new.nseq"
     loaded.save(saved, SaveLoadOptions(True, True, False, False))
     with ZipFile(saved) as zf:
@@ -767,10 +781,9 @@ def test_early_project_indexes_upgrade_without_descriptions(tmp_path, recording)
 
 
 def test_image_acquisition_opens_the_scanimage_device_popover(qtbot):
-    from qtpy import QtWidgets
-
     from neuroseq.device_control.workspace_devices import SCANIMAGE
     from neuroseq.project_workspace import ProjectWorkspace
+    from neuroseq.substrates.slice.adapter import SliceNetwork
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
@@ -779,19 +792,14 @@ def test_image_acquisition_opens_the_scanimage_device_popover(qtbot):
     # segmentation tab.
     assert popover.isAncestorOf(gui.scanimage_controls)
     assert not gui.calcium_video_widget.isAncestorOf(gui.scanimage_controls)
-    toolbar = gui.btn_design_dynamic_input.parentWidget()
-    assert isinstance(toolbar, QtWidgets.QToolBar)
-    actions = toolbar.actions()
-    widgets = [toolbar.widgetForAction(action) for action in actions]
-    position = widgets.index(gui.btn_design_dynamic_input)
-    assert actions[position + 1].isSeparator()
-    assert widgets[position + 2 : position + 4] == [
-        gui.btn_image_acquisition,
-        gui.cmb_video,
-    ]
-    assert not gui.cmb_video.isEnabled()
     assert popover.isHidden()
-    gui.btn_image_acquisition.click()
+    # A slice network's Imaging section records through the ScanImage controls.
+    network = SliceNetwork(name="Slice A")
+    gui.project.add_network(network)
+    gui.update_project(gui.project)
+    gui.selection.set_network_id(network.id)
+    panel = gui.network_panel.setup_panels[network.id]
+    panel.btn_record.click()
     assert not popover.isHidden() and not gui.scanimage_controls.isHidden()
     popover.close()
     gui._close_confirmed = True
@@ -810,7 +818,7 @@ def test_video_tab_canvas_overlays_cell_segmentation_canvas(qtbot, recording):
     footprint = gui.spatial_footprint_widget
     footprint.set_data(_cellpose_result())
     gui.project.add_calcium_video([Path(p) for p in recording[0]], 10)
-    gui._refresh_calcium_video_widgets()
+    gui.slice_views.refresh_videos()
 
     def canvas_rect(canvas):
         top_left = canvas.mapTo(footprint.tabs, QtCore.QPoint(0, 0))
@@ -839,23 +847,29 @@ def test_multiple_videos_are_selectable_and_persist(qtbot, tmp_path, recording):
     qtbot.addWidget(gui)
     gui.project.add_calcium_video([first], 10)
     gui.project.add_calcium_video([second], 20)
-    gui._refresh_calcium_video_widgets()
-    assert gui.cmb_video.count() == 2
-    assert gui.cmb_video.currentIndex() == 1
-    gui.cmb_video.activated.emit(0)
+    gui.slice_views.refresh_videos()
+    assert len(gui.project.slice_state().calcium_videos) == 2
+    assert (
+        gui.project.slice_state().selected_calcium_video_id
+        == gui.project.slice_state().calcium_videos[1]["id"]
+    )
+    gui.slice_views.select_video(gui.project.slice_state().calcium_videos[0]["id"])
     assert gui.project.calcium_video_paths == [first]
     assert gui.calcium_video_widget._paths == [first]
 
     archive = tmp_path / "videos.nseq"
     gui.project.save(archive, SaveLoadOptions(True, True, False, False))
     loaded = Project(archive)
-    assert [v["paths"] for v in loaded.calcium_videos] == [[str(first)], [str(second)]]
+    assert [v["paths"] for v in loaded.slice_state().calcium_videos] == [
+        [str(first)],
+        [str(second)],
+    ]
     assert loaded.calcium_video_paths == [first]
     assert loaded.calcium_video_fps == 10
 
-    gui._on_calcium_video_remove_requested()
+    gui.slice_views.remove_video()
     assert gui.project.calcium_video_paths == [second]
-    assert gui.cmb_video.count() == 1
+    assert len(gui.project.slice_state().calcium_videos) == 1
     gui._close_confirmed = True
 
 
@@ -873,8 +887,8 @@ def test_a_video_with_missing_files_is_selected_and_can_be_located(
     )
     gui.project.add_calcium_video([Path("/missing/video.tif")], 10)
     gui.project.add_calcium_video([moved], 10)
-    gui._refresh_calcium_video_widgets()
-    gui.cmb_video.activated.emit(0)
+    gui.slice_views.refresh_videos()
+    gui.slice_views.select_video(gui.project.slice_state().calcium_videos[0]["id"])
     assert gui.project.calcium_video_paths == [Path("/missing/video.tif")]
     widget = gui.calcium_video_widget
     assert not widget.missing_state_widget.isHidden()
@@ -882,7 +896,7 @@ def test_a_video_with_missing_files_is_selected_and_can_be_located(
     assert str(Path("/missing/video.tif")) in widget.missing_label.text()
 
     gui.project.dirty = False
-    gui._on_calcium_video_locate_requested(path=moved)
+    gui.slice_views.locate_video(path=moved)
     assert gui.project.calcium_video_paths == [moved]
     assert gui.project.dirty
     assert widget.missing_state_widget.isHidden()
@@ -900,8 +914,8 @@ def test_locating_a_file_of_another_movie_is_refused(
     qtbot.addWidget(gui)
     paths = [Path("/missing/part_0.tif"), Path("/missing/part_1.tif")]
     gui.project.add_calcium_video(paths, 10)
-    gui._refresh_calcium_video_widgets()
-    gui._on_calcium_video_locate_requested(path=tmp_path / "other.tif")
+    gui.slice_views.refresh_videos()
+    gui.slice_views.locate_video(path=tmp_path / "other.tif")
     assert gui.project.calcium_video_paths == paths
     assert [c["title"] for c in qmessagebox_calls] == ["Wrong imaging file"]
     assert not gui.calcium_video_widget.missing_state_widget.isHidden()
@@ -923,7 +937,7 @@ def test_single_video_projects_from_main_load_as_a_one_item_list(tmp_path):
         for name, data in entries.items():
             dest.writestr(name, data)
     loaded = Project(archive)
-    assert len(loaded.calcium_videos) == 1
+    assert len(loaded.slice_state().calcium_videos) == 1
     assert loaded.calcium_video_paths == [Path("/data/movie.tif")]
     assert loaded.calcium_video_fps == 30
     assert not loaded.dirty

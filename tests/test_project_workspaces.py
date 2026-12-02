@@ -348,7 +348,10 @@ def test_recording_workspace_stays_open_until_its_acquisition_ends(
         connection._reply({"id": connection._serial, "error": "volume unsupported"})
         assert connection.run_id is None
         assert not workspace.acquisition_controller.run_ids
-        assert workspace.project.imaging_acquisitions[0]["status"] == "failed"
+        assert (
+            workspace.project.slice_state().imaging_acquisitions[0]["status"]
+            == "failed"
+        )
         workspace.project.dirty = False
         window._close_tab(0)
         assert workspace._disposed

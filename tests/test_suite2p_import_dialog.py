@@ -273,14 +273,17 @@ def test_workspace_passes_the_project_mapping_to_the_suite2p_dialog(
     monkeypatch.setattr("neuroseq.project_workspace.Suite2pImportDialog", _FakeDialog)
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    gui.project.cellpose_data = CellposeImportResult(
-        image_path=Path("cellpose.png"),
-        segmentation_array=np.array([[0, 1]], dtype=np.int32),
-        overlay_image=np.zeros((1, 2, 3), dtype=np.uint8),
-        trace_data=None,
-        spike_data=None,
-        original_cellpose_ids=np.array([0, 1], dtype=np.int32),
-        stimulus_to_cellpose_mapping={0: 1, 1: 0},
+    gui.project.set_slice_field(
+        "cellpose_data",
+        CellposeImportResult(
+            image_path=Path("cellpose.png"),
+            segmentation_array=np.array([[0, 1]], dtype=np.int32),
+            overlay_image=np.zeros((1, 2, 3), dtype=np.uint8),
+            trace_data=None,
+            spike_data=None,
+            original_cellpose_ids=np.array([0, 1], dtype=np.int32),
+            stimulus_to_cellpose_mapping={0: 1, 1: 0},
+        ),
     )
 
     gui.btn_import_suite2p_data_clicked()

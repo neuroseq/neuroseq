@@ -47,8 +47,14 @@ def _cellpose(mapping: dict[int, int] | None = None) -> CellposeImportResult:
 
 def test_an_empty_project_has_no_slice_network() -> None:
     project = Project()
-    assert project.calcium_videos == [] and project.cellpose_data is None
-    assert project.device_folders == {} and project.power_luts == {}
+    assert (
+        project.slice_state().calcium_videos == []
+        and project.slice_state().cellpose_data is None
+    )
+    assert (
+        project.slice_state().device_folders == {}
+        and project.slice_state().power_luts == {}
+    )
     assert slice_networks(project) == []
 
 
@@ -58,7 +64,7 @@ def test_the_first_slice_state_creates_a_slice_network_quietly() -> None:
     network = slice_network(project)
     assert isinstance(network, SliceNetwork) and isinstance(network, NeuralNetwork)
     assert network.name == "Slice"
-    assert network.slice_state.calcium_videos == project.calcium_videos
+    assert network.slice_state.calcium_videos == project.slice_state().calcium_videos
     # Implicit: not chosen as the active network; Run falls back to it only
     # while the project has no other network.
     assert project.active_network_id is None
@@ -67,9 +73,9 @@ def test_the_first_slice_state_creates_a_slice_network_quietly() -> None:
 
 def test_in_place_changes_reach_a_slice_network() -> None:
     project = Project()
-    project.device_folders["syscon_export"] = "/data/seq"
+    project.slice_state().device_folders["syscon_export"] = "/data/seq"
     assert slice_networks(project) == []
-    assert project.device_folders == {"syscon_export": "/data/seq"}
+    assert project.slice_state().device_folders == {"syscon_export": "/data/seq"}
     network = slice_network(project)
     assert network is not None
     assert network.slice_state.device_folders == {"syscon_export": "/data/seq"}
@@ -88,7 +94,7 @@ def test_neurons_come_from_the_segmentation() -> None:
 
 def test_project_limits_count_the_slice_neurons() -> None:
     project = Project()
-    project.cellpose_data = _cellpose()
+    project.set_slice_field("cellpose_data", _cellpose())
     project.update_limits()
     assert project.max_neurons == 2
 
@@ -111,7 +117,7 @@ def test_capabilities_follow_the_preparation_and_video() -> None:
 
 def test_slice_networks_round_trip(tmp_path) -> None:
     project = Project()
-    project.cellpose_data = _cellpose({0: 2, 1: 1})
+    project.set_slice_field("cellpose_data", _cellpose({0: 2, 1: 1}))
     project.add_calcium_video([Path("movie.tif")], 15.0, name="FOV 1")
     project.set_power_lut(1040, PowerLut.from_serializable(_lut_payload()))
     project.set_device_folder("syscon_export", "/data/seq")
@@ -133,10 +139,13 @@ def test_slice_networks_round_trip(tmp_path) -> None:
     again = slice_network(loaded)
     assert again is not None and again.id == network.id
     assert again.slice_state.preparation == {"slice_id": "S3", "div": 17}
-    assert loaded.cellpose_data.stimulus_to_cellpose_mapping == {0: 2, 1: 1}
-    assert [v["name"] for v in loaded.calcium_videos] == ["FOV 1"]
-    assert set(loaded.power_luts) == {1040}
-    assert loaded.device_folders == {"syscon_export": "/data/seq"}
+    assert loaded.slice_state().cellpose_data.stimulus_to_cellpose_mapping == {
+        0: 2,
+        1: 1,
+    }
+    assert [v["name"] for v in loaded.slice_state().calcium_videos] == ["FOV 1"]
+    assert set(loaded.slice_state().power_luts) == {1040}
+    assert loaded.slice_state().device_folders == {"syscon_export": "/data/seq"}
 
 
 def test_slice_networks_are_saved_without_network_definitions(tmp_path) -> None:
@@ -145,7 +154,7 @@ def test_slice_networks_are_saved_without_network_definitions(tmp_path) -> None:
     project.save(tmp_path / "p.nseq", SaveLoadOptions(True, False, True, True))
     loaded = Project(tmp_path / "p.nseq")
     assert len(slice_networks(loaded)) == 1
-    assert len(loaded.calcium_videos) == 1
+    assert len(loaded.slice_state().calcium_videos) == 1
 
 
 def test_a_second_slice_network_keeps_its_own_state(tmp_path) -> None:
@@ -155,10 +164,10 @@ def test_a_second_slice_network_keeps_its_own_state(tmp_path) -> None:
     second = SliceNetwork(name="Slice 2")
     project.add_network(second)
     project.set_active_network(second.id)
-    assert project.calcium_videos == []
+    assert project.slice_state().calcium_videos == []
     project.add_calcium_video([Path("b.tif")], 30.0, name="B")
     project.set_active_network(None)
-    assert [v["name"] for v in project.calcium_videos] == ["A"]
+    assert [v["name"] for v in project.slice_state().calcium_videos] == ["A"]
     project.save(tmp_path / "two.nseq", ALL)
     loaded = Project(tmp_path / "two.nseq")
     names = {
@@ -174,7 +183,9 @@ def test_v2_bio_archive_loads_into_one_slice_network(tmp_path) -> None:
     project = Project(path)
     networks = slice_networks(project)
     assert len(networks) == 1
-    assert networks[0].slice_state.calcium_videos is project.calcium_videos
+    assert (
+        networks[0].slice_state.calcium_videos is project.slice_state().calcium_videos
+    )
 
 
 def test_flat_slice_state_without_slice_networks_is_migrated(tmp_path) -> None:
@@ -198,7 +209,7 @@ def test_flat_slice_state_without_slice_networks_is_migrated(tmp_path) -> None:
             target.writestr(name, data)
     loaded = Project(legacy)
     assert len(slice_networks(loaded)) == 1
-    assert len(loaded.calcium_videos) == 1
+    assert len(loaded.slice_state().calcium_videos) == 1
 
 
 def _lut_payload() -> dict:
@@ -215,14 +226,17 @@ def _pulse_project(tmp_path) -> Project:
     segmentation[5:15, 5:15] = 1
     segmentation[40:50, 40:50] = 2
     project = Project()
-    project.cellpose_data = CellposeImportResult(
-        Path("fov.png"),
-        segmentation,
-        np.zeros((64, 64, 3), np.uint8),
-        None,
-        None,
-        np.array([1, 2], np.int32),
-        None,
+    project.set_slice_field(
+        "cellpose_data",
+        CellposeImportResult(
+            Path("fov.png"),
+            segmentation,
+            np.zeros((64, 64, 3), np.uint8),
+            None,
+            None,
+            np.array([1, 2], np.int32),
+            None,
+        ),
     )
     project.set_device_folder("syscon_export", str(tmp_path / "exports"))
     values = np.zeros((800, 2), np.float32)

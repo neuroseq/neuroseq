@@ -405,12 +405,12 @@ def test_trim_to_mapped_neurons_action_lives_in_the_stim_array_ops_menu(
     assert not action.isEnabled()
 
     project = Project()
-    project.cellpose_data = _make_gui_cellpose_result(mapping=None)
+    project.set_slice_field("cellpose_data", _make_gui_cellpose_result(mapping=None))
     gui.update_project(project)
     assert not action.isEnabled()
 
-    project.cellpose_data = _make_gui_cellpose_result(mapping={0: 0})
-    gui.spatial_footprint_widget.set_data(project.cellpose_data)
+    project.set_slice_field("cellpose_data", _make_gui_cellpose_result(mapping={0: 0}))
+    gui.spatial_footprint_widget.set_data(project.slice_state().cellpose_data)
     assert action.isEnabled()
 
     gui.spatial_footprint_widget.set_data(None)
@@ -423,7 +423,7 @@ def test_trim_to_mapped_neurons_action_triggers_the_trim_handler(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project = Project()
-    project.cellpose_data = _make_gui_cellpose_result(mapping={0: 0})
+    project.set_slice_field("cellpose_data", _make_gui_cellpose_result(mapping={0: 0}))
     gui.update_project(project)
     assert gui.stim_editor.action_trim_to_mapped_neurons.isEnabled()
     calls: list[int] = []
@@ -441,7 +441,7 @@ def test_trim_to_mapped_neurons_reports_nothing_to_trim_without_mapping(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project = Project()
-    project.cellpose_data = _make_gui_cellpose_result(mapping=None)
+    project.set_slice_field("cellpose_data", _make_gui_cellpose_result(mapping=None))
     gui.update_project(project)
 
     gui.btn_trim_to_mapped_neurons_clicked()
@@ -458,7 +458,9 @@ def test_trim_to_mapped_neurons_reports_nothing_to_trim_when_fully_mapped(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project = Project()
-    project.cellpose_data = _make_gui_cellpose_result(mapping={0: 0, 1: 1, 2: 2})
+    project.set_slice_field(
+        "cellpose_data", _make_gui_cellpose_result(mapping={0: 0, 1: 1, 2: 2})
+    )
     gui.update_project(project)
 
     gui.btn_trim_to_mapped_neurons_clicked()
@@ -484,7 +486,9 @@ def test_trim_to_mapped_neurons_cancelled_confirm_makes_no_changes(
             0.001,
         )
     )
-    project.cellpose_data = _make_gui_cellpose_result(mapping={0: 0, 1: 1})
+    project.set_slice_field(
+        "cellpose_data", _make_gui_cellpose_result(mapping={0: 0, 1: 1})
+    )
     gui.update_project(project)
     monkeypatch.setattr(
         QtWidgets.QMessageBox,
@@ -514,7 +518,9 @@ def test_trim_to_mapped_neurons_confirmed_trims_and_forces_save_as(
             0.001,
         )
     )
-    project.cellpose_data = _make_gui_cellpose_result(mapping={0: 0, 1: 1})
+    project.set_slice_field(
+        "cellpose_data", _make_gui_cellpose_result(mapping={0: 0, 1: 1})
+    )
     gui.update_project(project)
     monkeypatch.setattr(
         QtWidgets.QMessageBox,
@@ -568,7 +574,7 @@ def _add_detach_panel_test_data(
             data=[trace_data, spike_data, synapse_data],
         )
     )
-    project.cellpose_data = _make_gui_cellpose_result()
+    project.set_slice_field("cellpose_data", _make_gui_cellpose_result())
     gui.update_project(project)
     gui.selection.set_trace("Experiment :: trace")
     gui._apply_trace_selection("Experiment :: trace")
@@ -587,7 +593,7 @@ def test_spatial_footprint_panel_toggle_shows_and_hides(qtbot: QtBot) -> None:
     qtbot.addWidget(gui)
     action = gui._view_actions[gui.spatial_footprint_widget]
 
-    assert action.text() == "Show &Spatial Footprints"
+    assert action.text() == "Show &Slice views"
     assert action.isChecked()
     assert gui.spatial_footprint_widget.isVisible()
 
@@ -1209,7 +1215,7 @@ def test_closing_a_tab_shows_the_next_projects_own_data(
     movie = tmp_path / "movie.tif"
     tifffile.imwrite(movie, np.zeros((3, 4, 4), dtype=np.uint16))
     gui.project.add_calcium_video([movie], 10.0)
-    gui._refresh_calcium_video_widgets()
+    gui.slice_views.refresh_videos()
     closed = gui.project
     gui._add_workspace(Project())
     blank = gui.project
@@ -1224,7 +1230,10 @@ def test_closing_a_tab_shows_the_next_projects_own_data(
     assert gui.spatial_footprint_widget._cellpose_data is None
     assert gui.trace_widget.data is None
     assert len(gui.selection.options(gui.project, "trace")) == 0
-    assert blank.calcium_videos == [] and blank.cellpose_data is None
+    assert (
+        blank.slice_state().calcium_videos == []
+        and blank.slice_state().cellpose_data is None
+    )
     assert all(w.project is not closed for w in gui.workspaces)
 
 
@@ -1235,11 +1244,15 @@ def test_switching_project_tabs_restores_each_tabs_own_spatial_footprint_selecti
     gui = Gui()
     qtbot.addWidget(gui)
     tab0_project = gui.project
-    tab0_project.cellpose_data = _make_gui_cellpose_result(mapping=None)
+    tab0_project.set_slice_field(
+        "cellpose_data", _make_gui_cellpose_result(mapping=None)
+    )
     gui.update_project(tab0_project)
 
     tab1_project = Project()
-    tab1_project.cellpose_data = _make_gui_cellpose_result(mapping=None)
+    tab1_project.set_slice_field(
+        "cellpose_data", _make_gui_cellpose_result(mapping=None)
+    )
     gui._add_workspace(tab1_project)
     assert gui._spatial_footprint_state.selected_cellpose_ids == set()
 
@@ -1307,7 +1320,9 @@ def test_clicking_neuron_in_spatial_footprint_greys_trace_and_stim_rows(
             data=[trace_data, spike_data],
         )
     )
-    project.cellpose_data = _make_gui_cellpose_result(mapping={0: 2, 1: 1, 2: 0})
+    project.set_slice_field(
+        "cellpose_data", _make_gui_cellpose_result(mapping={0: 2, 1: 1, 2: 0})
+    )
 
     gui.update_project(project)
     gui._apply_trace_selection("Experiment :: traces")
@@ -1641,7 +1656,7 @@ def test_time_slider_highlights_stimulated_neurons_in_spatial_footprints(
     qtbot.addWidget(gui)
     project, _ = _stim_trace_overlay_project()
     project.stim_arrays["stim"].values[5, 1] = 3.0  # neuron 1 stimulated at t=5ms
-    project.cellpose_data = _make_gui_cellpose_result()
+    project.set_slice_field("cellpose_data", _make_gui_cellpose_result())
     gui.update_project(project)
 
     gui.time_slider.set_current_time_ms(5)
@@ -1662,7 +1677,7 @@ def test_switching_current_stim_array_refreshes_active_stim_highlight(
     project.add_stim_array(
         StimArray("stim2", StimType.Excitation, other_values, "mV", 0.001)
     )
-    project.cellpose_data = _make_gui_cellpose_result()
+    project.set_slice_field("cellpose_data", _make_gui_cellpose_result())
     gui.update_project(project)
     assert gui._spatial_footprint_state.active_stim_ids == frozenset()
 
@@ -1728,8 +1743,8 @@ def test_import_tif_with_new_segmentation_populates_spatial_footprint_panel(
 
     gui.btn_import_tif_clicked()
 
-    assert gui.project.cellpose_data is not None
-    assert gui.project.cellpose_data.image_path == imported.image_path
+    assert gui.project.slice_state().cellpose_data is not None
+    assert gui.project.slice_state().cellpose_data.image_path == imported.image_path
     assert gui.spatial_footprint_widget.overlay_widget.segmentation is not None
     assert gui.spatial_footprint_widget.empty_state_widget.isHidden()
     assert not gui.spatial_footprint_widget.overlay_widget.isHidden()
@@ -1764,10 +1779,13 @@ def test_import_tif_reusing_loaded_segmentation_does_not_reset_spatial_footprint
     class _FakeGui:
         def __init__(self) -> None:
             self.project = Project()
-            self.project.cellpose_data = existing
+            self.project.set_slice_field("cellpose_data", existing)
             self.last_cellpose_import = existing
             self.spatial_footprint_widget = SimpleNamespace()
             self.import_folders = None
+            self.slice_views = SimpleNamespace(
+                choose_slice_for_import=lambda _what: True
+            )
 
         def _append_experimental_data(
             self, experiment: Experiment, *_videos: Any
@@ -1785,13 +1803,16 @@ def test_import_tif_reusing_loaded_segmentation_does_not_reset_spatial_footprint
     ProjectWorkspace.btn_import_tif_clicked(fake_gui)  # type: ignore[arg-type]
 
     assert len(appended) == 1
-    assert fake_gui.project.cellpose_data is existing
+    assert fake_gui.project.slice_state().cellpose_data is existing
     assert fake_gui.last_cellpose_import is existing
-    assert fake_gui.project.cellpose_data.stimulus_to_cellpose_mapping == {
-        0: 2,
-        1: 1,
-        2: 0,
-    }
+    assert (
+        fake_gui.project.slice_state().cellpose_data.stimulus_to_cellpose_mapping
+        == {
+            0: 2,
+            1: 1,
+            2: 0,
+        }
+    )
 
 
 def test_batch_tif_import_adds_one_data_group_per_file(
@@ -1846,30 +1867,36 @@ def test_batch_tif_import_adds_one_data_group_per_file(
 
     added = set(gui.project.experiments) - before
     assert added == {"a", "a (2)", "Simulation (2)"}
-    videos = {video["name"]: video["paths"] for video in gui.project.calcium_videos}
+    videos = {
+        video["name"]: video["paths"]
+        for video in gui.project.slice_state().calcium_videos
+    }
     assert videos["a"] == [str(tmp_path / "a.tif")]
     assert videos["a (2)"] == [str(tmp_path / "sub" / "a.tif")]
     assert (gui.selection.trace or "").startswith("Simulation (2) ::")
     assert gui.project.get_data(
         "Simulation (2) :: Simply averaged ROI traces", TraceData
     )
-    assert gui.cmb_video.count() == 3
+    assert len(gui.project.slice_state().calcium_videos) == 3
 
     gui.project.history.undo()
     assert set(gui.project.experiments) == before
-    assert gui.project.calcium_videos == []
-    assert gui.project.selected_calcium_video_id is None
-    assert gui.cmb_video.itemData(0) is None  # "No imaging data"
+    assert gui.project.slice_state().calcium_videos == []
+    assert gui.project.slice_state().selected_calcium_video_id is None
+    assert gui.project.slice_state().selected_calcium_video_id is None
 
     gui.project.history.redo()
     assert set(gui.project.experiments) - before == added
-    assert [video["name"] for video in gui.project.calcium_videos] == [
+    assert [video["name"] for video in gui.project.slice_state().calcium_videos] == [
         "a",
         "a (2)",
         "Simulation (2)",
     ]
-    assert gui.cmb_video.count() == 3
-    assert gui.cmb_video.currentData() == gui.project.calcium_videos[-1]["id"]
+    assert len(gui.project.slice_state().calcium_videos) == 3
+    assert (
+        gui.project.slice_state().selected_calcium_video_id
+        == gui.project.slice_state().calcium_videos[-1]["id"]
+    )
 
 
 def test_single_tif_import_adds_its_movie_in_the_same_undo_step(
@@ -1925,23 +1952,30 @@ def test_single_tif_import_adds_its_movie_in_the_same_undo_step(
     accept["value"] = False
     gui.btn_import_tif_clicked()
     assert "rec" not in gui.project.experiments
-    assert gui.project.calcium_videos == []
+    assert gui.project.slice_state().calcium_videos == []
 
     accept["value"] = True
     gui.btn_import_tif_clicked()
     assert "rec" in gui.project.experiments
-    assert [video["name"] for video in gui.project.calcium_videos] == ["rec"]
+    assert [video["name"] for video in gui.project.slice_state().calcium_videos] == [
+        "rec"
+    ]
     assert gui.project.history.undo_label == "Add data group"
 
     gui.project.history.undo()
     assert "rec" not in gui.project.experiments
-    assert gui.project.calcium_videos == []
-    assert gui.cmb_video.itemData(0) is None
+    assert gui.project.slice_state().calcium_videos == []
+    assert gui.project.slice_state().selected_calcium_video_id is None
 
     gui.project.history.redo()
     assert "rec" in gui.project.experiments
-    assert [video["name"] for video in gui.project.calcium_videos] == ["rec"]
-    assert gui.cmb_video.currentData() == gui.project.calcium_videos[0]["id"]
+    assert [video["name"] for video in gui.project.slice_state().calcium_videos] == [
+        "rec"
+    ]
+    assert (
+        gui.project.slice_state().selected_calcium_video_id
+        == gui.project.slice_state().calcium_videos[0]["id"]
+    )
 
 
 def test_spatial_footprint_empty_button_opens_cellpose_import(
@@ -1966,8 +2000,8 @@ def test_spatial_footprint_empty_button_opens_cellpose_import(
 
     gui.spatial_footprint_widget.import_button.click()
 
-    assert gui.project.cellpose_data is not None
-    assert gui.project.cellpose_data.image_path == imported.image_path
+    assert gui.project.slice_state().cellpose_data is not None
+    assert gui.project.slice_state().cellpose_data.image_path == imported.image_path
     assert gui.spatial_footprint_widget.overlay_widget.segmentation is not None
     assert gui.spatial_footprint_widget.empty_state_widget.isHidden()
     assert not gui.spatial_footprint_widget.overlay_widget.isHidden()
@@ -1976,15 +2010,15 @@ def test_spatial_footprint_empty_button_opens_cellpose_import(
 def test_deleting_cellpose_data_clears_spatial_footprint_panel(qtbot: QtBot) -> None:
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    gui.project.cellpose_data = _make_gui_cellpose_result()
-    gui.spatial_footprint_widget.set_data(gui.project.cellpose_data)
+    gui.project.set_slice_field("cellpose_data", _make_gui_cellpose_result())
+    gui.spatial_footprint_widget.set_data(gui.project.slice_state().cellpose_data)
 
     gui.project.update_limits()
     gui.project.dirty = False
 
     gui._delete_cellpose_data()
 
-    assert gui.project.cellpose_data is None
+    assert gui.project.slice_state().cellpose_data is None
     # Removing the data is an unsaved project change.
     assert gui.project.dirty
     assert gui.spatial_footprint_widget.overlay_widget.overlay_image is None
@@ -4277,7 +4311,9 @@ def test_gui_apply_cellpose_import_result_remaps_existing_trace_data() -> None:
     mapping, then re-run the Cellpose import with a different mapping - the
     already-imported trace's displayed indices must follow the new mapping."""
     project = Project()
-    project.cellpose_data = _cellpose_result_with_mapping({4: 0, 7: 1})
+    project.set_slice_field(
+        "cellpose_data", _cellpose_result_with_mapping({4: 0, 7: 1})
+    )
     trace_data = TraceData(
         "traces",
         np.zeros((2, 10), dtype=np.float32),
@@ -4301,7 +4337,9 @@ def test_gui_apply_cellpose_import_result_warns_on_remap_conflict(
     qmessagebox_calls: list,
 ) -> None:
     project = Project()
-    project.cellpose_data = _cellpose_result_with_mapping({4: 0, 7: 1})
+    project.set_slice_field(
+        "cellpose_data", _cellpose_result_with_mapping({4: 0, 7: 1})
+    )
     trace_data = TraceData(
         "traces",
         np.zeros((2, 10), dtype=np.float32),
@@ -4722,17 +4760,17 @@ def test_warn_if_cellpose_model_mismatch(qmessagebox_calls: list) -> None:
         )
 
     # no cellpose data -> no warning
-    project.cellpose_data = None
+    project.set_slice_field("cellpose_data", None)
     ProjectWorkspace._warn_if_cellpose_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 0
 
     # matching counts (10 cells, 10 neurons) -> no warning
-    project.cellpose_data = _cellpose_with(10)
+    project.set_slice_field("cellpose_data", _cellpose_with(10))
     ProjectWorkspace._warn_if_cellpose_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 0
 
     # mismatch (25 cells vs 10 neurons) -> warning
-    project.cellpose_data = _cellpose_with(25)
+    project.set_slice_field("cellpose_data", _cellpose_with(25))
     ProjectWorkspace._warn_if_cellpose_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 1
     assert qmessagebox_calls[0]["name"] == "warning"
@@ -4744,7 +4782,7 @@ def test_warn_if_cellpose_model_mismatch(qmessagebox_calls: list) -> None:
     # neuron count is the mapping's size, so no warning
     mapped = _cellpose_with(25)
     mapped.stimulus_to_cellpose_mapping = {i: i for i in range(10)}
-    project.cellpose_data = mapped
+    project.set_slice_field("cellpose_data", mapped)
     ProjectWorkspace._warn_if_cellpose_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 1
 
