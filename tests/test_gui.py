@@ -63,66 +63,26 @@ def _wait_for_brian2_simulation(qtbot: QtBot, gui: ProjectWorkspace) -> None:
     qtbot.waitUntil(lambda: gui._background_job.worker is None, timeout=WAIT_TIMEOUT_MS)
 
 
-@pytest.mark.parametrize(
-    ("handler", "setting", "label"),
-    [
-        (
-            "choose_max_ram_synapse_plot_matrix",
-            "max_ram_synapse_plot_matrix",
-            "synapse matrix plot",
-        ),
-        ("choose_max_ram_trace_plot_matrix", "max_ram_trace_plot_matrix", "trace plot"),
-    ],
-)
-@pytest.mark.parametrize(
-    ("text", "accepted", "expected", "error"),
-    [
-        ("512", True, 512, False),
-        ("0", True, 0, False),
-        ("-1", True, 0, False),
-        ("invalid", True, 256, True),
-        ("512", False, 256, False),
-    ],
-)
-def test_plot_ram_limit_dialog(
-    monkeypatch, handler, setting, label, text, accepted, expected, error
-):
-    from unittest.mock import Mock
+def _settings_page(gui: ProjectWorkspace, title: str) -> tuple[Any, Any]:
+    """Open Settings… on ``title`` (exec shows it in tests)."""
+    dialog = gui.open_settings(title)
+    return dialog, dialog.page_widgets[title]
 
-    settings = SimpleNamespace(
-        max_ram_synapse_plot_matrix=256, max_ram_trace_plot_matrix=256
-    )
-    refresh = Mock()
-    window = SimpleNamespace(settings=settings, _update_data=refresh)
-    window._choose_plot_ram_limit = lambda *args: (
-        ProjectWorkspace._choose_plot_ram_limit(window, *args)
-    )
-    chooser = Mock(return_value=(text, accepted))
-    critical = Mock()
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", chooser)
-    monkeypatch.setattr(QtWidgets.QMessageBox, "critical", critical)
 
-    getattr(ProjectWorkspace, handler)(window)
-
-    chooser.assert_called_once_with(
-        window,
-        "RAM limit",
-        f"RAM limit in MB for {label} (0 for no limit)",
-        QtWidgets.QLineEdit.EchoMode.Normal,
-        "256",
-    )
-    assert getattr(settings, setting) == expected
-    other_setting = (
-        "max_ram_trace_plot_matrix"
-        if setting == "max_ram_synapse_plot_matrix"
-        else "max_ram_synapse_plot_matrix"
-    )
-    assert getattr(settings, other_setting) == 256
-    if accepted and not error:
-        refresh.assert_called_once_with(keep_undo_history=True)
-    else:
-        refresh.assert_not_called()
-    assert critical.called == error
+def test_plot_ram_limits_are_set_in_the_settings_dialog(qtbot: QtBot) -> None:
+    gui = ProjectWorkspace()
+    qtbot.addWidget(gui)
+    refreshed: list[bool] = []
+    gui._update_data = lambda **_kwargs: refreshed.append(True)  # type: ignore[method-assign]
+    dialog, general = _settings_page(gui, "General")
+    general.spn_trace_ram.setValue(512)
+    assert gui.settings.max_ram_trace_plot_matrix == 512
+    brian2 = dialog.page_widgets["Brian2 model"]
+    brian2.spn_synapse_ram.setValue(0)
+    assert gui.settings.max_ram_synapse_plot_matrix == 0
+    assert brian2.spn_synapse_ram.text() == "no limit"
+    dialog.accept()
+    assert refreshed  # the shown data follows the new limits
 
 
 def test_gui_click_exit(qtbot: QtBot) -> None:
@@ -2197,6 +2157,7 @@ def test_gui_open_example_project_menu_has_subsections(qtbot: QtBot) -> None:
         action.text().replace("&", ""): action.menu()
         for action in example_menu.actions()
         if action.menu() is not None
+        and action.text().replace("&", "") != "By network kind"
     }
     assert list(section_menus) == list(example_projects)
     assert sum(len(menu.actions()) for menu in section_menus.values()) == sum(
@@ -4473,32 +4434,11 @@ def test_gui_synapse_ram_limit(
     assert gui.heatmap_widget.timestamps is not None
     n_timesteps = gui.heatmap_widget.timestamps.size
     assert n_timesteps == 1000
-    # 1 MB RAM limit
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("1", True))
-    gui.choose_max_ram_synapse_plot_matrix()
-    n_timesteps = gui.heatmap_widget.timestamps.size
-    assert n_timesteps == 334
-    # 2 MB RAM limit
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("2", True))
-    gui.choose_max_ram_synapse_plot_matrix()
-    n_timesteps = gui.heatmap_widget.timestamps.size
-    assert n_timesteps == 500
-    # 0 MB RAM limit == unlimited
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("0", True))
-    gui.choose_max_ram_synapse_plot_matrix()
-    n_timesteps = gui.heatmap_widget.timestamps.size
-    assert n_timesteps == 1000
-    # invalid string displays error message
-    assert len(qmessagebox_calls) == 0
-    monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getText", lambda *args: ("imnotanumber!", True)
-    )
-    gui.choose_max_ram_synapse_plot_matrix()
-    n_timesteps = gui.heatmap_widget.timestamps.size
-    assert n_timesteps == 1000
-    assert len(qmessagebox_calls) == 1
-    assert qmessagebox_calls[0]["name"] == "critical"
-    assert "invalid input" in qmessagebox_calls[0]["title"].lower()
+    for limit_mb, expected in ((1, 334), (2, 500), (0, 1000)):  # 0: no limit
+        dialog, page = _settings_page(gui, "Brian2 model")
+        page.spn_synapse_ram.setValue(limit_mb)
+        dialog.accept()
+        assert gui.heatmap_widget.timestamps.size == expected
 
 
 def test_gui_brian2_backend(
@@ -4509,21 +4449,18 @@ def test_gui_brian2_backend(
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
         gui.show()
     assert b2.prefs.codegen.target == "numpy"
-    # mock getItem to return the desired backend choice
-    monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getItem", lambda *args, **kwargs: ("cython", True)
-    )
-    gui.choose_brian2_backend()
+    dialog, page = _settings_page(gui, "Brian2 model")
+    page.cmb_backend.activated.emit(page.cmb_backend.findText("cython"))
     assert b2.prefs.codegen.target == "cython"
-    monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getItem", lambda *args, **kwargs: ("numpy", True)
-    )
-    gui.choose_brian2_backend()
+    page.cmb_backend.activated.emit(page.cmb_backend.findText("numpy"))
     assert b2.prefs.codegen.target == "numpy"
-    # check it also works if the initial value is somehow invalid
+    dialog.accept()
+    # it also opens if the stored value is somehow invalid
     gui.settings.brian2_backend = "invalid"
-    gui.choose_brian2_backend()
+    dialog, page = _settings_page(gui, "Brian2 model")
+    page.cmb_backend.activated.emit(page.cmb_backend.findText("numpy"))
     assert b2.prefs.codegen.target == "numpy"
+    dialog.accept()
 
 
 def test_gui_stim_padding(
@@ -4538,8 +4475,9 @@ def test_gui_stim_padding(
         gui.show()
     assert gui.heatmap_widget.idx == 0
     # set 10secs of stim padding
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("10", True))
-    gui.choose_stim_padding_secs()
+    dialog, general = _settings_page(gui, "General")
+    general.spn_padding.setValue(10)
+    dialog.accept()
     # simulate 0.1s
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("0.1", True))
     gui.run_controller.run_for()
@@ -4559,14 +4497,11 @@ def test_gui_restore_settings_on_restart(
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
         gui.show()
     # change all settings
-    monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getItem", lambda *args, **kwargs: ("cython", True)
-    )
-    gui.choose_brian2_backend()
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("512", True))
-    gui.choose_max_ram_synapse_plot_matrix()
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("6", True))
-    gui.choose_stim_padding_secs()
+    dialog, brian2 = _settings_page(gui, "Brian2 model")
+    brian2.cmb_backend.activated.emit(brian2.cmb_backend.findText("cython"))
+    brian2.spn_synapse_ram.setValue(512)
+    dialog.page_widgets["General"].spn_padding.setValue(6)
+    dialog.accept()
     assert b2.prefs.codegen.target == "cython"
     assert gui.settings.max_ram_synapse_plot_matrix == 512
     assert gui.settings.stim_padding_secs == 6

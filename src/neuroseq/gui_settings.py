@@ -100,6 +100,8 @@ class GuiSettings:
     project_tree_width: int = 260
     #: The Network panel (right of the plots) is shown.
     network_panel_visible: bool = True
+    #: How new slice networks deliver blocks: "handoff" or "direct".
+    slice_execution_mode: str = "handoff"
 
     def __init__(self) -> None:
         self.logger: logging.Logger
@@ -170,6 +172,7 @@ class GuiSettings:
             "project_tree_visible": self.project_tree_visible,
             "project_tree_width": self.project_tree_width,
             "network_panel_visible": self.network_panel_visible,
+            "slice_execution_mode": self.slice_execution_mode,
         }
 
     def save_config_settings(self, only: str | None = None) -> None:
@@ -240,6 +243,8 @@ class GuiSettings:
             tree_visible = config.get("project_tree_visible", True)
             if isinstance(tree_visible, bool):
                 self.__dict__["project_tree_visible"] = tree_visible
+            if config.get("slice_execution_mode") in ("handoff", "direct"):
+                self.__dict__["slice_execution_mode"] = config["slice_execution_mode"]
             panel_visible = config.get("network_panel_visible", True)
             if isinstance(panel_visible, bool):
                 self.__dict__["network_panel_visible"] = panel_visible

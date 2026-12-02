@@ -24,6 +24,7 @@ from neuroseq.network_gui_registry import add_unavailable_reason
 from neuroseq.network_gui_registry import addable_substrate_guis
 from neuroseq.project_tree_model import Action
 from neuroseq.run_bar import RunBar
+from neuroseq.startup_dialog import START_WITH
 from neuroseq.utils import add_action
 
 if TYPE_CHECKING:
@@ -103,6 +104,15 @@ def _file(ws: ProjectWorkspace, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolB
                 lambda _checked=False, g=generator: ws._load_example_project(g),
                 section_menu,
             )
+    _examples_by_kind(ws, examples)
+    new_with = menu.addMenu("New project &with")
+    assert new_with is not None
+    for kind, label in START_WITH:
+        add_action(
+            label.lstrip("…"),
+            lambda _c=False, k=kind: ws.new_project_with(k),
+            new_with,
+        )
     add_action(
         "&Open Project",
         ws.btn_open_clicked,
@@ -539,11 +549,13 @@ def _tools(ws: ProjectWorkspace, menu: QtWidgets.QMenu) -> None:
 
 
 def _settings(ws: ProjectWorkspace, menu: QtWidgets.QMenu) -> None:
-    add_action("&Brian2 Simulation Backend", ws.choose_brian2_backend, menu)
-    add_action("&Input Automatic Padding", ws.choose_stim_padding_secs, menu)
-    add_action("&LLM Assistant", ws.open_llm_settings, menu)
-    add_action("&Synapse Matrix RAM Limit", ws.choose_max_ram_synapse_plot_matrix, menu)
-    add_action("&Trace Plot RAM Limit", ws.choose_max_ram_trace_plot_matrix, menu)
+    add_action(
+        "&Settings…",
+        lambda: ws.open_settings(),
+        menu,
+        shortcut="Ctrl+,",
+        icon="mdi6.cog-outline",
+    )
     theme_menu = menu.addMenu("&Theme")
     assert theme_menu is not None
     ws._theme_action_group = QtGui.QActionGroup(ws)
@@ -574,9 +586,73 @@ def _help(ws: ProjectWorkspace, menu: QtWidgets.QMenu) -> None:
         shortcut="F1",
         icon="mdi6.book-open-variant",
     )
+    add_action(
+        "&Keyboard shortcuts",
+        lambda: show_shortcuts(ws),
+        menu,
+        icon="mdi6.keyboard-outline",
+    )
     add_action("&Source Code", ws.open_source_code, menu, icon="mdi6.code-braces")
     menu.addSeparator()
     add_action("&About", ws.about, menu)
+
+
+#: Example projects whose network is not a Brian2 model (by title).
+EXAMPLE_KINDS = {
+    "ELISE Sequence Learning Network": "Python models",
+    "Sinus Offset External Simulator": "Python models",
+    "PyNN AdEx Neuromorphic Network": "Python models",
+    "Brian2 run as a Python model": "Python models",
+}
+
+
+def _examples_by_kind(ws: ProjectWorkspace, examples: QtWidgets.QMenu) -> None:
+    """The example projects again, grouped by the kind of network they use."""
+    examples.addSeparator()
+    by_kind = examples.addMenu("By network &kind")
+    assert by_kind is not None
+    groups: dict[str, list] = {}
+    for section_projects in example_projects.values():
+        for name, generator in section_projects.items():
+            kind = EXAMPLE_KINDS.get(name, "Brian2 models")
+            groups.setdefault(kind, []).append((name, generator))
+    for kind, entries in groups.items():
+        sub = by_kind.addMenu(kind)
+        assert sub is not None
+        for name, generator in entries:
+            add_action(
+                name,
+                lambda _c=False, g=generator: ws._load_example_project(g),
+                sub,
+            )
+
+
+def shortcuts_text(ws: ProjectWorkspace) -> str:
+    """Every menu action with a keyboard shortcut, menu by menu."""
+    lines = []
+    for attribute, title in MENUS:
+        menu = getattr(ws, attribute)
+        entries = [
+            (a.text().replace("&", ""), a.shortcut().toString())
+            for a in _leaf_actions(menu)
+            if not a.shortcut().isEmpty()
+        ]
+        if entries:
+            lines.append(title.replace("&", ""))
+            lines += [f"    {text}: {keys}" for text, keys in entries]
+    return "\n".join(lines)
+
+
+def _leaf_actions(menu: QtWidgets.QMenu) -> list:
+    actions = []
+    for action in menu.actions():
+        sub = action.menu()
+        actions.extend(_leaf_actions(sub) if sub is not None else [action])
+    return actions
+
+
+def show_shortcuts(ws: ProjectWorkspace) -> None:
+    QtWidgets.QMessageBox.information(ws, "Keyboard shortcuts", shortcuts_text(ws))
 
 
 def _replay_analysis(ws: ProjectWorkspace) -> None:

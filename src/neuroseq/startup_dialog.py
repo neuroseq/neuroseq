@@ -20,10 +20,35 @@ BLANK_STIM_DURATION_SECONDS = 5.0
 BLANK_STIM_NEURONS = 10
 
 
-def new_blank_project() -> Project:
+#: "New project with…": kinds of network a project can start with. A static
+#: table, so the welcome screen imports no substrate until one is chosen.
+START_WITH = (
+    ("python_model", "…a Python model (.py)"),
+    ("bss2", "…a BrainScaleS-2 chip"),
+    ("slice", "…a slice field of view"),
+)
+
+
+def new_project_with(kind: str, parent: QtWidgets.QWidget) -> Project | None:
+    """A blank project with one network of ``kind`` (asking what that kind
+    needs); None when the user cancelled."""
+    from neuroseq.network_gui_registry import substrate_guis
+
+    project = new_blank_project(with_brian2=kind == "brian2")
+    if kind != "brian2":
+        add = substrate_guis()[kind].add
+        if add is None or add(project, parent) is None:
+            return None
+    project.dirty = False
+    return project
+
+
+def new_blank_project(with_brian2: bool = True) -> Project:
     """An empty project holding a blank (all-zero) 5 s input array, so
     there is something to draw on right away instead of an empty plot that
-    first needs "Design static/dynamic input" followed by "Clear" (#584)."""
+    first needs "Design static/dynamic input" followed by "Clear" (#584).
+    Without ``with_brian2`` it has no network (one of another kind is
+    added next)."""
     import numpy as np
 
     from neuroseq.project import Project
@@ -36,7 +61,8 @@ def new_blank_project() -> Project:
     project = Project()
     # Same as before the substrate refactor: a blank project has an (empty)
     # Brian2 model to build on.
-    add_brian2_network(project)
+    if with_brian2:
+        add_brian2_network(project)
     project.add_stim_array(
         StimArray(
             "stimulus",
@@ -102,7 +128,20 @@ class StartupDialog(QtWidgets.QDialog):
 
         self.btn_new = QtWidgets.QPushButton("New Project")
         self.btn_new.clicked.connect(self._choose_new)
+        # "New project with…" a network of another kind.
+        self.new_with_menu = QtWidgets.QMenu(self)
+        for kind, label in START_WITH:
+            action = self.new_with_menu.addAction(label)
+            assert action is not None
+            action.triggered.connect(lambda _c=False, k=kind: self._choose_new_with(k))
+        self.btn_new.setToolTip("A new project with an empty Brian2 model")
+        self.btn_new_with = QtWidgets.QPushButton("New project with…")
+        self.btn_new_with.setToolTip(
+            "A new project starting with another kind of network"
+        )
+        self.btn_new_with.setMenu(self.new_with_menu)
         layout.addWidget(self.btn_new)
+        layout.addWidget(self.btn_new_with)
 
         # Stale entries (moved/deleted files) are simply dropped here rather
         # than pruned from settings, so a file that reappears later (e.g. a
@@ -162,6 +201,12 @@ class StartupDialog(QtWidgets.QDialog):
     def _choose_new(self) -> None:
         self.chosen_project = new_blank_project()
         self.accept()
+
+    def _choose_new_with(self, kind: str) -> None:
+        project = new_project_with(kind, self)
+        if project is not None:
+            self.chosen_project = project
+            self.accept()
 
     def _choose_recent(self, item: QtWidgets.QListWidgetItem) -> None:
         self.chosen_filename = item.data(QtCore.Qt.ItemDataRole.UserRole)

@@ -77,6 +77,8 @@ class SubstrateGui:
     icon: str = DEFAULT_NETWORK_ICON
     #: The network's Setup section in the Network panel (None: nothing).
     setup_panel: SetupPanelFactory | None = None
+    #: The substrate's page of the Settings dialog (None: no settings).
+    settings_page: Callable[[Any, QtWidgets.QWidget], QtWidgets.QWidget] | None = None
 
 
 _registry: dict[str, SubstrateGui] = {}
@@ -180,7 +182,11 @@ def _add_slice(project: Project, parent: QtWidgets.QWidget) -> NeuralNetwork | N
     )
     if not ok or not name.strip():
         return None
+    from neuroseq.gui_settings import GuiSettings
+
     network = SliceNetwork(name=name.strip())
+    # The mode new slice networks start in (Settings ▸ Slice field of view).
+    network.set_execution_mode(GuiSettings().slice_execution_mode)
     project.add_network(network)
     return network
 
@@ -282,6 +288,24 @@ def _recorded_setup(network, project, context):
     return RecordedSetupPanel(network, project, context)
 
 
+def _brian2_settings(settings, parent):
+    from neuroseq.substrates.brian2.gui.settings_page import Brian2SettingsPage
+
+    return Brian2SettingsPage(settings, parent)
+
+
+def _bss2_settings(settings, parent):
+    from neuroseq.substrates.bss2.gui.settings_page import Bss2SettingsPage
+
+    return Bss2SettingsPage(settings, parent)
+
+
+def _slice_settings(settings, parent):
+    from neuroseq.substrates.slice.gui.settings_page import SliceSettingsPage
+
+    return SliceSettingsPage(settings, parent)
+
+
 def _unique(project: Project, base: str) -> str:
     from neuroseq.data_names import unique_name
 
@@ -299,6 +323,7 @@ def _register_builtins() -> None:
             _edit_brian2,
             icon="mdi6.brain",
             setup_panel=_brian2_setup,
+            settings_page=_brian2_settings,
         )
     )
     register_substrate_gui(
@@ -318,6 +343,7 @@ def _register_builtins() -> None:
             _add_bss2,
             icon="mdi6.chip",
             setup_panel=_bss2_setup,
+            settings_page=_bss2_settings,
         )
     )
     register_substrate_gui(
@@ -337,5 +363,6 @@ def _register_builtins() -> None:
             _edit_slice,
             icon="mdi6.microscope",
             setup_panel=_slice_setup,
+            settings_page=_slice_settings,
         )
     )

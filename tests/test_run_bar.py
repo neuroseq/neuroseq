@@ -233,9 +233,14 @@ def test_no_visible_simulation_wording_where_any_network_is_meant(
 
     titles = {name for section in example_projects.values() for name in section}
     assert not [t for t in texts if "simulat" in t.lower() and t not in titles]
-    # Brian2-only places may keep it.
-    settings = _all_texts(gui.menu_settings)
-    assert "Brian2 Simulation Backend" in settings
+    # Brian2-only places may keep it (its Settings page).
+    assert _all_texts(gui.menu_settings)[0] == "Settings…"
+    dialog = gui.open_settings("Brian2 model")
+    form = dialog.page_widgets["Brian2 model"].layout()
+    assert (
+        form.itemAt(0, form.ItemRole.LabelRole).widget().text() == "Simulation backend"
+    )
+    dialog.accept()
 
 
 def test_checkpoint_actions_follow_the_capabilities(gui: ProjectWorkspace) -> None:

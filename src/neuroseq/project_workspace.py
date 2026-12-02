@@ -83,7 +83,9 @@ from neuroseq.run_bar_state import RunBarState
 from neuroseq.run_controller import RunController
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.save_load_options import SaveLoadOptionsDialog
+from neuroseq.settings_dialog import SettingsDialog
 from neuroseq.slice_views_controller import SliceViewsController
+from neuroseq.startup_dialog import new_project_with
 from neuroseq.stimulation.dynamic_input.dynamic_input_controller import (
     DynamicInputController,
 )
@@ -2117,36 +2119,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def toggle_minimum_stimulus_size(self, is_visible: bool) -> None:
         self.stim_editor.stim_widget.set_keep_short_stimuli_visible(is_visible)
 
-    def choose_max_ram_synapse_plot_matrix(self) -> None:
-        self._choose_plot_ram_limit(
-            "max_ram_synapse_plot_matrix", "synapse matrix plot"
-        )
-
-    def choose_max_ram_trace_plot_matrix(self) -> None:
-        self._choose_plot_ram_limit("max_ram_trace_plot_matrix", "trace plot")
-
-    def _choose_plot_ram_limit(self, setting: str, label: str) -> None:
-        new_max_ram, ok = QtWidgets.QInputDialog.getText(
-            self,
-            "RAM limit",
-            f"RAM limit in MB for {label} (0 for no limit)",
-            QtWidgets.QLineEdit.EchoMode.Normal,
-            str(getattr(self.settings, setting)),
-        )
-        if not ok:
-            return
-        try:
-            limit = max(0, int(new_max_ram))
-        except ValueError:
-            QtWidgets.QMessageBox.critical(
-                self,
-                "Invalid input",
-                f"Could not parse RAM limit '{new_max_ram}' as a number",
-            )
-            return
-        setattr(self.settings, setting, limit)
-        self._update_data(keep_undo_history=True)
-
     def _select_experiment_data(self, experiment_name: str) -> None:
         """Select the experiment within the GUI, for example after an import."""
         self.selection.select_group(self.project, experiment_name)
@@ -2575,53 +2547,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         finally:
             dialog.deleteLater()
 
-    def choose_brian2_backend(self) -> None:
-        backends = ["cython", "numpy"]
-        try:
-            current_backend_index = backends.index(self.settings.brian2_backend)
-        except ValueError:
-            current_backend_index = 0
-        new_backend, ok = QtWidgets.QInputDialog.getItem(
-            self,
-            "Brian2 backend",
-            "Choose the Brian2 backend for simulations",
-            backends,
-            current_backend_index,
-            editable=False,
-        )
-        if not ok:
-            return
-        if SimulationGuard.held_by() is not None:
-            QtWidgets.QMessageBox.information(
-                self,
-                "Brian2 backend",
-                "A simulation is running; change the backend once it has finished.",
-            )
-            return
-        self.logger.info(f"Setting Brian2 backend to {new_backend}")
-        self.settings.set_brian2_backend(new_backend)
-
-    def choose_stim_padding_secs(self) -> None:
-        new_padding_secs, ok = QtWidgets.QInputDialog.getText(
-            self,
-            "Input padding",
-            "Number of seconds of padding for inputs beyond simulation time",
-            QtWidgets.QLineEdit.EchoMode.Normal,
-            f"{self.settings.stim_padding_secs}",
-        )
-        if not ok:
-            return
-        try:
-            self.settings.stim_padding_secs = max(0, int(new_padding_secs))
-        except ValueError:
-            QtWidgets.QMessageBox.critical(
-                self,
-                "Invalid input",
-                f"Could not parse padding '{new_padding_secs}' as a number",
-            )
-            return
-        self.logger.info(f"Setting input padding to {self.settings.stim_padding_secs}s")
-
     def apply_theme(self, theme: str) -> None:
         """Apply a light/dark/retro theme to the whole application and all plots."""
         theme = theme_module.normalize_theme(theme)
@@ -2654,14 +2579,37 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             )
 
     def open_llm_settings(self) -> None:
-        if self._llm_settings_dialog is None:
-            self._llm_settings_dialog = LLMSettingsDialog()
-            self._llm_settings_dialog.settings_changed.connect(
-                notify_llm_settings_changed
-            )
-        self._llm_settings_dialog.show()
-        self._llm_settings_dialog.raise_()
-        self._llm_settings_dialog.activateWindow()
+        self.open_settings("Assistant")
+
+    def open_settings(self, page: str | None = None) -> SettingsDialog:
+        """Settings…: General, Assistant and one page per kind of network."""
+
+        def assistant() -> QtWidgets.QWidget:
+            llm = LLMSettingsDialog()
+            llm.setWindowFlags(QtCore.Qt.WindowType.Widget)
+            llm.close_button.hide()  # the Settings dialog closes it
+            llm.settings_changed.connect(notify_llm_settings_changed)
+            return llm
+
+        dialog = SettingsDialog(
+            self.settings,
+            apply_theme=self.apply_theme,
+            assistant_page=assistant,
+            parent=self,
+        )
+        # Plot RAM limits apply to the data shown once the dialog closes.
+        dialog.finished.connect(lambda _r: self._update_data(keep_undo_history=True))
+        if page is not None:
+            dialog.show_page(page)
+        dialog.exec()
+        return dialog
+
+    def new_project_with(self, kind: str) -> None:
+        """File ▸ New project with ▸ <kind>: a blank project with one network
+        of ``kind``, in a new tab."""
+        project = new_project_with(kind, self)
+        if project is not None:
+            self.load_project(project)
 
     def about(self) -> None:
         QtWidgets.QMessageBox.about(

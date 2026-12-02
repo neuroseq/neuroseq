@@ -59,3 +59,36 @@ DO NOT
   • Do not store credentials (EBRAINS token) in settings files or
     projects.
   • Do not import substrates from the welcome screen.
+
+
+IMPLEMENTATION NOTE (2026-12-02, branch ui_network_centric; done before 07)
+────────────────────────────────────────────────────────────────────────────────
+
+  Done:
+  • settings_dialog.py: one Settings… dialog (Ctrl+,) with General (theme,
+    input automatic padding, trace plot RAM limit), Assistant (the LLM
+    settings dialog embedded, its own Close hidden) and one page per
+    SubstrateGui.settings_page: Brian2 (backend, refused while a
+    simulation runs; synapse matrix RAM limit), BrainScaleS-2 (container
+    image/app, setup host/port/identifier; never the token), Slice (default
+    export folder = syscon_export_directory, new GuiSettings
+    slice_execution_mode used when adding a slice network). Pages save as
+    they change; closing refreshes the shown data (RAM limits). Settings
+    menu: Settings… and Theme ▸ only. The five choose_* handlers left the
+    workspace (3344 -> 3291 lines).
+  • New project: "New Project" unchanged (blank + empty Brian2 model);
+    "New project with…" (welcome button with a menu, File ▸ New project
+    with ▸) from the static START_WITH table in startup_dialog.py — a
+    Python model, a BrainScaleS-2 chip or a slice field of view; the
+    substrate is imported only after the choice (test_main import-light
+    test passes). The new network is active and so selected.
+  • File ▸ Open example project ▸ By network kind ▸ (static title table
+    EXAMPLE_KINDS: Brian2 models / Python models; there is no BSS-2 or
+    slice demo example yet).
+  • Help ▸ Keyboard shortcuts lists every menu action with a shortcut.
+
+  Deviation: the run bar's disabled reasons stay tooltips (not made
+  keyboard-reachable).
+
+  Docs owed: settings docs (one dialog, its pages), getting-started (New
+  project with…, examples by kind), shortcuts.
