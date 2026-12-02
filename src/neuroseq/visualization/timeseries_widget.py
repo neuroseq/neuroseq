@@ -154,20 +154,14 @@ class TimeseriesWidget(FPLWidget):
         self.background_graphics: list[fpl.Graphic] = []
         self.show_background_graphics = True
         self.mode = InteractMode.SELECT
-        overlay_colors = theme_module.plot_overlay_colors(self._theme)
-        self.roi = RegionOfInterest(
-            fill_color=overlay_colors["roi_fill"],
-            text_color=overlay_colors["roi_text"],
-        )
+        self.show_text = True
+        self._create_overlay_graphics()
         self._greyed_neuron_ids: set[int] = set()
         self._all_neuron_ids: list[int] = []
         self._visible_neuron_ids: list[int] = []
         self._neuron_id_to_display_row: dict[int, int] = {}
         self.hover_slice_graphic: fpl.Graphic | None = None
         self._last_hovered_neuron_id: int | None = None
-        self.text = Text()
-        self.show_text = True
-        self.timeline = Timeline()
         self.grid_lines: GridLines | None = None
         self.show_grid = True
         self._open_analysis_in_new_window = True
@@ -730,10 +724,32 @@ class TimeseriesWidget(FPLWidget):
         self._apply_fpl_theme()
         self.roi.visible = False
 
+    def _create_overlay_graphics(self) -> None:
+        """Build the selection box, hover text and time line.
+
+        ``subplot.clear()`` deletes every graphic, so these are built anew
+        after each clear rather than re-added: fastplotlib 0.7 forgets a
+        deleted graphic's world objects, and deleting a re-added one raised
+        ``KeyError`` from ``clear()`` and aborted project refreshes.
+        """
+        overlay_colors = theme_module.plot_overlay_colors(self._theme)
+        self.roi = RegionOfInterest(
+            fill_color=overlay_colors["roi_fill"],
+            text_color=overlay_colors["roi_text"],
+        )
+        self.text = Text()
+        self.roi.text.visible = self.show_text
+        self.text.visible = self.show_text
+        previous = getattr(self, "timeline", None)
+        self.timeline = Timeline()
+        if previous is not None:
+            self.timeline.t = previous.t
+
     def clear_data(self) -> None:
         if self.controller is not None and self.grid_lines is not None:
             self.controller.remove_grid_lines(self.grid_lines)
         super().clear_data()
+        self._create_overlay_graphics()
         self.graphic = None
         self.hover_slice_graphic = None
         self.background_graphics = []

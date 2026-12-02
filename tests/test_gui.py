@@ -3602,7 +3602,7 @@ def test_stimulus_import_completion(
             cmb_stim=SimpleNamespace(setCurrentText=events.select),
         )
     )
-    dialog = Mock(selected_stim_name=selection)
+    dialog = Mock(selected_stim_name=selection, had_successful_import=False)
     dialog.load_file = events.load
     dialog.exec = events.execute
     dialog.exec.return_value = (
@@ -5117,3 +5117,122 @@ def test_overlay_follows_in_place_input_edits(qtbot: QtBot) -> None:
     assert np.all(_overlay_values(data_traces)[2, 0:2] == 4.0)
     project.history.undo()
     assert np.all(_overlay_values(data_traces)[2, 0:2] == 0.0)
+
+
+def _open_getting_started_from_file(qtbot, tmp_path, monkeypatch) -> ProjectWorkspace:
+    """A saved project with an input array and a Cellpose segmentation,
+    opened in a shown workspace, as a collaborator does before importing."""
+    from neuroseq.example_projects.networks.getting_started_project import (
+        getting_started_project,
+    )
+
+    path = tmp_path / "project.nseq"
+    getting_started_project().save(path, SaveLoadOptions(True, True, True, True))
+    gui = ProjectWorkspace()
+    qtbot.addWidget(gui)
+    with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
+        gui.show()
+    gui.load_project(Project(path), new_tab=False)
+    monkeypatch.setattr(
+        neuroseq.project_workspace,
+        "AddExperimentDataDialog",
+        MockAddExperimentDataDialog,
+    )
+    return gui
+
+
+def _calcium_recording(project: Project) -> Experiment:
+    n_cells = project.cellpose_neuron_count()
+    traces = np.random.default_rng(0).random((n_cells, 300))
+    return Experiment(
+        "calcium",
+        10.0,
+        [],
+        [
+            TraceData("dff", traces, np.arange(n_cells, dtype=np.uint32), "", 1 / 30),
+            SpikeData(
+                "spikes", np.array([0, 1], dtype=np.uint32), np.array([0.5, 1.0])
+            ),
+        ],
+    )
+
+
+def _import_patch_clamp(gui, tmp_path, monkeypatch, *, pxp_then_escape: bool):
+    """Import a patch-clamp recording as a new data group "patch": a CSV file
+    (the dialog accepts itself) or one wave of a .pxp session that the user
+    then dismisses with Escape, which rejects the dialog."""
+    import neuroseq.importers.patch_clamp_data_output_import_dialog as module
+    from neuroseq.importers.importer_patch_clamp_data import IgorPxpLoadReport
+    from neuroseq.importers.importer_patch_clamp_data import IgorWave
+
+    values = np.linspace(-70, 20, 2000)
+    if pxp_then_escape:
+        path = tmp_path / "recording.pxp"
+        path.write_bytes(b"fake")
+        wave = IgorWave("vm", values, 1e-4, "mV", "s", "ibw")
+        monkeypatch.setattr(module, "is_pxp_file", lambda _: True)
+        monkeypatch.setattr(
+            module,
+            "load_igor_pxp_file",
+            lambda _: IgorPxpLoadReport(waves={"root/vm": wave}, skipped=[]),
+        )
+    else:
+        path = tmp_path / "patch.csv"
+        path.write_text("vm\n" + "\n".join(str(v) for v in values))
+
+    def run(dialog):
+        dialog._load_file(str(path))
+        dialog.new_experiment_name_edit.setText("patch")
+        if pxp_then_escape:
+            dialog.pxp_wave_list.setCurrentRow(0)
+        dialog._import_file()
+        if pxp_then_escape:
+            assert not dialog.result()  # the session keeps the dialog open
+            dialog.reject()
+        return dialog.result()
+
+    monkeypatch.setattr(module.PatchClampDataOutputImportDialog, "exec", run)
+    gui.btn_import_patch_clamp_output_clicked()
+
+
+def _assert_inputs_and_data_shown(gui: ProjectWorkspace, *groups: str) -> None:
+    editor = gui.stim_editor
+    assert [editor.cmb_stim.itemText(i) for i in range(editor.cmb_stim.count())] == [
+        "stimulus"
+    ]
+    assert editor.stim_widget.graphic is not None
+    traces = [gui.cmb_trace.itemText(i) for i in range(gui.cmb_trace.count())]
+    for group in groups:
+        assert any(label.startswith(f"{group} ::") for label in traces), traces
+
+
+@pytest.mark.parametrize("patch_clamp_first", [False, True])
+def test_calcium_and_patch_clamp_imports_keep_input_and_show_data(
+    qtbot, tmp_path, monkeypatch, patch_clamp_first
+):
+    """Collaborator report: importing calcium data and patch-clamp data one
+    after the other emptied the input view and left the trace combo stale,
+    or raised KeyError from fastplotlib 0.7 while clearing the plots."""
+    gui = _open_getting_started_from_file(qtbot, tmp_path, monkeypatch)
+    if patch_clamp_first:
+        _import_patch_clamp(gui, tmp_path, monkeypatch, pxp_then_escape=False)
+        gui._append_experimental_data(_calcium_recording(gui.project))
+    else:
+        gui._append_experimental_data(_calcium_recording(gui.project))
+        _import_patch_clamp(gui, tmp_path, monkeypatch, pxp_then_escape=False)
+
+    _assert_inputs_and_data_shown(gui, "calcium", "patch")
+    gui._close_confirmed = True
+
+
+def test_patch_clamp_import_dismissed_after_import_still_refreshes(
+    qtbot, tmp_path, monkeypatch
+):
+    gui = _open_getting_started_from_file(qtbot, tmp_path, monkeypatch)
+
+    _import_patch_clamp(gui, tmp_path, monkeypatch, pxp_then_escape=True)
+
+    assert "patch" in gui.project.experiments
+    _assert_inputs_and_data_shown(gui, "patch")
+    assert gui.cmb_trace.currentText() == "patch :: vm"
+    gui._close_confirmed = True

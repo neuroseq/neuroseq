@@ -1709,7 +1709,7 @@ requires-dist = [
     { name = "brian2" },
     { name = "cellpose", extras = ["gui"] },
     { name = "click" },
-    { name = "fastplotlib" },
+    { name = "fastplotlib", specifier = ">=0.6.1,<0.7" },
     { name = "h5py" },
     { name = "httpx", marker = "extra == 'chat'", specifier = ">=0.27" },
     { name = "igor2" },

@@ -47,7 +47,9 @@ dependencies = [
     "igor2",
     "qtawesome",
     "click",
-    "fastplotlib",
+    # 0.7 changed graphic bookkeeping and broke several plot widgets; see
+    # environment.yml for the version CI and conda installs use.
+    "fastplotlib>=0.6.1,<0.7",
     "pyparsing!=3.2.4",
     "platformdirs",
     "psutil",

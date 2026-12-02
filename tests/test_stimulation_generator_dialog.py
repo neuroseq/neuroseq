@@ -841,22 +841,32 @@ def test_stimulation_generator_dialog_resamples_and_continues_sanity_checks(
 
 def test_dt_prompt_does_not_claim_the_resample_is_irreversible(
     qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The resample goes through project.replace_stim_values, which records
     undo (see the test above), so the prompt must not say otherwise."""
     project = _build_project(np.zeros((10, 1), dtype=np.float32), mapping={0: 0})
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
+    # Read the prompt without showing it: on macOS a message box whose parent
+    # dialog was never shown opens as a sheet and hung the test until timeout.
+    shown: list[str] = []
 
-    dialog._prompt_dt_fix_choice(
+    def record(box: QtWidgets.QMessageBox) -> int:
+        shown.append(box.text())
+        return 0
+
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", record)
+
+    choice = dialog._prompt_dt_fix_choice(
         current_dt=_SYSCON2_TTL_PULSE_QUANTUM_S / 2,
         required_dt=_SYSCON2_TTL_PULSE_QUANTUM_S,
     )
 
-    boxes = dialog.findChildren(QtWidgets.QMessageBox)
-    assert boxes
-    assert "cannot be undone" not in boxes[-1].text()
-    assert "undoable" in boxes[-1].text()
+    assert len(shown) == 1
+    assert "cannot be undone" not in shown[0]
+    assert "undoable" in shown[0]
+    assert choice is StimulationGeneratorDialog._DtFixChoice.CANCEL
 
 
 # ---------------------------------------------------------------------------

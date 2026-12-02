@@ -2642,7 +2642,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         try:
             if path is not None:
                 dialog.load_file(str(path))
-            if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            accepted = dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted
+            # A .pxp session imports waves while the dialog stays open; closing
+            # it with Escape or the title bar rejects it, but the data is
+            # already in the project and the views must still show it.
+            if not accepted and not getattr(dialog, "had_successful_import", False):
                 return False
             self.project.mark_dirty()
             self.update_project(self.project)
