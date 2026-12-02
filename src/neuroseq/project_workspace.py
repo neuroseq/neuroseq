@@ -5,15 +5,12 @@ import gc
 import logging
 import pathlib
 import threading
-import uuid
 from collections.abc import Callable
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
-from typing import Any
 from typing import Literal
 
 import numpy as np
-import qtawesome as qta
 from qtpy import QtCore
 from qtpy import QtGui
 from qtpy import QtWidgets
@@ -24,6 +21,7 @@ import neuroseq.elise_support.workflows as elise_workflows
 from neuroseq import __version__
 from neuroseq import console_art
 from neuroseq import theme as theme_module
+from neuroseq import workspace_menus
 from neuroseq.add_experiment_data_dialog import NEW_RECORDED_NETWORK
 from neuroseq.add_experiment_data_dialog import AddExperimentDataDialog
 from neuroseq.analysis_plugins import AnalysisPlugin
@@ -34,11 +32,7 @@ from neuroseq.background_jobs import EliseProtocolWorker
 from neuroseq.background_jobs import SimulationGuard
 from neuroseq.background_jobs import wait_for_jobs
 from neuroseq.console_widget import ConsoleWidget
-from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.capabilities import ObservableKind
-from neuroseq.core.network import NeuralNetwork
-from neuroseq.core.runs import RunHandle
-from neuroseq.core.runs import RunStatus
 from neuroseq.core.substrates import substrate
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
@@ -54,7 +48,6 @@ from neuroseq.device_control.syscon2_panel import SysCon2Panel
 from neuroseq.device_control.workspace_devices import WorkspaceDevices
 from neuroseq.elise_support.workflows import elise_network
 from neuroseq.example_projects import default_project
-from neuroseq.example_projects import example_projects
 from neuroseq.export.stimulus_export_dialog import show_stimulus_export_dialog
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.icon_manager import icons
@@ -81,7 +74,11 @@ from neuroseq.project import ImportedComponents
 from neuroseq.project import Project
 from neuroseq.project_tree import ProjectTree
 from neuroseq.project_tree_model import SECTION_NETWORKS
-from neuroseq.run_dialogs import BroadcastDialog
+from neuroseq.project_tree_model import Action
+from neuroseq.project_tree_model import NodeKind
+from neuroseq.project_tree_model import TreeNode
+from neuroseq.run_bar_state import RunBarState
+from neuroseq.run_controller import RunController
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.save_load_options import SaveLoadOptionsDialog
 from neuroseq.stimulation.dynamic_input.dynamic_input_controller import (
@@ -98,15 +95,9 @@ from neuroseq.substrates.brian2.model import B2Model
 from neuroseq.substrates.brian2.model_editor import ModelEditorDialog
 from neuroseq.substrates.brian2.runtime import apply_codegen_target
 from neuroseq.substrates.python_model.adapter import PythonModelNetwork
-from neuroseq.substrates.python_model.adapter import add_python_model_network
-from neuroseq.substrates.python_model.adapter import (
-    default_name as default_python_model_name,
-)
-from neuroseq.substrates.python_model.adapter import python_model_network
 from neuroseq.substrates.python_model.gui.params_editor import PythonModelParamsDialog
 from neuroseq.synthetic_data_dialog import SyntheticDataDialog
 from neuroseq.utils import add_action
-from neuroseq.utils import getSimulationTime
 from neuroseq.utils import with_wait_cursor
 from neuroseq.visualization.calcium_video_widget import CalciumVideoWidget
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisType
@@ -126,7 +117,6 @@ from neuroseq.visualization_support.constrained_pan_zoom_controller import (
 from neuroseq.visualization_support.spatial_footprint_state import SpatialFootprintState
 from neuroseq.visualization_support.trace_widget_state import TraceWidgetState
 from neuroseq.workspace_acquisition_controller import WorkspaceAcquisitionController
-from neuroseq.workspace_execution import WorkspaceTaskExecutor
 from neuroseq.workspace_selection import DATA_FIELDS
 from neuroseq.workspace_selection import WorkspaceSelection
 from neuroseq.workspace_selection import split_any_data
@@ -440,8 +430,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.logger.info("starting ProjectWorkspace")
         self.settings = settings if settings is not None else GuiSettings()
         self.project = Project()
-        # (network id, compile warning code) the user chose to run with.
-        self._accepted_warnings: set[tuple[str, str]] = set()
+        #: Runs blocks on the networks (Run menu, run bar, routines).
+        self.run_controller = RunController(self)
+        self.run_controller.changed.connect(self._on_networks_changed)
+        #: Run is refused while a job runs (the run bar says why).
+        self._run_busy = False
         # Start folder of the import file dialogs, per project (#646).
         self.import_folders = ImportFolders(lambda: self.project, self.settings)
         self._unsubscribe_project_history: Callable[[], None] | None = None
@@ -527,7 +520,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         # Compatibility handles for integrations using the workspace directly.
         self.scanimage_connection = self.acquisition_controller.connection
         self.scanimage_controls = self.acquisition_controller.controls
-        self._create_menus_and_toolbars()
+        workspace_menus.create_menus_and_toolbars(self)
         self.setWindowIcon(QtGui.QIcon(str(console_art.app_icon_path())))
         main_horizontal_layout = QtWidgets.QHBoxLayout()
         central_widget = QtWidgets.QWidget()
@@ -628,7 +621,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.stim_editor.action_show_all_stim_arrays, dynamic_input_action
         )
         self.dynamic_input_controller.simulation_requested.connect(
-            self._run_simulation_for_routine
+            self.run_controller.run_routine_block
         )
         self.stim_editor.time_range_focus_requested.connect(
             self.trace_controller.focus_time_range
@@ -734,7 +727,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self._workspace_zoom = WorkspaceZoom(central_widget, 1500, 950)
         self.zoom_control.zoom_changed.connect(self._workspace_zoom.apply)
         self.setCentralWidget(outer_widget)
-        self._create_actions()
+        workspace_menus.create_actions(self)
         for action in self.findChildren(QtGui.QAction):
             if not action.shortcut().isEmpty():
                 action.setShortcutContext(
@@ -931,10 +924,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def _update_data(
         self, keep_undo_history: bool = False, refresh_stim_editor: bool = True
     ) -> None:
-        if self.project.active_clock_s() > 0:
-            self.continue_simulation_action.setText("&Continue simulation")
-        else:
-            self.continue_simulation_action.setText("&Run simulation")
+        self._refresh_run_bar()
         if refresh_stim_editor:
             self.stim_editor.set_project(self.project, keep_undo_history)
         self.update_limits()
@@ -1249,7 +1239,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 network.replace_model(mdiag.b2model)
             else:
                 network = add_brian2_network(self.project, model=mdiag.b2model)
-                self._attach_executors()
+                self.run_controller.attach_executors()
             # keep the stim arrays in step with the (possibly changed)
             # neuron count: grow to cover more neurons, or trim back when
             # the count is reduced. Grow-only on increase/unchanged edits
@@ -1381,7 +1371,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.controller.reset()
             self.trace_controller.reset()
             self.spike_controller.reset()
-        self.continue_simulation_action.setText("&Run simulation")
         for widget in self.plot_widgets:
             widget.clear_data()
         self.custom_analysis_widget.clear_data()
@@ -1410,6 +1399,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.acquisition_controller.project_changed()
         self._refresh_video_selector()
         self._update_data_selection()
+        self._refresh_run_bar()
         self._refresh_elise_replay_action()
         if hasattr(self, "spatial_footprint_widget"):
             self.spatial_footprint_widget.set_data(self.project.cellpose_data)
@@ -1806,68 +1796,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         else:
             self.close()
 
-    def btn_store_checkpoint_clicked(self) -> None:
-        checkpoint, ok = QtWidgets.QInputDialog.getItem(
-            self,
-            "Store simulation checkpoint",
-            "Store the current simulation state as a named checkpoint.\nEnter a new name, or select an existing checkpoint to overwrite:",
-            [f"Checkpoint {len(self._checkpoints()) + 1}"] + self._checkpoints(),
-            current=0,
-            editable=True,
-        )
-        if not ok:
-            return
-        self.project.store_checkpoint(checkpoint)
-
-    def btn_restore_checkpoint_clicked(self) -> None:
-        if len(self._checkpoints()) == 0:
-            QtWidgets.QMessageBox.information(
-                self,
-                "No simulation checkpoints",
-                "No simulation checkpoints available to restore - try running a simulation first.",
-            )
-            return
-        checkpoint, ok = QtWidgets.QInputDialog.getItem(
-            self,
-            "Restore simulation checkpoint",
-            "Restore simulation checkpoint",
-            self._checkpoints(),
-            current=0,
-            editable=False,
-        )
-        if not ok:
-            return
-        keep_copy = False
-        network = brian2_network(self.project)
-        group = (
-            self.project._network_sessions.get(network.id)
-            if network is not None
-            else None
-        )
-        if group is not None and group in self.project.experiments:
-            reply = QtWidgets.QMessageBox.question(
-                self,
-                "Restore simulation checkpoint",
-                f"Runs after the restore overwrite the results in '{group}' from "
-                "the checkpoint's time on.\n\nKeep a copy of the current results?",
-                QtWidgets.QMessageBox.StandardButton.Yes
-                | QtWidgets.QMessageBox.StandardButton.No
-                | QtWidgets.QMessageBox.StandardButton.Cancel,
-                QtWidgets.QMessageBox.StandardButton.Yes,
-            )
-            if reply == QtWidgets.QMessageBox.StandardButton.Cancel:
-                return
-            keep_copy = reply == QtWidgets.QMessageBox.StandardButton.Yes
-        try:
-            self.project.restore_checkpoint(checkpoint, keep_copy=keep_copy)
-            self._update_data(keep_undo_history=False)
-        except ValueError as error:
-            QtWidgets.QMessageBox.critical(self, "Error", f"{error}")
-            return
-
-    #: Handle of the last run _run_on_network started (broadcasts chain on it).
-    _last_run_handle: RunHandle | None = None
-
     def show_networks(self) -> None:
         """Show the Networks branch of the Project tree."""
         self._show_project_tree()
@@ -1878,92 +1806,85 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.project_tree.view.setFocus()
 
     def _on_networks_changed(self) -> None:
-        self._attach_executors()
+        self.run_controller.attach_executors()
         self.update_project(self.project, preserve_dynamic_input=True)
 
-    def _fill_run_on_menu(self) -> None:
-        """One entry per network blocks can run on; the others disabled."""
-        menu = self.menu_run_on
-        menu.clear()
-        for network in self.project.networks.values():
-            action = menu.addAction(f"{network.name} ({network.substrate})")
-            assert action is not None
-            runnable = bool(
-                network.capabilities().execution_modes - {ExecutionMode.NONE}
-            )
-            action.setEnabled(runnable)
-            action.triggered.connect(
-                lambda _checked=False, n=network.id: self.run_on_network_clicked(n)
-            )
-        if menu.isEmpty():
-            action = menu.addAction("No networks - add one in the Project tree")
-            assert action is not None
-            action.setEnabled(False)
-
-    def run_on_several_networks_clicked(self) -> None:
-        """Run the input on several networks, one after another, tied together
-        by one broadcast id (each readout in its network's session group)."""
-        dialog = BroadcastDialog(self.project, self)
-        if not dialog.exec():
+    def _refresh_run_bar(self) -> None:
+        run_bar = getattr(self, "run_bar", None)
+        if run_bar is None:
             return
-        self.broadcast(dialog.network_ids(), dialog.seconds())
+        run_bar.set_state(RunBarState.from_project(self.project, busy=self._run_busy))
+        run_bar.set_busy(self._run_busy)
 
-    def broadcast(self, network_ids: list[str], seconds: float) -> str | None:
-        if not network_ids:
-            return None
-        blocks = self.project.compile_broadcast(
-            network_ids, seconds, self.settings.stim_padding_secs
+    def _selected_network_node(self) -> TreeNode | None:
+        """The network chosen in the Project tree (else the active one)."""
+        network_id = self.selection.network_id
+        if network_id not in self.project.networks:
+            active = self.project.active_network()
+            network_id = active.id if active is not None else None
+        return self.project_tree.node(f"network:{network_id}")
+
+    def _refresh_network_actions(self) -> None:
+        node = self._selected_network_node()
+        for action in (
+            self.action_rename_network,
+            self.action_remove_network,
+        ):
+            action.setEnabled(node is not None)
+        self.action_make_active.setEnabled(
+            node is not None and Action.MAKE_ACTIVE in node.actions
         )
-        errors = [b for b in blocks if not b.report.ok]
-        if errors:
-            QtWidgets.QMessageBox.critical(
-                self,
-                "Cannot run",
-                "\n\n".join(
-                    f"{self.project.network(b.network_id).name}:\n{b.report.summary()}"
-                    for b in errors
-                ),
+        checkpoints = self.run_controller.checkpoint_network() is not None
+        for action in (self.action_store_checkpoint, self.action_restore_checkpoint):
+            action.setEnabled(checkpoints)
+            action.setToolTip(
+                ""
+                if checkpoints
+                else "No network of this project supports checkpoints."
             )
-            return None
-        broadcast_id = uuid.uuid4().hex[:12]
-        queue = list(network_ids)
 
-        def next_run() -> None:
-            if not queue:
-                return
-            if self._background_job.busy:
-                QtCore.QTimer.singleShot(50, next_run)
-                return
-            network_id = queue.pop(0)
-            self._last_run_handle = None
-            self._run_on_network(seconds, network_id, broadcast_id=broadcast_id)
-            handle = self._last_run_handle
-            if handle is None:
-                queue.clear()  # refused or cancelled: stop the broadcast
-                return
-            for subscribe in (handle.on_done, handle.on_failed):
-                subscribe(lambda *_args: QtCore.QTimer.singleShot(0, next_run))
+    def edit_network(self) -> None:
+        """Network ▸ Edit…: the selected network's configuration editor (the
+        Brian2 model editor for Brian2 networks and empty projects)."""
+        node = self._selected_network_node()
+        if node is None or node.payload["substrate"] == "brian2":
+            self.btn_edit_clicked()
+            return
+        if node.payload["substrate"] == "python_model":
+            self.project.set_active_network(node.payload["network_id"])
+            self.btn_edit_clicked()
+            return
+        self.project_tree.edit_network(node)
 
-        next_run()
-        return broadcast_id
+    def rename_network(self) -> None:
+        node = self._selected_network_node()
+        if node is not None:
+            self.project_tree.rename(node)
 
-    def run_on_network_clicked(self, network_id: str) -> None:
-        simulation_time = getSimulationTime(
+    def remove_network(self) -> None:
+        node = self._selected_network_node()
+        if node is not None:
+            self.project_tree.remove_network(node)
+
+    def make_selected_network_active(self) -> None:
+        node = self._selected_network_node()
+        if node is not None:
+            self.project_tree.make_active(node)
+
+    def show_links(self) -> None:
+        """Network ▸ Links… (until a link editor exists: lists the links)."""
+        lines = [
+            node.label
+            for root in self.project_tree.nodes
+            for node in root.walk()
+            if node.kind == NodeKind.LINK
+        ]
+        QtWidgets.QMessageBox.information(
             self,
-            default_seconds=self.project.suggested_simulation_time_seconds(),
+            "Links",
+            "\n".join(lines)
+            or "No links. Links say which neurons of two networks are the same cells.",
         )
-        if simulation_time is None:
-            return
-        self._run_on_network(simulation_time, network_id)
-
-    def btn_continue_simulation_clicked(self) -> None:
-        simulation_time = getSimulationTime(
-            self,
-            default_seconds=self.project.suggested_simulation_time_seconds(),
-        )
-        if simulation_time is None:
-            return
-        self._run_on_network(simulation_time)
 
     def _append_experimental_data(
         self,
@@ -2054,10 +1975,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.update_project(self.project, preserve_dynamic_input=True)
 
     def _set_simulation_actions_enabled(self, enabled: bool) -> None:
-        for attr in ("continue_simulation_action", "_do_external_simulation_action"):
-            action = getattr(self, attr, None)
-            if action is not None:
-                action.setEnabled(bool(enabled))
+        self._run_busy = not enabled
+        self._refresh_run_bar()
         self.stim_editor.history_enabled = bool(enabled)
         self.stim_editor._stim_values_updated()
 
@@ -2187,163 +2106,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def release_simulation_guard(self) -> None:
         SimulationGuard.release(self)
 
-    def _checkpoints(self) -> list[str]:
-        network = brian2_network(self.project)
-        return list(network.checkpoints()) if network is not None else []
-
-    def _executor_for(self, network: Any) -> WorkspaceTaskExecutor:
-        if network.substrate == "brian2":
-            return WorkspaceTaskExecutor(
-                self, "Preparing Brian2 simulation…", "Simulating Brian2..."
-            )
-        if network.substrate == "python_model":
-            return WorkspaceTaskExecutor(
-                self,
-                "Simulating...",
-                "Simulating...",
-                "External Simulation error",
-                "Could not run external simulation:",
-            )
-        return WorkspaceTaskExecutor(
-            self, f"Preparing {network.name}…", f"Running {network.name}…"
-        )
-
-    def _attach_executors(self) -> None:
-        """Networks run their work on this workspace's background job."""
-        for network in self.project.networks.values():
-            network.set_executor(self._executor_for(network))  # type: ignore[attr-defined]
-
-    def _run_simulation_for_routine(self, simulation_time: float) -> None:
-        """Design dynamic input asks for its next block on the Brian2 network."""
-        self._run_on_network(simulation_time, routine=True)
-
-    def _run_on_network(
-        self,
-        simulation_time: float,
-        network_id: str | None = None,
-        *,
-        routine: bool = False,
-        broadcast_id: str | None = None,
-    ) -> None:
-        """Run ``simulation_time`` seconds of the stim arrays on a network
-        (default: the active one; for a routine, the Brian2 network).
-
-        A routine's warnings go to the log instead of a dialog, since it
-        submits many blocks unattended; its failures stop the routine.
-        """
-        project = self.project
-        dynamic = self.dynamic_input_controller
-        network: NeuralNetwork | None
-        if network_id is not None:
-            network = project.network(network_id)
-        elif routine:
-            network = brian2_network(project)
-        else:
-            network = project.active_network()
-        if network is None:
-            message = "The project has no network to run; add a model first."
-            if not routine:
-                QtWidgets.QMessageBox.information(self, "Nothing to run", message)
-            dynamic.dynamic_input_simulation_failed(message)
-            return
-        if self._background_job.busy:
-            QtWidgets.QMessageBox.information(
-                self, "Busy", "Another operation is already in progress."
-            )
-            # If Design dynamic input requested this run, tell it the request
-            # was dropped so its closed loop stops instead of stalling forever.
-            dynamic.dynamic_input_simulation_failed(
-                "another operation is already in progress"
-            )
-            return
-        try:
-            # On this thread: padding may clear the undo history, which
-            # notifies widgets.
-            attach_host = getattr(network, "attach_host", None)
-            if attach_host is not None:
-                # Slice networks deliver direct runs through this tab's host.
-                attach_host(self.syscon2_panel.stimulation_host)
-            window = project.prepare_run(
-                network.id, simulation_time, self.settings.stim_padding_secs
-            )
-            block = project.compile_block(network.id, window)
-        except Exception as exc:
-            self.logger.exception("Could not prepare the run")
-            QtWidgets.QMessageBox.critical(
-                self, "Simulation error", f"Could not run simulation: {exc}"
-            )
-            dynamic.dynamic_input_simulation_failed(str(exc))
-            return
-        for issue in block.report.infos:
-            self.logger.info(f"{network.name}: {issue.message}")
-        if not block.report.ok:
-            summary = block.report.summary()
-            if not routine:
-                QtWidgets.QMessageBox.critical(self, "Cannot run", summary)
-            dynamic.dynamic_input_simulation_failed(summary)
-            return
-        accepted = self._accept_compile_warnings(network.id, block.report, routine)
-        if accepted is None:
-            dynamic.dynamic_input_simulation_failed("cancelled")
-            return
-        network.set_executor(self._executor_for(network))  # type: ignore[attr-defined]
-        try:
-            handle = project.submit_block(
-                block, accepted_issue_codes=accepted, broadcast_id=broadcast_id
-            )
-        except Exception as exc:
-            self.logger.exception("Could not start the run")
-            QtWidgets.QMessageBox.critical(
-                self, "Simulation error", f"Could not run simulation: {exc}"
-            )
-            dynamic.dynamic_input_simulation_failed(str(exc))
-            return
-        handle.on_done(lambda _readout: self._on_network_run_finished())
-        handle.on_failed(dynamic.dynamic_input_simulation_failed)
-        handle.on_cancelled(self._on_network_run_cancelled)
-        self._last_run_handle = handle
-        if handle.status == RunStatus.AWAITING_IMPORT:
-            run = getattr(network, "pending_run", lambda _id: None)(handle.run_id)
-            where = f"\n\n{run['seq_path']}" if run else ""
-            QtWidgets.QMessageBox.information(
-                self,
-                "Block handed off",
-                "The block was written for SysCon2. Run it there, record it, then "
-                "import the recording: NeuroSeq offers to attach it to this run."
-                + where,
-            )
-
-    def _accept_compile_warnings(
-        self, network_id: str, report: Any, routine: bool
-    ) -> list[str] | None:
-        """Warning codes accepted for this run, or None if the user cancelled.
-
-        Each (network, warning) is asked about once per session."""
-        codes = [issue.code for issue in report.warnings]
-        if routine:
-            for issue in report.warnings:
-                self.logger.warning(f"Routine block: {issue.message}")
-            return codes
-        new = [
-            i
-            for i in report.warnings
-            if (network_id, i.code) not in self._accepted_warnings
-        ]
-        if new:
-            box = QtWidgets.QMessageBox(
-                QtWidgets.QMessageBox.Icon.Warning,
-                "Run with warnings?",
-                "\n".join(f"• {issue.message}" for issue in new),
-                QtWidgets.QMessageBox.StandardButton.Ok
-                | QtWidgets.QMessageBox.StandardButton.Cancel,
-                self,
-            )
-            box.setDefaultButton(QtWidgets.QMessageBox.StandardButton.Ok)
-            if box.exec() == QtWidgets.QMessageBox.StandardButton.Cancel:
-                return None
-            self._accepted_warnings.update((network_id, i.code) for i in new)
-        return codes
-
     def edit_network_calibration(self) -> None:
         """Edit drive -> native calibration of the active network's inputs."""
         network = self.project.active_network()
@@ -2359,28 +2121,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         network.port_calibration = dict(dialog.calibrations)  # type: ignore[attr-defined]
         self.project.mark_dirty()
-
-    def _on_network_run_cancelled(self) -> None:
-        self.logger.info("Run cancelled by user.")
-        QtWidgets.QMessageBox.information(
-            self,
-            "Simulation cancelled",
-            "Simulation cancelled - no data was added to the project.",
-        )
-        self.dynamic_input_controller.dynamic_input_simulation_failed("cancelled")
-
-    def _on_network_run_finished(self) -> None:
-        self.logger.info("Run finished.")
-        visible_time_range = self.controller.current_time_range()
-        self._update_data(keep_undo_history=True)
-        if visible_time_range is not None:
-            self.controller.focus_time_range(*visible_time_range)
-            self.trace_controller.focus_time_range(*visible_time_range)
-        # Let Qt paint the newly refreshed trace before Design dynamic input
-        # appends and focuses the next stimulation block.
-        QtCore.QTimer.singleShot(
-            0, self.dynamic_input_controller.dynamic_input_simulation_finished
-        )
 
     def _acquire_simulation_guard(self) -> bool:
         """Take the application-wide simulation guard, or explain who holds it.
@@ -2399,23 +2139,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             "one simulation can run at a time. Wait for it to finish or cancel it.",
         )
         return False
-
-    def btn_do_external_simulation_clicked(self) -> None:
-        network = python_model_network(self.project)
-        if network is None:
-            QtWidgets.QMessageBox.information(
-                self,
-                "No external simulation function",
-                "No external simulation function loaded - please load one first.",
-            )
-            return
-        simulation_time = getSimulationTime(
-            self,
-            default_seconds=self.project.suggested_simulation_time_seconds(),
-        )
-        if simulation_time is None:
-            return
-        self._run_on_network(simulation_time, network.id)
 
     def btn_playback_speed_clicked(self) -> None:
         new_speed, ok = QtWidgets.QInputDialog.getText(
@@ -2492,15 +2215,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         setattr(self.settings, setting, limit)
         self._update_data(keep_undo_history=True)
-
-    def connect_external_simulation_function(self) -> None:
-        filename, _ = getopenfilename(
-            self,
-            "load external simulate.py",
-            "simulate.py",
-            "Python file (*.py)",
-        )
-        self._load_external_simulation_function(filename)
 
     def _select_experiment_data(self, experiment_name: str) -> None:
         """Select the experiment within the GUI, for example after an import."""
@@ -2998,44 +2712,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 "saved yet - use Save Project As to keep it.",
             )
 
-    def connect_external_simulation_function_with_brian2(self) -> None:
-        self._load_external_simulation_function(
-            "./external_simulation_example/run_brian2_externally.py"
-        )
-
-    def _load_external_simulation_function(self, filename: str) -> None:
-        """Make the project's Python-model network run ``filename``'s
-        ``simulate`` (replacing the source of an existing one) and make it
-        the active network."""
-        if filename == "":
-            return
-        path = pathlib.Path(filename).resolve()
-        network = python_model_network(self.project)
-        if network is None:
-            network = add_python_model_network(self.project, str(path))
-        else:
-            network.source = str(path)
-            network.name = default_python_model_name(str(path))
-            network.reload()
-            self.project.set_active_network(network.id)
-            self.project.mark_dirty()
-        if network.simulate_function is None:
-            self.project.remove_network(network.id)
-            QtWidgets.QMessageBox.critical(
-                self,
-                "Error loading simulate function",
-                f"Could not load simulate function from {path}: "
-                f"{network.fault_message}",
-            )
-            return
-        self.logger.info(f"Loaded custom simulate function from {path}")
-        QtWidgets.QMessageBox.information(
-            self,
-            "Custom simulate function loaded",
-            f"Custom simulate function loaded from {path}. You can run this "
-            "simulation using the Experiment → Run External Input Function menu item.",
-        )
-
     # Export wrappers
 
     def btn_export_patch_clamp_stim_clicked(self) -> None:
@@ -3222,477 +2898,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         action = self.toolbar_view.addWidget(self.progress_dialog)
         assert action is not None
         self.progress_dialog.set_toolbar_action(action)
-
-    def _create_menus_and_toolbars(self) -> None:
-        menu = self.menuBar()
-        assert menu is not None
-        menu.setStyleSheet("QMenuBar::item { padding: 3px 6px; margin: 0px; }")
-        self.menu_file = menu.addMenu("&File")
-        assert self.menu_file is not None
-        self.toolbar_file = QtWidgets.QToolBar("File")
-        self._configure_toolbar_icon_style(self.toolbar_file)
-        self.addToolBar(self.toolbar_file)
-        self.menu_simulate = menu.addMenu("&Simulate")
-        assert self.menu_simulate is not None
-        self.toolbar_simulate = QtWidgets.QToolBar("Simulate")
-        self._configure_toolbar_icon_style(self.toolbar_simulate)
-        self.addToolBar(self.toolbar_simulate)
-
-        self.menu_playback = menu.addMenu("&Playback")
-        assert self.menu_playback is not None
-        self.toolbar_playback = QtWidgets.QToolBar("Playback")
-        self._configure_toolbar_icon_style(self.toolbar_playback)
-        self.addToolBar(self.toolbar_playback)
-        self.menu_view = menu.addMenu("&View")
-        assert self.menu_view is not None
-        self.toolbar_view = QtWidgets.QToolBar("View")
-        self.toolbar_data = QtWidgets.QToolBar("Data")
-        self._configure_toolbar_icon_style(self.toolbar_view)
-        self._configure_toolbar_icon_style(self.toolbar_data)
-        self.addToolBar(self.toolbar_data)
-
-        self.menu_experiment = menu.addMenu("&Experiment")
-        assert self.menu_experiment is not None
-        self.addToolBarBreak()
-        self.addToolBar(self.toolbar_view)
-
-        self.menu_settings = menu.addMenu("Se&ttings")
-        assert self.menu_settings is not None
-        self.menu_tools = menu.addMenu("&Tools")
-        assert self.menu_tools is not None
-        self.menu_help = menu.addMenu("&Help")
-        assert self.menu_help is not None
-        self._create_actions_data(toolbar=self.toolbar_data, menu=None)
-
-    def _create_actions(self) -> None:
-        assert self.menu_file is not None
-        assert self.menu_simulate is not None
-        assert self.menu_playback is not None
-        assert self.menu_view is not None
-        assert self.menu_settings is not None
-        assert self.menu_tools is not None
-        assert self.menu_help is not None
-        assert self.menu_experiment is not None
-        self._create_actions_file(self.menu_file, self.toolbar_file)
-        self._create_actions_simulate(self.menu_simulate, self.toolbar_simulate)
-        self._create_actions_playback(self.menu_playback, self.toolbar_playback)
-        self._create_actions_view(self.menu_view, self.toolbar_view)
-        self._create_actions_settings(menu=self.menu_settings, toolbar=None)
-        self._create_actions_tools(menu=self.menu_tools)
-        self._create_actions_help(menu=self.menu_help, toolbar=None)
-        self._create_action_experiment(self.menu_experiment, toolbar=None)
-        self._create_actions_replay_analysis()
-
-    def _create_actions_file(
-        self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar
-    ) -> None:
-        add_action(
-            "&New",
-            self.btn_new_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+N",
-            icon="mdi6.file",
-        )
-        # add "open example project" item to the file menu which opens a sub-menu containing the example projects from src/neuroseq/example_projects
-        open_example_project_menu = menu.addMenu("Open example &project")
-        assert open_example_project_menu is not None
-        for section, section_projects in example_projects.items():
-            section_menu = open_example_project_menu.addMenu(section)
-            assert section_menu is not None
-            for name, generator in section_projects.items():
-                add_action(
-                    name,
-                    lambda checked=False, _generator=generator: (
-                        self._load_example_project(_generator)
-                    ),
-                    section_menu,
-                    None,
-                )
-        add_action(
-            "&Open Project",
-            self.btn_open_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+O",
-            icon="mdi6.folder-open",
-        )
-        add_action(
-            "Import &from Project",
-            self.btn_import_clicked,
-            menu,
-            toolbar,
-            shortcut="None",
-            icon="mdi6.file-import",
-        )
-        add_action(
-            "Cell &segmentation",
-            self.btn_import_cellpose_data_clicked,
-            menu,
-            None,
-            icon="mdi6.image-edit-outline",
-        )
-        toolbar.addSeparator()
-        add_action(
-            "&Save Project",
-            self.btn_save_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+S",
-            icon="mdi6.content-save",
-        )
-        add_action(
-            "Save Project &As...",
-            self.btn_save_as_clicked,
-            menu,
-            None,
-            icon="mdi6.content-save-edit",
-        )
-
-        import_data_menu = menu.addMenu("&Import data")
-        assert import_data_menu is not None
-
-        import_stimulus_menu = import_data_menu.addMenu("&Input")
-        assert import_stimulus_menu is not None
-        add_action(
-            "&Optogenetics",
-            self.btn_import_syscon2_seq_clicked,
-            import_stimulus_menu,
-            None,
-            icon="mdi6.file-import-outline",
-        )
-        add_action(
-            "&Patch Clamp",
-            self.btn_import_patch_clamp_input_clicked,
-            import_stimulus_menu,
-            None,
-            icon="mdi6.waveform",
-        )
-
-        import_trace_menu = import_data_menu.addMenu("&Output")
-        assert import_trace_menu is not None
-        add_action(
-            "&Calcium Imaging (raw .tif)",
-            self.btn_import_tif_clicked,
-            import_trace_menu,
-            None,
-            icon="mdi.waves",
-        )
-        add_action(
-            "Calcium Imaging (&Suite2p outputs)",
-            self.btn_import_suite2p_data_clicked,
-            import_trace_menu,
-            None,
-            icon="mdi.waves",
-        )
-        add_action(
-            "&Patch Clamp",
-            self.btn_import_patch_clamp_output_clicked,
-            import_trace_menu,
-            None,
-            icon="mdi6.waveform",
-        )
-
-        export_data_menu = menu.addMenu("E&xport")
-        assert export_data_menu is not None
-
-        add_action(
-            "&Patch Clamp Input",
-            self.btn_export_patch_clamp_stim_clicked,
-            export_data_menu,
-            None,
-            icon="mdi6.waveform",
-        )
-        add_action(
-            "&Optogenetic Input",
-            self.btn_export_light_stimulus_clicked,
-            export_data_menu,
-            None,
-            icon="mdi6.file-code",
-        )
-        export_data_menu.addSeparator()
-        add_action(
-            "&Traces as NumPy Array…",
-            lambda: self.btn_export_numpy_clicked("traces"),
-            export_data_menu,
-            None,
-            icon="mdi6.chart-line",
-        )
-        add_action(
-            "&Spikes as NumPy Array…",
-            lambda: self.btn_export_numpy_clicked("spikes"),
-            export_data_menu,
-            None,
-            icon="mdi6.chart-scatter-plot",
-        )
-
-        toolbar.addSeparator()
-        add_action(
-            "&Edit Model",
-            self.btn_edit_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+E",
-            icon="ph.polygon-light",
-        )
-        menu.addSeparator()
-        toolbar.addSeparator()
-        add_action(
-            "Generate Synthetic &Data...",
-            self.btn_generate_synthetic_data_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+G",
-            icon="mdi6.microsoft-xbox-controller-view"
-            if hasattr(qta, "icon")
-            else None,
-        )
-        add_action(
-            "&Manage Data",
-            self.btn_manage_data_clicked,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.beaker",
-        )
-        menu.addSeparator()
-        add_action(
-            "E&xit",
-            self.btn_exit_clicked,
-            menu,
-            None,
-            shortcut=None,
-            icon="mdi6.exit-to-app",
-        )
-
-    def _create_actions_simulate(
-        self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar
-    ) -> None:
-        self.continue_simulation_action = add_action(
-            "&Run Simulation",
-            self.btn_continue_simulation_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+R",
-            icon="mdi6.rocket-launch-outline",
-        )
-        self.menu_run_on = QtWidgets.QMenu("Run &on…", menu)
-        self.menu_run_on.aboutToShow.connect(self._fill_run_on_menu)
-        menu.addMenu(self.menu_run_on)
-        add_action(
-            "Run on &several networks…",
-            self.run_on_several_networks_clicked,
-            menu,
-            None,
-        )
-        add_action(
-            "&Networks…",
-            self.show_networks,
-            menu,
-            None,
-            shortcut=None,
-            icon=None,
-        )
-        add_action(
-            "&Store Simulation Checkpoint",
-            self.btn_store_checkpoint_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+Shift+S",
-            icon="mdi6.timeline-check-outline",
-        )
-        add_action(
-            "&Restore Simulation Checkpoint",
-            self.btn_restore_checkpoint_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+Shift+R",
-            icon="mdi.ray-start-arrow",
-        )
-
-    def _create_actions_playback(
-        self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar
-    ) -> None:
-        add_action(
-            "&Set Playback Speed",
-            self.btn_playback_speed_clicked,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.speedometer",
-        )
-        menu.addSeparator()
-        toolbar.addSeparator()
-        add_action(
-            "&Skip to Start",
-            self.time_slider.skip_to_start,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.skip-previous",
-        )
-        add_action(
-            "&Stop",
-            self.time_slider.stop,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.stop",
-        )
-        add_action(
-            "&Play / Pause",
-            self.time_slider.toggle_pause,
-            menu,
-            toolbar,
-            shortcut="Space",
-            icon="mdi6.play-pause",
-        )
-        add_action(
-            "&Skip to End",
-            self.time_slider.skip_to_end,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.skip-next",
-        )
-
-    def _create_actions_view(
-        self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar
-    ) -> None:
-        self._view_actions: dict[QtWidgets.QWidget, QtWidgets.QAction] = {}
-        self._view_actions[self.project_tree] = add_action(
-            "Show &Project tree",
-            self._set_project_tree_visible,
-            menu,
-            toolbar,
-            icon="mdi6.file-tree-outline",
-            checkable=True,
-            is_checked=self.settings.project_tree_visible,
-        )
-        for name, widget, icon, is_checked in [
-            ("&Input", self.stim_editor, "mdi6.chart-timeline", True),
-            ("&Traces", self.trace_widget, "mdi.waves", False),
-            ("&Spikes", self.spike_widget, "ph.barcode-light", False),
-            ("&Data", self.data_widget, "mdi6.chart-donut", False),
-            ("&Heatmap", self.heatmap_widget, "mdi6.data-matrix", False),
-            (
-                "&Spatial Footprints",
-                self.spatial_footprint_widget,
-                "mdi6.movie-open",
-                True,
-            ),
-            (
-                "&Custom Analysis",
-                self.custom_analysis_widget,
-                "mdi6.chart-histogram",
-                False,
-            ),
-            ("&Console", self.console_widget, "mdi6.console", True),
-            ("&Chat", self.chat_widget, "mdi6.robot-happy-outline", False),
-            (
-                "&Stimulation setup",
-                self.stimulation_setup,
-                "mdi6.laser-pointer",
-                False,
-            ),
-        ]:
-            w: QtWidgets.QWidget = widget  # type: ignore[assignment]
-            self._view_actions[w] = add_action(
-                f"Show {name}",
-                lambda toggled, w=w: self._set_widget_visible(w, toggled),
-                menu,
-                toolbar,
-                icon=icon,
-                checkable=True,
-                is_checked=is_checked,
-            )
-        # Keep the child handle addressable for existing integrations and
-        # detach requests; both imaging tabs belong to the same panel action.
-        self._view_actions[self.calcium_video_widget] = self._view_actions[
-            self.spatial_footprint_widget
-        ]
-        menu.addSeparator()
-        toolbar.addSeparator()
-        add_action(
-            "Toggle Selection Text",
-            self.toggle_selection_text,
-            menu,
-            toolbar,
-            icon="mdi6.format-text",
-            checkable=True,
-            is_checked=True,
-        )
-        add_action(
-            "Toggle Grid",
-            self.toggle_grid,
-            menu,
-            toolbar,
-            icon="mdi6.grid",
-            checkable=True,
-            is_checked=True,
-        )
-        add_action(
-            "Keep Short Inputs Visible (4 px)",
-            self.toggle_minimum_stimulus_size,
-            menu,
-            toolbar,
-            icon="mdi6.square-medium",
-            checkable=True,
-            is_checked=True,
-        )
-        menu.addSeparator()
-        toolbar.addSeparator()
-        # A genuine toggle, so it joins the other view actions directly
-        # (reused by reference - see stim_editor.py's comment on the action).
-        menu.addAction(self.stim_editor.action_show_all_stim_arrays)
-        toolbar.addAction(self.stim_editor.action_show_all_stim_arrays)
-        self._add_stim_design_buttons_to_view_toolbar(toolbar)
-
-    def _add_stim_design_buttons_to_view_toolbar(
-        self, toolbar: QtWidgets.QToolBar
-    ) -> None:
-        """Add the Design static/dynamic input buttons here (issue #535).
-
-        Unlike every other button in this toolbar, these carry a text label
-        beside their icon: a plain icon glyph for "start designing a
-        stimulus" isn't self-explanatory the way e.g. a grid icon is for
-        "toggle grid", so they stay rectangular QPushButtons instead of
-        collapsing to icon-only QToolButtons like their neighbors.
-        """
-        self.btn_design_static_input = QtWidgets.QPushButton("Design static input")
-        self.btn_design_static_input.setToolTip(
-            "Draw a static input pattern across neurons and time"
-        )
-        icons.set_widget_icon(self.btn_design_static_input, "mdi6.pencil-box-outline")
-        self.btn_design_static_input.clicked.connect(
-            self.static_input_controller.open_pattern_designer
-        )
-        toolbar.addWidget(self.btn_design_static_input)
-        self.btn_design_dynamic_input = QtWidgets.QPushButton("Design dynamic input")
-        self.btn_design_dynamic_input.setToolTip(
-            "Design a dynamic input routine (e.g. STDP, rheobase)"
-        )
-        icons.set_widget_icon(
-            self.btn_design_dynamic_input, "mdi6.pencil-box-multiple-outline"
-        )
-        self.btn_design_dynamic_input.clicked.connect(
-            self.dynamic_input_controller.open_dynamic_input_designer
-        )
-        toolbar.addWidget(self.btn_design_dynamic_input)
-        toolbar.addSeparator()
-        self.btn_image_acquisition = QtWidgets.QPushButton("Image acquisition")
-        self.btn_image_acquisition.setToolTip(
-            "Show the ScanImage controls in the Stimulation setup pane"
-        )
-        icons.set_widget_icon(self.btn_image_acquisition, "mdi6.microscope")
-        self.btn_image_acquisition.clicked.connect(self.show_image_acquisition)
-        toolbar.addWidget(self.btn_image_acquisition)
-        self.cmb_video = QtWidgets.QComboBox()
-        self.cmb_video.setMinimumWidth(160)
-        self.cmb_video.setToolTip("Imaging data shown in the Imaging tab")
-        self.cmb_video.activated.connect(self._on_video_selected)
-        toolbar.addWidget(self.cmb_video)
-        self._refresh_video_selector()
 
     def _set_project_tree_visible(self, toggled: bool) -> None:
         self._set_widget_visible(self.project_tree, toggled)
@@ -3995,160 +3200,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         widget.request_settings_dialog.connect(self.open_llm_settings)
         widget.set_busy_check(self._background_job_busy)
         return widget
-
-    def _create_actions_settings(
-        self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar | None
-    ) -> None:
-        add_action("&Brian2 Simulation Backend", self.choose_brian2_backend, menu)
-        add_action("Network &Calibration…", self.edit_network_calibration, menu)
-        add_action("&Input Automatic Padding", self.choose_stim_padding_secs, menu)
-        add_action("&LLM Assistant", self.open_llm_settings, menu)
-        add_action(
-            "&Synapse Matrix RAM Limit", self.choose_max_ram_synapse_plot_matrix, menu
-        )
-        add_action("&Trace Plot RAM Limit", self.choose_max_ram_trace_plot_matrix, menu)
-        self._create_theme_menu(menu)
-
-    def _create_theme_menu(self, menu: QtWidgets.QMenu) -> None:
-        theme_menu = menu.addMenu("&Theme")
-        assert theme_menu is not None
-        self._theme_action_group = QtGui.QActionGroup(self)
-        self._theme_action_group.setExclusive(True)
-        current = theme_module.normalize_theme(self.settings.theme)
-        self._theme_actions: dict[str, QtWidgets.QAction] = {}
-        for label, name in (
-            ("&Light", theme_module.LIGHT),
-            ("&Dark", theme_module.DARK),
-            ("&Retro light theme (beta)", theme_module.RETRO),
-        ):
-            action = add_action(
-                label,
-                lambda _checked=False, theme=name: self.apply_theme(theme),
-                theme_menu,
-                checkable=True,
-                is_checked=(name == current),
-            )
-            self._theme_action_group.addAction(action)
-            self._theme_actions[name] = action
-
-    def _create_actions_tools(self, menu: QtWidgets.QMenu) -> None:
-        add_action(
-            "&Open Fiji",
-            self.btn_open_fiji_clicked,
-            menu,
-            icon="mdi6.microscope",
-        )
-        add_action(
-            "Open &Cellpose",
-            self.btn_open_cellpose_clicked,
-            menu,
-            icon="mdi6.dots-hexagon",
-        )
-        menu.addSeparator()
-        add_action("&Change Fiji Path…", self.choose_fiji_path, menu)
-
-    def _create_actions_help(
-        self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar | None
-    ) -> None:
-        add_action(
-            "&Documentation",
-            self.open_documentation,
-            menu,
-            shortcut="F1",
-            icon="mdi6.book-open-variant",
-        )
-        add_action("&Source Code", self.open_source_code, menu, icon="mdi6.code-braces")
-        menu.addSeparator()
-        add_action("&About", self.about, menu)
-
-    def _create_actions_data(
-        self, menu: QtWidgets.QMenu | None, toolbar: QtWidgets.QToolBar | None
-    ) -> None:
-        if toolbar is None:
-            return
-        # The stim array ops button is inserted here once self.stim_editor
-        # exists - see _add_stim_array_ops_button_to_data_toolbar(). What the
-        # views show is picked in the Project tree.
-        self._stim_array_ops_anchor_action = toolbar.addSeparator()
-        self.action_overlay_stim_on_traces = add_action(
-            "Overlay input on traces",
-            self._toggle_stim_trace_overlay,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.layers-outline",
-            checkable=True,
-            is_checked=False,
-        )
-        self.action_overlay_stim_on_data_traces = add_action(
-            "Overlay input on All data traces",
-            self._toggle_data_stim_trace_overlay,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.layers-outline",
-            checkable=True,
-            is_checked=False,
-        )
-
-    def _create_action_experiment(
-        self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar | None
-    ) -> None:
-        add_action(
-            "&Connect External Input Function",
-            self.connect_external_simulation_function,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.code-braces",
-        )
-        add_action(
-            "&Connect Brian2 External Input Function",
-            self.connect_external_simulation_function_with_brian2,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.function",
-        )
-        self._do_external_simulation_action = add_action(
-            "&Run External Input Function",
-            self.btn_do_external_simulation_clicked,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.rocket-launch-outline",
-        )
-
-    def _create_actions_replay_analysis(self) -> None:
-        """Left-toolbar one-click ELiSe target MSE."""
-        self.elise_replay_action = add_action(
-            "Analyse ELiSe Replay (target MSE)",
-            self._analyse_elise_replay,
-            menu=None,
-            toolbar=self.toolbar_stim_editor,
-            shortcut=None,
-            icon="mdi6.delta",
-        )
-        self.elise_replay_action.setToolTip(
-            "Compute the paper-style replay MSE and correlation against "
-            "the binary teaching pattern, on the output-neuron firing "
-            "rate. Requires an ELiSe project with a completed simulation."
-        )
-        self.elise_protocol_action = add_action(
-            "Run ELiSe Protocol (learning curves)",
-            self._run_elise_protocol,
-            menu=None,
-            toolbar=self.toolbar_stim_editor,
-            shortcut=None,
-            icon="mdi6.school-outline",
-        )
-        self.elise_protocol_action.setToolTip(
-            "Train the ELiSe network on the teaching pattern and measure the "
-            "paper's train + replay learning curves (Kriener et al. 2024, "
-            "Fig. 2b/c). Requires an ELiSe project with 'opsin_exc' and "
-            "'opsin_inh' inputs."
-        )
-        self._refresh_elise_replay_action()
 
     def _refresh_elise_replay_action(self) -> None:
         """Show the ELiSe toolbar actions only for ELiSe projects.

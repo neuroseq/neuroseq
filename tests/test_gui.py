@@ -316,22 +316,16 @@ def test_design_static_and_dynamic_buttons_are_in_the_view_toolbar(
     assert dynamic_calls == [1, 1]
 
 
-def test_file_toolbar_groups_actions_with_separators(qtbot: QtBot) -> None:
+def test_file_toolbar_holds_only_project_file_actions(qtbot: QtBot) -> None:
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
     actions = gui.toolbar_file.actions()
-    texts = [a.text().replace("&", "") for a in actions]
-
-    def index_of(text: str) -> int:
-        return texts.index(text)
-
-    # {New, Open Project, Import from Project} | {Save Project} |
-    # {Edit Model} | {Generate Synthetic Data, Manage Data}
-    assert actions[index_of("Save Project") - 1].isSeparator()
-    assert actions[index_of("Edit Model") - 1].isSeparator()
-    assert actions[index_of("Generate Synthetic Data...") - 1].isSeparator()
-    assert texts[index_of("Generate Synthetic Data...") + 1] == "Manage Data"
+    texts = [a.text().replace("&", "") for a in actions if not a.isSeparator()]
+    assert texts == ["New", "Open Project", "Import from Project", "Save Project"]
+    assert actions[[a.text() for a in actions].index("&Save Project") - 1].isSeparator()
+    data_texts = [a.text().replace("&", "") for a in gui.toolbar_data.actions()]
+    assert data_texts[-2:] == ["Generate Synthetic Data...", "Manage Data"]
 
 
 def test_playback_toolbar_separates_speed_from_transport_controls(
@@ -359,20 +353,15 @@ def test_data_toolbar_has_no_data_pickers(qtbot: QtBot) -> None:
     assert gui.project_tree.isVisibleTo(gui)
 
 
-def test_manage_data_action_sits_next_to_generate_synthetic_data(
+def test_manage_data_action_is_in_the_data_menu(
     qtbot: QtBot,
 ) -> None:
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
-    actions = gui.menu_file.actions()
-    generate_index = next(
-        i
-        for i, action in enumerate(actions)
-        if action.text().replace("&", "") == "Generate Synthetic Data..."
-    )
-    assert actions[generate_index + 1].text().replace("&", "") == "Manage Data"
-    actions[generate_index + 1].trigger()
+    actions = gui.menu_data.actions()
+    manage = next(a for a in actions if a.text().replace("&", "") == "Manage Data")
+    manage.trigger()
     # Data is managed in the Project tree now: the action shows its Data branch.
     assert gui.project_tree.isVisibleTo(gui)
     assert gui.project_tree.view.currentIndex() == gui.project_tree.index_of(
@@ -2183,31 +2172,24 @@ def test_gui_open_example_project_menu_has_subsections(qtbot: QtBot) -> None:
     )
 
 
-def test_gui_cellpose_import_action_moved_to_file_menu(qtbot: QtBot) -> None:
+def test_gui_cellpose_import_action_is_in_the_data_menu(qtbot: QtBot) -> None:
+    """Data coming in (imports, segmentation) lives in the Data menu (UI 02)."""
     gui = ProjectWorkspace()
-    gui.show()
     qtbot.addWidget(gui)
-    qtbot.waitUntil(lambda: gui.isVisible(), timeout=WAIT_TIMEOUT_MS)
 
-    file_action_texts = [action.text() for action in gui.menu_file.actions()]
-    assert "Cell &segmentation" in file_action_texts
-
-    import_data_action = next(
-        (
-            action
-            for action in gui.menu_file.actions()
-            if action.menu() is not None and action.text() == "&Import data"
-        ),
-        None,
+    data_action_texts = [action.text() for action in gui.menu_data.actions()]
+    assert "Cell &segmentation" in data_action_texts
+    import_menu = next(
+        action.menu()
+        for action in gui.menu_data.actions()
+        if action.menu() is not None and action.text() == "&Import"
     )
-    assert import_data_action is not None
-    import_data_menu = import_data_action.menu()
-    assert import_data_menu is not None
-    import_data_action_texts = [action.text() for action in import_data_menu.actions()]
-    assert "&Output" in import_data_action_texts
-    assert "&Trace" not in import_data_action_texts
-    assert "Import cell &segmentation" not in import_data_action_texts
-    assert "Cell &segmentation" not in import_data_action_texts
+    assert import_menu is not None
+    import_texts = [action.text() for action in import_menu.actions()]
+    assert "&Input" in import_texts and "&Output" in import_texts
+    assert "Cell &segmentation" not in import_texts
+    file_texts = [action.text() for action in gui.menu_file.actions()]
+    assert "&Import data" not in file_texts
 
 
 def test_gui_has_no_export_graphics_menu(qtbot: QtBot) -> None:
@@ -2241,15 +2223,16 @@ def test_gui_simulate_and_playback(
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
         gui.show()
     assert gui.heatmap_widget.idx == 0
-    assert "run" in gui.continue_simulation_action.text().lower()
-    assert "continue" not in gui.continue_simulation_action.text().lower()
+    # The run bar shows the active network\'s clock (no "Continue" wording).
+    assert gui.run_bar.state.clock_s == 0
+    assert gui.run_bar.action_run.text() == "Run"
     simulation_time_s = 0.2
     # mock getText to return the desired simulation time
     monkeypatch.setattr(
         QtWidgets.QInputDialog, "getText", lambda *args: (f"{simulation_time_s}", True)
     )
     simulation_time_ms = simulation_time_s * 1000
-    gui.btn_continue_simulation_clicked()
+    gui.run_controller.run_for()
     _wait_for_brian2_simulation(qtbot, gui)
     assert len(gui.selection.options(gui.project, "synapse")) == 1
     assert gui.selection.options(gui.project, "synapse")[0] == "Brian2 model :: Ce / we"
@@ -2269,8 +2252,8 @@ def test_gui_simulate_and_playback(
         lambda: gui.heatmap_widget.idx == n_timesteps - 1,
         timeout=WAIT_TIMEOUT_MS,
     )
-    assert "run" not in gui.continue_simulation_action.text().lower()
-    assert "continue" in gui.continue_simulation_action.text().lower()
+    assert gui.run_bar.state.clock_s > 0
+    assert gui.run_bar.lbl_clock.text().startswith("clock ")
     assert gui.trace_widget.timeline is not None
     assert gui.stim_editor.stim_widget.timeline.t == approx(simulation_time_ms, rel=2)
     assert gui.trace_widget.timeline.t == approx(simulation_time_ms, rel=2)
@@ -2332,7 +2315,7 @@ def test_gui_simulate_and_cancel(
         gui.show()
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("1.0", True))
 
-    gui.btn_continue_simulation_clicked()
+    gui.run_controller.run_for()
     assert gui._background_job.worker is not None
     # cancel simulation on first progress update
     cancel_trigger = _MainThreadCancelTrigger(gui.progress_dialog)
@@ -2387,7 +2370,7 @@ def test_brian2_simulation_finish_updates_only_its_workspace(
     qtbot.addWidget(gui)
     workspace = gui.active_workspace
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("0.2", True))
-    workspace.btn_continue_simulation_clicked()
+    workspace.run_controller.run_for()
     other = gui._add_workspace(default_project())
     _wait_for_brian2_simulation(qtbot, workspace)
     assert float(require_brian2_network(test_project).model.network.t) > 0
@@ -4353,29 +4336,30 @@ def test_gui_checkpoints(
     gui.show()
     qtbot.addWidget(gui)
     qtbot.waitUntil(lambda: gui.isVisible(), timeout=WAIT_TIMEOUT_MS)
-    assert "run" in gui.continue_simulation_action.text().lower()
-    assert "continue" not in gui.continue_simulation_action.text().lower()
+    # The run bar shows the active network\'s clock (no "Continue" wording).
+    assert gui.run_bar.state.clock_s == 0
+    assert gui.run_bar.action_run.text() == "Run"
     assert len(qmessagebox_calls) == 0
-    gui.btn_restore_checkpoint_clicked()
+    gui.run_controller.restore_checkpoint()
     assert len(qmessagebox_calls) == 1
     assert qmessagebox_calls[0]["name"] == "information"
-    assert "no simulation checkpoints" in qmessagebox_calls[0]["title"].lower()
+    assert "no checkpoints" in qmessagebox_calls[0]["title"].lower()
     # create a checkpoint - mock getItem to return the desired checkpoint name
     monkeypatch.setattr(
         QtWidgets.QInputDialog, "getItem", lambda *args, **kwargs: ("test", True)
     )
     gui.update_project(project_ornstein)
-    gui.btn_store_checkpoint_clicked()
+    gui.run_controller.store_checkpoint()
     assert "test" in require_brian2_network(gui.project).model.checkpoints
     # simulate
     simulation_time = 0.1
     monkeypatch.setattr(
         QtWidgets.QInputDialog, "getText", lambda *args: (f"{simulation_time}", True)
     )
-    gui.btn_continue_simulation_clicked()
+    gui.run_controller.run_for()
     _wait_for_brian2_simulation(qtbot, gui)
-    assert "run" not in gui.continue_simulation_action.text().lower()
-    assert "continue" in gui.continue_simulation_action.text().lower()
+    assert gui.run_bar.state.clock_s > 0
+    assert gui.run_bar.lbl_clock.text().startswith("clock ")
     assert require_brian2_network(gui.project).model.network["M"].t[-1] == approx(
         simulation_time, rel=1e-2
     )
@@ -4385,10 +4369,11 @@ def test_gui_checkpoints(
         "question",
         lambda *args, **kwargs: QtWidgets.QMessageBox.StandardButton.Yes,
     )
-    gui.btn_restore_checkpoint_clicked()
+    gui.run_controller.restore_checkpoint()
     assert "Brian2 model (before restore)" in gui.project.experiments
-    assert "run" in gui.continue_simulation_action.text().lower()
-    assert "continue" not in gui.continue_simulation_action.text().lower()
+    # The run bar shows the active network\'s clock (no "Continue" wording).
+    assert gui.run_bar.state.clock_s == 0
+    assert gui.run_bar.action_run.text() == "Run"
     assert len(require_brian2_network(gui.project).model.network["M"].t) == 0
 
 
@@ -4442,7 +4427,7 @@ def test_gui_synapse_ram_limit(
     monkeypatch.setattr(
         QtWidgets.QInputDialog, "getText", lambda *args: (f"{simulation_time}", True)
     )
-    gui.btn_continue_simulation_clicked()
+    gui.run_controller.run_for()
     _wait_for_brian2_simulation(qtbot, gui)
     assert gui.heatmap_widget.data is not None
     assert gui.heatmap_widget.timestamps is not None
@@ -4517,7 +4502,7 @@ def test_gui_stim_padding(
     gui.choose_stim_padding_secs()
     # simulate 0.1s
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("0.1", True))
-    gui.btn_continue_simulation_clicked()
+    gui.run_controller.run_for()
     _wait_for_brian2_simulation(qtbot, gui)
     # should have ~0.1 secs of simulation data, and ~10.1 secs of stim array data with dt=0.1ms
     assert gui.heatmap_widget.data is not None
@@ -4624,7 +4609,7 @@ def test_gui_simulate_external_model(
     )
     # simulate for 10 seconds
     simulation_time_secs = 10
-    gui.connect_external_simulation_function()
+    gui.project_tree.add_network("python_model")  # Network ▸ Add ▸ Python model
     monkeypatch.setattr(
         QtWidgets.QInputDialog,
         "getText",
@@ -4635,7 +4620,7 @@ def test_gui_simulate_external_model(
         "AddExperimentDataDialog",
         MockAddExperimentDataDialog,
     )
-    gui.btn_do_external_simulation_clicked()
+    gui.run_controller.run_for()  # the loaded model is active
     qtbot.waitUntil(lambda: not gui._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     simulation_time_ms = simulation_time_secs * 1000
     # stim array should be padded to simulation time + default padding of 5 secs
@@ -4782,7 +4767,7 @@ def test_brian2_busy_notifies_dynamic_input(
         lambda message: dropped.append(message),
     )
 
-    gui._run_on_network(0.1)
+    gui.run_controller.run_on_network(0.1)
 
     # The dropped request is reported to the designer instead of stalling it.
     assert dropped

@@ -87,13 +87,13 @@ def test_running_job_keeps_progress_and_ownership_when_another_is_requested(
                 lambda _: None,
             )
         elif workflow == "brian2":
-            gui._run_on_network(0.1)
+            gui.run_controller.run_on_network(0.1)
         elif workflow == "external":
             network = add_python_model_network(gui.project, "neuroseq:sinus_offset")
             network.simulate_function = lambda *a, **kw: pytest.fail(
                 "overlapping external simulation started"
             )
-            gui._run_on_network(0.1, network.id)
+            gui.run_controller.run_on_network(0.1, network.id)
         else:
             monkeypatch.setattr(
                 gui, "_elise_protocol_inputs", lambda: (None, None, 0.001)
@@ -177,14 +177,14 @@ def test_file_menu_disabled_during_save(
 
     assert not gui.menu_file.isEnabled()
     assert not gui.toolbar_file.isEnabled()
-    assert not gui.continue_simulation_action.isEnabled()
+    assert not gui.run_bar.action_run.isEnabled()
 
     block.set()
     qtbot.waitUntil(lambda: gui._background_job.worker is None, timeout=WAIT_TIMEOUT_MS)
 
     assert gui.menu_file.isEnabled()
     assert gui.toolbar_file.isEnabled()
-    assert gui.continue_simulation_action.isEnabled()
+    assert gui.run_bar.action_run.isEnabled()
 
 
 def test_save_failure_surfaces_error_and_keeps_ui_unfrozen(
@@ -277,7 +277,7 @@ def test_simulation_clears_history_on_the_gui_thread(
     events = _record_history_threads(project)
     longest = max(s.values.shape[0] * s.dt for s in project.stim_arrays.values())
 
-    gui._run_on_network(longest + 0.01)
+    gui.run_controller.run_on_network(longest + 0.01)
     qtbot.waitUntil(lambda: gui._background_job.worker is None, timeout=WAIT_TIMEOUT_MS)
 
     assert ("clear", True) in events
@@ -323,7 +323,7 @@ def test_simulation_that_cannot_be_prepared_is_reported_and_releases_the_guard(
         raise ValueError("bad stim arrays")
 
     monkeypatch.setattr(project, "prepare_run", _fail)
-    gui._run_on_network(0.01)
+    gui.run_controller.run_on_network(0.01)
 
     assert failures == ["bad stim arrays"]
     assert [call["name"] for call in qmessagebox_calls] == ["critical"]

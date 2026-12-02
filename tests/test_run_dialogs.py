@@ -47,11 +47,11 @@ def test_the_same_input_runs_on_every_network(
     monkeypatch.setattr(
         QtWidgets.QInputDialog, "getText", lambda *a, **k: ("0.05", True)
     )
-    gui._fill_run_on_menu()
+    gui.run_controller.fill_run_on_menu()
     entries = [a.text() for a in gui.menu_run_on.actions()]
     assert "Chip (fake)" in entries and f"{brian2.name} (brian2)" in entries
     for network in (brian2, python, fake):
-        gui.run_on_network_clicked(network.id)
+        gui.run_controller.run_for(network.id)
         _wait_idle(qtbot, gui)
         qtbot.waitUntil(
             lambda n=network: (
@@ -91,7 +91,7 @@ def test_broadcast_runs_one_network_after_another(
         return 1
 
     mocker.patch.object(BroadcastDialog, "exec", accept)
-    gui.run_on_several_networks_clicked()
+    gui.run_controller.run_on_several_networks()
     qtbot.waitUntil(lambda: len(fake.submitted) == 1, timeout=WAIT_TIMEOUT_MS)
     _wait_idle(qtbot, gui)
     group = gui.project.experiments[gui.project.session_group_name(brian2.id)]

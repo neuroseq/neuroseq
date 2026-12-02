@@ -129,6 +129,10 @@ SHELL_MODULES = (
     "project_tree.py",
     "data_actions.py",
     "run_dialogs.py",
+    "run_bar_state.py",
+    "run_bar.py",
+    "run_controller.py",
+    "workspace_menus.py",
 )
 
 

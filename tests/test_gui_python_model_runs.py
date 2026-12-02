@@ -19,6 +19,8 @@ from pytestqt.qtbot import QtBot
 from qtpy import QtWidgets
 
 import neuroseq
+import neuroseq.network_gui_registry
+import neuroseq.run_controller
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
 from neuroseq.project import Project
@@ -100,7 +102,7 @@ def test_run_button_runs_the_python_model_on_a_worker_thread(
     network = _wire(gui, simulate)
     network.params = {"amp": {"value": 2.0, "default": 1.0, "type": "float"}}
     _set_simulation_time(monkeypatch, 0.5)
-    gui.btn_continue_simulation_clicked()
+    gui.run_controller.run_for()
     _wait_idle(qtbot, gui)
 
     assert threads and threads[0] != threading.main_thread().ident
@@ -109,7 +111,7 @@ def test_run_button_runs_the_python_model_on_a_worker_thread(
     assert group.network_id == network.id
 
 
-def test_external_menu_action_runs_the_python_model_even_if_not_active(
+def test_run_on_runs_the_python_model_even_if_not_active(
     qtbot: QtBot, gui: ProjectWorkspace, monkeypatch: MonkeyPatch, test_project: Project
 ) -> None:
     gui.update_project(test_project)
@@ -122,17 +124,22 @@ def test_external_menu_action_runs_the_python_model_even_if_not_active(
     network = _wire(gui, simulate)
     gui.project.set_active_network(require_brian2_network(gui.project).id)
     _set_simulation_time(monkeypatch, 0.2)
-    gui.btn_do_external_simulation_clicked()
+    gui.run_controller.run_for(network.id)  # Run ▸ Run on ▸ <model>
     _wait_idle(qtbot, gui)
     assert calls == [pytest.approx(0.2)]
     assert gui.project.session_group_name(network.id) in gui.project.experiments
 
 
-def test_external_menu_action_without_a_python_model_says_so(
+def test_run_without_a_network_says_so(
     gui: ProjectWorkspace, qmessagebox_calls: list
 ) -> None:
-    gui.btn_do_external_simulation_clicked()
-    assert qmessagebox_calls[-1]["title"] == "No external simulation function"
+    from neuroseq.project import Project
+
+    gui.update_project(Project())
+    assert not gui.run_bar.action_run.isEnabled()
+    assert "no network" in gui.run_bar.action_run.toolTip()
+    gui.run_controller.run_on_network(1.0)
+    assert qmessagebox_calls[-1]["title"] == "Nothing to run"
 
 
 def test_progress_is_passed_when_the_simulator_takes_it(
@@ -147,7 +154,7 @@ def test_progress_is_passed_when_the_simulator_takes_it(
         return _experiment("p", simulation_time)
 
     _wire(gui, simulate)
-    gui._run_on_network(0.1)
+    gui.run_controller.run_on_network(0.1)
     _wait_idle(qtbot, gui)
     assert values == [0.25]
 
@@ -159,7 +166,7 @@ def test_old_style_simulators_get_no_progress(
         return _experiment("old", simulation_time)
 
     network = _wire(gui, simulate)
-    gui._run_on_network(0.1)
+    gui.run_controller.run_on_network(0.1)
     _wait_idle(qtbot, gui)
     assert gui.project.session_group_name(network.id) in gui.project.experiments
 
@@ -170,11 +177,11 @@ def test_run_dialog_default_is_the_suggested_time(
     _wire(gui, lambda *a, **k: None)
     seen: list = []
     monkeypatch.setattr(
-        neuroseq.project_workspace,
+        neuroseq.run_controller,
         "getSimulationTime",
         lambda parent, default_seconds=None: seen.append(default_seconds),
     )
-    gui.btn_continue_simulation_clicked()
+    gui.run_controller.run_for()
     assert seen == [pytest.approx(gui.project.suggested_simulation_time_seconds())]
 
 
@@ -189,7 +196,7 @@ def test_inputs_are_tiled_before_the_run(qtbot: QtBot, gui: ProjectWorkspace) ->
         return _experiment("tiled", simulation_time)
 
     _wire(gui, simulate)
-    gui._run_on_network(2.5)
+    gui.run_controller.run_on_network(2.5)
     _wait_idle(qtbot, gui)
     assert lengths == [25]
     values = gui.project.stim_arrays["offset"].values[:, 0]
@@ -215,27 +222,39 @@ def test_edit_button_writes_the_params_back(
     assert gui.project.dirty
 
 
+def _choose_file(monkeypatch: MonkeyPatch, path: Path) -> None:
+    monkeypatch.setattr(
+        neuroseq.network_gui_registry.QtWidgets.QFileDialog,
+        "getOpenFileName",
+        lambda *a, **k: (str(path), "Python (*.py)"),
+    )
+
+
 def test_loading_a_simulate_file_adds_an_active_network(
-    gui: ProjectWorkspace, qmessagebox_calls: list
+    gui: ProjectWorkspace, qmessagebox_calls: list, monkeypatch: MonkeyPatch
 ) -> None:
     sim_path = (
         Path(neuroseq.__file__).parent.parent.parent
         / "external_simulation_example"
         / "simulate.py"
     )
-    gui._load_external_simulation_function(str(sim_path))
+    _choose_file(monkeypatch, sim_path)
+    gui.project_tree.add_network("python_model")  # Network ▸ Add ▸ Python model
     network = python_model_network(gui.project)
     assert network is not None and network.simulate_function is not None
     assert gui.project.active_network() is network
-    assert qmessagebox_calls[-1]["title"] == "Custom simulate function loaded"
 
 
 def test_a_broken_simulate_file_adds_nothing(
-    tmp_path: Path, gui: ProjectWorkspace, qmessagebox_calls: list
+    tmp_path: Path,
+    gui: ProjectWorkspace,
+    qmessagebox_calls: list,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     broken = tmp_path / "broken.py"
     broken.write_text("this is not python(")
-    gui._load_external_simulation_function(str(broken))
+    _choose_file(monkeypatch, broken)
+    gui.project_tree.add_network("python_model")
     assert python_model_network(gui.project) is None
     assert qmessagebox_calls[-1]["title"] == "Error loading simulate function"
 
@@ -246,7 +265,7 @@ def test_cancel_stores_nothing_and_says_so(
 ) -> None:
     block = threading.Event()
     network = _wire(gui, _blocking(block, "should_not_finish"))
-    gui._run_on_network(1.0)
+    gui.run_controller.run_on_network(1.0)
     assert gui._background_job.busy
     gui.progress_dialog.canceled.emit()
     try:
@@ -254,9 +273,9 @@ def test_cancel_stores_nothing_and_says_so(
     finally:
         block.set()
     assert gui.project.session_group_name(network.id) not in gui.project.experiments
-    assert any(c["title"] == "Simulation cancelled" for c in qmessagebox_calls)
-    assert gui.continue_simulation_action.isEnabled()
-    assert gui._do_external_simulation_action.isEnabled()
+    assert any(c["title"] == "Run cancelled" for c in qmessagebox_calls)
+    assert gui.run_bar.action_run.isEnabled()
+    assert gui.run_bar.action_run_for.isEnabled()
     assert QtWidgets.QApplication.overrideCursor() is None
 
 
@@ -265,13 +284,13 @@ def test_simulation_actions_are_disabled_while_running(
 ) -> None:
     block = threading.Event()
     _wire(gui, _blocking(block, "disabled"))
-    gui._run_on_network(1.0)
+    gui.run_controller.run_on_network(1.0)
     qtbot.waitUntil(lambda: gui.progress_dialog.isVisible(), timeout=WAIT_TIMEOUT_MS)
-    assert not gui.continue_simulation_action.isEnabled()
-    assert not gui._do_external_simulation_action.isEnabled()
+    assert not gui.run_bar.action_run.isEnabled()
+    assert not gui.run_bar.action_run_for.isEnabled()
     block.set()
     _wait_idle(qtbot, gui)
-    assert gui.continue_simulation_action.isEnabled()
+    assert gui.run_bar.action_run.isEnabled()
 
 
 def test_a_second_run_while_running_is_refused(
@@ -280,10 +299,10 @@ def test_a_second_run_while_running_is_refused(
     block = threading.Event()
     calls: list[int] = []
     _wire(gui, _blocking(block, "once", calls))
-    gui._run_on_network(1.0)
+    gui.run_controller.run_on_network(1.0)
     qtbot.waitUntil(lambda: calls == [1], timeout=WAIT_TIMEOUT_MS)
     worker = gui._background_job.worker
-    gui._run_on_network(1.0)
+    gui.run_controller.run_on_network(1.0)
     assert gui._background_job.worker is worker
     assert calls == [1]
     assert qmessagebox_calls[-1]["title"] == "Busy"
@@ -298,7 +317,7 @@ def test_closing_cancels_a_running_model(qtbot: QtBot, gui: ProjectWorkspace) ->
         return _experiment("should_not_finish", simulation_time)
 
     _wire(gui, simulate)
-    gui._run_on_network(1.0)
+    gui.run_controller.run_on_network(1.0)
     assert gui._background_job.busy
     gui.close()
     qtbot.waitUntil(
@@ -316,7 +335,7 @@ def test_results_go_to_the_workspace_that_ran_them(
     block = threading.Event()
     network = _wire(gui, _blocking(block, "dispatched"))
     original = gui.project
-    gui._run_on_network(1.0)
+    gui.run_controller.run_on_network(1.0)
     other_project = Project()
     other = ProjectWorkspace(other_project)
     qtbot.addWidget(other)
@@ -333,7 +352,7 @@ def test_cancel_button_shows_only_while_running(
     _wire(gui, _blocking(block, "lifecycle"))
     button = gui.progress_dialog.findChild(QtWidgets.QPushButton)
     assert button is None or not button.isVisible()
-    gui._run_on_network(1.0)
+    gui.run_controller.run_on_network(1.0)
     qtbot.waitUntil(lambda: gui.progress_dialog.isVisible(), timeout=WAIT_TIMEOUT_MS)
     button = gui.progress_dialog.findChild(QtWidgets.QPushButton)
     assert button is not None and button.isEnabled()

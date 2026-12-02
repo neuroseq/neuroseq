@@ -57,6 +57,7 @@ def test_example_project_menu_preserves_sections_and_order() -> None:
                 "ELISE Sequence Learning Network",
                 "Sinus Offset External Simulator",
                 "PyNN AdEx Neuromorphic Network",
+                "Brian2 run as a Python model",
             ],
         ),
         ("Optogenetics", ["ChR2 in HEK293"]),

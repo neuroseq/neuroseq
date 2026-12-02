@@ -47,6 +47,9 @@ from neuroseq.example_projects.networks.sinus_offset_project import (
     _build_sinus_offset_pattern as _build_sinus_offset_pattern,
 )
 from neuroseq.example_projects.networks.pynn_demo_project import pynn_demo_project
+from neuroseq.example_projects.networks.brian2_python_model_project import (
+    brian2_python_model_project,
+)
 from neuroseq.example_projects.networks.pynn_demo_project import (
     _build_pynn_stim_pattern as _build_pynn_stim_pattern,
 )
@@ -77,5 +80,6 @@ __all__ = [
     "elise_project",
     "sinus_offset_project",
     "pynn_demo_project",
+    "brian2_python_model_project",
     "hh_neuron_with_plasticity",
 ]

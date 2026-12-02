@@ -130,3 +130,66 @@ DO NOT
   • Do not change run semantics (padding, compile-warning dialog,
     executor, broadcast order).
   • Do not add multi-target runs (U4).
+
+
+IMPLEMENTATION NOTE (2026-12-02, branch ui_network_centric)
+────────────────────────────────────────────────────────────────────────────────
+
+  New modules: run_bar_state.py (Qt-free), run_bar.py, run_controller.py
+  (everything _run_on_network & co. did, moved verbatim apart from
+  network-neutral titles), workspace_menus.py. Project.set_execution_mode.
+  project_workspace.py: 4565 -> 3616 lines.
+
+  Every former action, old -> new:
+    File ▸ New/Open example/Open/Import from Project/Save/Save As/Export/Exit
+                                              -> File ▸ (same)
+    File ▸ Import data ▸ Input/Output ▸ …     -> Data ▸ Import ▸ Input/Output ▸ …
+    File ▸ Cell segmentation                  -> Data ▸ Cell segmentation
+    File ▸ Edit Model (Ctrl+E)                -> Network ▸ Edit… (Ctrl+E; the
+                                                 selected network's editor,
+                                                 Brian2 editor for Brian2/none)
+    File ▸ Generate Synthetic Data (Ctrl+G)   -> Data ▸ … (Ctrl+G)
+    File ▸ Manage Data                        -> Data ▸ Manage Data (tree)
+    Simulate ▸ Run simulation (Ctrl+R)        -> Run ▸ Run (Ctrl+R, suggested
+                                                 duration, no question) and
+                                                 Run ▸ Run for… (Ctrl+Shift+R)
+    Simulate ▸ Run on… / Run on several…      -> Run ▸ Run on… / Run on several…
+    Simulate ▸ Networks…                      -> Network ▸ Show in Project tree
+    Simulate ▸ Store checkpoint (Ctrl+Shift+S)-> Network ▸ Store checkpoint (same)
+    Simulate ▸ Restore checkpoint (Ctrl+Shift+R)
+                                              -> Network ▸ Restore checkpoint
+                                                 (no shortcut; both gated on a
+                                                 checkpointable network)
+    Playback ▸ …                              -> Run ▸ Playback ▸ … (toolbar kept)
+    Experiment ▸ Connect External Input Function
+                                              -> Network ▸ Add ▸ Python model
+                                                 (.py)… (refuses a broken file,
+                                                 makes a good one active)
+    Experiment ▸ Connect Brian2 External Input Function
+                                              -> File ▸ Open example project ▸
+                                                 Network ▸ Brian2 run as a Python
+                                                 model (script moved to
+                                                 example_models/brian2_external.py)
+    Experiment ▸ Run External Input Function  -> Run (the loaded model is active)
+                                                 or Run ▸ Run on ▸ <model>
+    Settings ▸ Network Calibration…           -> Network ▸ Calibration…
+    New: Network ▸ Add ▸ / Rename… / Remove… / Make active / Links… (lists the
+    links); Routines ▸ Design static input… / Design dynamic input….
+
+  Deviations:
+  • Menu order keeps Settings before Tools (issue #535 put Tools between
+    Settings and Help; tests guard it): File · Network · Run · Data ·
+    Routines · View · Settings · Tools · Help.
+  • The Playback toolbar stays; "Generate Synthetic Data" and "Manage Data"
+    moved from the File toolbar to the Data toolbar.
+  • Dialog titles say "Run error"/"Run cancelled"/"No checkpoints"; the
+    Brian2 executor keeps its Brian2-specific "Simulation error" texts.
+  • Routines still run on the Brian2 network (project.network_of_kind) until
+    07; run_controller imports no substrate.
+
+  Docs owed: every docs page naming Simulate/Experiment/Playback menus,
+  "Run simulation"/"Continue simulation", File ▸ Edit Model / Import data /
+  Cell segmentation / Generate Synthetic Data / Manage Data, Settings ▸
+  Network Calibration and "Connect (Brian2) External Input Function"
+  (grep docs/ for these); CLAUDE.md (new modules; external_simulation_example/
+  now holds only simulate.py).

@@ -2058,6 +2058,18 @@ class Project:
             raise KeyError(network_id)
         self.active_network_id = network_id
 
+    def set_execution_mode(self, network_id: str, mode: str) -> None:
+        """Run the network's next blocks directly or hand them off (networks
+        that offer both, e.g. a slice). Saved with the project."""
+        network = self.networks[network_id]
+        setter = getattr(network, "set_execution_mode", None)
+        if setter is None:
+            raise ValueError(f"'{network.name}' has a single execution mode.")
+        if getattr(network, "execution_mode", None) == str(mode):
+            return
+        setter(str(mode))
+        self.mark_dirty()
+
     def active_clock_s(self) -> float:
         """Network time of the active network (0 without networks)."""
         network = self.active_network()

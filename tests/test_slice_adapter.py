@@ -449,7 +449,7 @@ def test_run_hands_off_and_an_import_is_attached(
     gui.update_project(project)
     network = slice_network(project)
     assert network is not None
-    gui._run_on_network(800 * SYSCON_DT, network.id)
+    gui.run_controller.run_on_network(800 * SYSCON_DT, network.id)
     assert qmessagebox_calls[-1]["title"] == "Block handed off"
     (pending,) = network.pending_runs()
     trace = TraceData("dF/F", np.zeros((2, 30)), np.array([0, 1]), "dF/F", 1 / 30)

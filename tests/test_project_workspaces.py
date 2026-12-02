@@ -164,7 +164,7 @@ def test_hidden_workspace_receives_its_own_background_result(
 
     network = add_python_model_network(first.project, "neuroseq:sinus_offset")
     network.simulator, network.simulate_function = None, simulate
-    first._run_on_network(0.1, network.id)
+    first.run_controller.run_on_network(0.1, network.id)
     qtbot.waitUntil(started.is_set, timeout=WAIT_TIMEOUT_MS)
     second = window._add_workspace(_project())
     try:
@@ -529,17 +529,17 @@ def test_brian2_simulations_are_serialized_across_workspaces(
         "run_simulation",
         lambda *args, **kwargs: runs.append(1),
     )
-    first._run_on_network(0.1)
+    first.run_controller.run_on_network(0.1)
     assert first._background_job.busy
     try:
-        second._run_on_network(0.1)
+        second.run_controller.run_on_network(0.1)
         assert not second._background_job.busy
         label = first._tab_label_for(first.project)
         assert f"'{label}' is already simulating" in qmessagebox_calls[-1]["text"]
         # External simulators may drive Brian2 too and take the same guard.
         external = add_python_model_network(second.project, "neuroseq:sinus_offset")
         external.simulate_function = lambda *args, **kwargs: None
-        second._run_on_network(0.1, external.id)
+        second.run_controller.run_on_network(0.1, external.id)
         assert not second._background_job.busy
         second.project.remove_network(external.id)
         # I/O stays per workspace.
@@ -550,7 +550,7 @@ def test_brian2_simulations_are_serialized_across_workspaces(
     finally:
         release.set()
     qtbot.waitUntil(lambda: not first._background_job.busy, timeout=WAIT_TIMEOUT_MS)
-    second._run_on_network(0.1)
+    second.run_controller.run_on_network(0.1)
     qtbot.waitUntil(lambda: not second._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     assert runs == [1]
 
@@ -566,7 +566,7 @@ def test_simulation_guard_is_released_on_failure_cancel_and_close(
     monkeypatch.setattr(
         require_brian2_network(workspace.project).model, "run_simulation", fail
     )
-    workspace._run_on_network(0.1)
+    workspace.run_controller.run_on_network(0.1)
     assert SimulationGuard.held_by() is workspace
     qtbot.waitUntil(lambda: not workspace._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     assert SimulationGuard.held_by() is None
@@ -580,7 +580,7 @@ def test_simulation_guard_is_released_on_failure_cancel_and_close(
     monkeypatch.setattr(
         require_brian2_network(workspace.project).model, "request_cancel", cancelled.set
     )
-    workspace._run_on_network(0.1)
+    workspace.run_controller.run_on_network(0.1)
     workspace._cancel_background_job()
     qtbot.waitUntil(lambda: not workspace._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     assert SimulationGuard.held_by() is None
@@ -594,7 +594,7 @@ def test_simulation_guard_is_released_on_failure_cancel_and_close(
     monkeypatch.setattr(
         require_brian2_network(workspace.project).model, "request_cancel", closing.set
     )
-    workspace._run_on_network(0.1)
+    workspace.run_controller.run_on_network(0.1)
     window._close_tab(0)
     qtbot.waitUntil(lambda: workspace._disposed, timeout=WAIT_TIMEOUT_MS)
     assert SimulationGuard.held_by() is None

@@ -86,7 +86,19 @@ def _add_python_model(
     if not filename:
         return None
     source = str(pathlib.Path(filename).resolve())
-    return add_python_model_network(project, source, name=default_name(source))
+    network = add_python_model_network(project, source, name=default_name(source))
+    if network.simulate_function is None:
+        project.remove_network(network.id)
+        QtWidgets.QMessageBox.critical(
+            parent,
+            "Error loading simulate function",
+            f"Could not load a simulate function from {source}: "
+            f"{network.fault_message}",
+        )
+        return None
+    # A model just loaded is what the user wants to run next.
+    project.set_active_network(network.id)
+    return network
 
 
 def _edit_python_model(

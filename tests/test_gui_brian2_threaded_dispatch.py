@@ -8,6 +8,7 @@ from pytest import MonkeyPatch
 from pytestqt.qtbot import QtBot
 
 import neuroseq.project_workspace
+import neuroseq.run_controller
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.substrates.brian2.adapter import require_brian2_network
@@ -35,7 +36,7 @@ def gui_with_b2_project(qtbot: QtBot, test_project: Project):
 
 def _set_simulation_time(monkeypatch: MonkeyPatch, seconds: float) -> None:
     monkeypatch.setattr(
-        neuroseq.project_workspace,
+        neuroseq.run_controller,
         "getSimulationTime",
         lambda *args, **kwargs: seconds,
     )
@@ -58,7 +59,7 @@ def test_brian2_sim_runs_on_worker_thread(
     )
     _set_simulation_time(monkeypatch, 0.05)
 
-    gui_with_b2_project.btn_continue_simulation_clicked()
+    gui_with_b2_project.run_controller.run_for()
     qtbot.waitUntil(
         lambda: gui_with_b2_project._background_job.worker is None,
         timeout=WAIT_TIMEOUT_MS,
@@ -85,7 +86,7 @@ def test_brian2_progress_dialog_shows_label_transition(
     )
     _set_simulation_time(monkeypatch, 0.05)
 
-    gui_with_b2_project.btn_continue_simulation_clicked()
+    gui_with_b2_project.run_controller.run_for()
 
     qtbot.waitUntil(
         lambda: (
@@ -127,7 +128,7 @@ def test_brian2_finished_calls_update_data(
     monkeypatch.setattr(gui_with_b2_project, "_update_data", _spy_update_data)
     _set_simulation_time(monkeypatch, 0.05)
 
-    gui_with_b2_project.btn_continue_simulation_clicked()
+    gui_with_b2_project.run_controller.run_for()
     qtbot.waitUntil(
         lambda: gui_with_b2_project._background_job.worker is None,
         timeout=WAIT_TIMEOUT_MS,
@@ -153,7 +154,7 @@ def test_brian2_failure_surfaces_critical_dialog(
     )
     _set_simulation_time(monkeypatch, 0.05)
 
-    gui_with_b2_project.btn_continue_simulation_clicked()
+    gui_with_b2_project.run_controller.run_for()
     qtbot.waitUntil(
         lambda: gui_with_b2_project._background_job.worker is None,
         timeout=WAIT_TIMEOUT_MS,
@@ -166,8 +167,8 @@ def test_brian2_failure_surfaces_critical_dialog(
         for call in qmessagebox_calls
     )
     assert gui_with_b2_project.menu_file.isEnabled()
-    assert gui_with_b2_project.continue_simulation_action.isEnabled()
-    assert gui_with_b2_project._do_external_simulation_action.isEnabled()
+    assert gui_with_b2_project.run_bar.action_run.isEnabled()
+    assert gui_with_b2_project.run_bar.action_run_for.isEnabled()
 
 
 def test_brian2_run_button_blocks_reentrancy(
@@ -192,7 +193,7 @@ def test_brian2_run_button_blocks_reentrancy(
     )
     _set_simulation_time(monkeypatch, 0.05)
 
-    gui_with_b2_project.btn_continue_simulation_clicked()
+    gui_with_b2_project.run_controller.run_for()
     qtbot.waitUntil(
         lambda: gui_with_b2_project._background_job.worker is not None,
         timeout=WAIT_TIMEOUT_MS,
@@ -201,9 +202,9 @@ def test_brian2_run_button_blocks_reentrancy(
     original_worker = gui_with_b2_project._background_job.worker
     assert original_worker is not None
     assert not gui_with_b2_project.menu_file.isEnabled()
-    assert not gui_with_b2_project.continue_simulation_action.isEnabled()
+    assert not gui_with_b2_project.run_bar.action_run.isEnabled()
     try:
-        gui_with_b2_project.btn_continue_simulation_clicked()
+        gui_with_b2_project.run_controller.run_for()
 
         assert gui_with_b2_project._background_job.worker is original_worker
         assert run_count == 1
@@ -219,7 +220,7 @@ def test_brian2_run_button_blocks_reentrancy(
         )
 
     assert gui_with_b2_project.menu_file.isEnabled()
-    assert gui_with_b2_project.continue_simulation_action.isEnabled()
+    assert gui_with_b2_project.run_bar.action_run.isEnabled()
 
 
 def test_brian2_close_event_drains_inflight_sim(
@@ -237,7 +238,7 @@ def test_brian2_close_event_drains_inflight_sim(
     )
     _set_simulation_time(monkeypatch, 0.05)
 
-    gui_with_b2_project.btn_continue_simulation_clicked()
+    gui_with_b2_project.run_controller.run_for()
     qtbot.waitUntil(
         lambda: gui_with_b2_project._background_job.worker is not None,
         timeout=WAIT_TIMEOUT_MS,
