@@ -4956,10 +4956,12 @@ def test_hardware_rheobase_keeps_its_delivered_pulses_in_the_stim_array(qtbot):
     stim = gui.stim_editor.current_stim_modifier.stim_array
     gui.stim_editor.zero_current_stim_array()
     network = _gui_chip(project)
+    # Routines run on the active network (UI phase 07).
+    project.set_active_network(network.id)
     dialog = RheobaseDialog(gui.stim_editor)
     qtbot.addWidget(dialog)
     dialog.refresh()
-    dialog.cmb_target.setCurrentIndex(dialog.cmb_target.findData(network.id))
+    assert dialog.cmb_target.currentData() == network.id
     dialog.cmb_sweeping_strategy.setCurrentText(
         dialog.FIXED_DURATION_VARYING_AMPLITUDE_STRATEGY
     )
@@ -4990,10 +4992,12 @@ def test_hardware_rheobase_drops_a_probe_that_was_never_delivered(qtbot):
     gui.update_project(project)
     gui.stim_editor.zero_current_stim_array()
     network = _gui_chip(project)
+    # Routines run on the active network (UI phase 07).
+    project.set_active_network(network.id)
     dialog = RheobaseDialog(gui.stim_editor)
     qtbot.addWidget(dialog)
     dialog.refresh()
-    dialog.cmb_target.setCurrentIndex(dialog.cmb_target.findData(network.id))
+    assert dialog.cmb_target.currentData() == network.id
     dialog.start()
     dialog.stop()  # before the network ran the first probe
     stim = gui.stim_editor.current_stim_modifier.stim_array
@@ -5016,10 +5020,12 @@ def test_refused_hardware_rheobase_keeps_the_existing_input(qtbot, monkeypatch):
     monkeypatch.setattr(
         rheobase_dialog, "confirm_start_routine", lambda *_args, **_kwargs: "continue"
     )
+    # Routines run on the active network (UI phase 07).
+    project.set_active_network(network.id)
     dialog = RheobaseDialog(gui.stim_editor)
     qtbot.addWidget(dialog)
     dialog.refresh()
-    dialog.cmb_target.setCurrentIndex(dialog.cmb_target.findData(network.id))
+    assert dialog.cmb_target.currentData() == network.id
     dialog.spn_max_amplitude.setValue(5.0)  # refused: above 1
     dialog.start()
     assert not dialog._running

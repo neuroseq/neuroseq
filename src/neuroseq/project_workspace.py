@@ -632,6 +632,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.stim_editor.context_menu.insertAction(
             self.stim_editor.action_show_all_stim_arrays, dynamic_input_action
         )
+        self.dynamic_input_controller.change_network_requested.connect(
+            self._focus_network_picker
+        )
+        self.dynamic_input_controller.routine_running_changed.connect(
+            lambda _running: self._refresh_run_bar()
+        )
         self.dynamic_input_controller.simulation_requested.connect(
             self.run_controller.run_routine_block
         )
@@ -713,6 +719,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.project_tree.project_changed.connect(self._on_project_tree_changed)
         self.project_tree.networks_changed.connect(self._on_networks_changed)
         self.project_tree.message.connect(self._show_status_message)
+        self.project_tree.active_lock = self.active_network_lock
         #: Badges, input header, broadcast comparison and structure view.
         self.data_views = DataViewsController(self)
         self.project_tree.compare_broadcast_requested.connect(
@@ -1818,6 +1825,28 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         run_bar.set_state(RunBarState.from_project(self.project, busy=self._run_busy))
         run_bar.set_busy(self._run_busy)
+        locked = self.active_network_lock()
+        run_bar.cmb_network.setEnabled(
+            locked is None and run_bar.cmb_network.count() > 0
+        )
+        if locked is not None:
+            run_bar.cmb_network.setToolTip(locked)
+
+    def active_network_lock(self) -> str | None:
+        """Why the active network cannot change now (a routine runs on it)."""
+        if not self.stim_editor.routine_running:
+            return None
+        active = self.project.active_network()
+        name = active.name if active is not None else "the active network"
+        return f"A routine is running on {name}; stop it to change the active network."
+
+    def _focus_network_picker(self) -> None:
+        """A routine's "change…": open the run bar's network picker."""
+        picker = self.run_bar.cmb_network
+        self.activateWindow()
+        picker.setFocus()
+        if picker.isEnabled():
+            picker.showPopup()
 
     def _append_experimental_data(
         self,

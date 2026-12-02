@@ -8,6 +8,7 @@ the project only through :class:`Project` methods (``data_actions``,
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from qtpy import QtCore
@@ -60,6 +61,8 @@ class ProjectTree(QtWidgets.QWidget):
         self._by_id: dict[str, TreeNode] = {}
         #: Menu shown for input nodes (the input editor's array operations).
         self.input_menu: QtWidgets.QMenu | None = None
+        #: Why the active network cannot change now (None: it can).
+        self.active_lock: Callable[[], str | None] = lambda: None
         self._expanded: set[str] | None = None
         #: Node ids of the previous build (new ones get the default expansion).
         self._seen: set[str] = set()
@@ -536,6 +539,10 @@ class ProjectTree(QtWidgets.QWidget):
 
     def make_active(self, node: TreeNode) -> None:
         if self.project is None:
+            return
+        locked = self.active_lock()
+        if locked is not None:
+            self.message.emit(locked)
             return
         self.project.set_active_network(node.payload["network_id"])
         self._changed(networks=True)

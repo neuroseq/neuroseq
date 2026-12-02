@@ -24,6 +24,10 @@ class DynamicInputController(QtCore.QObject):
     """Own dynamic-input routines, using the editor as an editing service."""
 
     simulation_requested = QtCore.Signal(float)
+    #: A routine dialog's "change…": show the active-network picker.
+    change_network_requested = QtCore.Signal()
+    #: A routine started or every routine ended (the active network is locked).
+    routine_running_changed = QtCore.Signal(bool)
 
     # Dynamic-input routines offered when the user opens the designer.
     STDP_SYNAPTIC_TUNING_ROUTINE = "STDP synaptic tuning"
@@ -107,6 +111,7 @@ class DynamicInputController(QtCore.QObject):
             # others by clicking - not even this one.
             dialog = cls(self.editor, None)
             dialog.simulation_requested.connect(self.simulation_requested)
+            dialog.change_network_requested.connect(self.change_network_requested)
             dialog.running_changed.connect(
                 lambda running, d=dialog: self._routine_running_changed(d, running)
             )
@@ -125,6 +130,7 @@ class DynamicInputController(QtCore.QObject):
             self._running_dialogs.discard(dialog)
         if bool(self._running_dialogs) != was_locked:
             self.editor.set_routine_running(bool(self._running_dialogs))
+            self.routine_running_changed.emit(bool(self._running_dialogs))
 
     def update_project(self, project: Project) -> None:
         """Keep the routine dialogs unless ``project`` replaces the editor's.

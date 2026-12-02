@@ -26,6 +26,10 @@ from neuroseq.qt_helpers import SelfRaisingDialog
 from neuroseq.qt_helpers import WheelToScrollFilter
 from neuroseq.qt_helpers import set_native_minimized_position
 from neuroseq.qt_helpers import wrap_in_scroll_area
+from neuroseq.stimulation.dynamic_input.active_network import RoutineTarget
+from neuroseq.stimulation.dynamic_input.active_network import RunsOnRow
+from neuroseq.stimulation.dynamic_input.active_network import rheobase_requires
+from neuroseq.stimulation.dynamic_input.active_network import routine_target
 from neuroseq.stimulation.dynamic_input.dialog_helpers import confirm_start_routine
 from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_blocked
 from neuroseq.stimulation.dynamic_input.dynamic_input_blocks import RoutineArrayCursor
@@ -560,6 +564,8 @@ class RheobaseDialog(SelfRaisingDialog):
     simulation_requested = QtCore.Signal(float)
     #: Emitted when a run starts or ends (the controller locks the editor).
     running_changed = QtCore.Signal(bool)
+    #: "change…" next to "Runs on": the user wants another active network.
+    change_network_requested = QtCore.Signal()
     AMPLITUDE_AND_DURATION_STRATEGY = "Amplitude and duration"
     FIXED_AMPLITUDE_VARYING_DURATION_STRATEGY = "Fixed amplitude, varying duration"
     FIXED_DURATION_VARYING_AMPLITUDE_STRATEGY = "Fixed duration, varying amplitude"
@@ -805,7 +811,12 @@ class RheobaseDialog(SelfRaisingDialog):
         self.cmb_calcium_readout.currentTextChanged.connect(
             self._update_target_controls
         )
-        form.addRow("Stimulation target:", self.cmb_target)
+        # The routine runs on the active network (UI phase 07): the target
+        # combo stays as internal state, set from it (sync_active_target).
+        self.cmb_target.setVisible(False)
+        self.runs_on = RunsOnRow(self)
+        self.runs_on.change_requested.connect(self.change_network_requested)
+        form.addRow("Runs on:", self.runs_on)
         # BrainScaleS-2 connection, so a run need not start in the setup pane.
         form.addRow("Calcium readout:", self.cmb_calcium_readout)
         form.addRow("Trace to analyze:", self.cmb_trace)
@@ -834,6 +845,12 @@ class RheobaseDialog(SelfRaisingDialog):
         parameters_layout.addLayout(form)
         self.hardware = HardwareSettingsWidget(self, response_threshold=True)
         self.hardware.chk_automatic.toggled.connect(self._update_target_controls)
+        # Automatic = the slice network's direct mode, manual = hand-off.
+        self.hardware.chk_automatic.setEnabled(False)
+        self.hardware.chk_automatic.setToolTip(
+            "Follows the slice network's mode (direct: automatic; hand-off: "
+            "manual). Change it in the run bar or the slice network's panel."
+        )
         parameters_layout.addWidget(self.hardware)
         parameters_layout.addStretch(1)
 
@@ -1105,11 +1122,52 @@ class RheobaseDialog(SelfRaisingDialog):
             self.lbl_stim_neurons.setText("-")
         self._update_plot()
 
+        self.sync_active_target()
+
+    def sync_active_target(self) -> RoutineTarget:
+        """Follow the project's active network (UI phase 07): select the
+        matching internal target and say whether the routine can run on it."""
+        target = routine_target(self.project, rheobase_requires)
+        network = target.network
+        if network is not None and not self._running and not self._syncing:
+            self._syncing = True
+            try:
+                if network.substrate == "brian2":
+                    index = self.cmb_target.findText(self.SIMULATION_TARGET)
+                elif network.substrate == "slice":
+                    index = self.cmb_target.findText(self.SYSCON2_TARGET)
+                    self.hardware.chk_automatic.setChecked(
+                        getattr(network, "execution_mode", "") == "direct"
+                    )
+                else:
+                    index = self.cmb_target.findData(network.id)
+                if index >= 0 and index != self.cmb_target.currentIndex():
+                    self.cmb_target.setCurrentIndex(index)
+            finally:
+                self._syncing = False
+        if (
+            target.why_not is None
+            and network is not None
+            and network.substrate == "slice"
+            and self.editor.stimulation_host is None
+        ):
+            target = RoutineTarget(network, "SysCon2 is not available here.")
+        self.runs_on.set_target(target, self._running)
+        if not self._running:
+            self.btn_start.setEnabled(target.why_not is None)
+        return target
+
+    _syncing = False
+
     def start(self) -> None:
         self.refresh()
         blocked = routine_start_blocked(self.editor)
         if blocked is not None:
             self._append_log(blocked)
+            return
+        target = self.sync_active_target()
+        if target.why_not is not None:
+            self._append_log(target.why_not)
             return
         if self.project is None or self.editor.current_stim_modifier is None:
             self._append_log("No input array is selected.")
@@ -1221,6 +1279,10 @@ class RheobaseDialog(SelfRaisingDialog):
         are listed disabled, with the reason as tooltip."""
         current = self.cmb_target.currentData()
         model = cast(QtGui.QStandardItemModel, self.cmb_target.model())
+        # Signals stay blocked while the list is rebuilt: removing the current
+        # item must not count as choosing another target (sync_active_target
+        # picks the target afterwards).
+        self.cmb_target.blockSignals(True)
         while self.cmb_target.count() > 2:
             self.cmb_target.removeItem(2)
         networks = list(getattr(self.project, "networks", {}).values())
@@ -1236,9 +1298,8 @@ class RheobaseDialog(SelfRaisingDialog):
                 item.setToolTip(reason)
         if current:
             index = self.cmb_target.findData(current)
-            self.cmb_target.blockSignals(True)
             self.cmb_target.setCurrentIndex(index if index >= 0 else 0)
-            self.cmb_target.blockSignals(False)
+        self.cmb_target.blockSignals(False)
 
     def _amplitude_units(self, stim_units: str) -> str:
         """What amplitudes mean for the current target."""

@@ -21,6 +21,10 @@ from neuroseq.qt_helpers import SelfRaisingDialog
 from neuroseq.qt_helpers import WheelToScrollFilter
 from neuroseq.qt_helpers import set_native_minimized_position
 from neuroseq.qt_helpers import wrap_in_scroll_area
+from neuroseq.stimulation.dynamic_input.active_network import RoutineTarget
+from neuroseq.stimulation.dynamic_input.active_network import RunsOnRow
+from neuroseq.stimulation.dynamic_input.active_network import routine_target
+from neuroseq.stimulation.dynamic_input.active_network import stdp_requires
 from neuroseq.stimulation.dynamic_input.dialog_helpers import confirm_start_routine
 from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_blocked
 from neuroseq.stimulation.dynamic_input.dynamic_input_blocks import RoutineArrayCursor
@@ -306,6 +310,8 @@ class StdpWindowDialog(SelfRaisingDialog):
     simulation_requested = QtCore.Signal(float)
     #: Emitted when a run starts or ends (the controller locks the editor).
     running_changed = QtCore.Signal(bool)
+    #: "change…" next to "Runs on": the user wants another active network.
+    change_network_requested = QtCore.Signal()
     PROBE_PULSES = 5
     PROBE_PERIOD_MS = 100.0
     # Readout modes. EPSP is functional (needs a clean postsynaptic EPSP);
@@ -500,7 +506,12 @@ class StdpWindowDialog(SelfRaisingDialog):
             self.cmb_target.currentText(),
         )
         self.cmb_target.currentTextChanged.connect(self._on_target_changed)
-        form.addRow("Stimulation target:", self.cmb_target)
+        # The routine runs on the active network (UI phase 07): the target
+        # combo stays as internal state, set from it (sync_active_target).
+        self.cmb_target.setVisible(False)
+        self.runs_on = RunsOnRow(self)
+        self.runs_on.change_requested.connect(self.change_network_requested)
+        form.addRow("Runs on:", self.runs_on)
         form.addRow("Readout:", self.cmb_readout)
         form.addRow("Sweep mode:", self.cmb_sweep_mode)
         self.lbl_trace = QtWidgets.QLabel("Trace to analyze:", self)
@@ -522,6 +533,12 @@ class StdpWindowDialog(SelfRaisingDialog):
         parameters_layout.addLayout(form)
         self.hardware = HardwareSettingsWidget(self)
         self.hardware.chk_automatic.toggled.connect(self._update_target_controls)
+        # Automatic = the slice network's direct mode, manual = hand-off.
+        self.hardware.chk_automatic.setEnabled(False)
+        self.hardware.chk_automatic.setToolTip(
+            "Follows the slice network's mode (direct: automatic; hand-off: "
+            "manual). Change it in the run bar or the slice network's panel."
+        )
         parameters_layout.addWidget(self.hardware)
         parameters_layout.addStretch(1)
 
@@ -766,6 +783,38 @@ class StdpWindowDialog(SelfRaisingDialog):
         self._update_estimate()
         self._update_plot()
 
+        self.sync_active_target()
+
+    _syncing = False
+
+    def sync_active_target(self) -> RoutineTarget:
+        """Follow the project's active network (UI phase 07)."""
+        target = routine_target(self.project, stdp_requires)
+        network = target.network
+        if network is not None and not self._running and not self._syncing:
+            self._syncing = True
+            try:
+                if network.substrate == "brian2":
+                    self.cmb_target.setCurrentText(self.SIMULATION_TARGET)
+                elif network.substrate == "slice":
+                    self.cmb_target.setCurrentText(self.SYSCON2_TARGET)
+                    self.hardware.chk_automatic.setChecked(
+                        getattr(network, "execution_mode", "") == "direct"
+                    )
+            finally:
+                self._syncing = False
+        if (
+            target.why_not is None
+            and network is not None
+            and network.substrate == "slice"
+            and self.editor.stimulation_host is None
+        ):
+            target = RoutineTarget(network, "SysCon2 is not available here.")
+        self.runs_on.set_target(target, self._running)
+        if not self._running:
+            self.btn_start.setEnabled(target.why_not is None)
+        return target
+
     def _preferred_trace_name(
         self, trace_names: list[str], previously_selected: str
     ) -> str:
@@ -899,6 +948,10 @@ class StdpWindowDialog(SelfRaisingDialog):
         blocked = routine_start_blocked(self.editor)
         if blocked is not None:
             self._append_log(blocked)
+            return
+        target = self.sync_active_target()
+        if target.why_not is not None:
+            self._append_log(target.why_not)
             return
         if self.project is None or self.editor.current_stim_modifier is None:
             self._append_log("No input array is selected.")

@@ -72,3 +72,38 @@ DO NOT
 
   • Do not change routine algorithms.
   • Do not let routines import substrates.
+
+
+IMPLEMENTATION NOTE (2026-12-02, branch ui_network_centric)
+────────────────────────────────────────────────────────────────────────────────
+
+  User decisions (2026-12-02): keep the old SysCon2 automatic/manual
+  routine path as a FALLBACK behind the slice network's direct/hand-off
+  modes until it is verified on the HOLO4D rig (delete it in a follow-up);
+  STDP REFUSES episodic networks with a reason.
+
+  Done:
+  • stimulation/dynamic_input/active_network.py: rheobase_requires,
+    stdp_requires (refuses EPISODIC; others than Brian2/slice need membrane
+    voltage and are not supported yet), tuning_requires (Brian2 only),
+    routine_target(project, requires), RunsOnRow ("Runs on: <network>
+    (<kind>[, mode]) change…" + the reason in red). Imports no substrate.
+  • Rheobase, STDP window and STDP tuning: the target combo is hidden
+    internal state set from the ACTIVE network (sync_active_target on
+    refresh and start): brian2 -> the simulation path, slice -> the SysCon2
+    path with chk_automatic = (execution_mode == direct) and disabled
+    (follows the network), other networks -> RoutineSession (rheobase).
+    Start is disabled with the reason when the network does not qualify.
+    The network-target list is rebuilt with signals blocked (no recursion).
+  • "change…" opens the run bar's network picker; while a routine runs the
+    active network is locked (run bar picker disabled with the reason, the
+    tree's Make active and RunController.set_active_network refuse).
+
+  NOT done (fallback kept, per the decision): SIMULATION_TARGET /
+  SYSCON2_TARGET constants, editor.stimulation_host, HostConnections,
+  PerTargetValues, hardware_start_sample, delivery_settings_note and the
+  SysCon2StimulationHost routine API stay until the rig check; Brian2
+  routine blocks still go through the workspace's run (no DFF-rise move).
+
+  Docs owed: routine docs (Runs on / active network instead of the target
+  combo; slice mode = automatic/manual; STDP refusal on episodic networks).

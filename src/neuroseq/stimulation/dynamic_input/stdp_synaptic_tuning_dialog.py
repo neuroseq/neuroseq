@@ -18,6 +18,10 @@ from neuroseq.qt_helpers import SelfRaisingDialog
 from neuroseq.qt_helpers import WheelToScrollFilter
 from neuroseq.qt_helpers import set_native_minimized_position
 from neuroseq.qt_helpers import wrap_in_scroll_area
+from neuroseq.stimulation.dynamic_input.active_network import RoutineTarget
+from neuroseq.stimulation.dynamic_input.active_network import RunsOnRow
+from neuroseq.stimulation.dynamic_input.active_network import routine_target
+from neuroseq.stimulation.dynamic_input.active_network import tuning_requires
 from neuroseq.stimulation.dynamic_input.dialog_helpers import confirm_start_routine
 from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_blocked
 from neuroseq.stimulation.dynamic_input.dynamic_input_blocks import RoutineArrayCursor
@@ -250,6 +254,8 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
     simulation_requested = QtCore.Signal(float)
     #: Emitted when a run starts or ends (the controller locks the editor).
     running_changed = QtCore.Signal(bool)
+    #: "change…" next to "Runs on": the user wants another active network.
+    change_network_requested = QtCore.Signal()
     PROBE_PULSES = 5
     PROBE_PERIOD_MS = 100.0
     PULSE_MS = 5.0
@@ -396,6 +402,9 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
             "Continue plasticity induction after the EPSP enters the target "
             "tolerance, stopping only at the maximum iteration count."
         )
+        self.runs_on = RunsOnRow(self)
+        self.runs_on.change_requested.connect(self.change_network_requested)
+        form.addRow("Runs on:", self.runs_on)
         form.addRow("Trace to analyze:", self.cmb_trace)
         form.addRow("Presynaptic neuron ID:", self.spn_presynaptic)
         form.addRow("Postsynaptic neuron ID:", self.spn_postsynaptic)
@@ -649,6 +658,16 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
             self.lbl_stim_dt.setText("-")
             self.lbl_stim_neurons.setText("-")
 
+        self.sync_active_target()
+
+    def sync_active_target(self) -> RoutineTarget:
+        """Tuning runs on the active network when it is a Brian2 model."""
+        target = routine_target(self.project, tuning_requires)
+        self.runs_on.set_target(target, self._running)
+        if not self._running:
+            self.btn_start.setEnabled(target.why_not is None)
+        return target
+
     def _preferred_trace_name(
         self, trace_names: list[str], previously_selected: str
     ) -> str:
@@ -683,6 +702,10 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         blocked = routine_start_blocked(self.editor)
         if blocked is not None:
             self._append_log(blocked)
+            return
+        target = self.sync_active_target()
+        if target.why_not is not None:
+            self._append_log(target.why_not)
             return
         if self.project is None or self.editor.current_stim_modifier is None:
             self._append_log("No input array is selected.")

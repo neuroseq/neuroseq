@@ -205,6 +205,11 @@ class RunController(QtCore.QObject):
     def set_active_network(self, network_id: str) -> None:
         if network_id == self.ws.project.active_network_id:
             return
+        locked = self.ws.active_network_lock()
+        if locked is not None:
+            self.ws._show_status_message(locked)
+            self.changed.emit()  # the picker goes back to the active network
+            return
         self.ws.project.set_active_network(network_id)
         self.changed.emit()
 
