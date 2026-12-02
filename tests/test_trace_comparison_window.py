@@ -5,6 +5,7 @@ import pytest
 from pytestqt.qtbot import QtBot
 from qtpy import QtCore
 
+from neuroseq import detached_panels
 from neuroseq import theme
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
@@ -471,7 +472,7 @@ def test_workspace_trace_context_menu_opens_comparison_dialog(qtbot: QtBot) -> N
     assert new_name not in combo_items
 
     # Detached copies of the trace panel and the all-data panel are wired too.
-    fresh = gui._build_fresh_trace_widget()
+    fresh = detached_panels.build_fresh_trace_widget(gui)
     qtbot.addWidget(fresh)
     assert fresh.receivers(fresh.compare_traces_requested) == 1
     data_trace = gui.data_widget.trace_widget

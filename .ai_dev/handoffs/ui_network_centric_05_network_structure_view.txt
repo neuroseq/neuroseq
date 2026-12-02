@@ -69,3 +69,37 @@ DO NOT
 
   • Do not invent connectivity for substrates that do not report it.
   • Do not import substrates in the view (R4); it reads core types.
+
+
+IMPLEMENTATION NOTE (2026-12-02, branch ui_network_centric)
+────────────────────────────────────────────────────────────────────────────────
+
+  Done:
+  • core/structure.py: NetworkStructure (neurons, positions + unit,
+    connectivity, groups; group_of = smallest containing group),
+    ConnectivitySource (static() n×n or None, over_time = data set name
+    looked up in the network's own data groups, unit), network_structure(),
+    positions_from_locators (NaN for neurons without a position, None if
+    none has one), groups_from_tags. BaseNetwork.structure() = neurons only.
+  • Adapters: brian2 (groups from neuron groups incl. subgroup index
+    ranges; positions from built groups' x/y; static connectivity from the
+    BUILT synapses in global indices, weighted by the monitored synapse
+    variable else 1 — None before the first run, nothing invented;
+    over_time "<synapse> / <variable>"), slice (ROI centroids in px,
+    groups from tags, no connectivity), python_model (optional simulator
+    hook structure(neurons)), bss2/recorded: default (neurons only).
+  • visualization/network_structure_view.py replaces the Heatmap pane
+    ("View ▸ Show Network structure"): Neurons table, Connectivity (the
+    existing HeatmapWidget instance, reused: the SynapseData selected in
+    the tree when it belongs to the network, else the network's weights
+    over time, else its static matrix), Layout (pyqtgraph scatter by
+    group; clicking a neuron centres the traces on it). Tabs show only
+    when the network has the data. gui.heatmap_widget and its view action
+    (alias of the structure view's) keep working; time-slider sync
+    unchanged.
+  • detached_panels.py: the "detach panel" builders moved out of the
+    workspace. project_workspace.py: 3448 -> 3346 lines.
+
+  Docs owed: heatmap/synapse docs (Heatmap pane -> Network structure view
+  and its tabs); CLAUDE.md visualization list (network_structure_view.py),
+  core (structure.py), detached_panels.py.

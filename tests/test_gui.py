@@ -22,6 +22,7 @@ import neuroseq.device_control.syscon2_panel as syscon2_panel_module
 import neuroseq.export.stimulus_export_dialog as stimulus_export_dialog_module
 import neuroseq.stimulation.stim
 import neuroseq.stimulation.stim_editor
+from neuroseq import detached_panels
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
@@ -975,7 +976,7 @@ def test_detached_chat_continues_the_docked_conversation(qtbot: QtBot) -> None:
     qtbot.addWidget(gui)
     gui.chat_widget._history = [Message(Role.USER, "hi"), Message(Role.ASSISTANT, "yo")]
 
-    detached = gui._build_fresh_chat_widget()
+    detached = detached_panels.build_fresh_chat_widget(gui)
     qtbot.addWidget(detached)
 
     assert detached._history == gui.chat_widget._history
@@ -4167,6 +4168,7 @@ def test_set_synapse_does_not_auto_show_for_a_never_simulated_monitor() -> None:
         ),
         heatmap_widget=heatmap_widget,
         _auto_show_widget=lambda widget: auto_show_calls.append(widget),
+        _show_network_structure=lambda: None,
     )
 
     # set_synapse is @with_wait_cursor-wrapped, which touches the live

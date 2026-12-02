@@ -50,6 +50,8 @@ from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import SynchronousExecutor
 from neuroseq.core.runs import TaskExecutor
+from neuroseq.core.structure import ConnectivitySource
+from neuroseq.core.structure import NetworkStructure
 from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.substrates import register_substrate
 from neuroseq.data import SpikeData
@@ -155,6 +157,82 @@ class Brian2Network(PortCalibrations, BaseNetwork):
                 )
             )
         return NeuronRegistry(entries)
+
+    def structure(self) -> NetworkStructure:
+        """Populations from the neuron groups (subgroups by their index
+        range), positions when the groups define x and y, and the synapses'
+        connectivity once the network has been built (a run)."""
+        neurons = self.neurons()
+        n = len(neurons)
+        groups: dict[str, tuple[NeuronId, ...]] = {}
+        for name, group in self.model.neurongroups.items():
+            idxs = group.get("idxs")
+            if idxs is not None:
+                start, stop = int(idxs[0]), int(idxs[1])
+            else:
+                start, stop = 0, self._group_sizes().get(name, 0)
+            groups[name] = tuple(NeuronId(i) for i in range(start, min(stop, n)))
+        return NetworkStructure(
+            neurons,
+            positions=self._positions(n),
+            position_unit="m",
+            connectivity=ConnectivitySource(
+                static=lambda: self._connectivity(n),
+                over_time=self._synapse_dataset(),
+                unit=self._synapse_variable() or "connected",
+            ),
+            groups=groups,
+        )
+
+    def _built_objects(self) -> list[Any]:
+        return list(getattr(self.model.network, "objects", []))
+
+    def _positions(self, n: int) -> Any:
+        """(n, 2) x/y of the built neuron groups, if they define both."""
+        for obj in self._built_objects():
+            variables = getattr(obj, "variables", {})
+            if (
+                isinstance(obj, b2.NeuronGroup)
+                and "x" in variables
+                and "y" in variables
+            ):
+                x = np.asarray(obj.x[:] / b2.meter, dtype=float)
+                y = np.asarray(obj.y[:] / b2.meter, dtype=float)
+                if len(x) == n:
+                    return np.column_stack([x, y])
+        return None
+
+    def _synapse_variable(self) -> str | None:
+        for spec in self.model.monitors.values():
+            if spec.get("source") in self.model.synapses and spec.get("variable"):
+                return str(spec["variable"])
+        return None
+
+    def _synapse_dataset(self) -> str | None:
+        """The name runs give the synapse data set (weights over time)."""
+        for spec in self.model.monitors.values():
+            if spec.get("source") in self.model.synapses:
+                return f"{spec['source']} / {spec.get('variable', '')}"
+        return None
+
+    def _connectivity(self, n: int) -> Any:
+        """Summed weights (or connection counts) of the built synapses, in
+        global neuron indices; None before the network is built."""
+        synapses = [o for o in self._built_objects() if isinstance(o, b2.Synapses)]
+        if not synapses or n == 0:
+            return None
+        variable = self._synapse_variable()
+        matrix = np.zeros((n, n), dtype=np.float32)
+        for syn in synapses:
+            i = np.asarray(syn.i[:]) + int(getattr(syn.source, "start", 0))
+            j = np.asarray(syn.j[:]) + int(getattr(syn.target, "start", 0))
+            if variable is not None and variable in syn.variables:
+                values = np.asarray(syn.variables[variable].get_value(), dtype=float)
+            else:
+                values = np.ones(len(i))
+            keep = (i < n) & (j < n)
+            np.add.at(matrix, (i[keep], j[keep]), values[keep])
+        return matrix
 
     def _group_sizes(self) -> dict[str, int]:
         """Sizes of the FULL neuron groups (subgroups skipped), as counted

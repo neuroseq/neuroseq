@@ -24,6 +24,7 @@ from neuroseq.core.neurons import NeuronRegistry
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunStatus
 from neuroseq.core.runs import TaskExecutor
+from neuroseq.core.structure import NetworkStructure
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +111,12 @@ class BaseNetwork:
 
     def restore(self, name: str) -> None:
         raise NotImplementedError(f"{self.substrate} networks have no checkpoints.")
+
+    def structure(self) -> NetworkStructure:
+        """What the network is made of (default: its neurons only);
+        substrates that know positions, populations or connectivity
+        override this (see neuroseq.core.structure)."""
+        return NetworkStructure(self.neurons())
 
     def describe(self) -> dict[str, Any]:
         return {

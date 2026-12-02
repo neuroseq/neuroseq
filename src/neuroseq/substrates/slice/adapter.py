@@ -42,6 +42,9 @@ from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.neurons import NeuronRegistry
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
+from neuroseq.core.structure import NetworkStructure
+from neuroseq.core.structure import groups_from_tags
+from neuroseq.core.structure import positions_from_locators
 from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.substrates import register_substrate
 from neuroseq.substrates.slice.actuator import SliceBlock
@@ -126,6 +129,17 @@ class SliceNetwork(BaseNetwork):
         )
         fps = video.get("fps") if video else None
         return 1.0 / float(fps) if fps else None
+
+    def structure(self) -> NetworkStructure:
+        """ROI centroids as positions (pixels); no connectivity (a slice
+        does not report one); groups from the neurons' tags."""
+        neurons = self.neurons()
+        return NetworkStructure(
+            neurons,
+            positions=positions_from_locators(neurons),
+            position_unit="px",
+            groups=groups_from_tags(neurons),
+        )
 
     def _opsins(self) -> tuple[str, ...]:
         opsins = self.slice_state.preparation.get("opsins", ())

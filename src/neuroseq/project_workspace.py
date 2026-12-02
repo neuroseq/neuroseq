@@ -39,6 +39,8 @@ from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
 from neuroseq.data_kinds import infer_kind
+from neuroseq.data_names import NAME_SEPARATOR
+from neuroseq.detached_panels import build_detached_widget
 from neuroseq.device_control.bss2_panel import Bss2Panel
 from neuroseq.device_control.device_status import DeviceStatusBar
 from neuroseq.device_control.syscon2_panel import SysCon2Panel
@@ -99,6 +101,7 @@ from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWidget
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWindow
 from neuroseq.visualization.data_widget import DataWidget
 from neuroseq.visualization.heatmap_widget import HeatmapWidget
+from neuroseq.visualization.network_structure_view import NetworkStructureView
 from neuroseq.visualization.spatial_footprint_widget import SpatialFootprintWidget
 from neuroseq.visualization.spike_widget import SpikeWidget
 from neuroseq.visualization.time_slider_widget import TimeSliderWidget
@@ -458,6 +461,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self._spatial_footprint_state.set_hovered_stim_id
         )
         self.heatmap_widget = HeatmapWidget(parent=self)
+        # The heatmap is the Connectivity tab of the Network structure view.
+        self.network_structure_view = NetworkStructureView(
+            self.heatmap_widget, parent=self
+        )
         self.spatial_footprint_widget = SpatialFootprintWidget(
             parent=self, state=self._spatial_footprint_state
         )
@@ -467,6 +474,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.spatial_footprint_widget.neurons_greyed_out_changed.connect(
             self._on_neurons_greyed_out_changed
         )
+        self.network_structure_view.neuron_clicked.connect(self._focus_traces_on_neuron)
         self.spatial_footprint_widget.neuron_focus_requested.connect(
             self._focus_traces_on_neuron
         )
@@ -576,7 +584,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         # synapses (heatmap) and cell segmentation (spatial footprint) stacked
         # to the right of the stim editor
         self.split_stim_right = QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
-        self.split_stim_right.addWidget(self.heatmap_widget)
+        self.split_stim_right.addWidget(self.network_structure_view)
         self.split_stim_right.addWidget(self.spatial_footprint_widget)
         self.split_stim_right.setSizes([1000, 1400])
         self.split_stim_right.setHandleWidth(3)
@@ -689,7 +697,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.data_widget.setVisible(False)
         self.trace_widget.setVisible(False)
         self.spike_widget.setVisible(False)
-        self.heatmap_widget.setVisible(False)
+        self.network_structure_view.setVisible(False)
         self.spatial_footprint_widget.setVisible(True)
         self.custom_analysis_widget.setVisible(False)
         # heatmap / custom analysis widget / console
@@ -943,7 +951,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def _on_selection_changed(self, field: str, value: str | None) -> None:
         if field in DATA_FIELDS:
             self._show_selected_data(field)
-        elif field == "network_id" and value in self.project.networks:
+        elif field == "network_id":
+            self._show_network_structure()
+        if field == "network_id" and value in self.project.networks:
             # The slice views and slice imports follow the selected slice.
             network = self.project.networks[value]
             if (
@@ -963,6 +973,20 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             "any_data": self.set_data,
         }[field](name)
 
+    def _show_network_structure(self) -> None:
+        """The Network structure view shows the selected network (with the
+        SynapseData chosen in the Project tree, if any, in Connectivity)."""
+        network = self.project.networks.get(self.selection.network_id or "")
+        synapse = self.selection.data(self.project, "synapse")
+        group, _, _ = (self.selection.synapse or "").partition(NAME_SEPARATOR)
+        experiment = self.project.experiments.get(group)
+        if (
+            network is not None
+            and getattr(experiment, "network_id", None) != network.id
+        ):
+            synapse = None  # another network's weights
+        self.network_structure_view.show_network(self.project, network, synapse)
+
     def _update_data_selection(self) -> None:
         """Refresh the Project tree and the data views after the project's
         data changed: names that vanished fall back to the first one left,
@@ -977,6 +1001,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         for field in DATA_FIELDS:
             if field not in changed and getattr(self.selection, field):
                 self._show_selected_data(field)
+        self._show_network_structure()
 
     def _on_project_tree_changed(self) -> None:
         self.update_project(self.project, preserve_dynamic_input=True)
@@ -1590,6 +1615,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
         data = self.project.get_data(cmb_name, SynapseData)
         self.heatmap_widget.set_data(data)
+        self._show_network_structure()
         # set_data() itself treats a shapeless/zero-length SynapseData (e.g. a
         # model that defines synapses but was never simulated) as empty and
         # leaves self.data unset - check that, not the pre-fetch value, so an
@@ -2746,6 +2772,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
 
     def _auto_show_widget(self, widget: QtWidgets.QWidget) -> None:
+        if widget is self.heatmap_widget:
+            self.network_structure_view.show_connectivity()
         if widget is self.calcium_video_widget:
             self.spatial_footprint_widget.tabs.setCurrentWidget(widget)
         elif widget is self.spatial_footprint_widget:
@@ -2837,32 +2865,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return self.spatial_footprint_widget
         return widget
 
-    def _build_detached_widget(
-        self,
-        source: QtWidgets.QWidget,
-    ) -> QtWidgets.QWidget | None:
-        source = self._detachable_panel_source(source)
-        if source is self.trace_widget:
-            return self._build_fresh_trace_widget()
-        if source is self.spike_widget:
-            return self._build_fresh_spike_widget()
-        if source is self.data_widget:
-            return self._build_fresh_data_widget()
-        if source is self.heatmap_widget:
-            return self._build_fresh_heatmap_widget()
-        if source is self.spatial_footprint_widget:
-            return self._build_fresh_spatial_footprint_widget()
-        if source is self.custom_analysis_widget:
-            return self._build_fresh_custom_analysis_widget()
-        if source is self.console_widget:
-            return self._build_fresh_console_widget()
-        if source is self.chat_widget:
-            return self._build_fresh_chat_widget()
-        return None
-
     def detach_panel(self, source: QtWidgets.QWidget, *, keep_original: bool) -> None:
         source = self._detachable_panel_source(source)
-        widget = self._build_detached_widget(source)
+        widget = build_detached_widget(self, source)
         if widget is None:
             QtWidgets.QMessageBox.information(
                 self,
@@ -2908,21 +2913,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             if action is not None and action.isChecked():
                 action.trigger()
 
-    def _build_fresh_trace_widget(self) -> TraceWidget:
-        widget = TraceWidget(
-            ConstrainedPanZoomController(),
-            parent=None,
-            default_controller=self.controller,
-            show_axis_link_controls=True,
-            state=self._trace_state,
-        )
-        widget.set_limits(*self._plot_limits())
-        widget.custom_analysis_requested.connect(self._custom_analysis)
-        widget.neuron_hovered.connect(self._spatial_footprint_state.set_hovered_stim_id)
-        widget.compare_traces_requested.connect(self._compare_traces)
-        self._copy_stim_overlay_setting(self.trace_widget, widget)
-        return widget
-
     def _copy_stim_overlay_setting(
         self, source: TraceWidget, target: TraceWidget
     ) -> None:
@@ -2931,101 +2921,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         target.set_stim_overlay_data(self._current_stim_array())
         target.set_stim_overlay_enabled(source.stim_overlay_enabled)
 
-    def _build_fresh_spike_widget(self) -> SpikeWidget:
-        widget = SpikeWidget(
-            ConstrainedPanZoomController(),
-            parent=None,
-            default_controller=self.controller,
-            show_axis_link_controls=True,
-        )
-        # Before set_data(): the row count includes silent neurons up to the limit.
-        widget.set_limits(*self._plot_limits())
-        widget.set_data(self.selection.data(self.project, "spike"))
-        widget.custom_analysis_requested.connect(self._custom_analysis)
-        return widget
-
-    def _build_fresh_data_widget(self) -> DataWidget:
-        widget = DataWidget(self.controller, parent=None)
-        widget.set_limits(*self._plot_limits())
-        widget.set_data(self.selection.data(self.project, "any_data"))
-        widget.trace_widget.custom_analysis_requested.connect(self._custom_analysis)
-        widget.trace_widget.compare_traces_requested.connect(self._compare_traces)
-        widget.spike_widget.custom_analysis_requested.connect(self._custom_analysis)
-        self._copy_stim_overlay_setting(
-            self.data_widget.trace_widget, widget.trace_widget
-        )
-        return widget
-
-    def _build_fresh_heatmap_widget(self) -> HeatmapWidget:
-        widget = HeatmapWidget(parent=None)
-        widget.set_data(self.selection.data(self.project, "synapse"))
-        return widget
-
-    def _build_fresh_spatial_footprint_widget(self) -> SpatialFootprintWidget:
-        widget = SpatialFootprintWidget(
-            parent=None, state=self._spatial_footprint_state
-        )
-        widget.import_requested.connect(self.btn_import_cellpose_data_clicked)
-        widget.neuron_focus_requested.connect(self._focus_traces_on_neuron)
-        widget.calcium_video_widget.import_requested.connect(
-            self._on_calcium_video_import_requested
-        )
-        widget.calcium_video_widget.remove_requested.connect(
-            self.slice_views.remove_video
-        )
-        widget.calcium_video_widget.locate_requested.connect(
-            self.slice_views.locate_video
-        )
-        widget.calcium_video_widget.channels_changed.connect(
-            self.slice_views.set_channels
-        )
-        widget.calcium_video_widget.set_cellpose_data(
-            self.project.slice_state().cellpose_data
-        )
-        widget.calcium_video_widget.set_stim_arrays(self.project.stim_arrays)
-        widget.calcium_video_widget.set_video_paths(
-            self.project.calcium_video_paths,
-            self.project.calcium_video_fps,
-            scanimage_index=self.project.calcium_scanimage_index,
-            channel=self._recorded_scanimage_channel(
-                self.project.calcium_scanimage_index,
-                self.scanimage_controls.channel_spin.value(),
-            ),
-            channels=self.project.calcium_video_channels[0],
-            shown_channel=self.project.calcium_video_channels[1],
-            warn_if_missing_cellpose=False,
-        )
-        return widget
-
-    def _build_fresh_custom_analysis_widget(self) -> CustomAnalysisWidget | None:
-        if self._last_custom_analysis is None:
-            return None
-        widget = CustomAnalysisWidget(parent=None)
-        data, analysis_type, neuron_slice, time_slice = self._last_custom_analysis
-        widget.set_data(data, analysis_type, neuron_slice, time_slice)
-        return widget
-
-    def _build_fresh_console_widget(self) -> ConsoleWidget:
-        widget = ConsoleWidget(parent=None)
-        widget.set_project(self.project)
-        widget.output.setPlainText(self.console_widget.output.toPlainText())
-        widget.input.history = list(self.console_widget.input.history)
-        widget.console_command_entered.connect(self._update_data)
-        # close_requested is wired generically in detach_panel() to close
-        # this widget's own detached window, not the original docked panel.
-        return widget
-
     def _background_job_busy(self) -> bool:
         job = getattr(self, "_background_job", None)
         return job is not None and job.busy
-
-    def _build_fresh_chat_widget(self) -> ChatWidget:
-        widget = ChatWidget(parent=None)
-        widget.set_project(self.project)
-        widget.copy_conversation_from(self.chat_widget)
-        widget.request_settings_dialog.connect(self.open_llm_settings)
-        widget.set_busy_check(self._background_job_busy)
-        return widget
 
     def _refresh_elise_replay_action(self) -> None:
         """Show the ELiSe toolbar actions only for ELiSe projects.

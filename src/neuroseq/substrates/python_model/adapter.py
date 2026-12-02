@@ -54,6 +54,7 @@ from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import SynchronousExecutor
 from neuroseq.core.runs import TaskExecutor
+from neuroseq.core.structure import NetworkStructure
 from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.substrates import register_substrate
 from neuroseq.data import Experiment
@@ -117,6 +118,17 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
         self.reload()
 
     # source ---------------------------------------------------------------
+    def structure(self) -> NetworkStructure:
+        """The simulator's own ``structure(neurons)`` when it offers one
+        (optional hook), else the neurons."""
+        neurons = self.neurons()
+        hook = getattr(self.simulator, "structure", None)
+        if callable(hook):
+            reported = hook(neurons)
+            if isinstance(reported, NetworkStructure):
+                return reported
+        return NetworkStructure(neurons)
+
     def reload(self) -> None:
         """(Re)resolve the source; a failure faults the network with the reason."""
         try:

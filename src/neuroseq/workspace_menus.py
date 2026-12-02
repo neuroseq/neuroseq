@@ -436,7 +436,7 @@ def _view(
         ("&Traces", ws.trace_widget, "mdi.waves", False),
         ("&Spikes", ws.spike_widget, "ph.barcode-light", False),
         ("&Data", ws.data_widget, "mdi6.chart-donut", False),
-        ("&Heatmap", ws.heatmap_widget, "mdi6.data-matrix", False),
+        ("Network s&tructure", ws.network_structure_view, "mdi6.graph-outline", False),
         ("&Slice views", ws.spatial_footprint_widget, "mdi6.movie-open", True),
         ("&Custom Analysis", ws.custom_analysis_widget, "mdi6.chart-histogram", False),
         ("&Console", ws.console_widget, "mdi6.console", True),
@@ -457,6 +457,8 @@ def _view(
     ws._view_actions[ws.calcium_video_widget] = ws._view_actions[
         ws.spatial_footprint_widget
     ]
+    # The heatmap is the structure view's Connectivity tab.
+    ws._view_actions[ws.heatmap_widget] = ws._view_actions[ws.network_structure_view]
     menu.addSeparator()
     toolbar.addSeparator()
     add_action(
