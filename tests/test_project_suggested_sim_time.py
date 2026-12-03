@@ -3,11 +3,9 @@ from __future__ import annotations
 import brian2.numpy_ as np
 import pytest
 
-from neuroseq.example_models.elise import _build_fuer_elise_opsin_stims
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.stimulation.stim_timing import DEFAULT_STIM_DT_SECONDS
 
 
 def _make_stim(name: str, values: np.ndarray, dt: float = 0.001) -> StimArray:
@@ -70,27 +68,6 @@ def test_suggested_time_no_stim_arrays_uses_positive_max_time_secs() -> None:
     project.max_time_secs = 2.5
 
     assert project.suggested_simulation_time_seconds() == pytest.approx(2.5)
-
-
-def test_suggested_time_for_fuer_elise_default_is_one_point_nine_two_seconds() -> None:
-    project = Project()
-    stim_exc, stim_inh = _build_fuer_elise_opsin_stims()
-    project.add_stim_array(
-        _make_stim(
-            "opsin_exc",
-            stim_exc,
-            dt=DEFAULT_STIM_DT_SECONDS,
-        )
-    )
-    project.add_stim_array(
-        _make_stim(
-            "opsin_inh",
-            stim_inh,
-            dt=DEFAULT_STIM_DT_SECONDS,
-        )
-    )
-
-    assert project.suggested_simulation_time_seconds() == pytest.approx(1.92)
 
 
 def test_suggested_time_includes_single_channel_uniform_tail() -> None:

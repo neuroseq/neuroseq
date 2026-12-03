@@ -1904,9 +1904,22 @@ class Project:
             return
         if path.startswith("neuroseq:"):
             module_name = path[len("neuroseq:") :]
-            if module_name == "elise_simulate":
-                module_name = "elise"
-            module = importlib.import_module(f"neuroseq.example_models.{module_name}")
+            from neuroseq.private_extensions import simulate_module
+
+            # Models of private packages (given on request) when installed.
+            qualified = simulate_module(module_name) or (
+                f"neuroseq.example_models.{module_name}"
+            )
+            try:
+                module = importlib.import_module(qualified)
+            except ModuleNotFoundError as exc:
+                if exc.name != qualified:
+                    raise
+                raise ModuleNotFoundError(
+                    f"{path} is not part of this NeuroSeq; it may need a private "
+                    "package (available on request).",
+                    name=qualified,
+                ) from None
 
             simulator = None
             if hasattr(module, "get_simulator"):

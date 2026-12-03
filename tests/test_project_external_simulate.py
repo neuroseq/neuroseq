@@ -8,8 +8,6 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from neuroseq.example_models.elise import _matching_potential_to_opsins
-from neuroseq.example_models.elise import _migrate_legacy_elise_stim
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.stimulation.stim import StimArray
@@ -29,13 +27,13 @@ def test_default_state_is_empty():
 
 def test_load_neuroseq_sentinel_resolves_to_callable():
     project = Project()
-    project.external_simulate_path = "neuroseq:elise"
+    project.external_simulate_path = "neuroseq:sinus_offset"
     project.load_NN()
     assert project.external_simulator is not None
     assert callable(project.external_simulate_function)
     assert (
         project.external_simulator.__class__.__module__
-        == "neuroseq.example_models.elise"
+        == "neuroseq.example_models.sinus_offset"
     )
 
 
@@ -59,7 +57,7 @@ def test_load_filesystem_path(tmp_path):
 
 def test_load_clears_function_when_path_is_none():
     project = Project()
-    project.external_simulate_path = "neuroseq:elise"
+    project.external_simulate_path = "neuroseq:sinus_offset"
     project.load_NN()
     assert project.external_simulate_function is not None
 
@@ -92,7 +90,7 @@ def test_params_flat_strips_metadata():
 
 def test_metadata_roundtrip_preserves_external_simulate_state(tmp_path):
     project = Project()
-    project.external_simulate_path = "neuroseq:elise"
+    project.external_simulate_path = "neuroseq:sinus_offset"
     project.external_simulate_params = {
         "num_lat": {
             "value": 12,
@@ -107,7 +105,7 @@ def test_metadata_roundtrip_preserves_external_simulate_state(tmp_path):
     project.save(out, _full_options())
 
     reloaded = Project(out)
-    assert reloaded.external_simulate_path == "neuroseq:elise"
+    assert reloaded.external_simulate_path == "neuroseq:sinus_offset"
     assert reloaded.external_simulate_params == project.external_simulate_params
     # function is reconstructed transparently from the path
     assert callable(reloaded.external_simulate_function)
@@ -203,7 +201,13 @@ def test_metadata_load_failure_does_not_break_load(tmp_path, monkeypatch):
     assert reloaded.external_simulate_function is None
 
 
-def test_load_alias_elise_simulate_maps_to_elise(monkeypatch: pytest.MonkeyPatch):
+def test_private_packages_provide_their_simulate_sources(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """``neuroseq:<name>`` sources of installed private packages resolve to
+    their module; without the package the source says it may be private."""
+    from neuroseq import private_extensions
+
     calls: list[str] = []
 
     class _Sim:
@@ -211,22 +215,29 @@ def test_load_alias_elise_simulate_maps_to_elise(monkeypatch: pytest.MonkeyPatch
             return ("ok", args, kwargs)
 
     simulator = _Sim()
+    private = SimpleNamespace(SIMULATE_MODULES={"model_x": "private_pkg.model"})
+    monkeypatch.setattr(private_extensions, "extensions", lambda: [private])
 
     def _fake_import(name: str):
         calls.append(name)
         return SimpleNamespace(get_simulator=lambda: simulator)
 
     monkeypatch.setattr("neuroseq.project.importlib.import_module", _fake_import)
-
     project = Project()
-    project.external_simulate_path = "neuroseq:elise_simulate"
+    project.external_simulate_path = "neuroseq:model_x"
     project.load_NN()
-
-    assert calls == ["neuroseq.example_models.elise"]
+    assert calls == ["private_pkg.model"]
     assert project.external_simulator is simulator
     assert project.external_simulate_function is not None
     result = project.external_simulate_function({}, 1.0, params={"x": 5})
     assert result == ("ok", ({}, 1.0), {"params": {"x": 5}})
+
+
+def test_a_missing_bundled_model_says_it_may_be_private():
+    project = Project()
+    project.external_simulate_path = "neuroseq:no_such_model"
+    with pytest.raises(ModuleNotFoundError, match="may need a private"):
+        project.load_NN()
 
 
 def test_load_neuroseq_module_with_NN_class(monkeypatch: pytest.MonkeyPatch):
@@ -278,101 +289,3 @@ def test_load_neuroseq_module_without_entrypoint_raises(
     project.external_simulate_path = "neuroseq:dummy"
     with pytest.raises(AttributeError, match="has no simulator entry point"):
         project.load_NN()
-
-
-def test_legacy_u_inp_stim_migrated_to_opsin_pair_on_load() -> None:
-    project = Project()
-    project.external_simulate_path = "neuroseq:elise"
-    u_inp = np.array([[-70.0, -50.0], [-60.0, -65.0]], dtype=np.float32)
-    project.add_stim_array(
-        StimArray(
-            "u_inp",
-            StimType.External,
-            u_inp,
-            "mV",
-            0.001,
-        )
-    )
-
-    _migrate_legacy_elise_stim(project)
-
-    assert "u_inp" not in project.stim_arrays
-    assert "opsin_exc" in project.stim_arrays
-    assert "opsin_inh" in project.stim_arrays
-    stim_exc = project.stim_arrays["opsin_exc"]
-    stim_inh = project.stim_arrays["opsin_inh"]
-    assert stim_exc.values.shape == u_inp.shape
-    assert stim_inh.values.shape == u_inp.shape
-    assert stim_exc.dt == pytest.approx(0.001)
-    assert stim_inh.dt == pytest.approx(0.001)
-
-    expected = _matching_potential_to_opsins(u_inp.astype(np.float64), 0.0, -75.0)
-    assert expected is not None
-    expected_exc, expected_inh = expected
-    np.testing.assert_allclose(stim_exc.values, expected_exc)
-    np.testing.assert_allclose(stim_inh.values, expected_inh)
-
-
-def test_legacy_u_inp_archive_migrated_on_reload(tmp_path) -> None:
-    project = Project()
-    project.external_simulate_path = "neuroseq:elise"
-    project.add_stim_array(
-        StimArray(
-            "u_inp",
-            StimType.External,
-            np.array([[-70.0], [-50.0]], dtype=np.float32),
-            "mV",
-            0.001,
-        )
-    )
-
-    out = tmp_path / "legacy_elise.nseq"
-    project.save(out, _full_options())
-
-    reloaded = Project(out)
-    assert "u_inp" not in reloaded.stim_arrays
-    assert "opsin_exc" in reloaded.stim_arrays
-    assert "opsin_inh" in reloaded.stim_arrays
-
-
-def test_migration_is_idempotent() -> None:
-    project = Project()
-    project.external_simulate_path = "neuroseq:elise"
-    project.add_stim_array(
-        StimArray(
-            "u_inp",
-            StimType.External,
-            np.array([[-70.0], [-50.0]], dtype=np.float32),
-            "mV",
-            0.001,
-        )
-    )
-
-    _migrate_legacy_elise_stim(project)
-    first_exc = np.array(project.stim_arrays["opsin_exc"].values, copy=True)
-    first_inh = np.array(project.stim_arrays["opsin_inh"].values, copy=True)
-
-    _migrate_legacy_elise_stim(project)
-
-    np.testing.assert_array_equal(project.stim_arrays["opsin_exc"].values, first_exc)
-    np.testing.assert_array_equal(project.stim_arrays["opsin_inh"].values, first_inh)
-
-
-def test_migration_only_for_elise_external_path() -> None:
-    project = Project()
-    project.external_simulate_path = "neuroseq:sinus_offset"
-    project.add_stim_array(
-        StimArray(
-            "u_inp",
-            StimType.External,
-            np.array([[-70.0], [-50.0]], dtype=np.float32),
-            "mV",
-            0.001,
-        )
-    )
-
-    _migrate_legacy_elise_stim(project)
-
-    assert "u_inp" in project.stim_arrays
-    assert "opsin_exc" not in project.stim_arrays
-    assert "opsin_inh" not in project.stim_arrays

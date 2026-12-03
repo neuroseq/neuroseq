@@ -652,7 +652,7 @@ def test_custom_analysis_widget_removes_plugin_controls_on_reuse(
         for w in _layout_widgets(widget)
     )
 
-    widget.set_data(traces, _plugin("replay_mse"), None, None)
+    widget.set_data(traces, _plugin("epsp_amplitudes"), None, None)
     widget.clear_data()
     assert not any(
         w.objectName() == CustomAnalysisWidget.PLUGIN_CONTROLS_OBJECT_NAME

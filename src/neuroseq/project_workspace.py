@@ -9,6 +9,7 @@ import threading
 from collections.abc import Callable
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import Literal
 
 import brian2 as b2
@@ -20,9 +21,9 @@ from qtpy import QtWidgets
 from qtpy.compat import getopenfilename
 from qtpy.compat import getsavefilename
 
-import neuroseq.elise_support.workflows as elise_workflows
 from neuroseq import __version__
 from neuroseq import console_art
+from neuroseq import private_extensions
 from neuroseq import theme as theme_module
 from neuroseq.add_experiment_data_dialog import AddExperimentDataDialog
 from neuroseq.analysis_plugins import AnalysisPlugin
@@ -38,8 +39,6 @@ from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
 from neuroseq.data_manager_dialog import DataManagerDialog
-from neuroseq.device_control.bss2_panel import Bss2Panel
-from neuroseq.device_control.stimulation_setup_widget import BSS2_TAB_TITLE
 from neuroseq.device_control.stimulation_setup_widget import SCANIMAGE_TAB_TITLE
 from neuroseq.device_control.stimulation_setup_widget import SYSCON2_TAB_TITLE
 from neuroseq.device_control.stimulation_setup_widget import StimulationSetupWidget
@@ -556,12 +555,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         # One pane, one tab per stimulus-delivery target.
         self.stimulation_setup = StimulationSetupWidget(parent=self)
         self.stimulation_setup.add_setup(self.syscon2_panel, SYSCON2_TAB_TITLE)
-        self.bss2_panel = Bss2Panel(
-            self.devices.bss2_session(self), parent=self, settings=self.settings
-        )
-        self.bss2_panel.set_current_stim_provider(self._current_stim_array)
-        self.bss2_panel.experiment_added.connect(self._on_bss2_experiment_added)
-        self.stimulation_setup.add_setup(self.bss2_panel, BSS2_TAB_TITLE)
+        #: The BrainScaleS-2 tab, when its private package is installed.
+        self.bss2_panel: Any = None
+        for extension_module in private_extensions.extensions():
+            install = getattr(extension_module, "install_workspace", None)
+            if callable(install):
+                install(self)
         # Acquisition sits beside stimulation, not in a window of its own (#651).
         self.stimulation_setup.add_setup(
             self.acquisition_controller.controls, SCANIMAGE_TAB_TITLE
@@ -628,7 +627,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
         self.stim_editor.current_stim_changed.connect(self._on_current_stim_changed)
         self.stim_editor.stimulation_host = self.syscon2_panel.stimulation_host
-        self.stim_editor.bss2_host = self.bss2_panel.stimulation_host
+        self.stim_editor.bss2_host = (
+            self.bss2_panel.stimulation_host if self.bss2_panel is not None else None
+        )
         self.stim_editor.trim_to_mapped_neurons_requested.connect(
             self.btn_trim_to_mapped_neurons_clicked
         )
@@ -1333,7 +1334,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.console_widget.set_project(self.project)
         self.chat_widget.set_project(self.project)
         self.syscon2_panel.set_project(self.project)
-        self.bss2_panel.set_project(self.project)
+        if self.bss2_panel is not None:
+            self.bss2_panel.set_project(self.project)
         self.acquisition_controller.project_changed()
         self._refresh_video_selector()
         self._update_combo_boxes()
@@ -3916,7 +3918,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         entirely rather than merely disabled (issue #535) - enabled only
         once their specific inputs are actually ready.
         """
-        is_elise_project = self.project.external_simulate_path == "neuroseq:elise"
+        # ELiSe's code is a private package (given on request).
+        is_elise_project = (
+            private_extensions.extension("elise") is not None
+            and self.project.external_simulate_path == "neuroseq:elise"
+        )
         replay_action = getattr(self, "elise_replay_action", None)
         if replay_action is not None:
             replay_action.setVisible(is_elise_project)
@@ -3932,20 +3938,33 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def _elise_replay_inputs(
         self,
     ) -> tuple[TraceData, np.ndarray, float] | None:
-        return elise_workflows.replay_inputs(self.project)
+        if not self._elise_installed():
+            return None
+        from neuroseq_elise import workflows
+
+        return workflows.replay_inputs(self.project)
+
+    @staticmethod
+    def _elise_installed() -> bool:
+        return private_extensions.extension("elise") is not None
 
     def _analyse_elise_replay(self) -> None:
-        elise_workflows.analyse_replay(self)
+        if not self._elise_installed():
+            return
+        from neuroseq_elise import workflows
+
+        workflows.analyse_replay(self)
 
     def _elise_protocol_inputs(
         self,
     ) -> tuple[np.ndarray, np.ndarray, float] | None:
-        return elise_workflows.protocol_inputs(self.project)
+        if not self._elise_installed():
+            return None
+        from neuroseq_elise import workflows
+
+        return workflows.protocol_inputs(self.project)
 
     def _run_elise_protocol(self) -> None:
-        from neuroseq.elise_support.protocol_dialog import EliseProtocolDialog
-        from neuroseq.example_models.elise import run_protocol as elise_run_protocol
-
         inputs = self._elise_protocol_inputs()
         if inputs is None:
             QtWidgets.QMessageBox.information(
@@ -3962,6 +3981,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 "Another background operation is already in progress.",
             )
             return
+
+        from neuroseq_elise.model import run_protocol as elise_run_protocol
+        from neuroseq_elise.protocol_dialog import EliseProtocolDialog
 
         dialog = EliseProtocolDialog(self)
         if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
@@ -4000,14 +4022,18 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.progress_dialog.setValue(int(round(clamped * 100)))
 
     def _update_elise_stim_arrays(self, result: dict) -> None:
-        elise_workflows.update_stim_arrays(self, result)
+        from neuroseq_elise import workflows
+
+        workflows.update_stim_arrays(self, result)
 
     @QtCore.Slot(object)
     def _on_elise_protocol_finished(self, result: dict) -> None:
         self._teardown_elise_protocol()
         self.progress_dialog.setValue(100)
         self.progress_dialog.reset()
-        elise_workflows.finish_protocol(self, result)
+        from neuroseq_elise import workflows
+
+        workflows.finish_protocol(self, result)
 
     @QtCore.Slot()
     def _on_elise_protocol_cancelled(self) -> None:
@@ -4228,7 +4254,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 "A HOLO4D sequence upload or run is in progress. Wait for it to "
                 "finish or press Stop in the stimulation setup."
             )
-        if self.bss2_panel.run_in_progress:
+        if self.bss2_panel is not None and self.bss2_panel.run_in_progress:
             blockers.append(
                 "A BrainScaleS-2 run is in progress. Wait for it to finish or "
                 "press Stop in the stimulation setup."
@@ -4281,7 +4307,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.stim_editor.disconnect_history()
         self.set_active(False)
         self.syscon2_panel.shutdown()
-        self.bss2_panel.shutdown()
+        if self.bss2_panel is not None:
+            self.bss2_panel.shutdown()
         self.acquisition_controller.dispose()
         if self._owns_devices:
             self.devices.shutdown()

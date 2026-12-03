@@ -16,6 +16,8 @@ project_generators = [
     pytest.param(project_generator, id=f"{section}/{name}")
     for section, section_projects in example_projects.example_projects.items()
     for name, project_generator in section_projects.items()
+    # Examples of private packages (given on request) are tested there.
+    if project_generator.__module__.startswith("neuroseq.")
 ] + [
     # Public factories deliberately kept out of the example menu (since
     # 85d9cc5, "test all example models, not just the ones ... exposed in the
@@ -31,7 +33,14 @@ project_generators = [
 
 def test_example_project_menu_preserves_sections_and_order() -> None:
     assert [
-        (section, list(projects))
+        (
+            section,
+            [
+                name
+                for name, generator in projects.items()
+                if generator.__module__.startswith("neuroseq.")
+            ],
+        )
         for section, projects in example_projects.example_projects.items()
     ] == [
         ("Basics", ["Getting Started Project", "non_linear"]),
@@ -51,7 +60,6 @@ def test_example_project_menu_preserves_sections_and_order() -> None:
                 "Network of Hodgkin-Huxley Neurons with STDP",
                 "Two Hodgkin-Huxley Neurons with STDP",
                 "Locally Connected Network",
-                "ELISE Sequence Learning Network",
                 "Sinus Offset External Simulator",
                 "PyNN AdEx Neuromorphic Network",
             ],
