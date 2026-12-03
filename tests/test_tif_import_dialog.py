@@ -68,7 +68,7 @@ def test_pipeline_worker_dispatches_and_forwards_progress(
     qtbot, mocker, pipeline, function_name
 ):
     from neuroseq.importers.importer_tif import TifPipelineParams
-    from neuroseq.importers.tif_import_dialog import _PipelineWorker
+    from neuroseq.processing.suite2p.gui.tif_dialog import _PipelineWorker
 
     result = _make_pipeline_result()
 
@@ -99,7 +99,7 @@ def test_pipeline_worker_dispatches_and_forwards_progress(
 
 def test_pipeline_worker_forwards_log_signal(qtbot, mocker):
     from neuroseq.importers.importer_tif import TifPipelineParams
-    from neuroseq.importers.tif_import_dialog import _PipelineWorker
+    from neuroseq.processing.suite2p.gui.tif_dialog import _PipelineWorker
 
     result = _make_pipeline_result()
 
@@ -125,7 +125,7 @@ def test_pipeline_worker_forwards_log_signal(qtbot, mocker):
 
 def test_pipeline_worker_emits_failure(mocker):
     from neuroseq.importers.importer_tif import TifPipelineParams
-    from neuroseq.importers.tif_import_dialog import _PipelineWorker
+    from neuroseq.processing.suite2p.gui.tif_dialog import _PipelineWorker
 
     mocker.patch(
         "neuroseq.importers.importer_tif.run_roi_average_pipeline",
@@ -143,7 +143,7 @@ def test_pipeline_worker_emits_failure(mocker):
 
 
 def test_dialog_disables_loaded_radio_when_no_cellpose_data(qtbot):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -153,7 +153,7 @@ def test_dialog_disables_loaded_radio_when_no_cellpose_data(qtbot):
 
 
 def test_current_experiment_masks_with_mapping_are_default(qtbot):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     cellpose_import = MagicMock()
     cellpose_import.stimulus_to_roi = {4: 0, 7: 1}
@@ -171,7 +171,7 @@ def test_selected_mapping_reconstructs_linear_offset(qtbot):
     stimulus_to_cellpose_mapping, so _selected_mapping() used to read a bare
     None there and import under an unintended identity mapping instead of
     the offset the user actually selected."""
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     cellpose_import = MagicMock()
     cellpose_import.stimulus_to_roi = None
@@ -186,7 +186,7 @@ def test_selected_mapping_reconstructs_linear_offset(qtbot):
 
 
 def test_third_radio_selected_resolves_to_none_masks(qtbot):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -197,7 +197,7 @@ def test_third_radio_selected_resolves_to_none_masks(qtbot):
 
 
 def test_auto_detect_radio_forces_and_disables_pipeline_combo(qtbot):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -214,7 +214,7 @@ def test_auto_detect_radio_forces_and_disables_pipeline_combo(qtbot):
 
 
 def test_auto_detect_radio_shows_diameter_spinbox_only_in_auto_detect_mode(qtbot):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -230,7 +230,7 @@ def test_auto_detect_radio_shows_diameter_spinbox_only_in_auto_detect_mode(qtbot
 
 
 def test_dialog_body_is_scrollable_but_run_buttons_stay_fixed(qtbot):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -242,7 +242,7 @@ def test_dialog_body_is_scrollable_but_run_buttons_stay_fixed(qtbot):
 
 
 def test_wheel_over_parameter_field_scrolls_without_changing_value(qtbot):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -271,7 +271,7 @@ def test_wheel_over_parameter_field_scrolls_without_changing_value(qtbot):
 
 
 def test_dialog_requires_tifs(qtbot):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -282,7 +282,7 @@ def test_dialog_requires_tifs(qtbot):
 
 
 def test_pipeline_selector_hides_suite2p_parameters_for_roi_average(qtbot):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -298,7 +298,7 @@ def test_pipeline_selector_hides_suite2p_parameters_for_roi_average(qtbot):
 
 
 def test_stimulation_suppression_selector_uses_project_stim_arrays(qtbot):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
     from neuroseq.stimulation.stim import StimArray
     from neuroseq.stimulation.stim import StimType
 
@@ -318,7 +318,7 @@ def test_stimulation_suppression_checkbox_unchecked_with_no_stim_arrays(qtbot):
     """Regression (#580): with no input arrays in the project, the checkbox
     used to stay disabled *and* checked, so the user couldn't untick it even
     though it reads as "suppression is on"."""
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None, stim_arrays={})
     qtbot.addWidget(dialog)
@@ -329,7 +329,7 @@ def test_stimulation_suppression_checkbox_unchecked_with_no_stim_arrays(qtbot):
 
 
 def test_start_pipeline_passes_diameter_param(qtbot, mocker, tmp_path):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -354,11 +354,11 @@ def test_start_pipeline_passes_diameter_param(qtbot, mocker, tmp_path):
         side_effect=fake_pipeline,
     )
     mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtWidgets.QMessageBox.question",
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QMessageBox.question",
         return_value=QtWidgets.QMessageBox.StandardButton.Yes,
     )
     mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtWidgets.QMessageBox.information"
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QMessageBox.information"
     )
     accept = mocker.patch.object(dialog, "accept")
 
@@ -374,7 +374,7 @@ def test_start_pipeline_passes_diameter_param(qtbot, mocker, tmp_path):
 
 
 def test_auto_detect_pipeline_run_prompts_before_proceeding(qtbot, mocker, tmp_path):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -383,7 +383,7 @@ def test_auto_detect_pipeline_run_prompts_before_proceeding(qtbot, mocker, tmp_p
     dialog.add_tif_paths([tif])
     dialog._auto_detect_radio.setChecked(True)
     question = mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtWidgets.QMessageBox.question",
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QMessageBox.question",
         return_value=QtWidgets.QMessageBox.StandardButton.No,
     )
     run = mocker.patch("neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline")
@@ -399,7 +399,7 @@ def test_auto_detect_pipeline_run_prompts_before_proceeding(qtbot, mocker, tmp_p
     question.reset_mock()
     question.return_value = QtWidgets.QMessageBox.StandardButton.Yes
     mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtWidgets.QMessageBox.information"
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QMessageBox.information"
     )
     accept = mocker.patch.object(dialog, "accept")
 
@@ -416,7 +416,7 @@ def test_auto_detect_pipeline_run_prompts_before_proceeding(qtbot, mocker, tmp_p
 def test_dialog_runs_mocked_pipeline_and_produces_imported_data(
     qtbot, mocker, tmp_path
 ):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     # Build a fake cellpose result so the "use loaded" path works.
     cellpose_import = MagicMock()
@@ -458,14 +458,14 @@ def test_dialog_runs_mocked_pipeline_and_produces_imported_data(
 
 
 def test_finalize_roi_average_imports_raw_trace_only(qtbot, mocker):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
     result = _make_pipeline_result()
     result.extra["pipeline"] = "roi_average"
     information = mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtWidgets.QMessageBox.information"
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QMessageBox.information"
     )
     accept = mocker.patch.object(dialog, "accept")
 
@@ -497,7 +497,7 @@ def test_finalize_roi_average_trace_indices_follow_mapping_after_remap(qtbot, mo
     because it never got a raw_cellpose_ids array for remap_cellpose_indices()
     to work from."""
     from neuroseq.data import Experiment
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
     from neuroseq.project import Project
     from neuroseq.segmentation import Segmentation
 
@@ -514,7 +514,7 @@ def test_finalize_roi_average_trace_indices_follow_mapping_after_remap(qtbot, mo
     result = _make_pipeline_result()
     result.extra["pipeline"] = "roi_average"
     mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtWidgets.QMessageBox.information"
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QMessageBox.information"
     )
     mocker.patch.object(dialog, "accept")
 
@@ -556,7 +556,7 @@ def test_seg_file_source_sets_new_cellpose_result_after_finalize(
     mocker,
     tmp_path,
 ):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -571,7 +571,7 @@ def test_seg_file_source_sets_new_cellpose_result_after_finalize(
     dialog._propagate_new_segmentation = True
     result = _make_pipeline_result_with_masks()
     mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtWidgets.QMessageBox.information"
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QMessageBox.information"
     )
     mocker.patch.object(dialog, "accept")
 
@@ -587,7 +587,7 @@ def test_auto_detect_source_sets_new_cellpose_result_with_no_segmentation_path(
     mocker,
     tmp_path,
 ):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -598,7 +598,7 @@ def test_auto_detect_source_sets_new_cellpose_result_with_no_segmentation_path(
     dialog._propagate_new_segmentation = True
     result = _make_pipeline_result_with_masks()
     mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtWidgets.QMessageBox.information"
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QMessageBox.information"
     )
     mocker.patch.object(dialog, "accept")
 
@@ -610,7 +610,7 @@ def test_auto_detect_source_sets_new_cellpose_result_with_no_segmentation_path(
 
 
 def test_use_loaded_radio_does_not_set_new_cellpose_result(qtbot, mocker, tmp_path):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     cellpose_import = MagicMock()
     cellpose_import.label_image = np.zeros((2, 3), dtype=np.int32) - 1
@@ -622,7 +622,7 @@ def test_use_loaded_radio_does_not_set_new_cellpose_result(qtbot, mocker, tmp_pa
     dialog._use_loaded_radio.setChecked(True)
     result = _make_pipeline_result_with_masks()
     mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtWidgets.QMessageBox.information"
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QMessageBox.information"
     )
     mocker.patch.object(dialog, "accept")
 
@@ -632,7 +632,9 @@ def test_use_loaded_radio_does_not_set_new_cellpose_result(qtbot, mocker, tmp_pa
 
 
 def test_build_cellpose_result_from_pipeline_matches_masks_and_mean_image():
-    from neuroseq.importers.tif_import_dialog import _build_segmentation_from_pipeline
+    from neuroseq.processing.suite2p.gui.tif_dialog import (
+        _build_segmentation_from_pipeline,
+    )
 
     result = _make_pipeline_result_with_masks()
 
@@ -650,7 +652,9 @@ def test_build_cellpose_result_from_pipeline_matches_masks_and_mean_image():
 
 
 def test_build_cellpose_result_from_pipeline_prefers_matching_background_image():
-    from neuroseq.importers.tif_import_dialog import _build_segmentation_from_pipeline
+    from neuroseq.processing.suite2p.gui.tif_dialog import (
+        _build_segmentation_from_pipeline,
+    )
 
     result = _make_pipeline_result_with_masks()
     # A non-monotonic pattern (unlike mean_image's plain ramp) so a min-max
@@ -666,7 +670,9 @@ def test_build_cellpose_result_from_pipeline_prefers_matching_background_image()
 
 
 def test_build_cellpose_result_from_pipeline_ignores_mismatched_background_image():
-    from neuroseq.importers.tif_import_dialog import _build_segmentation_from_pipeline
+    from neuroseq.processing.suite2p.gui.tif_dialog import (
+        _build_segmentation_from_pipeline,
+    )
 
     result = _make_pipeline_result_with_masks()
     wrong_shape_background = np.zeros((9, 9), dtype=np.float32)
@@ -682,7 +688,7 @@ def test_build_cellpose_result_from_pipeline_ignores_mismatched_background_image
 
 
 def test_load_seg_file_background_image_prefers_embedded_img_key(tmp_path: Path):
-    from neuroseq.importers.tif_import_dialog import _load_seg_file_background_image
+    from neuroseq.processing.cellpose.importer import _load_seg_file_background_image
 
     seg_path = tmp_path / "fake_seg.npy"
     embedded_img = np.arange(6, dtype=np.uint16).reshape(2, 3)
@@ -702,7 +708,7 @@ def test_load_seg_file_background_image_prefers_embedded_img_key(tmp_path: Path)
 def test_load_seg_file_background_image_falls_back_to_filename(tmp_path: Path):
     import tifffile
 
-    from neuroseq.importers.tif_import_dialog import _load_seg_file_background_image
+    from neuroseq.processing.cellpose.importer import _load_seg_file_background_image
 
     image_path = tmp_path / "AVG_projection.tif"
     projection = np.arange(6, dtype=np.uint16).reshape(2, 3)
@@ -725,7 +731,7 @@ def test_load_seg_file_background_image_falls_back_to_filename(tmp_path: Path):
 def test_load_seg_file_background_image_returns_none_when_unavailable(
     tmp_path: Path,
 ):
-    from neuroseq.importers.tif_import_dialog import _load_seg_file_background_image
+    from neuroseq.processing.cellpose.importer import _load_seg_file_background_image
 
     seg_path = tmp_path / "fake_seg.npy"
     np.save(
@@ -743,7 +749,7 @@ def test_load_seg_file_background_image_returns_none_when_unavailable(
 
 
 def test_pipeline_progress_dialog_details_toggle(qtbot):
-    from neuroseq.importers.tif_import_dialog import _PipelineProgressDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import _PipelineProgressDialog
 
     dialog = _PipelineProgressDialog("Starting", "Cancel", 0, 100)
     qtbot.addWidget(dialog)
@@ -761,7 +767,7 @@ def test_pipeline_progress_dialog_details_toggle(qtbot):
 
 
 def test_browse_tifs_dedupes_added_paths(qtbot, mocker, tmp_path):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -772,7 +778,7 @@ def test_browse_tifs_dedupes_added_paths(qtbot, mocker, tmp_path):
     b.write_bytes(b"")
 
     mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtWidgets.QFileDialog.getOpenFileNames",
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QFileDialog.getOpenFileNames",
         return_value=([str(a), str(b), str(a)], ""),
     )
     dialog._browse_tifs()
@@ -782,7 +788,7 @@ def test_browse_tifs_dedupes_added_paths(qtbot, mocker, tmp_path):
 
 
 def test_remove_selected_tifs_clears_list_and_paths(qtbot, tmp_path):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -798,7 +804,7 @@ def test_remove_selected_tifs_clears_list_and_paths(qtbot, tmp_path):
 
 
 def test_browse_seg_file_sets_path_and_switches_radio(qtbot, mocker, tmp_path):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=MagicMock())
     qtbot.addWidget(dialog)
@@ -806,7 +812,7 @@ def test_browse_seg_file_sets_path_and_switches_radio(qtbot, mocker, tmp_path):
     seg = tmp_path / "image_seg.npy"
     seg.write_bytes(b"")
     mocker.patch(
-        "neuroseq.importers.tif_import_dialog.getopenfilename",
+        "neuroseq.processing.suite2p.gui.tif_dialog.getopenfilename",
         return_value=(str(seg), ""),
     )
     dialog._browse_seg_file()
@@ -815,7 +821,7 @@ def test_browse_seg_file_sets_path_and_switches_radio(qtbot, mocker, tmp_path):
 
 
 def test_resolve_masks_requires_seg_when_seg_radio_selected(qtbot):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -825,7 +831,7 @@ def test_resolve_masks_requires_seg_when_seg_radio_selected(qtbot):
 
 
 def test_resolve_masks_requires_cellpose_when_loaded_radio_selected(qtbot, mocker):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=MagicMock())
     qtbot.addWidget(dialog)
@@ -838,7 +844,7 @@ def test_resolve_masks_requires_cellpose_when_loaded_radio_selected(qtbot, mocke
 
 
 def test_launch_fiji_runs_qprocess_with_selected_tif(qtbot, mocker, tmp_path):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -852,7 +858,7 @@ def test_launch_fiji_runs_qprocess_with_selected_tif(qtbot, mocker, tmp_path):
 
     mocker.patch("neuroseq.fiji.resolve_fiji_path", return_value=str(fake_fiji))
     start_detached = mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtCore.QProcess.startDetached",
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtCore.QProcess.startDetached",
         return_value=True,
     )
     dialog._launch_fiji()
@@ -860,54 +866,54 @@ def test_launch_fiji_runs_qprocess_with_selected_tif(qtbot, mocker, tmp_path):
 
 
 def test_launch_fiji_no_op_when_path_not_resolved(qtbot, mocker):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
     mocker.patch("neuroseq.fiji.resolve_fiji_path", return_value="")
     start_detached = mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtCore.QProcess.startDetached"
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtCore.QProcess.startDetached"
     )
     dialog._launch_fiji()
     start_detached.assert_not_called()
 
 
 def test_launch_cellpose_invokes_subprocess(qtbot, mocker):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
     mocker.patch(
-        "neuroseq.importers.tif_import_dialog.importlib.util.find_spec",
+        "neuroseq.processing.cellpose.gui.launch.importlib.util.find_spec",
         return_value=object(),  # cellpose "found"
     )
     # Stub the post-launch GPU warning: it imports torch, whose first-time CUDA
     # init shells out via subprocess.Popen (e.g. `ldconfig -p`). Because
-    # `neuroseq.importers.tif_import_dialog.subprocess` is the real subprocess module,
+    # the launcher's `subprocess` is the real subprocess module,
     # the patch below is global and would otherwise count that call too, making
     # this assertion order-dependent on whether torch was already imported.
     mocker.patch("neuroseq.gpu.warn_if_gpu_unavailable")
-    popen = mocker.patch("neuroseq.importers.tif_import_dialog.subprocess.Popen")
+    popen = mocker.patch("neuroseq.processing.cellpose.gui.launch.subprocess.Popen")
     dialog._launch_cellpose()
     popen.assert_called_once()
 
 
 def test_launch_cellpose_warns_when_missing(qtbot, mocker):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
     mocker.patch(
-        "neuroseq.importers.tif_import_dialog.importlib.util.find_spec",
+        "neuroseq.processing.cellpose.gui.launch.importlib.util.find_spec",
         return_value=None,
     )
-    popen = mocker.patch("neuroseq.importers.tif_import_dialog.subprocess.Popen")
+    popen = mocker.patch("neuroseq.processing.cellpose.gui.launch.subprocess.Popen")
     dialog._launch_cellpose()
     popen.assert_not_called()
 
 
 def test_pipeline_failed_signal_re_enables_run_button(qtbot, mocker, tmp_path):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     cellpose_import = MagicMock()
     cellpose_import.label_image = np.zeros((16, 16), dtype=np.int32) - 1
@@ -929,7 +935,7 @@ def test_pipeline_failed_signal_re_enables_run_button(qtbot, mocker, tmp_path):
 
 def test_pipeline_worker_cancel_emits_cancelled_not_failed(mocker):
     from neuroseq.importers.importer_tif import TifPipelineParams
-    from neuroseq.importers.tif_import_dialog import _PipelineWorker
+    from neuroseq.processing.suite2p.gui.tif_dialog import _PipelineWorker
 
     worker = _PipelineWorker(
         [], np.ones((2, 2), dtype=np.int32), TifPipelineParams(), "roi_average"
@@ -961,7 +967,7 @@ def test_cancelling_running_pipeline_keeps_dialog_alive_until_thread_exits(
     """Regression test for #592: cancelling must not destroy a running QThread."""
     import threading
 
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     cellpose_import = MagicMock()
     cellpose_import.label_image = np.zeros((16, 16), dtype=np.int32) - 1
@@ -1020,7 +1026,7 @@ def test_cancelling_running_pipeline_keeps_dialog_alive_until_thread_exits(
 def test_running_pipeline_reports_progress_to_progress_dialog(qtbot, mocker, tmp_path):
     import threading
 
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     cellpose_import = MagicMock()
     cellpose_import.label_image = np.zeros((16, 16), dtype=np.int32) - 1
@@ -1057,7 +1063,7 @@ def test_running_pipeline_reports_progress_to_progress_dialog(qtbot, mocker, tmp
 
 
 def test_roi_average_options_show_only_what_they_use(qtbot):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
     from neuroseq.stimulation.stim import StimArray
     from neuroseq.stimulation.stim import StimType
 
@@ -1089,7 +1095,7 @@ def test_roi_average_options_show_only_what_they_use(qtbot):
 
 def test_pipeline_worker_passes_neuropil_and_imaging_start(qtbot, mocker):
     from neuroseq.importers.importer_tif import TifPipelineParams
-    from neuroseq.importers.tif_import_dialog import _PipelineWorker
+    from neuroseq.processing.suite2p.gui.tif_dialog import _PipelineWorker
 
     run = mocker.patch(
         "neuroseq.importers.importer_tif.run_roi_average_pipeline",
@@ -1109,12 +1115,12 @@ def test_pipeline_worker_passes_neuropil_and_imaging_start(qtbot, mocker):
 
 
 def test_finalize_roi_average_with_neuropil_and_dff(qtbot, mocker):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
     information = mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtWidgets.QMessageBox.information"
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QMessageBox.information"
     )
     mocker.patch.object(dialog, "accept")
     result = _make_pipeline_result()
@@ -1137,7 +1143,7 @@ def test_finalize_roi_average_with_neuropil_and_dff(qtbot, mocker):
         assert set(spikes.spike_indices) == {1}
     # Without Suite2p (OASIS) the ΔF/F is still imported, without spikes.
     mocker.patch(
-        "neuroseq.importers.tif_import_dialog.importlib.util.find_spec",
+        "neuroseq.processing.cellpose.gui.launch.importlib.util.find_spec",
         return_value=None,
     )
     information.reset_mock()
@@ -1152,7 +1158,7 @@ def test_finalize_roi_average_with_neuropil_and_dff(qtbot, mocker):
 def test_finalize_roi_average_uses_roi_labels_for_cellpose_ids(qtbot, mocker):
     """Rows are ROIs for mask labels [1, 2, 4, 5] (Cellpose ID 2 absent): row k
     is Cellpose ID label-1, not k, matching extract_recording_dff."""
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -1160,7 +1166,7 @@ def test_finalize_roi_average_uses_roi_labels_for_cellpose_ids(qtbot, mocker):
     result.extra["pipeline"] = "roi_average"
     result.extra["roi_labels"] = np.array([1, 2, 4, 5])
     mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtWidgets.QMessageBox.information"
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QMessageBox.information"
     )
     mocker.patch.object(dialog, "accept")
 
@@ -1170,7 +1176,7 @@ def test_finalize_roi_average_uses_roi_labels_for_cellpose_ids(qtbot, mocker):
 
 
 def test_finalize_suite2p_follows_mask_labels_and_neuropil_coefficient(qtbot, mocker):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
     from neuroseq.processing.suite2p.importer import compute_normalized_suite2p_traces
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
@@ -1183,7 +1189,7 @@ def test_finalize_suite2p_follows_mask_labels_and_neuropil_coefficient(qtbot, mo
         masks[row, 0] = label
     result.masks = masks
     mocker.patch(
-        "neuroseq.importers.tif_import_dialog.QtWidgets.QMessageBox.information"
+        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QMessageBox.information"
     )
     mocker.patch.object(dialog, "accept")
 
@@ -1202,7 +1208,7 @@ def test_suppression_defaults_to_pulsed_input_not_patch_clamp_wave(qtbot):
     """#567: a patch-clamp input wave imported earlier (non-zero all along)
     must not be the default artefact-suppression input: it flattened the first
     1.2 s of the calcium traces."""
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
     from neuroseq.stimulation.stim import StimArray
     from neuroseq.stimulation.stim import StimType
 
@@ -1228,8 +1234,8 @@ def test_suppression_defaults_to_pulsed_input_not_patch_clamp_wave(qtbot):
 
 
 def test_import_message_reports_frames_replaced_by_suppression(qtbot, mocker):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
-    from neuroseq.importers.tif_import_dialog import artefact_suppression_summary
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import artefact_suppression_summary
 
     result = _make_pipeline_result()
     assert artefact_suppression_summary(result) == ""
@@ -1250,7 +1256,7 @@ def test_import_message_reports_frames_replaced_by_suppression(qtbot, mocker):
 
 
 def _batch_dialog(qtbot, tmp_path, names, **kwargs):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     cellpose_import = MagicMock()
     cellpose_import.label_image = np.zeros((16, 16), dtype=np.int32) - 1
@@ -1457,7 +1463,7 @@ def test_only_ticked_files_are_imported(qtbot, mocker, tmp_path):
 def test_batch_with_new_segmentation_keeps_the_first_files_masks(
     qtbot, mocker, tmp_path
 ):
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -1486,7 +1492,7 @@ def test_batch_with_new_segmentation_keeps_the_first_files_masks(
 def test_listed_files_are_remembered_per_project(qtbot, tmp_path):
     from neuroseq.importers.import_folders import CALCIUM_TIFF_FILES
     from neuroseq.importers.import_folders import ImportFolders
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
     from neuroseq.project import Project
     from neuroseq.save_load_options import SaveLoadOptions
 
@@ -1521,8 +1527,8 @@ def test_listed_files_are_remembered_per_project(qtbot, tmp_path):
 
 
 def test_batch_summary_lists_every_file():
-    from neuroseq.importers.tif_import_dialog import TifBatchImport
-    from neuroseq.importers.tif_import_dialog import batch_summary
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifBatchImport
+    from neuroseq.processing.suite2p.gui.tif_dialog import batch_summary
 
     text = batch_summary(
         [

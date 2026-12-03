@@ -219,7 +219,8 @@ SOFTWARE_NAMES = ("syscon", "scanimage", "cellpose", "suite2p", "holo4d")
 #: Shared modules that still name a lab software (rule R6). Entries only ever
 #: leave this set: a listed file that no longer names one fails the test too.
 R6_ALLOWLIST: set[str] = {
-    "importers/tif_import_dialog.py",
+    # The routines' SysCon2 fallback path (UI phase 07): kept until direct
+    # delivery through the slice network is verified on the rig.
     "stimulation/dynamic_input/hardware_settings_widget.py",
     "stimulation/dynamic_input/rheobase_dialog.py",
     "stimulation/dynamic_input/stdp_window_dialog.py",

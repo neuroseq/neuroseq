@@ -8,7 +8,6 @@ import threading
 import uuid
 from collections.abc import Callable
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
 from typing import Any
 from typing import Literal
 
@@ -120,9 +119,6 @@ from neuroseq.visualization_support.trace_widget_state import TraceWidgetState
 from neuroseq.workspace_selection import DATA_FIELDS
 from neuroseq.workspace_selection import WorkspaceSelection
 from neuroseq.workspace_selection import split_any_data
-
-if TYPE_CHECKING:
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
 
 
 class DetachedPanelWindow(QtWidgets.QWidget):
@@ -2165,20 +2161,24 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def btn_import_tif_clicked(
         self, *, paths: list[pathlib.Path] | None = None
     ) -> None:
-        """Open dialog to run the Suite2p pipeline on raw 2-photon TIFFs,
+        """Open the trace extractor's dialog for raw imaging stacks (TIFFs),
         optionally with ``paths`` already listed."""
-        from neuroseq.importers.tif_import_dialog import TifImportDialog
-
+        extractor = default_tool(ProcessingRole.TRACE_EXTRACTOR)
+        make_dialog = getattr(plugin_gui_of(extractor), "raw_movie_dialog", None)
+        if make_dialog is None:
+            QtWidgets.QMessageBox.information(
+                self, "Calcium imaging", "No trace extraction tool is available."
+            )
+            return
         if not self.slice_views.choose_slice_for_import("this recording"):
             return
-        dialog = TifImportDialog(
+        dialog = make_dialog(
             self,
-            cellpose_import=self.last_segmentation_import,
+            segmentation=self.last_segmentation_import,
             stim_arrays=self.project.stim_arrays,
             import_folders=self.import_folders,
+            paths=paths,
         )
-        if paths:
-            dialog.add_tif_paths(paths)
         if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
             return
         if dialog.batch_imports:
@@ -2216,7 +2216,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             if hasattr(self, "_auto_show_widget"):
                 self._auto_show_widget(self.calcium_video_widget)
 
-    def _add_batch_tif_imports(self, dialog: TifImportDialog) -> None:
+    def _add_batch_tif_imports(self, dialog: Any) -> None:
         """Add each file of a batch TIFF import (#643) as its own data group,
         named after the file, with its movie in the Imaging tab - all as one
         undoable step."""

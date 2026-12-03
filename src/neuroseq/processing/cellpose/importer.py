@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 from PIL import Image
 from PIL import ImageSequence
 
@@ -532,3 +533,73 @@ class CellPoseImporter:
         seg = np.array(segmentation, copy=True, dtype=np.int32)
         seg[seg >= 0] -= 1
         return seg
+
+
+def _load_seg_file_background_image(path: Path) -> npt.NDArray[Any] | None:
+    """Best-effort: recover the image a Cellpose `_seg.npy` was segmented on.
+
+    Cellpose sometimes embeds it directly (an "img" key); other versions
+    only store a "filename" pointing at the image file on disk (e.g. a Fiji
+    Z-projection saved before segmenting) -- try the embedded image first,
+    then fall back to loading from that referenced path. Returns None if
+    neither is available/loadable, so the caller can fall back to its own
+    computed background image instead.
+    """
+    try:
+        loaded = np.load(path, allow_pickle=True)
+    except Exception:
+        return None
+    if not (
+        isinstance(loaded, np.ndarray) and loaded.dtype == object and loaded.ndim == 0
+    ):
+        return None
+    data = loaded.item()
+    if not isinstance(data, dict):
+        return None
+    img = data.get("img")
+    if img is not None:
+        try:
+            return np.asarray(img)
+        except Exception:
+            pass
+    filename = data.get("filename")
+    if filename:
+        try:
+            import tifffile
+
+            return np.asarray(tifffile.imread(str(filename)))
+        except Exception:
+            return None
+    return None
+
+
+def _prepare_background_rgb(image: npt.NDArray[Any]) -> npt.NDArray[Any]:
+    """Scale a 2D grayscale or 3D RGB(A) image into a uint8 (H, W, 3) array."""
+    image = np.asarray(image)
+    if image.ndim == 2:
+        gray = CellPoseImporter._scale_float_image_to_uint8(image)
+        return np.stack([gray, gray, gray], axis=-1)
+    if image.ndim == 3 and image.shape[-1] >= 3:
+        return CellPoseImporter._scale_float_image_to_uint8(image[..., :3])
+    raise ValueError(f"Unsupported background image shape {image.shape}")
+
+
+def segmentation_from_masks(
+    masks: np.ndarray,
+    background: np.ndarray,
+    image_path: Path,
+    *,
+    segmentation_path: Path | None = None,
+) -> Segmentation:
+    """Wrap label masks (0 = background, cells 1..N) and the image they were
+    drawn on as a Segmentation, with its coloured overlay."""
+    importer = CellPoseImporter()
+    importer.image_data = _prepare_background_rgb(background)
+    importer.segmentation_data = np.asarray(masks).astype(np.int32) - 1
+    unique_ids = np.unique(importer.segmentation_data)
+    importer._original_cellpose_ids = unique_ids[unique_ids >= 0]
+    importer.generate_overlay()
+    return importer.create_result(
+        image_path=image_path,
+        segmentation_path=segmentation_path,
+    )

@@ -46,6 +46,13 @@ def import_segmentation(
     return dialog.get_imported_data()
 
 
+def launch_tool(parent: Any) -> None:
+    """Start the Cellpose GUI (e.g. to segment a projection by hand)."""
+    from neuroseq.processing.cellpose.gui.launch import launch_cellpose
+
+    launch_cellpose(parent)
+
+
 def _open_cellpose(workspace: Any) -> None:
     from neuroseq.processing.cellpose.gui.launch import launch_cellpose
 

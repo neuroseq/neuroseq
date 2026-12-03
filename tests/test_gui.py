@@ -1716,7 +1716,7 @@ def test_import_tif_with_new_segmentation_populates_spatial_footprint_panel(
             return QtWidgets.QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(
-        "neuroseq.importers.tif_import_dialog.TifImportDialog", _FakeDialog
+        "neuroseq.processing.suite2p.gui.tif_dialog.TifImportDialog", _FakeDialog
     )
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
@@ -1756,7 +1756,7 @@ def test_import_tif_reusing_loaded_segmentation_does_not_reset_spatial_footprint
             return QtWidgets.QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(
-        "neuroseq.importers.tif_import_dialog.TifImportDialog", _FakeDialog
+        "neuroseq.processing.suite2p.gui.tif_dialog.TifImportDialog", _FakeDialog
     )
 
     class _FakeGui:
@@ -1803,7 +1803,7 @@ def test_batch_tif_import_adds_one_data_group_per_file(
     """#643: each imported file becomes its own data group (named after the
     file, made unique and valid) with its own movie; failed files add
     nothing. The whole batch, movies included, is one undo step."""
-    from neuroseq.importers.tif_import_dialog import TifBatchImport
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifBatchImport
 
     def _trace() -> TraceData:
         return TraceData(
@@ -1839,7 +1839,7 @@ def test_batch_tif_import_adds_one_data_group_per_file(
             return QtWidgets.QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(
-        "neuroseq.importers.tif_import_dialog.TifImportDialog", _FakeDialog
+        "neuroseq.processing.suite2p.gui.tif_dialog.TifImportDialog", _FakeDialog
     )
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
@@ -1925,7 +1925,7 @@ def test_single_tif_import_adds_its_movie_in_the_same_undo_step(
             return accept["value"]
 
     monkeypatch.setattr(
-        "neuroseq.importers.tif_import_dialog.TifImportDialog", _FakeDialog
+        "neuroseq.processing.suite2p.gui.tif_dialog.TifImportDialog", _FakeDialog
     )
     monkeypatch.setattr(
         "neuroseq.project_workspace.AddExperimentDataDialog", _FakeAddDialog

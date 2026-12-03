@@ -20,6 +20,29 @@ class CellposeAdapter:
     version = "1"
     roles = frozenset({ProcessingRole.SEGMENTER})
 
+    def read_segmentation(self, path: Any) -> Any:
+        """The label masks of a segmentation file (Cellpose _seg.npy, ...)."""
+        from neuroseq.processing.cellpose.importer import read_segmentation_file
+
+        return read_segmentation_file(path)
+
+    def segmentation_background(self, path: Any) -> Any:
+        """The image a segmentation file was made on, if it can be found."""
+        from neuroseq.processing.cellpose.importer import (
+            _load_seg_file_background_image,
+        )
+
+        return _load_seg_file_background_image(path)
+
+    def segmentation_from_masks(
+        self, masks: Any, background: Any, image_path: Any, *, segmentation_path=None
+    ) -> Any:
+        from neuroseq.processing.cellpose.importer import segmentation_from_masks
+
+        return segmentation_from_masks(
+            masks, background, image_path, segmentation_path=segmentation_path
+        )
+
     def load_image(self, path: Any) -> Any:
         """A field-of-view image (PNG, or the mean of a TIFF stack) as an
         array; None when it cannot be read."""

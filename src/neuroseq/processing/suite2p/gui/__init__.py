@@ -38,6 +38,32 @@ def import_outputs(workspace: Any, path: Any = None) -> None:
         )
 
 
+def raw_movie_dialog(
+    parent: Any,
+    *,
+    segmentation: Any = None,
+    stim_arrays: Any = None,
+    import_folders: Any = None,
+    paths: Any = None,
+) -> Any:
+    """The dialog importing raw imaging stacks (TIFFs) with this pipeline.
+    Its results (experiment_name, experiment_duration, imported_data,
+    imported_tif_paths, imported_fps, imported_channels,
+    imported_functional_channel, new_segmentation, batch_imports) are what
+    the workspace adds to the project."""
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
+
+    dialog = TifImportDialog(
+        parent,
+        cellpose_import=segmentation,
+        stim_arrays=stim_arrays,
+        import_folders=import_folders,
+    )
+    if paths:
+        dialog.add_tif_paths(paths)
+    return dialog
+
+
 ACTIONS = (
     PluginAction(
         "import_output",

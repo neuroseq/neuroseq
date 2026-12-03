@@ -10,8 +10,6 @@ from __future__ import annotations
 
 import importlib.util
 import logging
-import subprocess
-import sys
 from collections.abc import Callable
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -46,8 +44,6 @@ from neuroseq.importers.importer_tif import segmentation_to_masks
 from neuroseq.importers.importer_tif import suits_artefact_suppression
 from neuroseq.importers.roi_traces import NEUROPIL_INNER_RADIUS_PX
 from neuroseq.importers.roi_traces import NEUROPIL_MIN_PIXELS
-from neuroseq.processing.cellpose.importer import CellPoseImporter
-from neuroseq.processing.cellpose.importer import read_segmentation_file
 from neuroseq.processing.suite2p.importer import prepare_suite2p_spikes
 from neuroseq.processing.suite2p.importer import prepare_suite2p_traces
 from neuroseq.segmentation import Segmentation
@@ -56,53 +52,11 @@ from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.stimulation.stim import StimArray
 
 
-def _load_seg_file_background_image(path: Path) -> npt.NDArray[Any] | None:
-    """Best-effort: recover the image a Cellpose `_seg.npy` was segmented on.
+def _segmenter() -> Any:
+    from neuroseq.core.processing import ProcessingRole
+    from neuroseq.core.processing import default_tool
 
-    Cellpose sometimes embeds it directly (an "img" key); other versions
-    only store a "filename" pointing at the image file on disk (e.g. a Fiji
-    Z-projection saved before segmenting) -- try the embedded image first,
-    then fall back to loading from that referenced path. Returns None if
-    neither is available/loadable, so the caller can fall back to its own
-    computed background image instead.
-    """
-    try:
-        loaded = np.load(path, allow_pickle=True)
-    except Exception:
-        return None
-    if not (
-        isinstance(loaded, np.ndarray) and loaded.dtype == object and loaded.ndim == 0
-    ):
-        return None
-    data = loaded.item()
-    if not isinstance(data, dict):
-        return None
-    img = data.get("img")
-    if img is not None:
-        try:
-            return np.asarray(img)
-        except Exception:
-            pass
-    filename = data.get("filename")
-    if filename:
-        try:
-            import tifffile
-
-            return np.asarray(tifffile.imread(str(filename)))
-        except Exception:
-            return None
-    return None
-
-
-def _prepare_background_rgb(image: npt.NDArray[Any]) -> npt.NDArray[Any]:
-    """Scale a 2D grayscale or 3D RGB(A) image into a uint8 (H, W, 3) array."""
-    image = np.asarray(image)
-    if image.ndim == 2:
-        gray = CellPoseImporter._scale_float_image_to_uint8(image)
-        return np.stack([gray, gray, gray], axis=-1)
-    if image.ndim == 3 and image.shape[-1] >= 3:
-        return CellPoseImporter._scale_float_image_to_uint8(image[..., :3])
-    raise ValueError(f"Unsupported background image shape {image.shape}")
+    return default_tool(ProcessingRole.SEGMENTER)
 
 
 def _build_segmentation_from_pipeline(
@@ -112,31 +66,17 @@ def _build_segmentation_from_pipeline(
     segmentation_path: Path | None = None,
     background_image: npt.NDArray[Any] | None = None,
 ) -> Segmentation:
-    """Wrap pipeline masks and a background image as a Cellpose-style import
-    result.
-
-    Prefers `background_image` (e.g. recovered from a _seg.npy's embedded
-    image or referenced file -- the actual image Cellpose was shown when
-    segmenting) when its shape matches the masks; otherwise falls back to
-    the pipeline's own computed mean projection, which may look visually
-    different from what was actually segmented (e.g. a raw-stack mean vs.
-    a Fiji Z-projection).
-    """
-    importer = CellPoseImporter()
+    """The pipeline's masks as a Segmentation, drawn on ``background_image``
+    (e.g. the image the segmentation file was made on) when its shape
+    matches, else on the pipeline's mean projection (the segmenter builds it)."""
     source = result.mean_image
     if (
         background_image is not None
         and background_image.shape[:2] == result.masks.shape
     ):
         source = background_image
-    importer.image_data = _prepare_background_rgb(source)
-    importer.segmentation_data = result.masks.astype(np.int32) - 1
-    unique_ids = np.unique(importer.segmentation_data)
-    importer._original_cellpose_ids = unique_ids[unique_ids >= 0]
-    importer.generate_overlay()
-    return importer.create_result(
-        image_path=image_path,
-        segmentation_path=segmentation_path,
+    return _segmenter().segmentation_from_masks(
+        result.masks, source, image_path, segmentation_path=segmentation_path
     )
 
 
@@ -955,31 +895,12 @@ class TifImportDialog(QtWidgets.QDialog):
             )
 
     def _launch_cellpose(self) -> None:
-        """Launch the Cellpose GUI as a detached subprocess (same pattern as the cellpose dialog)."""
-        if importlib.util.find_spec("cellpose") is None:
-            QtWidgets.QMessageBox.information(
-                self,
-                "Install Cellpose",
-                "Cellpose is not installed in the current Python environment.",
-            )
-            return
-        try:
-            subprocess.Popen(
-                [sys.executable, "-m", "cellpose"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            # Explain (once) if Cellpose's GPU option will be unavailable.
-            from neuroseq.gpu import warn_if_gpu_unavailable
+        """Start the segmentation tool's own GUI (to segment a projection)."""
+        from neuroseq.network_gui_registry import plugin_gui_of
 
-            warn_if_gpu_unavailable(self)
-        except Exception as exc:
-            self.logger.exception("Failed to launch Cellpose")
-            QtWidgets.QMessageBox.critical(
-                self,
-                "Failed to launch Cellpose",
-                f"Could not launch Cellpose:\n{exc}",
-            )
+        launch = getattr(plugin_gui_of(_segmenter()), "launch_tool", None)
+        if callable(launch):
+            launch(self)
 
     def _browse_seg_file(self) -> None:
         filename, _ = getopenfilename(
@@ -1005,10 +926,11 @@ class TifImportDialog(QtWidgets.QDialog):
             return segmentation_to_masks(self._segmentation_import)
         if self._seg_file_path is None:
             raise ValueError("No _seg.npy file selected")
-        self._seg_file_background_image = _load_seg_file_background_image(
+        segmenter = _segmenter()
+        self._seg_file_background_image = segmenter.segmentation_background(
             self._seg_file_path
         )
-        return read_segmentation_file(self._seg_file_path)
+        return segmenter.read_segmentation(self._seg_file_path)
 
     def _selected_mapping(self) -> dict[int, int] | None:
         """Return the experiment mapping only for its stored Cellpose masks."""

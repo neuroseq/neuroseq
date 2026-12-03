@@ -257,8 +257,8 @@ def test_menu_imports_still_ask_for_files(
 ) -> None:
     """The menu actions pass Qt's "checked" flag; the new keyword-only file
     parameters must not pick it up."""
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
     from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     opened: list[str] = []
 
