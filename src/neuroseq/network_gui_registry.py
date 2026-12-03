@@ -87,6 +87,59 @@ class LabDevice:
     workspace_tool: Callable[[ToolContext], Any] | None = None
 
 
+@dataclass(frozen=True)
+class PluginAction:
+    """A menu entry a device or processing plugin adds (``ACTIONS`` in its
+    gui package)."""
+
+    #: Where it goes: "import_input", "import_output" or "tools".
+    menu: str
+    label: str
+    #: Called with the workspace, and ``path=`` a file dropped on it.
+    run: Callable[..., None]
+    icon: str | None = None
+    #: Files it imports when dropped on the window, e.g. (".seq",).
+    file_suffixes: tuple[str, ...] = ()
+    #: How such files are named in hints, e.g. "SysCon2 sequences (.seq)".
+    file_description: str = ""
+
+
+def plugin_gui_modules() -> list[Any]:
+    """The gui packages of the device and processing plugins (in registry
+    order), for what they contribute: ACTIONS, import dialogs, ..."""
+    from neuroseq.core.devices import devices
+    from neuroseq.core.processing import tools
+
+    modules = []
+    for adapter in (*devices(), *tools()):
+        name = gui_module_name(adapter)
+        try:
+            modules.append(importlib.import_module(name))
+        except Exception as exc:
+            logger.warning("GUI of plugin %s unavailable: %s", adapter.key, exc)
+    return modules
+
+
+def plugin_actions(menu: str | None = None) -> list[PluginAction]:
+    """The plugins' menu entries (those of ``menu``, if given)."""
+    return [
+        action
+        for module in plugin_gui_modules()
+        for action in getattr(module, "ACTIONS", ())
+        if menu is None or action.menu == menu
+    ]
+
+
+def plugin_gui_of(adapter: Any) -> Any:
+    """The gui package of a device or processing plugin (None if absent)."""
+    if adapter is None:
+        return None
+    try:
+        return importlib.import_module(gui_module_name(adapter))
+    except Exception:
+        return None
+
+
 @dataclass
 class ToolContext:
     """What a substrate's workspace tool gets from the tab that hosts it."""

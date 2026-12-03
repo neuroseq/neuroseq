@@ -116,6 +116,7 @@ def test_gui_open_fiji_and_cellpose_buttons(
     qtbot: QtBot, monkeypatch: MonkeyPatch
 ) -> None:
     import neuroseq.external_tools as external_tools
+    import neuroseq.processing.cellpose.gui.launch as cellpose_launch
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
@@ -129,7 +130,7 @@ def test_gui_open_fiji_and_cellpose_buttons(
         external_tools, "launch_fiji", lambda parent: fiji_calls.append(parent)
     )
     monkeypatch.setattr(
-        external_tools, "launch_cellpose", lambda parent: cellpose_calls.append(parent)
+        cellpose_launch, "launch_cellpose", lambda parent: cellpose_calls.append(parent)
     )
 
     fiji_action.trigger()
@@ -1678,7 +1679,10 @@ def test_import_cellpose_data_populates_and_shows_spatial_footprint_panel(
         def get_imported_data(self) -> Segmentation:
             return imported
 
-    monkeypatch.setattr("neuroseq.project_workspace.CellposeImportDialog", _FakeDialog)
+    monkeypatch.setattr(
+        "neuroseq.processing.cellpose.gui.import_dialog.CellposeImportDialog",
+        _FakeDialog,
+    )
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
@@ -1974,7 +1978,10 @@ def test_spatial_footprint_empty_button_opens_cellpose_import(
         def get_imported_data(self) -> Segmentation:
             return imported
 
-    monkeypatch.setattr("neuroseq.project_workspace.CellposeImportDialog", _FakeDialog)
+    monkeypatch.setattr(
+        "neuroseq.processing.cellpose.gui.import_dialog.CellposeImportDialog",
+        _FakeDialog,
+    )
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
@@ -3580,8 +3587,8 @@ def _bind_import_helpers(fake_gui: Any) -> Any:
     if not hasattr(fake_gui, "import_folders"):
         fake_gui.import_folders = None
     fake_gui._complete_import = MethodType(ProjectWorkspace._complete_import, fake_gui)
-    fake_gui._complete_stimulus_import = MethodType(
-        ProjectWorkspace._complete_stimulus_import, fake_gui
+    fake_gui.complete_stimulus_import = MethodType(
+        ProjectWorkspace.complete_stimulus_import, fake_gui
     )
     return fake_gui
 
@@ -3589,8 +3596,14 @@ def _bind_import_helpers(fake_gui: Any) -> Any:
 @pytest.mark.parametrize(
     ("handler", "dialog_name"),
     [
-        ("btn_import_syscon2_seq_clicked", "Syscon2ImportDialog"),
-        ("btn_import_patch_clamp_input_clicked", "PatchClampDataInputImportDialog"),
+        (
+            "syscon2",
+            "neuroseq.devices.syscon2.gui.import_dialog.Syscon2ImportDialog",
+        ),
+        (
+            "btn_import_patch_clamp_input_clicked",
+            "neuroseq.project_workspace.PatchClampDataInputImportDialog",
+        ),
     ],
 )
 @pytest.mark.parametrize("with_path", [False, True])
@@ -3621,10 +3634,15 @@ def test_stimulus_import_completion(
         else QtWidgets.QDialog.DialogCode.Rejected
     )
     factory = Mock(return_value=dialog)
-    monkeypatch.setattr(neuroseq.project_workspace, dialog_name, factory)
+    monkeypatch.setattr(dialog_name, factory)
     path = tmp_path / "stimulus.csv" if with_path else None
 
-    getattr(ProjectWorkspace, handler)(window, path=path)
+    if handler == "syscon2":  # the SysCon2 plugin's Import ▸ Input entry
+        from neuroseq.devices.syscon2.gui import import_sequence
+
+        import_sequence(window, path=path)
+    else:
+        getattr(ProjectWorkspace, handler)(window, path=path)
 
     factory.assert_called_once_with(project, parent=window, import_folders=None)
     dialog.deleteLater.assert_called_once_with()

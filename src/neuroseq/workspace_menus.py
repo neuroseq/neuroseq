@@ -22,6 +22,7 @@ from neuroseq.example_projects import example_projects
 from neuroseq.icon_manager import icons
 from neuroseq.network_gui_registry import add_unavailable_reason
 from neuroseq.network_gui_registry import addable_substrate_guis
+from neuroseq.network_gui_registry import plugin_actions
 from neuroseq.project_tree_model import Action
 from neuroseq.run_bar import RunBar
 from neuroseq.startup_dialog import start_with
@@ -342,12 +343,7 @@ def _data(
     assert import_menu is not None
     inputs = import_menu.addMenu("&Input")
     assert inputs is not None
-    add_action(
-        "&Optogenetics",
-        ws.btn_import_syscon2_seq_clicked,
-        inputs,
-        icon="mdi6.file-import-outline",
-    )
+    _add_plugin_actions(ws, "import_input", inputs)
     add_action(
         "&Patch Clamp",
         ws.btn_import_patch_clamp_input_clicked,
@@ -362,12 +358,7 @@ def _data(
         outputs,
         icon="mdi.waves",
     )
-    add_action(
-        "Calcium Imaging (&Suite2p outputs)",
-        ws.btn_import_suite2p_data_clicked,
-        outputs,
-        icon="mdi.waves",
-    )
+    _add_plugin_actions(ws, "import_output", outputs)
     add_action(
         "&Patch Clamp",
         ws.btn_import_patch_clamp_output_clicked,
@@ -531,12 +522,23 @@ def _design_buttons(ws: ProjectWorkspace, toolbar: QtWidgets.QToolBar) -> None:
     toolbar.addWidget(ws.btn_design_dynamic_input)
 
 
+def _add_plugin_actions(
+    ws: ProjectWorkspace, where: str, menu: QtWidgets.QMenu
+) -> None:
+    """The menu entries device and processing plugins contribute here."""
+    for action in plugin_actions(where):
+        add_action(
+            action.label,
+            lambda _checked=False, run=action.run: run(ws),
+            menu,
+            icon=action.icon,
+        )
+
+
 # ------------------------------------------------------ Tools/Settings/Help
 def _tools(ws: ProjectWorkspace, menu: QtWidgets.QMenu) -> None:
     add_action("&Open Fiji", ws.btn_open_fiji_clicked, menu, icon="mdi6.microscope")
-    add_action(
-        "Open &Cellpose", ws.btn_open_cellpose_clicked, menu, icon="mdi6.dots-hexagon"
-    )
+    _add_plugin_actions(ws, "tools", menu)
     menu.addSeparator()
     add_action("&Change Fiji Path…", ws.choose_fiji_path, menu)
 

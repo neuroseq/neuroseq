@@ -271,7 +271,10 @@ def test_workspace_passes_the_project_mapping_to_the_suite2p_dialog(
         def exec(self) -> QtWidgets.QDialog.DialogCode:
             return QtWidgets.QDialog.DialogCode.Rejected
 
-    monkeypatch.setattr("neuroseq.project_workspace.Suite2pImportDialog", _FakeDialog)
+    monkeypatch.setattr(
+        "neuroseq.processing.suite2p.gui.import_dialog.Suite2pImportDialog",
+        _FakeDialog,
+    )
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     slice_ops.set_slice_field(
@@ -288,7 +291,9 @@ def test_workspace_passes_the_project_mapping_to_the_suite2p_dialog(
         ),
     )
 
-    gui.btn_import_suite2p_data_clicked()
+    from neuroseq.processing.suite2p.gui import import_outputs
+
+    import_outputs(gui)
 
     assert seen["stimulus_to_roi"] == {0: 1, 1: 0}
 

@@ -221,10 +221,8 @@ SOFTWARE_NAMES = ("syscon", "scanimage", "cellpose", "suite2p", "holo4d")
 R6_ALLOWLIST: set[str] = {
     "__main__.py",
     "export/stimulus_export_dialog.py",
-    "external_tools.py",
     "gui_settings.py",
     "importers/tif_import_dialog.py",
-    "project_workspace.py",
     "stimulation/dynamic_input/hardware_settings_widget.py",
     "stimulation/dynamic_input/rheobase_dialog.py",
     "stimulation/dynamic_input/stdp_window_dialog.py",
@@ -232,7 +230,6 @@ R6_ALLOWLIST: set[str] = {
     "stimulation/stim_editor.py",
     "substrates/slice/gui/settings_page.py",
     "substrates/slice/gui/setup_panel.py",
-    "workspace_menus.py",
 }
 
 

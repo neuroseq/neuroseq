@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from neuroseq.network_gui_registry import LabDevice
+from neuroseq.network_gui_registry import PluginAction
 
 
 def _create(parent: Any) -> Any:
@@ -39,4 +40,26 @@ DEVICE_GUI = LabDevice(
     lambda link: bool(link.is_connected),
     lambda link: (link.manager.connected, link.manager.disconnected),
     workspace_tool=_tool,
+)
+
+
+def import_sequence(workspace: Any, path: Any = None) -> None:
+    """Import ▸ Input ▸ Optogenetics: a SysCon2 sequence as an input array."""
+    from neuroseq.devices.syscon2.gui.import_dialog import Syscon2ImportDialog
+
+    dialog = Syscon2ImportDialog(
+        workspace.project, parent=workspace, import_folders=workspace.import_folders
+    )
+    workspace.complete_stimulus_import(dialog, path)
+
+
+ACTIONS = (
+    PluginAction(
+        "import_input",
+        "&Optogenetics",
+        import_sequence,
+        icon="mdi6.file-import-outline",
+        file_suffixes=(".seq",),
+        file_description="SysCon2 sequences (.seq)",
+    ),
 )

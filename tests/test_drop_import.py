@@ -37,7 +37,6 @@ def calls(
     recorded: list[tuple[str, dict]] = []
     for name in (
         "load_project",
-        "btn_import_syscon2_seq_clicked",
         "btn_import_patch_clamp_input_clicked",
         "btn_import_patch_clamp_output_clicked",
         "btn_import_segmentation_clicked",
@@ -49,6 +48,25 @@ def calls(
             recorded.append((_name, {"args": args, **kwargs}))
 
         monkeypatch.setattr(gui, name, _record)
+
+    # Plugin imports (e.g. SysCon2 sequences) are recorded by function name.
+    import dataclasses
+
+    from neuroseq.network_gui_registry import plugin_actions
+
+    def _actions(menu: str | None = None) -> list:
+        def _recorder(name: str) -> Any:
+            def _run(*args: Any, **kwargs: Any) -> None:
+                recorded.append((name, {"args": args[1:], **kwargs}))
+
+            return _run
+
+        return [
+            dataclasses.replace(action, run=_recorder(action.run.__name__))
+            for action in plugin_actions(menu)
+        ]
+
+    monkeypatch.setattr("neuroseq.project_workspace.plugin_actions", _actions)
     return recorded
 
 
@@ -58,7 +76,7 @@ def test_file_types_go_to_their_import(gui: ProjectWorkspace, calls: list) -> No
     )
     assert calls == [
         ("load_project", {"args": (Path("p.nseq"),)}),
-        ("btn_import_syscon2_seq_clicked", {"args": (), "path": Path("s.seq")}),
+        ("import_sequence", {"args": (), "path": Path("s.seq")}),
         (
             "btn_import_patch_clamp_output_clicked",
             {"args": (), "path": Path("w.ibw")},
@@ -228,7 +246,9 @@ def test_dropped_seq_file_is_loaded_in_the_dialog(
         return QtWidgets.QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(Syscon2ImportDialog, "exec", _exec)
-    gui.btn_import_syscon2_seq_clicked(path=LEGACY_SEQ)
+    from neuroseq.devices.syscon2.gui import import_sequence
+
+    import_sequence(gui, path=LEGACY_SEQ)
     assert seen == [str(LEGACY_SEQ)]
 
 

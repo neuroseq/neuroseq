@@ -38,6 +38,8 @@ from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.devices import DeviceRole
 from neuroseq.core.devices import device as device_adapter
 from neuroseq.core.network import NeuralNetwork
+from neuroseq.core.processing import ProcessingRole
+from neuroseq.core.processing import default_tool
 from neuroseq.core.substrates import imaging_ops
 from neuroseq.core.substrates import imported_data_substrate
 from neuroseq.core.substrates import substrates
@@ -50,7 +52,6 @@ from neuroseq.data_views_controller import DataViewsController
 from neuroseq.detached_panels import build_detached_widget
 from neuroseq.device_control.device_status import DeviceStatusBar
 from neuroseq.device_control.workspace_devices import WorkspaceDevices
-from neuroseq.devices.syscon2.gui.import_dialog import Syscon2ImportDialog
 from neuroseq.elise_support.workflows import elise_network
 from neuroseq.example_projects import default_project
 from neuroseq.export.stimulus_export_dialog import show_stimulus_export_dialog
@@ -70,10 +71,10 @@ from neuroseq.main_scroll import make_main_scroll_area
 from neuroseq.network_calibration_dialog import NetworkCalibrationDialog
 from neuroseq.network_gui_registry import NetworkPanelContext
 from neuroseq.network_gui_registry import ToolContext
+from neuroseq.network_gui_registry import plugin_actions
+from neuroseq.network_gui_registry import plugin_gui_of
 from neuroseq.network_gui_registry import substrate_guis
 from neuroseq.network_panel import NetworkPanel
-from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
-from neuroseq.processing.suite2p.gui.import_dialog import Suite2pImportDialog
 from neuroseq.project import ImportedComponents
 from neuroseq.project import Project
 from neuroseq.project_tree import ProjectTree
@@ -84,7 +85,6 @@ from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.save_load_options import SaveLoadOptionsDialog
 from neuroseq.segmentation import Segmentation
 from neuroseq.segmentation import clone_segmentation
-from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.settings_dialog import SettingsDialog
 from neuroseq.slice_views_controller import SliceViewsController
 from neuroseq.startup_dialog import new_project_with
@@ -122,9 +122,6 @@ from neuroseq.workspace_selection import WorkspaceSelection
 from neuroseq.workspace_selection import split_any_data
 
 if TYPE_CHECKING:
-    from neuroseq.importers.patch_clamp_data_output_import_dialog import (
-        PatchClampDataOutputImportDialog,
-    )
     from neuroseq.importers.tif_import_dialog import TifImportDialog
 
 
@@ -284,7 +281,7 @@ DROP_IMAGE_SUFFIXES = {
     ".mkv",
     ".webm",
 }
-DROP_SEGMENT = "Segment cells with Cellpose"
+DROP_SEGMENT = "Segment cells"
 DROP_TRACES = "Extract calcium traces"
 DROP_VIDEO = "Add as imaging data (video)"
 
@@ -2165,27 +2162,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         """Select the experiment within the GUI, for example after an import."""
         self.selection.select_group(self.project, experiment_name)
 
-    def btn_import_suite2p_data_clicked(self) -> None:
-        """Open dialog to import experimental traces/spikes from Suite2p/CSV data"""
-        if not self.slice_views.choose_slice_for_import("this recording"):
-            return
-        dialog = Suite2pImportDialog(
-            self,
-            stimulus_to_roi=resolve_stimulus_to_roi(
-                imaging_ops().slice_state(self.project).cell_segmentation
-            ),
-            import_folders=self.import_folders,
-        )
-        if dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
-            self._append_experimental_data(
-                Experiment(
-                    dialog.experiment_name,
-                    dialog.experiment_duration,
-                    [],
-                    dialog.imported_data,
-                )
-            )
-
     def btn_import_tif_clicked(
         self, *, paths: list[pathlib.Path] | None = None
     ) -> None:
@@ -2435,11 +2411,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
         launch_fiji(self)
 
-    def btn_open_cellpose_clicked(self) -> None:
-        from neuroseq.external_tools import launch_cellpose
-
-        launch_cellpose(self)
-
     def choose_fiji_path(self) -> None:
         """Let the user pick/correct the Fiji executable path from Settings."""
         from neuroseq.fiji import resolve_fiji_path
@@ -2459,26 +2430,23 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         waits there to be segmented with the options the user picks."""
         if not self.slice_views.choose_slice_for_import("this segmentation"):
             return
-        dialog = CellposeImportDialog(
+        segmenter = default_tool(ProcessingRole.SEGMENTER)
+        run_import = getattr(plugin_gui_of(segmenter), "import_segmentation", None)
+        if run_import is None:
+            QtWidgets.QMessageBox.information(
+                self, "Cell segmentation", "No cell segmentation tool is available."
+            )
+            return
+        imported = run_import(
             self,
-            existing_data=self.last_segmentation_import,
+            existing=self.last_segmentation_import,
             delete_handler=self._delete_segmentation,
             import_folders=self.import_folders,
+            segment=segment,
+            auto_brightness=auto_brightness,
+            prefill=prefill,
         )
-        if prefill is not None:
-            dialog.prefill_segmentation_file(str(prefill))
-        if segment is not None:
-            # Once the dialog is shown, so it is there while Cellpose runs.
-            QtCore.QTimer.singleShot(
-                0,
-                lambda: dialog.segment_file(
-                    str(segment), auto_brightness=auto_brightness
-                ),
-            )
-        if dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
-            imported = dialog.get_imported_data()
-            if imported is None:
-                return
+        if imported is not None:
             resized_names = self._apply_segmentation_import(imported)
             if hasattr(self, "_auto_show_widget"):
                 self._auto_show_widget(self.spatial_footprint_widget)
@@ -2498,9 +2466,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
     def _complete_import(
         self,
-        dialog: Syscon2ImportDialog
-        | PatchClampDataInputImportDialog
-        | PatchClampDataOutputImportDialog,
+        dialog: Any,
         path: pathlib.Path | None = None,
     ) -> bool:
         """Load an optional file into an import dialog, run it, and refresh the
@@ -2521,22 +2487,14 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         finally:
             dialog.deleteLater()
 
-    def _complete_stimulus_import(
+    def complete_stimulus_import(
         self,
-        dialog: Syscon2ImportDialog | PatchClampDataInputImportDialog,
+        dialog: Any,
         path: pathlib.Path | None = None,
     ) -> None:
         """Run a stimulus import dialog and select the imported stim array."""
         if self._complete_import(dialog, path) and dialog.selected_stim_name:
             self.selection.set_input(dialog.selected_stim_name)
-
-    def btn_import_syscon2_seq_clicked(
-        self, *, path: pathlib.Path | None = None
-    ) -> None:
-        dialog = Syscon2ImportDialog(
-            self.project, parent=self, import_folders=self.import_folders
-        )
-        self._complete_stimulus_import(dialog, path)
 
     def btn_import_patch_clamp_input_clicked(
         self, *, path: pathlib.Path | None = None
@@ -2544,7 +2502,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         dialog = PatchClampDataInputImportDialog(
             self.project, parent=self, import_folders=self.import_folders
         )
-        self._complete_stimulus_import(dialog, path)
+        self.complete_stimulus_import(dialog, path)
 
     def btn_import_patch_clamp_output_clicked(
         self, *, path: pathlib.Path | None = None
@@ -3231,13 +3189,18 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         opens its usual dialog with the file already loaded, so the data can
         be named and checked before it is added."""
         images = [p for p in paths if p.suffix.lower() in DROP_IMAGE_SUFFIXES]
+        file_actions = {
+            suffix: action
+            for action in plugin_actions()
+            for suffix in action.file_suffixes
+        }
         unsupported = []
         for path in paths:
             suffix = path.suffix.lower()
             if suffix == ".nseq":
                 self.load_project(path)
-            elif suffix == ".seq":
-                self.btn_import_syscon2_seq_clicked(path=path)
+            elif suffix in file_actions:
+                file_actions[suffix].run(self, path=path)
             elif suffix in {".ibw", ".pxp", ".csv", ".txt"}:
                 if target == "input":
                     self.btn_import_patch_clamp_input_clicked(path=path)
@@ -3253,8 +3216,13 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 "Cannot import these files",
                 "NeuroSeq does not know how to import:\n"
                 + "\n".join(unsupported)
-                + "\n\nDrop projects (.nseq), SysCon2 sequences (.seq), "
-                "patch-clamp waves (.ibw, .pxp, .csv, .txt), or imaging data "
+                + "\n\nDrop projects (.nseq), "
+                + "".join(
+                    f"{a.file_description}, "
+                    for a in plugin_actions()
+                    if a.file_description
+                )
+                + "patch-clamp waves (.ibw, .pxp, .csv, .txt), or imaging data "
                 "(TIFF, PNG, GIF, movies).",
             )
 
