@@ -4,7 +4,7 @@ import logging
 import math
 from collections.abc import Callable
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import Any
 from typing import Literal
 from typing import overload
 
@@ -44,9 +44,6 @@ from neuroseq.visualization_support.constrained_pan_zoom_controller import (
     ConstrainedPanZoomController,
 )
 from neuroseq.workspace_selection import WorkspaceSelection
-
-if TYPE_CHECKING:
-    from neuroseq.devices.syscon2.stimulation_host import SysCon2StimulationHost
 
 
 class DrawMode(Enum):
@@ -109,8 +106,9 @@ class StimEditor(QtWidgets.QWidget):
         self.stim_type = StimType.Excitation
         self.stims_dict: dict[str, StimArrayModifier] = {}
         self.copy_values: NDArray[np.floating] = np.zeros((0, 0))
-        #: Set by the main window; routine dialogs offer a SysCon2 target when present.
-        self.stimulation_host: SysCon2StimulationHost | None = None
+        #: Set by the main window: the stimulator's delivery host, if any;
+        #: routine dialogs offer the stimulator as a target when present.
+        self.stimulation_host: Any = None
         #: Runs dynamic input blocks on BrainScaleS-2 (set by the workspace).
         # Captures the time index the user clicked at, so a Ramp drag can
         # use it as the ramp's left edge for every subsequent mouse_dragged
@@ -1310,20 +1308,29 @@ class StimEditor(QtWidgets.QWidget):
             )
             self.set_project(self.project, stim_to_select=dialog.name)
 
-    def prepare_syscon_timestep(self, parent: QtWidgets.QWidget | None = None) -> bool:
-        """Offer to resample the selected input before a hardware routine starts."""
-        from neuroseq.devices.syscon2.exporter import _SYSCON2_TTL_PULSE_QUANTUM_S
+    def prepare_stimulator_timestep(
+        self, parent: QtWidgets.QWidget | None = None
+    ) -> bool:
+        """Offer to resample the selected input to the stimulator's sample
+        timestep before a hardware routine starts."""
+        from neuroseq.core.devices import DeviceRole
+        from neuroseq.core.devices import default_device
 
+        stimulator = default_device(DeviceRole.STIMULATOR)
+        sample_dt = getattr(stimulator, "sample_dt_s", None)
         if self.project is None or self.current_stim_modifier is None:
             return False
         stim = self.current_stim_modifier.stim_array
-        dt = _SYSCON2_TTL_PULSE_QUANTUM_S
+        if not sample_dt:
+            return True
+        dt = float(sample_dt)
         if stim_dt_matches(stim.dt, dt):
             return True
+        name = stimulator.short_name
         answer = QtWidgets.QMessageBox.question(
             parent or self,
-            "Use SysCon2 timestep",
-            f"SysCon2 requires 0.5208125 ms samples. Resample input array '{stim.name}' "
+            f"Use {name} timestep",
+            f"{name} requires {dt * 1e3:g} ms samples. Resample input array '{stim.name}' "
             "using zero-order hold? Existing timing may shift by one sample. "
             "Project data undo history will be cleared.",
             QtWidgets.QMessageBox.StandardButton.Yes

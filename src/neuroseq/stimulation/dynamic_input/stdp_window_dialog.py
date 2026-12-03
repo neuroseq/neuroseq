@@ -1064,7 +1064,7 @@ class StdpWindowDialog(SelfRaisingDialog):
     def _fix_syscon_dt(self) -> bool:
         if self._running:
             return False
-        if not self.editor.prepare_syscon_timestep(self):
+        if not self.editor.prepare_stimulator_timestep(self):
             return False
         self.refresh()
         return True

@@ -96,7 +96,7 @@ class _FakeEditor:
             )
         )
 
-    def prepare_syscon_timestep(self, parent=None):
+    def prepare_stimulator_timestep(self, parent=None):
         return (
             abs(self.current_stim_modifier.stim_array.dt - _SYSCON2_TTL_PULSE_QUANTUM_S)
             < 1e-12
@@ -975,7 +975,9 @@ def test_dynamic_syscon_dt_button_resamples_before_start(qtbot, mocker):
         stim.dt = _SYSCON2_TTL_PULSE_QUANTUM_S
         return True
 
-    prepare = mocker.patch.object(editor, "prepare_syscon_timestep", side_effect=fix)
+    prepare = mocker.patch.object(
+        editor, "prepare_stimulator_timestep", side_effect=fix
+    )
     dialog.btn_syscon_dt.click()
     prepare.assert_called_once_with(dialog)
     assert "0.5208125" in dialog.lbl_stim_dt.text()

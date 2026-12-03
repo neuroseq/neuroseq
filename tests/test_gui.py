@@ -3455,7 +3455,7 @@ def test_gui_stimulus_export_delegates_format_selection(monkeypatch, handler, mo
     assert kwargs.pop("current_stim_name") == "selected"
     if mode == "light":
         # The menu export writes files only; it never uploads to SysCon2.
-        kwargs.pop("open_syscon2_generator")()
+        kwargs.pop("open_stimulator_export")()
         panel.open_generator_dialog.assert_called_once_with(send_to_syscon=False)
     assert kwargs == {}
 

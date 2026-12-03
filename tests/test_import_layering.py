@@ -220,13 +220,10 @@ SOFTWARE_NAMES = ("syscon", "scanimage", "cellpose", "suite2p", "holo4d")
 #: leave this set: a listed file that no longer names one fails the test too.
 R6_ALLOWLIST: set[str] = {
     "__main__.py",
-    "export/stimulus_export_dialog.py",
     "importers/tif_import_dialog.py",
     "stimulation/dynamic_input/hardware_settings_widget.py",
     "stimulation/dynamic_input/rheobase_dialog.py",
     "stimulation/dynamic_input/stdp_window_dialog.py",
-    "stimulation/stim_dialog.py",
-    "stimulation/stim_editor.py",
     "substrates/slice/gui/setup_panel.py",
 }
 

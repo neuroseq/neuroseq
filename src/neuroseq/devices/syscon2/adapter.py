@@ -22,6 +22,8 @@ class SysCon2Adapter:
     short_name = "SysCon2"
     version = "1"
     roles = frozenset({DeviceRole.STIMULATOR})
+    #: Input arrays it delivers must use this sample timestep (its TTL quantum).
+    sample_dt_s = 0.0005208125
 
     def load_settings(self, stored: Any, config: Any) -> dict:
         """``export_directory``: the default folder of exported sequences;

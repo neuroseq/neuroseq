@@ -2616,7 +2616,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             "light",
             parent=self,
             current_stim_name=self.selection.input or "",
-            open_syscon2_generator=self._open_stimulator_export_settings,
+            open_stimulator_export=self._open_stimulator_export_settings,
         )
 
     def btn_export_numpy_clicked(self, kind: Literal["traces", "spikes"]) -> None:

@@ -1952,10 +1952,10 @@ def test_syscon_dt_fix_requires_confirmation_and_refreshes_editor(qtbot, mocker)
         "question",
         return_value=QtWidgets.QMessageBox.StandardButton.No,
     )
-    assert not editor.prepare_syscon_timestep()
+    assert not editor.prepare_stimulator_timestep()
     assert project.stim_arrays["target"].values is values
     question.return_value = QtWidgets.QMessageBox.StandardButton.Yes
-    assert editor.prepare_syscon_timestep()
+    assert editor.prepare_stimulator_timestep()
     stim = project.stim_arrays["target"]
     assert stim.dt == 0.0005208125
     assert other_stim.dt == 0.002
@@ -1966,7 +1966,7 @@ def test_syscon_dt_fix_requires_confirmation_and_refreshes_editor(qtbot, mocker)
     assert editor.current_stim_modifier.stim_array is stim
     assert project.dirty
     question.reset_mock()
-    assert editor.prepare_syscon_timestep()
+    assert editor.prepare_stimulator_timestep()
     question.assert_not_called()
 
 
