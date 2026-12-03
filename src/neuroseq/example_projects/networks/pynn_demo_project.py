@@ -31,7 +31,9 @@ def _build_pynn_stim_pattern(
     return stim
 
 
-@register_example_project("PyNN AdEx Neuromorphic Network", section="Network")
+@register_example_project(
+    "PyNN AdEx Neuromorphic Network", section="Network", kind="Python models"
+)
 def pynn_demo_project() -> Project:
     """AdEx spiking network run through PyNN (Brian2 backend by default).
 

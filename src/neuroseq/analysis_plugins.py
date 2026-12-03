@@ -135,6 +135,19 @@ def _load_plugin_module(
     return module
 
 
+def _substrate_plugin_directories() -> list[Path]:
+    """Folders of analysis plugins the available substrates bring."""
+    from neuroseq.core.substrates import substrates
+
+    directories = []
+    for adapter in substrates():
+        for directory in getattr(adapter, "analysis_plugin_dirs", ()):
+            path = Path(directory)
+            if path.is_dir():
+                directories.append(path)
+    return directories
+
+
 def _plugin_files() -> list[tuple[Path, str]]:
     """Built-in plugin files followed by non-shadowing user plugin files."""
     logger = logging.getLogger(__name__)
@@ -147,6 +160,14 @@ def _plugin_files() -> list[tuple[Path, str]]:
             if not path.stem.startswith("_")
         )
     builtin_names = builtin_plugin_names()
+    # Plugins that substrate packages bring (``analysis_plugin_dirs`` of
+    # their adapters), e.g. analyses of one model's experiments.
+    for directory in _substrate_plugin_directories():
+        files.extend(
+            (path, "neuroseq.substrate_analysis_plugin")
+            for path in sorted(directory.glob("*.py"))
+            if not path.stem.startswith("_") and path.stem not in builtin_names
+        )
     user_dir = user_plugins_directory()
     if user_dir.is_dir() and user_dir.resolve() != plugins_dir.resolve():
         for path in sorted(user_dir.glob("*.py")):

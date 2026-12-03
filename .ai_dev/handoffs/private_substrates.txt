@@ -86,3 +86,21 @@ NOT TOUCHED (user: docs untouched for now) — owed follow-ups:
   the public docs site may need the same treatment.
 - CLAUDE.md describes elise_support/ and the ELiSe install steps.
 - The private repo still needs a private remote (user's decision).
+
+IMPLEMENTATION NOTE (2026-12-03)
+- P1 (6c716b85): BrainScaleS-2 out; core.substrates.private_adapter and
+  PrivateBackendMissing; failures of bundled substrates listed by kind;
+  PyNN demo keeps only its Brian2 backend.
+- P2-P4 (next commit): ELiSe substrate (kind "elise"); generic hooks:
+  SubstrateGui.actions + PluginAction tooltip/visible/enabled/idle_only and
+  menu "toolbar", ProjectWorkspace.refresh_plugin_actions/run_progress_task,
+  background_jobs.ProgressWorker, adapter analysis_plugin_dirs, adapter
+  adopt() (Project._adopt_networks), register_example_project(kind=...);
+  rule R8 in tests/test_import_layering.py; tests/public_plugins.py lets
+  list tests ignore what installed private packages add.
+- Private repo /mnt/live3/svintila/neuroseq-private (local git, not pushed):
+  neuroseq_bss2, neuroseq_elise, private_tests/ (215 tests, reuse the
+  NeuroSeq checkout's tests/conftest.py).
+- Verified: public suite green with and without the private packages
+  (3155 passed, 18 skipped either way); private tests 215 passed with the
+  `elise` model package installed.

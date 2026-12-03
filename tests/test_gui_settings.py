@@ -228,10 +228,10 @@ def test_substrate_settings_round_trip_and_are_applied(tmp_config_dir) -> None:
     assert settings.plugin_settings_of("brian2") == {"codegen_target": "numpy"}
     settings.set_plugin_settings("brian2", {"codegen_target": "cython"})
     assert b2.prefs.codegen.target == "cython"
-    settings.set_plugin_settings("bss2", {"speedup": 10, "ebrains_token": "x"})
+    settings.set_plugin_settings("chip", {"speedup": 10, "api_token": "x"})
     loaded = GuiSettings()
     assert loaded.plugin_settings_of("brian2") == {"codegen_target": "cython"}
-    assert loaded.plugin_settings_of("bss2") == {"speedup": 10}
+    assert loaded.plugin_settings_of("chip") == {"speedup": 10}
     loaded.set_plugin_settings("brian2", {"codegen_target": "numpy"})
     assert b2.prefs.codegen.target == "numpy"
 

@@ -962,7 +962,7 @@ class ModelEditorDialog(QtWidgets.QDialog):
         layout = QtWidgets.QVBoxLayout()
 
         # each of the five model domains becomes its own tab, mirroring the
-        # ELISE external-parameter dialog's single-window, tabbed layout
+        # the Python-model parameter dialog's single-window, tabbed layout
         self.tab_widget = QtWidgets.QTabWidget(self)
         for k, tree in trees.items():
             self.tab_widget.addTab(tree, str(k))

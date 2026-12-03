@@ -19,6 +19,7 @@ from qtpy import QtWidgets
 
 from neuroseq import theme as theme_module
 from neuroseq.example_projects import example_projects
+from neuroseq.example_projects._registry import example_kinds
 from neuroseq.icon_manager import icons
 from neuroseq.network_gui_registry import add_unavailable_reason
 from neuroseq.network_gui_registry import addable_substrate_guis
@@ -86,7 +87,8 @@ def create_actions(ws: ProjectWorkspace) -> None:
     _settings(ws, ws.menu_settings)
     _tools(ws, ws.menu_tools)
     _help(ws, ws.menu_help)
-    _replay_analysis(ws)
+    _add_plugin_actions(ws, "toolbar", toolbar=ws.toolbar_stim_editor)
+    ws.refresh_plugin_actions()
 
 
 # ---------------------------------------------------------------------- File
@@ -523,16 +525,25 @@ def _design_buttons(ws: ProjectWorkspace, toolbar: QtWidgets.QToolBar) -> None:
 
 
 def _add_plugin_actions(
-    ws: ProjectWorkspace, where: str, menu: QtWidgets.QMenu
+    ws: ProjectWorkspace,
+    where: str,
+    menu: QtWidgets.QMenu | None = None,
+    *,
+    toolbar: QtWidgets.QToolBar | None = None,
 ) -> None:
-    """The menu entries device and processing plugins contribute here."""
+    """The entries plugins contribute here (see PluginAction); the workspace
+    keeps them to show/enable them as the project changes."""
     for action in plugin_actions(where):
-        add_action(
+        qaction = add_action(
             action.label,
             lambda _checked=False, run=action.run: run(ws),
             menu,
+            toolbar,
             icon=action.icon,
         )
+        if action.tooltip:
+            qaction.setToolTip(action.tooltip)
+        ws.plugin_qactions.append((action, qaction))
 
 
 # ------------------------------------------------------ Tools/Settings/Help
@@ -592,15 +603,6 @@ def _help(ws: ProjectWorkspace, menu: QtWidgets.QMenu) -> None:
     add_action("&About", ws.about, menu)
 
 
-#: Example projects whose network is not a Brian2 model (by title).
-EXAMPLE_KINDS = {
-    "ELISE Sequence Learning Network": "Python models",
-    "Sinus Offset External Simulator": "Python models",
-    "PyNN AdEx Neuromorphic Network": "Python models",
-    "Brian2 run as a Python model": "Python models",
-}
-
-
 def _examples_by_kind(ws: ProjectWorkspace, examples: QtWidgets.QMenu) -> None:
     """The example projects again, grouped by the kind of network they use."""
     examples.addSeparator()
@@ -609,7 +611,7 @@ def _examples_by_kind(ws: ProjectWorkspace, examples: QtWidgets.QMenu) -> None:
     groups: dict[str, list] = {}
     for section_projects in example_projects.values():
         for name, generator in section_projects.items():
-            kind = EXAMPLE_KINDS.get(name, "Brian2 models")
+            kind = example_kinds.get(name, "Brian2 models")
             groups.setdefault(kind, []).append((name, generator))
     for kind, entries in groups.items():
         sub = by_kind.addMenu(kind)
@@ -648,31 +650,3 @@ def _leaf_actions(menu: QtWidgets.QMenu) -> list:
 
 def show_shortcuts(ws: ProjectWorkspace) -> None:
     QtWidgets.QMessageBox.information(ws, "Keyboard shortcuts", shortcuts_text(ws))
-
-
-def _replay_analysis(ws: ProjectWorkspace) -> None:
-    """Left-toolbar one-click ELiSe target MSE."""
-    ws.elise_replay_action = add_action(
-        "Analyse ELiSe Replay (target MSE)",
-        ws._analyse_elise_replay,
-        toolbar=ws.toolbar_stim_editor,
-        icon="mdi6.delta",
-    )
-    ws.elise_replay_action.setToolTip(
-        "Compute the paper-style replay MSE and correlation against "
-        "the binary teaching pattern, on the output-neuron firing "
-        "rate. Requires an ELiSe project with a completed simulation."
-    )
-    ws.elise_protocol_action = add_action(
-        "Run ELiSe Protocol (learning curves)",
-        ws._run_elise_protocol,
-        toolbar=ws.toolbar_stim_editor,
-        icon="mdi6.school-outline",
-    )
-    ws.elise_protocol_action.setToolTip(
-        "Train the ELiSe network on the teaching pattern and measure the "
-        "paper's train + replay learning curves (Kriener et al. 2024, "
-        "Fig. 2b/c). Requires an ELiSe project with 'opsin_exc' and "
-        "'opsin_inh' inputs."
-    )
-    ws._refresh_elise_replay_action()

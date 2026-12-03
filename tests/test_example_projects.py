@@ -15,11 +15,14 @@ from neuroseq.substrates.brian2.adapter import brian2_network
 from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.substrates.python_model.adapter import python_model_network
 from neuroseq.substrates.slice import project_ops as slice_ops
+from tests.public_plugins import is_public_module
 
 project_generators = [
     pytest.param(project_generator, id=f"{section}/{name}")
     for section, section_projects in example_projects.example_projects.items()
     for name, project_generator in section_projects.items()
+    # Examples of private substrate packages are tested there.
+    if is_public_module(project_generator.__module__)
 ] + [
     # Public factories deliberately kept out of the example menu (since
     # 85d9cc5, "test all example models, not just the ones ... exposed in the
@@ -35,7 +38,14 @@ project_generators = [
 
 def test_example_project_menu_preserves_sections_and_order() -> None:
     assert [
-        (section, list(projects))
+        (
+            section,
+            [
+                name
+                for name, generator in projects.items()
+                if is_public_module(generator.__module__)
+            ],
+        )
         for section, projects in example_projects.example_projects.items()
     ] == [
         ("Basics", ["Getting Started Project", "non_linear"]),
@@ -55,7 +65,6 @@ def test_example_project_menu_preserves_sections_and_order() -> None:
                 "Network of Hodgkin-Huxley Neurons with STDP",
                 "Two Hodgkin-Huxley Neurons with STDP",
                 "Locally Connected Network",
-                "ELISE Sequence Learning Network",
                 "Sinus Offset External Simulator",
                 "PyNN AdEx Neuromorphic Network",
                 "Brian2 run as a Python model",

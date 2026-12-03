@@ -236,7 +236,7 @@ def test_plugin_writes_reject_underscore_names(isolate_user_plugin_dir, filename
     assert confirm.calls == []
 
 
-@pytest.mark.parametrize("filename", ["mean_activity.py", "elise_target_mse.py"])
+@pytest.mark.parametrize("filename", ["mean_activity.py", "epsp_amplitudes.py"])
 def test_plugin_writes_reject_builtin_names(isolate_user_plugin_dir, filename):
     confirm = ConfirmStub(accept=True)
     result = ReadAccess(None, confirm_write=confirm).write_plugin(

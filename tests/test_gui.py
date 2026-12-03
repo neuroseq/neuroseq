@@ -4976,7 +4976,7 @@ def test_main_menu_export_uses_stored_folder_and_settings(qtbot, monkeypatch, tm
 
 
 def _gui_chip(project):
-    """A fake spiking network standing in for BrainScaleS-2 (refactor 09)."""
+    """A fake spiking network standing in for a neuromorphic chip (refactor 09)."""
     from tests.fake_network import FakeNetwork
     from tests.fake_network import spiking_capabilities
     from tests.fake_network import threshold_readout

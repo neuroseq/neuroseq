@@ -30,7 +30,9 @@ def _build_sinus_offset_pattern(
     return stim
 
 
-@register_example_project("Sinus Offset External Simulator", section="Network")
+@register_example_project(
+    "Sinus Offset External Simulator", section="Network", kind="Python models"
+)
 def sinus_offset_project() -> Project:
     """Five-unit sinus-wave simulator with additive stimulation offsets.
 

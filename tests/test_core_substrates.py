@@ -116,9 +116,9 @@ def test_a_private_substrate_without_its_package_is_unavailable(
     monkeypatch.setattr(
         substrates.importlib,
         "import_module",
-        lambda name, *a: missing(name)
-        if "private_x" in name
-        else real_import(name, *a),
+        lambda name, *a: (
+            missing(name) if "private_x" in name else real_import(name, *a)
+        ),
     )
     assert substrates.unavailable_substrates()["private_x"] == (
         "X needs the private package 'p'."

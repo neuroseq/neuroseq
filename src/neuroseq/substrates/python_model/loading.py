@@ -22,9 +22,18 @@ def resolve(source: str) -> tuple[Any, Callable[..., Any]]:
     """(simulator object or None, simulate function) for ``source``."""
     if source.startswith(BUILTIN_PREFIX):
         module_name = source[len(BUILTIN_PREFIX) :]
-        if module_name == "elise_simulate":
-            module_name = "elise"
-        module = importlib.import_module(f"neuroseq.example_models.{module_name}")
+        qualified = f"neuroseq.example_models.{module_name}"
+        try:
+            module = importlib.import_module(qualified)
+        except ModuleNotFoundError as exc:
+            if exc.name != qualified:
+                raise
+            # e.g. a model that became a substrate of its own, given on request
+            raise ModuleNotFoundError(
+                f"{source} is not part of this NeuroSeq; the substrate that "
+                "runs it may need a private package.",
+                name=qualified,
+            ) from None
         simulator = None
         if hasattr(module, "get_simulator"):
             simulator = module.get_simulator()

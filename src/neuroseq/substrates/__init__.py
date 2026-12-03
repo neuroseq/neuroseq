@@ -7,4 +7,11 @@ Adding a substrate means adding a package here (``adapter.py`` with an
 ``BUILTIN``; nothing outside this package names a substrate."""
 
 #: Bundled substrates (subpackage names), in menu order.
-BUILTIN: tuple[str, ...] = ("brian2", "python_model", "bss2", "slice", "recorded")
+BUILTIN: tuple[str, ...] = (
+    "brian2",
+    "python_model",
+    "elise",
+    "bss2",
+    "slice",
+    "recorded",
+)

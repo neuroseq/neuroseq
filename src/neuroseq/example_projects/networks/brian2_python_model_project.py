@@ -10,7 +10,9 @@ from neuroseq.substrates.python_model.adapter import add_python_model_network
 N_NEURONS = 30
 
 
-@register_example_project("Brian2 run as a Python model", section="Network")
+@register_example_project(
+    "Brian2 run as a Python model", section="Network", kind="Python models"
+)
 def brian2_python_model_project() -> Project:
     """A Brian2 E/I network written as a plain ``simulate()`` function.
 

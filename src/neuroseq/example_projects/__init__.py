@@ -41,7 +41,6 @@ from neuroseq.example_projects.networks.locally_connected_network import (
 from neuroseq.example_projects.neurons.pyrho_6state_chr2_project import (
     pyrho_6state_chr2_project,
 )
-from neuroseq.example_projects.networks.elise_project import elise_project
 from neuroseq.example_projects.networks.sinus_offset_project import sinus_offset_project
 from neuroseq.example_projects.networks.sinus_offset_project import (
     _build_sinus_offset_pattern as _build_sinus_offset_pattern,
@@ -77,7 +76,6 @@ __all__ = [
     "two_hh_neurons_with_plasticity",
     "locally_connected_network",
     "pyrho_6state_chr2_project",
-    "elise_project",
     "sinus_offset_project",
     "pynn_demo_project",
     "brian2_python_model_project",

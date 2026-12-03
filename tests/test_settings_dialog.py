@@ -12,6 +12,7 @@ from neuroseq.gui_settings import GuiSettings
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.startup_dialog import StartupDialog
 from neuroseq.workspace_menus import shortcuts_text
+from tests.public_plugins import without_private
 
 
 @pytest.fixture
@@ -24,7 +25,7 @@ def gui(qtbot: QtBot):
 
 def test_every_setting_has_a_page(gui: ProjectWorkspace) -> None:
     dialog: Any = gui.open_settings()
-    assert list(dialog.page_widgets) == [
+    assert without_private(dialog.page_widgets) == [
         "General",
         "Assistant",
         "Brian2 model",
@@ -98,7 +99,12 @@ def test_the_welcome_offers_starting_with_a_network(
 ) -> None:
     dialog = StartupDialog(GuiSettings())
     qtbot.addWidget(dialog)
-    labels = [a.text() for a in dialog.new_with_menu.actions()]
+    actions = [
+        a
+        for a in dialog.new_with_menu.actions()
+        if a.text() in without_private([a.text()])
+    ]
+    labels = [a.text() for a in actions]
     assert labels == [
         "…a Python model (.py)",
         "…a slice field of view",
@@ -106,13 +112,17 @@ def test_the_welcome_offers_starting_with_a_network(
     monkeypatch.setattr(
         QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Slice A", True)
     )
-    dialog.new_with_menu.actions()[1].trigger()
+    actions[1].trigger()
     assert dialog.chosen_project is not None
     assert [n.substrate for n in dialog.chosen_project.networks.values()] == ["slice"]
     cancelled = StartupDialog(GuiSettings())
     qtbot.addWidget(cancelled)
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a, **k: ("", False))
-    cancelled.new_with_menu.actions()[1].trigger()
+    next(
+        a
+        for a in cancelled.new_with_menu.actions()
+        if a.text() == "…a slice field of view"
+    ).trigger()
     assert cancelled.chosen_project is None
 
 

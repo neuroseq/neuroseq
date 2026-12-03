@@ -156,7 +156,7 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
         self._executor = executor
 
     def migrate(self, project: Project) -> None:
-        """Let the simulator adjust a just-loaded project (ELiSe kinetics)."""
+        """Let the simulator adjust a just-loaded project (e.g. old stim units)."""
         hook = getattr(self.simulator, "migrate_network", None)
         if callable(hook):
             hook(self, project)

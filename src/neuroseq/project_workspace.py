@@ -18,7 +18,6 @@ from qtpy import QtWidgets
 from qtpy.compat import getopenfilename
 from qtpy.compat import getsavefilename
 
-import neuroseq.elise_support.workflows as elise_workflows
 from neuroseq import __version__
 from neuroseq import console_art
 from neuroseq import theme as theme_module
@@ -29,7 +28,7 @@ from neuroseq.analysis_plugins import AnalysisPlugin
 from neuroseq.analysis_plugins import kind_problem
 from neuroseq.background_jobs import BackgroundIOWorker
 from neuroseq.background_jobs import BackgroundJob
-from neuroseq.background_jobs import EliseProtocolWorker
+from neuroseq.background_jobs import ProgressWorker
 from neuroseq.background_jobs import SimulationGuard
 from neuroseq.background_jobs import wait_for_jobs
 from neuroseq.console_widget import ConsoleWidget
@@ -51,7 +50,6 @@ from neuroseq.data_views_controller import DataViewsController
 from neuroseq.detached_panels import build_detached_widget
 from neuroseq.device_control.device_status import DeviceStatusBar
 from neuroseq.device_control.workspace_devices import WorkspaceDevices
-from neuroseq.elise_support.workflows import elise_network
 from neuroseq.example_projects import default_project
 from neuroseq.export.stimulus_export_dialog import show_stimulus_export_dialog
 from neuroseq.gui_settings import GuiSettings
@@ -510,6 +508,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             if device.workspace_tool is not None:
                 self.device_tools[key] = device.workspace_tool(device_context)
         self._connect_device_tools()
+        #: Plugins' menu/toolbar entries and their QActions (PluginAction).
+        self.plugin_qactions: list[tuple[Any, QtWidgets.QAction]] = []
         workspace_menus.create_menus_and_toolbars(self)
         self.setWindowIcon(QtGui.QIcon(str(console_art.app_icon_path())))
         main_horizontal_layout = QtWidgets.QHBoxLayout()
@@ -940,7 +940,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.stim_editor.set_project(self.project, keep_undo_history)
         self.update_limits()
         self._update_data_selection()
-        self._refresh_elise_replay_action()
+        self.refresh_plugin_actions()
         self.slice_views.refresh()
 
     def _on_selection_changed(self, field: str, value: str | None) -> None:
@@ -1416,7 +1416,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.network_panel.set_project(self.project)
         self._update_data_selection()
         self._refresh_run_bar()
-        self._refresh_elise_replay_action()
+        self.refresh_plugin_actions()
         self.slice_views.refresh()
         self.time_slider.set_current_time_ms(self.time_slider.t_ms)
 
@@ -2956,126 +2956,70 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         job = getattr(self, "_background_job", None)
         return job is not None and job.busy
 
-    def _refresh_elise_replay_action(self) -> None:
-        """Show the ELiSe toolbar actions only for ELiSe projects.
+    def refresh_plugin_actions(self) -> None:
+        """Show and enable the plugins' menu and toolbar entries as their
+        ``visible`` / ``enabled`` say (see PluginAction)."""
+        busy = self._background_job_busy()
+        for action, qaction in getattr(self, "plugin_qactions", ()):
+            try:
+                visible = action.visible is None or bool(action.visible(self))
+                enabled = action.enabled is None or bool(action.enabled(self))
+            except Exception:
+                self.logger.exception(f"Plugin action {action.label!r} failed")
+                visible, enabled = True, False
+            qaction.setVisible(visible)
+            qaction.setEnabled(enabled and not (action.idle_only and busy))
 
-        Neither button is relevant to any other project, so they're hidden
-        entirely rather than merely disabled (issue #535) - enabled only
-        once their specific inputs are actually ready.
-        """
-        is_elise_project = elise_network(self.project) is not None
-        replay_action = getattr(self, "elise_replay_action", None)
-        if replay_action is not None:
-            replay_action.setVisible(is_elise_project)
-            replay_action.setEnabled(self._elise_replay_inputs() is not None)
-        protocol_action = getattr(self, "elise_protocol_action", None)
-        if protocol_action is not None:
-            protocol_action.setVisible(is_elise_project)
-            protocol_action.setEnabled(
-                self._elise_protocol_inputs() is not None
-                and not self._background_job.busy
-            )
-
-    def _elise_replay_inputs(
+    def run_progress_task(
         self,
-    ) -> tuple[TraceData, np.ndarray, float] | None:
-        return elise_workflows.replay_inputs(self.project)
-
-    def _analyse_elise_replay(self) -> None:
-        elise_workflows.analyse_replay(self)
-
-    def _elise_protocol_inputs(
-        self,
-    ) -> tuple[np.ndarray, np.ndarray, float] | None:
-        return elise_workflows.protocol_inputs(self.project)
-
-    def _run_elise_protocol(self) -> None:
-        from neuroseq.elise_support.protocol_dialog import EliseProtocolDialog
-        from neuroseq.example_models.elise import run_protocol as elise_run_protocol
-
-        inputs = self._elise_protocol_inputs()
-        if inputs is None:
-            QtWidgets.QMessageBox.information(
-                self,
-                "Run ELiSe protocol",
-                "This action requires an ELiSe project with 'opsin_exc' and "
-                "'opsin_inh' input arrays.",
-            )
-            return
+        title: str,
+        label: str,
+        run_fn: Callable[..., Any],
+        kwargs: dict,
+        on_finished: Callable[[Any], None],
+    ) -> bool:
+        """Run ``run_fn(progress=..., **kwargs)`` on the background job with a
+        cancellable progress dialog (for plugins' long tasks). ``on_finished``
+        gets the result; cancelling and failures are reported under
+        ``title``. False when another background job is running."""
         if self._background_job.busy:
             QtWidgets.QMessageBox.warning(
-                self,
-                "Run ELiSe protocol",
-                "Another background operation is already in progress.",
+                self, title, "Another background operation is already in progress."
             )
-            return
-
-        dialog = EliseProtocolDialog(self)
-        if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
-            return
-        opsin_exc, opsin_inh, stim_dt_s = inputs
-        kwargs = {
-            "opsin_exc": opsin_exc.astype(float),
-            "opsin_inh": opsin_inh.astype(float),
-            "stim_dt_s": stim_dt_s,
-            "base_params": _require_elise(self.project).params_flat(),
-            **dialog.get_values(),
-        }
-
+            return False
         cancel_event = threading.Event()
-        self._prepare_background_job("Running ELiSe protocol...", cancellable=True)
+        self._prepare_background_job(label, cancellable=True)
+
+        def progress(fraction: float) -> None:
+            clamped = max(0.0, min(1.0, float(fraction)))
+            self.progress_dialog.setValue(int(round(clamped * 100)))
+
+        def finished(result: Any) -> None:
+            self._teardown_background_job()
+            self.progress_dialog.setValue(100)
+            self.progress_dialog.reset()
+            on_finished(result)
+
+        def cancelled() -> None:
+            self._teardown_background_job()
+            self.progress_dialog.reset()
+            QtWidgets.QMessageBox.information(self, title, f"{title}: cancelled.")
+
+        def failed(message: str) -> None:
+            self._teardown_background_job()
+            self.progress_dialog.reset()
+            self.logger.error(f"{title} failed: {message}")
+            QtWidgets.QMessageBox.critical(self, title, f"{title} failed: {message}")
 
         self._background_job.start(
-            EliseProtocolWorker(
-                run_fn=elise_run_protocol,
-                kwargs=kwargs,
-                cancel_event=cancel_event,
-            ),
-            on_progress=self._on_elise_protocol_progress,
-            on_finished=self._on_elise_protocol_finished,
-            on_failed=self._on_elise_protocol_failed,
-            on_cancelled=self._on_elise_protocol_cancelled,
+            ProgressWorker(run_fn=run_fn, kwargs=kwargs, cancel_event=cancel_event),
+            on_progress=progress,
+            on_finished=finished,
+            on_failed=failed,
+            on_cancelled=cancelled,
             cancel=cancel_event.set,
         )
-
-    def _teardown_elise_protocol(self) -> None:
-        self._teardown_background_job()
-
-    @QtCore.Slot(float)
-    def _on_elise_protocol_progress(self, fraction: float) -> None:
-        clamped = max(0.0, min(1.0, float(fraction)))
-        self.progress_dialog.setValue(int(round(clamped * 100)))
-
-    def _update_elise_stim_arrays(self, result: dict) -> None:
-        elise_workflows.update_stim_arrays(self, result)
-
-    @QtCore.Slot(object)
-    def _on_elise_protocol_finished(self, result: dict) -> None:
-        self._teardown_elise_protocol()
-        self.progress_dialog.setValue(100)
-        self.progress_dialog.reset()
-        elise_workflows.finish_protocol(self, result)
-
-    @QtCore.Slot()
-    def _on_elise_protocol_cancelled(self) -> None:
-        self._teardown_elise_protocol()
-        self.progress_dialog.reset()
-        QtWidgets.QMessageBox.information(
-            self,
-            "Run ELiSe protocol",
-            "ELiSe protocol cancelled - no learning curves were produced.",
-        )
-
-    @QtCore.Slot(str)
-    def _on_elise_protocol_failed(self, message: str) -> None:
-        self._teardown_elise_protocol()
-        self.progress_dialog.reset()
-        self.logger.error(f"ELiSe protocol failed: {message}")
-        QtWidgets.QMessageBox.critical(
-            self,
-            "Run ELiSe protocol",
-            f"Could not run the ELiSe protocol: {message}",
-        )
+        return True
 
     def _prepare_background_job(
         self, label: str, cancellable: bool, *, block_io: bool = False
@@ -3100,8 +3044,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self._set_io_actions_enabled(False)
         else:
             self._set_simulation_actions_enabled(False)
-        if getattr(self, "elise_protocol_action", None) is not None:
-            self.elise_protocol_action.setEnabled(False)
+        for action, qaction in getattr(self, "plugin_qactions", ()):
+            if action.idle_only:
+                qaction.setEnabled(False)
 
     def _cancel_background_job(self) -> None:
         if not self._background_job.busy or not self._background_job.cancellable:
@@ -3124,7 +3069,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.progress_dialog.setCancelButton(None)
         self.progress_dialog.reset()
         self._set_io_actions_enabled(True)
-        self._refresh_elise_replay_action()
+        self.refresh_plugin_actions()
 
     @staticmethod
     def _dropped_paths(
@@ -3371,10 +3316,3 @@ def _networks_title(project: Project) -> str:
         if hint:
             return hint
     return ""
-
-
-def _require_elise(project: Project) -> Any:
-    network = elise_network(project)
-    if network is None:
-        raise ValueError("This project has no ELiSe network.")
-    return network

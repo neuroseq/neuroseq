@@ -151,14 +151,12 @@ def test_shell_modules_do_not_import_substrates(module_file: str) -> None:
 
 
 #: Code that may name a substrate: the substrate packages themselves and
-#: content written for one substrate (example projects and models, ELiSe's
-#: support for its Python model, the BrainScaleS-2 helper that runs inside
-#: its container).
+#: content written for one substrate (example projects and models, bundled
+#: resources).
 SUBSTRATE_SPECIFIC = (
     "substrates/",
     "example_projects/",
     "example_models/",
-    "elise_support/",
     "resources/",
 )
 #: Shared modules that still name a substrate (rule R5). Entries only ever
@@ -322,4 +320,39 @@ def test_plugins_do_not_import_each_other() -> None:
                         violations.append(
                             f"{path.relative_to(SRC).as_posix()}:{line} imports {module}"
                         )
+    assert not violations, "\n".join(violations)
+
+
+#: Substrates whose implementation is private (given on request): public
+#: NeuroSeq holds only their adapter, which loads the package by name.
+PRIVATE_SUBSTRATES = {"bss2": "neuroseq_bss2", "elise": "neuroseq_elise"}
+#: Private packages public code must never import (``elise``: the ELiSe
+#: model package the private ELiSe substrate builds on).
+PRIVATE_PACKAGES = (*PRIVATE_SUBSTRATES.values(), "elise")
+
+
+def test_private_substrates_have_only_their_adapter_in_public() -> None:
+    """Rule R8: ELiSe and BrainScaleS-2 code is private. Their public
+    packages hold just ``adapter.py`` (a private_adapter call), and no public
+    module imports a private package (a missing one would break NeuroSeq)."""
+    violations: list[str] = []
+    for kind, package in PRIVATE_SUBSTRATES.items():
+        folder = SRC / "substrates" / kind
+        files = sorted(
+            p.relative_to(folder).as_posix()
+            for p in folder.rglob("*")
+            if p.is_file() and "__pycache__" not in p.parts
+        )
+        if files != ["__init__.py", "adapter.py"]:
+            violations.append(
+                f"substrates/{kind}/ holds more than its adapter: {files}"
+            )
+        source = (folder / "adapter.py").read_text()
+        if f'"{package}.adapter"' not in source or len(source.splitlines()) > 20:
+            violations.append(f"substrates/{kind}/adapter.py is not a thin adapter")
+    for root in (SRC, SRC.parents[1] / "tests"):
+        for path in sorted(root.rglob("*.py")):
+            for line, module in module_runtime_imports(path):
+                if module.split(".")[0] in PRIVATE_PACKAGES:
+                    violations.append(f"{path.as_posix()}:{line} imports {module}")
     assert not violations, "\n".join(violations)

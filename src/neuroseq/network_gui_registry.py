@@ -91,10 +91,12 @@ class LabDevice:
 
 @dataclass(frozen=True)
 class PluginAction:
-    """A menu entry a device or processing plugin adds (``ACTIONS`` in its
-    gui package)."""
+    """A menu or toolbar entry a plugin adds (``ACTIONS`` in the gui package
+    of a device or processing plugin, ``SubstrateGui.actions`` of a
+    substrate)."""
 
-    #: Where it goes: "import_input", "import_output" or "tools".
+    #: Where it goes: "import_input", "import_output", "tools" or "toolbar"
+    #: (the input editor's toolbar).
     menu: str
     label: str
     #: Called with the workspace, and ``path=`` a file dropped on it.
@@ -104,6 +106,14 @@ class PluginAction:
     file_suffixes: tuple[str, ...] = ()
     #: How such files are named in hints, e.g. "SysCon2 sequences (.seq)".
     file_description: str = ""
+    tooltip: str = ""
+    #: Shown only when this says so (called with the workspace whenever the
+    #: project or a background job changes); None: always shown.
+    visible: Callable[[Any], bool] | None = None
+    #: Enabled only when this says so; None: always enabled.
+    enabled: Callable[[Any], bool] | None = None
+    #: Disabled while the workspace runs a background job.
+    idle_only: bool = False
 
 
 def plugin_gui_modules() -> list[Any]:
@@ -123,13 +133,14 @@ def plugin_gui_modules() -> list[Any]:
 
 
 def plugin_actions(menu: str | None = None) -> list[PluginAction]:
-    """The plugins' menu entries (those of ``menu``, if given)."""
-    return [
+    """The plugins' menu entries (those of ``menu``, if given): the device
+    and processing plugins', then the substrates'."""
+    found = [
         action
         for module in plugin_gui_modules()
         for action in getattr(module, "ACTIONS", ())
-        if menu is None or action.menu == menu
-    ]
+    ] + [action for gui in substrate_guis().values() for action in gui.actions]
+    return [action for action in found if menu is None or action.menu == menu]
 
 
 def plugin_gui_of(adapter: Any) -> Any:
@@ -195,6 +206,8 @@ class SubstrateGui:
     workspace_tool: Callable[[ToolContext], Any] | None = None
     #: The substrate's page of the Settings dialog (None: no settings).
     settings_page: Callable[[Any, QtWidgets.QWidget], QtWidgets.QWidget] | None = None
+    #: Menu and toolbar entries (e.g. a model's own protocol or analysis).
+    actions: tuple[PluginAction, ...] = ()
 
 
 _registry: dict[str, SubstrateGui] = {}

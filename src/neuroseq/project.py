@@ -1696,7 +1696,7 @@ class Project:
             )
         )
         if mode == "tile":
-            # Python models repeat periodic stimuli (ELiSe) rather than pad.
+            # Some models repeat periodic stimuli rather than pad.
             self.tile_stim_arrays_to_length(clock + seconds)
         elif mode == "pad":
             self.pad_stim_arrays(clock + seconds + padding_s)
@@ -2184,8 +2184,10 @@ class Project:
         )
 
     def _migrate_networks(self) -> None:
-        """Let networks adjust a just-loaded project (e.g. ELiSe stim units).
+        """Let substrates take over networks saved as another kind
+        (``adopt``), then let networks adjust the just-loaded project.
         A failing migration leaves the data as stored."""
+        self._adopt_networks()
         for network in list(self.networks.values()):
             migrate = getattr(network, "migrate", None)
             if not callable(migrate):
@@ -2194,6 +2196,39 @@ class Project:
                 migrate(self)
             except Exception:
                 self.logger.exception(f"Migration of network {network.name!r} failed")
+
+    def _adopt_networks(self) -> None:
+        """A substrate adapter may offer ``adopt(network) -> NeuralNetwork |
+        None``: the network of another kind it now stands for (e.g. a model
+        that used to run as a Python model), with the same id and name."""
+        adopters = [
+            adapter
+            for adapter in substrates()
+            if callable(getattr(adapter, "adopt", None))
+        ]
+        if not adopters:
+            return
+        replaced: dict[str, NeuralNetwork] = {}
+        for network_id, network in self.networks.items():
+            for adapter in adopters:
+                if adapter.kind == network.substrate:
+                    continue
+                try:
+                    replacement = adapter.adopt(network)  # type: ignore[attr-defined]
+                except Exception:
+                    self.logger.exception(
+                        f"{adapter.display_name} could not take over {network.name!r}"
+                    )
+                    continue
+                if replacement is not None:
+                    replacement.id, replacement.name = network.id, network.name
+                    replaced[network_id] = replacement
+                    break
+        if replaced:
+            self.networks = {
+                network_id: replaced.get(network_id, network)
+                for network_id, network in self.networks.items()
+            }
 
     def unavailable_networks(self) -> list[UnavailableNetwork]:
         return [n for n in self.networks.values() if isinstance(n, UnavailableNetwork)]

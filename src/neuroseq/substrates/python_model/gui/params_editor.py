@@ -17,7 +17,7 @@ from neuroseq.substrates.python_model.adapter import PythonModelNetwork
 
 class PythonModelParamsTree(ParameterTree):
     """Tree for the flat parameter schema ``{name: {value, default, type,
-    group, description}}`` (see ``neuroseq.example_models.elise.DEFAULT_PARAMS``).
+    group, description}}`` (see ``neuroseq.example_models.pynn_demo.DEFAULT_PARAMS``).
 
     Top-level rows are the unique ``group`` values; leaves are typed
     (int/float/bool/str) and edits write through to ``params_dict[name]["value"]``.

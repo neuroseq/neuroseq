@@ -82,7 +82,7 @@ def test_tree_edit_writes_back_to_dict(qtbot: QtBot, sample_params):
 
 
 def test_dialog_edits_a_copy_of_the_network_params(qtbot: QtBot, sample_params):
-    network = PythonModelNetwork("neuroseq:elise", sample_params)
+    network = PythonModelNetwork("neuroseq:sinus_offset", sample_params)
     dialog = PythonModelParamsDialog(network)
     qtbot.addWidget(dialog)
 

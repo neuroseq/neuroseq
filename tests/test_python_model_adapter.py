@@ -16,8 +16,6 @@ from neuroseq.core.network import NetworkState
 from neuroseq.core.runs import RunStatus
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
-from neuroseq.example_models.elise import _matching_potential_to_opsins
-from neuroseq.example_models.elise import _migrate_legacy_elise_stim
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.stimulation.stim import StimArray
@@ -37,24 +35,14 @@ def _require(project: Project) -> PythonModelNetwork:
     return network
 
 
-def _u_inp() -> StimArray:
-    return StimArray(
-        "u_inp",
-        StimType.External,
-        np.array([[-70.0, -50.0], [-60.0, -65.0]], dtype=np.float32),
-        "mV",
-        0.001,
-    )
-
-
 # Resolving sources ------------------------------------------------------------
 def test_a_new_project_has_no_python_model() -> None:
     assert python_model_network(Project()) is None
 
 
 def test_builtin_source_resolves_to_its_simulator() -> None:
-    simulator, simulate = loading.resolve("neuroseq:elise")
-    assert simulator.__class__.__module__ == "neuroseq.example_models.elise"
+    simulator, simulate = loading.resolve("neuroseq:sinus_offset")
+    assert simulator.__class__.__module__ == "neuroseq.example_models.sinus_offset"
     assert callable(simulate)
 
 
@@ -73,24 +61,9 @@ def test_file_source_resolves_to_its_simulate(tmp_path) -> None:
     assert simulate({}, 1.0, params={"x": 5}) == ("called", 1.0, {"x": 5})
 
 
-def test_elise_simulate_alias(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[str] = []
-
-    class _Sim:
-        def simulate(self, *args, **kwargs):
-            return ("ok", args, kwargs)
-
-    simulator = _Sim()
-
-    def fake_import(name: str):
-        calls.append(name)
-        return SimpleNamespace(get_simulator=lambda: simulator)
-
-    monkeypatch.setattr(LOADER, fake_import)
-    resolved, simulate = loading.resolve("neuroseq:elise_simulate")
-    assert calls == ["neuroseq.example_models.elise"]
-    assert resolved is simulator
-    assert simulate({}, 1.0, params={"x": 5}) == ("ok", ({}, 1.0), {"params": {"x": 5}})
+def test_a_missing_bundled_model_says_it_may_be_private() -> None:
+    with pytest.raises(ModuleNotFoundError, match="may need a private package"):
+        loading.resolve("neuroseq:no_such_model")
 
 
 def test_module_with_nn_class(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -145,7 +118,7 @@ def test_unloadable_source_faults_but_is_kept(tmp_path) -> None:
 def test_source_and_params_round_trip(tmp_path) -> None:
     project = Project()
     params = {"num_lat": {"value": 12, "default": 50, "type": "int", "group": "N"}}
-    add_python_model_network(project, "neuroseq:elise", params)
+    add_python_model_network(project, "neuroseq:sinus_offset", params)
     out = tmp_path / "roundtrip.nseq"
     project.save(out, ALL)
     with zipfile.ZipFile(out) as zf:
@@ -153,7 +126,7 @@ def test_source_and_params_round_trip(tmp_path) -> None:
     # No copies for older NeuroSeq versions: the network folder only.
     assert "external_simulate_path" not in metadata
     reloaded = _require(Project(out))
-    assert reloaded.source == "neuroseq:elise"
+    assert reloaded.source == "neuroseq:sinus_offset"
     assert reloaded.params == params
     assert callable(reloaded.simulate_function)
 
@@ -232,53 +205,6 @@ def test_a_failing_migration_keeps_the_simulator_loaded(
     network = _require(loaded)
     assert network.simulator is backend and callable(network.simulate_function)
     assert "Migration of network" in caplog.text and "boom" in caplog.text
-
-
-# ELiSe's legacy migrations -----------------------------------------------------------
-def test_legacy_u_inp_stim_migrates_to_an_opsin_pair() -> None:
-    project = Project()
-    project.add_stim_array(_u_inp())
-    _migrate_legacy_elise_stim(project, {})
-    assert "u_inp" not in project.stim_arrays
-    stim_exc = project.stim_arrays["opsin_exc"]
-    stim_inh = project.stim_arrays["opsin_inh"]
-    expected = _matching_potential_to_opsins(
-        _u_inp().values.astype(np.float64), 0.0, -75.0
-    )
-    assert expected is not None
-    np.testing.assert_allclose(stim_exc.values, expected[0])
-    np.testing.assert_allclose(stim_inh.values, expected[1])
-    assert stim_exc.dt == pytest.approx(0.001)
-
-
-def test_legacy_u_inp_archive_migrates_on_reload(tmp_path) -> None:
-    project = Project()
-    add_python_model_network(project, "neuroseq:elise")
-    project.add_stim_array(_u_inp())
-    out = tmp_path / "legacy_elise.nseq"
-    project.save(out, ALL)
-    reloaded = Project(out)
-    assert "u_inp" not in reloaded.stim_arrays
-    assert {"opsin_exc", "opsin_inh"} <= set(reloaded.stim_arrays)
-
-
-def test_migration_is_idempotent() -> None:
-    project = Project()
-    project.add_stim_array(_u_inp())
-    _migrate_legacy_elise_stim(project, {})
-    first = np.array(project.stim_arrays["opsin_exc"].values, copy=True)
-    _migrate_legacy_elise_stim(project, {})
-    np.testing.assert_array_equal(project.stim_arrays["opsin_exc"].values, first)
-
-
-def test_elise_migration_only_runs_for_elise() -> None:
-    from neuroseq.example_models.elise import Elise
-
-    project = Project()
-    project.add_stim_array(_u_inp())
-    other = PythonModelNetwork("neuroseq:sinus_offset")
-    Elise.migrate_network(other, project)
-    assert "u_inp" in project.stim_arrays
 
 
 # Running ----------------------------------------------------------------------------

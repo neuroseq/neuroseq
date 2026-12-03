@@ -67,7 +67,7 @@ def _patch_open_dialog(monkeypatch: MonkeyPatch, filename: str) -> None:
     )
 
 
-@pytest.mark.parametrize("workflow", ["io", "brian2", "external", "elise"])
+@pytest.mark.parametrize("workflow", ["io", "brian2", "external", "plugin"])
 def test_running_job_keeps_progress_and_ownership_when_another_is_requested(
     qtbot: QtBot, gui: ProjectWorkspace, monkeypatch: MonkeyPatch, workflow: str
 ) -> None:
@@ -95,10 +95,14 @@ def test_running_job_keeps_progress_and_ownership_when_another_is_requested(
             )
             gui.run_controller.run_on_network(0.1, network.id)
         else:
-            monkeypatch.setattr(
-                gui, "_elise_protocol_inputs", lambda: (None, None, 0.001)
+            # A plugin's long task (e.g. a model's protocol) waits its turn.
+            assert not gui.run_progress_task(
+                "Plugin task",
+                "Running…",
+                lambda **_: pytest.fail("overlapping plugin task started"),
+                {},
+                lambda _result: None,
             )
-            gui._run_elise_protocol()
         assert gui._background_job.worker is original_worker
         assert gui.progress_dialog.labelText() == original_label
         assert not gui.menu_file.isEnabled()

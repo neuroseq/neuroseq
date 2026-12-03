@@ -159,8 +159,10 @@ class BackgroundIOWorker(QtCore.QObject):
         self.finished.emit(result)
 
 
-class EliseProtocolWorker(QtCore.QObject):
-    """Runs the ELiSe train/validation/replay protocol on a worker QThread."""
+class ProgressWorker(QtCore.QObject):
+    """Runs ``run_fn(progress=..., **kwargs)`` on a worker QThread: progress
+    fractions are emitted, and setting ``cancel_event`` cancels it at the next
+    progress report (e.g. a substrate's long protocol)."""
 
     progress = QtCore.Signal(float)
     finished = QtCore.Signal(object)
@@ -228,7 +230,7 @@ class CancellableWorker(QtCore.QObject):
         raise NotImplementedError
 
 
-type JobWorker = BackgroundIOWorker | EliseProtocolWorker | CancellableWorker
+type JobWorker = BackgroundIOWorker | ProgressWorker | CancellableWorker
 
 
 class BackgroundJob(QtCore.QObject):
@@ -288,7 +290,7 @@ class BackgroundJob(QtCore.QObject):
         worker.finished.connect(self._finished)
         worker.failed.connect(self._failed)
         terminal_signals = [worker.finished, worker.failed]
-        if isinstance(worker, (EliseProtocolWorker, CancellableWorker)):
+        if isinstance(worker, (ProgressWorker, CancellableWorker)):
             worker.cancelled.connect(self._cancelled)
             terminal_signals.append(worker.cancelled)
         for signal in terminal_signals:
