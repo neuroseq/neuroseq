@@ -1,4 +1,4 @@
-GENERIC ROUTINES: every closed-loop routine runs on the active network
+GENERIC ROUTINES: every closed-loop routine runs on the active network  [IMPLEMENTED]
 ====================================================================
 Branch: substrate_agnostic_refactor (PR #686). Date: 2026-12-03.
 
