@@ -656,7 +656,7 @@ def test_showing_a_recording_does_not_change_the_functional_channel(setup):
     s = setup
     controls = s.controller.controls
     controls.channel_spin.setValue(2)
-    shown = s.controller.recorded_scanimage_channel({"channels": [1]}, 2)
+    shown = s.controller.recorded_imaging_channel({"channels": [1]}, 2)
     assert shown == 1
     assert controls.channel_spin.value() == 2
 

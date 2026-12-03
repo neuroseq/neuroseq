@@ -72,7 +72,7 @@ class PipelineCancelled(Exception):
     """Raised from a progress callback to abort a running pipeline cleanly."""
 
 
-def cellpose_result_to_masks(result: Segmentation) -> npt.NDArray[Any]:
+def segmentation_to_masks(result: Segmentation) -> npt.NDArray[Any]:
     """Convert stored masks back to Cellpose's raw label layout.
 
     Masks share the TIFFs' pixel coordinates; only Cellpose's 1-based labels

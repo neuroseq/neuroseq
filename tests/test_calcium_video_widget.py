@@ -45,8 +45,8 @@ def test_hover_picks_the_cell_under_the_nearest_pixel(
     tifffile.imwrite(path, np.zeros((2, 2, 2), dtype=np.uint16))
     widget = CalciumVideoWidget()
     qtbot.addWidget(widget)
-    widget.set_cellpose_data(cellpose)
-    widget.set_video_paths([path], 10.0, warn_if_missing_cellpose=False)
+    widget.set_cell_segmentation(cellpose)
+    widget.set_video_paths([path], 10.0, warn_if_missing_segmentation=False)
     monkeypatch.setattr(
         widget.subplot,
         "map_screen_to_world",
@@ -55,4 +55,4 @@ def test_hover_picks_the_cell_under_the_nearest_pixel(
 
     widget._on_pointer_move(object())
 
-    assert widget._hovered_cellpose_id == expected
+    assert widget._hovered_cell_id == expected

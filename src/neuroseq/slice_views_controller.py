@@ -35,9 +35,11 @@ class SliceViewsController(QtCore.QObject):
         if not hasattr(self.ws, "spatial_footprint_widget"):
             return
         state = imaging_ops().slice_state(self.ws.project)
-        if state.cell_segmentation is not self.ws.last_cellpose_import:
-            self.ws.last_cellpose_import = clone_segmentation(state.cell_segmentation)
-            state.cell_segmentation = self.ws.last_cellpose_import
+        if state.cell_segmentation is not self.ws.last_segmentation_import:
+            self.ws.last_segmentation_import = clone_segmentation(
+                state.cell_segmentation
+            )
+            state.cell_segmentation = self.ws.last_segmentation_import
         self.ws.spatial_footprint_widget.set_data(
             imaging_ops().slice_state(self.ws.project).cell_segmentation
         )
@@ -154,17 +156,17 @@ class SliceViewsController(QtCore.QObject):
     def refresh_videos(self) -> None:
         self.ws._calcium_videos_shown = self.videos_state()
         for widget in self.ws.findChildren(CalciumVideoWidget):
-            widget.set_cellpose_data(
+            widget.set_cell_segmentation(
                 imaging_ops().slice_state(self.ws.project).cell_segmentation
             )
             widget.set_stim_arrays(self.ws.project.stim_arrays)
             widget.set_video_paths(
                 imaging_ops().calcium_video_paths(self.ws.project),
                 imaging_ops().calcium_video_fps(self.ws.project),
-                scanimage_index=imaging_ops().calcium_recording_index(self.ws.project),
-                channel=self.ws._recorded_scanimage_channel(
+                recording_index=imaging_ops().calcium_recording_index(self.ws.project),
+                channel=self.ws._recorded_imaging_channel(
                     imaging_ops().calcium_recording_index(self.ws.project),
-                    self.ws.scanimage_controls.channel_spin.value(),
+                    self.ws.imaging_controls.channel_spin.value(),
                 ),
                 channels=imaging_ops().calcium_video_channels(self.ws.project)[0],
                 shown_channel=imaging_ops().calcium_video_channels(self.ws.project)[1],

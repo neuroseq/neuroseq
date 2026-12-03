@@ -498,7 +498,7 @@ def test_recording_completion_attaches_and_reopens_movie(
     result = index_recording(recording[0])
     result.update(run_id="one", status="completed")
     gui.scanimage_connection.run_id = None
-    gui.scanimage_controls.channel_spin.setValue(2)
+    gui.imaging_controls.channel_spin.setValue(2)
     # A deleted group with the recording's name must not be resurrected over it.
     old_group = Experiment(name="Test", duration=1.0, timepoints=[], data=[])
     gui.project.add_experiment(old_group)
@@ -632,8 +632,8 @@ def test_recorded_channel_uses_file_indices_through_symlink(qtbot, recording, tm
     widget.set_video_paths(
         [Path(p) for p in linked_paths],
         10,
-        warn_if_missing_cellpose=False,
-        scanimage_index=index_recording(linked_paths),
+        warn_if_missing_segmentation=False,
+        recording_index=index_recording(linked_paths),
         channel=2,
     )
     assert widget.recorded_channel == 2
@@ -694,16 +694,16 @@ def test_new_recording_preserves_imported_movie(
     )
     assert slice_ops.calcium_video_paths(project) == [imported]
     assert slice_ops.calcium_recording_index(project) is None
-    gui.scanimage_controls.channel_spin.setValue(2)
+    gui.imaging_controls.channel_spin.setValue(2)
     gui.slice_views.select_video(
         slice_ops.slice_state(gui.project).calcium_videos[1]["id"]
     )
     assert gui.calcium_video_widget.recorded_channel == 2
-    gui.scanimage_controls.channel_spin.setValue(3)
+    gui.imaging_controls.channel_spin.setValue(3)
     assert gui.calcium_video_widget.recorded_channel == 1
     # Only the display falls back; routines still measure the chosen channel.
-    assert gui.scanimage_controls.channel_spin.value() == 3
-    assert "was not saved" in gui.scanimage_controls.message_label.text()
+    assert gui.imaging_controls.channel_spin.value() == 3
+    assert "was not saved" in gui.imaging_controls.message_label.text()
     project.dirty = False
 
 
@@ -809,8 +809,8 @@ def test_image_acquisition_opens_the_scanimage_device_popover(qtbot):
     popover = gui.device_status.popovers[SCANIMAGE]
     # Not above the Video tab's canvas, which must keep mirroring the Cell
     # segmentation tab.
-    assert popover.isAncestorOf(gui.scanimage_controls)
-    assert not gui.calcium_video_widget.isAncestorOf(gui.scanimage_controls)
+    assert popover.isAncestorOf(gui.imaging_controls)
+    assert not gui.calcium_video_widget.isAncestorOf(gui.imaging_controls)
     assert popover.isHidden()
     # A slice network's Imaging section records through the ScanImage controls.
     network = SliceNetwork(name="Slice A")
@@ -819,7 +819,7 @@ def test_image_acquisition_opens_the_scanimage_device_popover(qtbot):
     gui.selection.set_network_id(network.id)
     panel = gui.network_panel.setup_panels[network.id]
     panel.btn_record.click()
-    assert not popover.isHidden() and not gui.scanimage_controls.isHidden()
+    assert not popover.isHidden() and not gui.imaging_controls.isHidden()
     popover.close()
     gui._close_confirmed = True
 
@@ -978,7 +978,7 @@ def test_exported_imaging_keeps_the_recording_orientation(qtbot, tmp_path, suffi
     tifffile.imwrite(movie, np.stack([raw, raw]))
     widget = CalciumVideoWidget()
     qtbot.addWidget(widget)
-    widget.set_video_paths([movie], 10, warn_if_missing_cellpose=False)
+    widget.set_video_paths([movie], 10, warn_if_missing_segmentation=False)
     export = tmp_path / f"export{suffix}"
     widget.export_labeled_video(export)
     if suffix == ".gif":
@@ -1065,11 +1065,11 @@ def test_fov_image_opens_cell_segmentation(qtbot, mocker, tmp_path):
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    segment = mocker.patch.object(gui, "btn_import_cellpose_data_clicked")
+    segment = mocker.patch.object(gui, "btn_import_segmentation_clicked")
     image = tmp_path / "2026-10-23_00001_mean.tif"
     gui.acquisition_controller.fov_ready.emit(str(image))
     segment.assert_called_once_with(segment=image, auto_brightness=True)
-    gui.scanimage_controls.fov_auto_brightness_check.setChecked(False)
+    gui.imaging_controls.fov_auto_brightness_check.setChecked(False)
     gui.acquisition_controller.fov_ready.emit(str(image))
     segment.assert_called_with(segment=image, auto_brightness=False)
     gui._close_confirmed = True

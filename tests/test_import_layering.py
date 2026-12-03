@@ -137,7 +137,6 @@ SHELL_MODULES = (
     "importers/slice_target.py",
     "data_views_controller.py",
     "network_colors.py",
-    "detached_panels.py",
 )
 
 
@@ -222,18 +221,14 @@ SOFTWARE_NAMES = ("syscon", "scanimage", "cellpose", "suite2p", "holo4d")
 #: leave this set: a listed file that no longer names one fails the test too.
 R6_ALLOWLIST: set[str] = {
     "__main__.py",
-    "detached_panels.py",
     "device_control/device_status.py",
     "device_control/workspace_devices.py",
     "export/stimulus_export_dialog.py",
     "external_tools.py",
     "gui_settings.py",
-    "importers/importer_tif.py",
     "importers/tif_import_dialog.py",
-    "io.py",
     "project_workspace.py",
     "run_controller.py",
-    "slice_views_controller.py",
     "stimulation/dynamic_input/hardware_settings_widget.py",
     "stimulation/dynamic_input/rheobase_dialog.py",
     "stimulation/dynamic_input/stdp_window_dialog.py",
@@ -245,8 +240,6 @@ R6_ALLOWLIST: set[str] = {
     "visualization/calcium_video_widget.py",
     "visualization/cell_overlay_widget.py",
     "visualization/spatial_footprint_widget.py",
-    "visualization_support/cellpose_ids.py",
-    "visualization_support/footprint_colors.py",
     "visualization_support/spatial_footprint_state.py",
     "workspace_acquisition_controller.py",
     "workspace_menus.py",

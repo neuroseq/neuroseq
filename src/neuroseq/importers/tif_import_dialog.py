@@ -42,7 +42,7 @@ from neuroseq.importers.importer_tif import DEFAULT_WIN_BASELINE
 from neuroseq.importers.importer_tif import PipelineCancelled
 from neuroseq.importers.importer_tif import TifPipelineParams
 from neuroseq.importers.importer_tif import TifPipelineResult
-from neuroseq.importers.importer_tif import cellpose_result_to_masks
+from neuroseq.importers.importer_tif import segmentation_to_masks
 from neuroseq.importers.importer_tif import suits_artefact_suppression
 from neuroseq.importers.roi_traces import NEUROPIL_INNER_RADIUS_PX
 from neuroseq.importers.roi_traces import NEUROPIL_MIN_PIXELS
@@ -105,7 +105,7 @@ def _prepare_background_rgb(image: npt.NDArray[Any]) -> npt.NDArray[Any]:
     raise ValueError(f"Unsupported background image shape {image.shape}")
 
 
-def _build_cellpose_result_from_pipeline(
+def _build_segmentation_from_pipeline(
     result: TifPipelineResult,
     image_path: Path,
     *,
@@ -360,10 +360,10 @@ class TifImportDialog(QtWidgets.QDialog):
         self._tif_paths: list[Path] = []
         self._seg_file_path: Path | None = None
         self._seg_file_background_image: npt.NDArray[Any] | None = None
-        self._cellpose_import = cellpose_import
+        self._segmentation_import = cellpose_import
         self._stim_arrays = dict(stim_arrays or {})
         self._pipeline_result: TifPipelineResult | None = None
-        self.new_cellpose_result: Segmentation | None = None
+        self.new_segmentation: Segmentation | None = None
         self.imported_tif_paths: list[Path] = []
         self.imported_fps: float = DEFAULT_FS
         self.imported_channels = 1
@@ -542,7 +542,7 @@ class TifImportDialog(QtWidgets.QDialog):
         self._run_cellpose_button.clicked.connect(self._launch_cellpose)
         run_cellpose_row.addWidget(self._run_cellpose_button)
         mask_layout.addLayout(run_cellpose_row)
-        if self._cellpose_import is not None:
+        if self._segmentation_import is not None:
             self._use_loaded_radio.setChecked(True)
         else:
             self._use_loaded_radio.setEnabled(False)
@@ -1000,9 +1000,9 @@ class TifImportDialog(QtWidgets.QDialog):
         if self._auto_detect_radio.isChecked():
             return None
         if self._use_loaded_radio.isChecked():
-            if self._cellpose_import is None:
+            if self._segmentation_import is None:
                 raise ValueError("No Cellpose data is loaded in the current experiment")
-            return cellpose_result_to_masks(self._cellpose_import)
+            return segmentation_to_masks(self._segmentation_import)
         if self._seg_file_path is None:
             raise ValueError("No _seg.npy file selected")
         self._seg_file_background_image = _load_seg_file_background_image(
@@ -1012,9 +1012,9 @@ class TifImportDialog(QtWidgets.QDialog):
 
     def _selected_mapping(self) -> dict[int, int] | None:
         """Return the experiment mapping only for its stored Cellpose masks."""
-        if not self._use_loaded_radio.isChecked() or self._cellpose_import is None:
+        if not self._use_loaded_radio.isChecked() or self._segmentation_import is None:
             return None
-        return resolve_stimulus_to_roi(self._cellpose_import)
+        return resolve_stimulus_to_roi(self._segmentation_import)
 
     # -- Pipeline launch ----------------------------------------------------
     def _start_pipeline(self) -> None:
@@ -1026,7 +1026,7 @@ class TifImportDialog(QtWidgets.QDialog):
                 "Add (or tick) at least one TIFF stack before running.",
             )
             return
-        self.new_cellpose_result = None
+        self.new_segmentation = None
         self._propagate_new_segmentation = False
         self._new_segmentation_path = None
         self._seg_file_background_image = None
@@ -1230,10 +1230,10 @@ class TifImportDialog(QtWidgets.QDialog):
         path = self._run_queue[self._run_index][0]
         try:
             data = self._import_data(result)
-            if self._propagate_new_segmentation and self.new_cellpose_result is None:
+            if self._propagate_new_segmentation and self.new_segmentation is None:
                 # One project segmentation: the shared mask, or with Suite2p
                 # detection the first imported file's ROIs.
-                self.new_cellpose_result = _build_cellpose_result_from_pipeline(
+                self.new_segmentation = _build_segmentation_from_pipeline(
                     result,
                     path,
                     segmentation_path=self._new_segmentation_path,
@@ -1306,7 +1306,7 @@ class TifImportDialog(QtWidgets.QDialog):
         fs = self._fs_spin.value()
         dt = 1.0 / fs
         n_neurons = result.F.shape[0]
-        raw_roi_ids = pipeline_row_cellpose_ids(result)
+        raw_roi_ids = pipeline_row_cell_ids(result)
         if result.extra.get("pipeline") == "roi_average":
             indices = remap_raw_roi_ids(raw_roi_ids, self._selected_mapping())
             return roi_average_import_data(
@@ -1352,7 +1352,7 @@ class TifImportDialog(QtWidgets.QDialog):
         self.imported_functional_channel = self._functional_chan_spin.value()
 
         if self._propagate_new_segmentation:
-            self.new_cellpose_result = _build_cellpose_result_from_pipeline(
+            self.new_segmentation = _build_segmentation_from_pipeline(
                 result,
                 tif_paths[0],
                 segmentation_path=self._new_segmentation_path,
@@ -1390,7 +1390,7 @@ def artefact_suppression_summary(
     )
 
 
-def pipeline_row_cellpose_ids(result: TifPipelineResult) -> npt.NDArray[Any]:
+def pipeline_row_cell_ids(result: TifPipelineResult) -> npt.NDArray[Any]:
     """The Cellpose ID of each trace row of a pipeline result.
 
     Cellpose IDs are mask labels - 1 (as in ``extract_recording_dff``). The ROI

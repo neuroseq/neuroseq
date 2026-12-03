@@ -36,7 +36,7 @@ def test_one_channel_plays_at_the_channel_frame_rate(
     widget.set_video_paths(
         [two_channel_movie],
         10.0,
-        warn_if_missing_cellpose=False,
+        warn_if_missing_segmentation=False,
         channels=2,
         shown_channel=2,
     )
@@ -61,7 +61,9 @@ def test_channel_controls_emit_the_choice(
 ) -> None:
     widget = CalciumVideoWidget()
     qtbot.addWidget(widget)
-    widget.set_video_paths([two_channel_movie], 10.0, warn_if_missing_cellpose=False)
+    widget.set_video_paths(
+        [two_channel_movie], 10.0, warn_if_missing_segmentation=False
+    )
     assert widget.frame_count() == 6
     assert not widget.channel_combo.isEnabled()
 
@@ -128,8 +130,8 @@ def test_video_labels_cells_with_their_neuron_ids(qtbot: QtBot, tmp_path: Path) 
     tifffile.imwrite(path, np.zeros((2, 4, 4), dtype=np.uint16))
     widget = CalciumVideoWidget()
     qtbot.addWidget(widget)
-    widget.set_cellpose_data(cellpose)
-    widget.set_video_paths([path], 10.0, warn_if_missing_cellpose=False)
+    widget.set_cell_segmentation(cellpose)
+    widget.set_video_paths([path], 10.0, warn_if_missing_segmentation=False)
 
     labels = {g.text: tuple(g.offset[:2]) for g in widget._id_label_graphics}
     assert labels == {"7": (0.5, 0.5), "3": (2.5, 2.5), "2": (3.0, 0.0)}

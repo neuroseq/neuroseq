@@ -286,8 +286,8 @@ def test_custom_stim_cellpose_mapping(tmp_path):
 
     assert cellpose_result.stimulus_to_roi == stim_to_cellpose_mapping
     expected_cellpose_ids = [2, 6, 11]
-    for cellpose_id in expected_cellpose_ids:
-        assert cellpose_id in cellpose_result.roi_ids
+    for cell_id in expected_cellpose_ids:
+        assert cell_id in cellpose_result.roi_ids
 
     # Test mapping parsing logic (simulates dialog parsing)
     mapping_str = "1:2,5:6,9:11"
@@ -295,8 +295,8 @@ def test_custom_stim_cellpose_mapping(tmp_path):
     for pair in mapping_str.split(","):
         stim_key_str, cellpose_id_str = pair.split(":", 1)
         stim_key = int(stim_key_str.strip())
-        cellpose_id = int(cellpose_id_str.strip())
-        parsed_mapping[stim_key] = cellpose_id
+        cell_id = int(cellpose_id_str.strip())
+        parsed_mapping[stim_key] = cell_id
 
     assert parsed_mapping == stim_to_cellpose_mapping
 

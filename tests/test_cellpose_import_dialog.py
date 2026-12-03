@@ -170,7 +170,7 @@ def test_cellpose_dialog_custom_mapping_restores_on_reopen(tmp_path, qtbot: QtBo
 def _original_ids(dialog: CellposeImportDialog) -> list[int]:
     ids = dialog.importer._original_cellpose_ids
     assert ids is not None
-    return sorted(int(cellpose_id) for cellpose_id in ids)
+    return sorted(int(cell_id) for cell_id in ids)
 
 
 def test_dialog_cell_selection_is_not_restricted_to_a_single_button(
@@ -221,13 +221,9 @@ def test_manual_click_assigns_by_order_and_fills_in_the_rest(
     clicked_id = original_ids[-1]
     dialog.overlay_widget.neuron_clicked.emit(clicked_id)
 
-    remaining = [
-        cellpose_id for cellpose_id in original_ids if cellpose_id != clicked_id
-    ]
+    remaining = [cell_id for cell_id in original_ids if cell_id != clicked_id]
     expected = {0: clicked_id}
-    expected.update(
-        {stim_id + 1: cellpose_id for stim_id, cellpose_id in enumerate(remaining)}
-    )
+    expected.update({stim_id + 1: cell_id for stim_id, cell_id in enumerate(remaining)})
     assert dialog.overlay_widget.stimulus_to_roi == expected
 
 
@@ -244,7 +240,7 @@ def test_manual_click_again_undoes_it(tmp_path, qtbot: QtBot) -> None:
 
     assert dialog._manual_click_order == []
     identity_mapping = {
-        stim_id: cellpose_id for stim_id, cellpose_id in enumerate(original_ids)
+        stim_id: cell_id for stim_id, cell_id in enumerate(original_ids)
     }
     assert dialog.overlay_widget.stimulus_to_roi == identity_mapping
 
@@ -261,7 +257,7 @@ def test_manual_click_clear_button_resets_order(tmp_path, qtbot: QtBot) -> None:
 
     assert dialog._manual_click_order == []
     identity_mapping = {
-        stim_id: cellpose_id for stim_id, cellpose_id in enumerate(original_ids)
+        stim_id: cell_id for stim_id, cell_id in enumerate(original_ids)
     }
     assert dialog.overlay_widget.stimulus_to_roi == identity_mapping
 

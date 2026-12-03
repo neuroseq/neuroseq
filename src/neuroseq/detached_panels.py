@@ -102,7 +102,7 @@ def build_fresh_spatial_footprint_widget(
     ws: ProjectWorkspace,
 ) -> SpatialFootprintWidget:
     widget = SpatialFootprintWidget(parent=None, state=ws._spatial_footprint_state)
-    widget.import_requested.connect(ws.btn_import_cellpose_data_clicked)
+    widget.import_requested.connect(ws.btn_import_segmentation_clicked)
     widget.neuron_focus_requested.connect(ws._focus_traces_on_neuron)
     widget.calcium_video_widget.import_requested.connect(
         ws._on_calcium_video_import_requested
@@ -110,21 +110,21 @@ def build_fresh_spatial_footprint_widget(
     widget.calcium_video_widget.remove_requested.connect(ws.slice_views.remove_video)
     widget.calcium_video_widget.locate_requested.connect(ws.slice_views.locate_video)
     widget.calcium_video_widget.channels_changed.connect(ws.slice_views.set_channels)
-    widget.calcium_video_widget.set_cellpose_data(
+    widget.calcium_video_widget.set_cell_segmentation(
         imaging_ops().slice_state(ws.project).cell_segmentation
     )
     widget.calcium_video_widget.set_stim_arrays(ws.project.stim_arrays)
     widget.calcium_video_widget.set_video_paths(
         imaging_ops().calcium_video_paths(ws.project),
         imaging_ops().calcium_video_fps(ws.project),
-        scanimage_index=imaging_ops().calcium_recording_index(ws.project),
-        channel=ws._recorded_scanimage_channel(
+        recording_index=imaging_ops().calcium_recording_index(ws.project),
+        channel=ws._recorded_imaging_channel(
             imaging_ops().calcium_recording_index(ws.project),
-            ws.scanimage_controls.channel_spin.value(),
+            ws.imaging_controls.channel_spin.value(),
         ),
         channels=imaging_ops().calcium_video_channels(ws.project)[0],
         shown_channel=imaging_ops().calcium_video_channels(ws.project)[1],
-        warn_if_missing_cellpose=False,
+        warn_if_missing_segmentation=False,
     )
     return widget
 

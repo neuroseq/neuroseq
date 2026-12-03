@@ -385,7 +385,7 @@ def _data(
     )
     add_action(
         "Cell &segmentation",
-        ws.btn_import_cellpose_data_clicked,
+        ws.btn_import_segmentation_clicked,
         menu,
         icon="mdi6.image-edit-outline",
     )

@@ -21,7 +21,7 @@ from neuroseq.stimulation.stim_timing import ensure_2d_stim_values
 
 # Cellpose images and masks were stored upside down before issue #601, to suit
 # a display quirk. Results saved since are marked with their orientation.
-CELLPOSE_ORIENTATION = "top_down"
+SEGMENTATION_ORIENTATION = "top_down"
 
 
 def _from_flipped_storage(result: Segmentation) -> Segmentation:
@@ -168,7 +168,7 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                         ),
                     }
                 case TraceData():
-                    raw_cellpose_ids_path = (
+                    raw_roi_ids_path = (
                         None
                         if obj.raw_roi_ids is None
                         else _save_array(
@@ -182,10 +182,10 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                         "indices": _save_array(zf, f"_{obj.name}_indices", obj.indices),
                         "units": obj.units,
                         "dt": obj.dt,
-                        "raw_cellpose_ids": raw_cellpose_ids_path,
+                        "raw_cellpose_ids": raw_roi_ids_path,
                     }
                 case SpikeData():
-                    raw_cellpose_ids_path = (
+                    raw_roi_ids_path = (
                         None
                         if obj.raw_roi_ids is None
                         else _save_array(
@@ -203,7 +203,7 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                         "spike_times": _save_array(
                             zf, f"_{obj.name}_spike_times", obj.spike_times
                         ),
-                        "raw_cellpose_ids": raw_cellpose_ids_path,
+                        "raw_cellpose_ids": raw_roi_ids_path,
                     }
                 case StimArray():
                     return {
@@ -233,7 +233,7 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                         )
                     return {
                         "!CellposeImportResult": True,
-                        "orientation": CELLPOSE_ORIENTATION,
+                        "orientation": SEGMENTATION_ORIENTATION,
                         "image_path": str(obj.image_path),
                         "segmentation_array": segmentation_path,
                         "overlay_image": overlay_path,
@@ -311,16 +311,16 @@ def _object_hook_factory(zf: zipfile.ZipFile):
                     loaded_spike_indices = np.load(fp)
                 with _zf.open(spike_times) as fp:
                     loaded_spike_times = np.load(fp)
-                raw_cellpose_ids_path = rest.get("raw_cellpose_ids")
-                loaded_raw_cellpose_ids = None
-                if raw_cellpose_ids_path is not None:
-                    with _zf.open(raw_cellpose_ids_path) as fp:
-                        loaded_raw_cellpose_ids = np.load(fp)
+                raw_roi_ids_path = rest.get("raw_cellpose_ids")
+                loaded_raw_roi_ids = None
+                if raw_roi_ids_path is not None:
+                    with _zf.open(raw_roi_ids_path) as fp:
+                        loaded_raw_roi_ids = np.load(fp)
                 return SpikeData(
                     name,
                     loaded_spike_indices,
                     loaded_spike_times,
-                    loaded_raw_cellpose_ids,
+                    loaded_raw_roi_ids,
                 )
             case {
                 "!TraceData": True,
@@ -335,18 +335,18 @@ def _object_hook_factory(zf: zipfile.ZipFile):
                     loaded_traces = np.load(fp)
                 with _zf.open(indices) as fp:
                     loaded_indices = np.load(fp)
-                raw_cellpose_ids_path = rest.get("raw_cellpose_ids")
-                loaded_raw_cellpose_ids = None
-                if raw_cellpose_ids_path is not None:
-                    with _zf.open(raw_cellpose_ids_path) as fp:
-                        loaded_raw_cellpose_ids = np.load(fp)
+                raw_roi_ids_path = rest.get("raw_cellpose_ids")
+                loaded_raw_roi_ids = None
+                if raw_roi_ids_path is not None:
+                    with _zf.open(raw_roi_ids_path) as fp:
+                        loaded_raw_roi_ids = np.load(fp)
                 return TraceData(
                     name,
                     loaded_traces,
                     loaded_indices,
                     units,
                     _to_seconds(dt),
-                    loaded_raw_cellpose_ids,
+                    loaded_raw_roi_ids,
                 )
             case {
                 "!SynapseData": True,
@@ -418,7 +418,7 @@ def _object_hook_factory(zf: zipfile.ZipFile):
                         )
                     ),
                 )
-                if rest.get("orientation") != CELLPOSE_ORIENTATION:
+                if rest.get("orientation") != SEGMENTATION_ORIENTATION:
                     result = _from_flipped_storage(result)
                 return result
             case {

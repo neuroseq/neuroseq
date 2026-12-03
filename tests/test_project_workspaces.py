@@ -629,14 +629,14 @@ def test_first_frame_timeout_belongs_to_the_workspace_that_started_the_run(
                 "run": {"id": "a", "state": "waiting_for_first_frame"},
             }
         )
-        assert first.scanimage_controls._waiting_since is not None
-        assert second.scanimage_controls._waiting_since is None
+        assert first.imaging_controls._waiting_since is not None
+        assert second.imaging_controls._waiting_since is None
         # Even a stale timer in another workspace must not abort this run.
-        second.scanimage_controls._waiting_since = -1e9
-        second.scanimage_controls._check_first_frame_timeout()
+        second.imaging_controls._waiting_since = -1e9
+        second.imaging_controls._check_first_frame_timeout()
         assert all(call.args[0] != "abort" for call in command.call_args_list)
-        first.scanimage_controls._waiting_since = -1e9
-        first.scanimage_controls._check_first_frame_timeout()
+        first.imaging_controls._waiting_since = -1e9
+        first.imaging_controls._check_first_frame_timeout()
         command.assert_called_with("abort")
     finally:
         connection.run_id = None

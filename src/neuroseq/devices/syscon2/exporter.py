@@ -389,12 +389,12 @@ def _build_pulse_window_state(
 
     mapped_window_values = np.zeros_like(sanitized.window_values)
     for segment in sanitized.sanitized_segments:
-        cellpose_id = neuron_to_cellpose.get(segment.neuron_index)
-        if cellpose_id is None or cellpose_id not in centroids:
+        cell_id = neuron_to_cellpose.get(segment.neuron_index)
+        if cell_id is None or cell_id not in centroids:
             skipped_segments_unmapped += 1
             unmapped_active_neurons.add(segment.neuron_index)
             continue
-        center_x, center_y = centroids[cellpose_id]
+        center_x, center_y = centroids[cell_id]
         mapped_active_neurons.add(segment.neuron_index)
         start_tick = segment.start_win * _SYSCON2_WINDOW_TICKS
         end_tick = segment.end_win * _SYSCON2_WINDOW_TICKS
@@ -442,13 +442,13 @@ def _build_pulse_window_state(
 
     entity_windows: list[_EntityWindow] = []
     for shape in sanitized.exact_shapes or []:
-        cellpose_id = neuron_to_cellpose.get(shape.neuron_index)
-        if cellpose_id is None or cellpose_id not in centroids:
+        cell_id = neuron_to_cellpose.get(shape.neuron_index)
+        if cell_id is None or cell_id not in centroids:
             continue
         spots = (
-            stimulation_spots.get(cellpose_id, [centroids[cellpose_id]])
+            stimulation_spots.get(cell_id, [centroids[cell_id]])
             if stimulation_spots is not None
-            else [centroids[cellpose_id]]
+            else [centroids[cell_id]]
         )
         for spot_x, spot_y in spots:
             entity_windows.append(
@@ -495,9 +495,9 @@ def _build_pulse_window_state(
             )
             center_x = matching_segments[0].center_x
             center_y = matching_segments[0].center_y
-            cellpose_id = neuron_to_cellpose[neuron_idx]
+            cell_id = neuron_to_cellpose[neuron_idx]
             spot_coordinates = (
-                stimulation_spots.get(cellpose_id, [(center_x, center_y)])
+                stimulation_spots.get(cell_id, [(center_x, center_y)])
                 if stimulation_spots is not None
                 else [(center_x, center_y)]
             )
@@ -3225,8 +3225,8 @@ def _resolve_neuron_to_cellpose_mapping(
         candidate_ids = sorted(available_cellpose_ids)
 
     filtered_ids = [cid for cid in candidate_ids if cid in available_cellpose_ids]
-    for neuron_idx, cellpose_id in zip(range(n_neurons), filtered_ids, strict=False):
-        resolved[int(neuron_idx)] = int(cellpose_id)
+    for neuron_idx, cell_id in zip(range(n_neurons), filtered_ids, strict=False):
+        resolved[int(neuron_idx)] = int(cell_id)
     return resolved
 
 

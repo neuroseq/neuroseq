@@ -577,9 +577,9 @@ def test_seg_file_source_sets_new_cellpose_result_after_finalize(
 
     dialog._finalize_import(result)
 
-    assert dialog.new_cellpose_result is not None
-    assert dialog.new_cellpose_result.label_image.shape == result.masks.shape
-    assert dialog.new_cellpose_result.segmentation_path == seg
+    assert dialog.new_segmentation is not None
+    assert dialog.new_segmentation.label_image.shape == result.masks.shape
+    assert dialog.new_segmentation.segmentation_path == seg
 
 
 def test_auto_detect_source_sets_new_cellpose_result_with_no_segmentation_path(
@@ -604,9 +604,9 @@ def test_auto_detect_source_sets_new_cellpose_result_with_no_segmentation_path(
 
     dialog._finalize_import(result)
 
-    assert dialog.new_cellpose_result is not None
-    assert dialog.new_cellpose_result.label_image.shape == result.masks.shape
-    assert dialog.new_cellpose_result.segmentation_path is None
+    assert dialog.new_segmentation is not None
+    assert dialog.new_segmentation.label_image.shape == result.masks.shape
+    assert dialog.new_segmentation.segmentation_path is None
 
 
 def test_use_loaded_radio_does_not_set_new_cellpose_result(qtbot, mocker, tmp_path):
@@ -628,17 +628,15 @@ def test_use_loaded_radio_does_not_set_new_cellpose_result(qtbot, mocker, tmp_pa
 
     dialog._finalize_import(result)
 
-    assert dialog.new_cellpose_result is None
+    assert dialog.new_segmentation is None
 
 
 def test_build_cellpose_result_from_pipeline_matches_masks_and_mean_image():
-    from neuroseq.importers.tif_import_dialog import (
-        _build_cellpose_result_from_pipeline,
-    )
+    from neuroseq.importers.tif_import_dialog import _build_segmentation_from_pipeline
 
     result = _make_pipeline_result_with_masks()
 
-    imported = _build_cellpose_result_from_pipeline(result, Path("stack.tif"))
+    imported = _build_segmentation_from_pipeline(result, Path("stack.tif"))
 
     assert imported.image_path == Path("stack.tif")
     assert imported.segmentation_path is None
@@ -652,36 +650,32 @@ def test_build_cellpose_result_from_pipeline_matches_masks_and_mean_image():
 
 
 def test_build_cellpose_result_from_pipeline_prefers_matching_background_image():
-    from neuroseq.importers.tif_import_dialog import (
-        _build_cellpose_result_from_pipeline,
-    )
+    from neuroseq.importers.tif_import_dialog import _build_segmentation_from_pipeline
 
     result = _make_pipeline_result_with_masks()
     # A non-monotonic pattern (unlike mean_image's plain ramp) so a min-max
     # normalized copy can't coincidentally match mean_image's normalized output.
     background = np.array([[60.0, 10.0, 40.0], [20.0, 50.0, 30.0]], dtype=np.float32)
 
-    imported = _build_cellpose_result_from_pipeline(
+    imported = _build_segmentation_from_pipeline(
         result, Path("stack.tif"), background_image=background
     )
 
-    without_override = _build_cellpose_result_from_pipeline(result, Path("stack.tif"))
+    without_override = _build_segmentation_from_pipeline(result, Path("stack.tif"))
     assert not np.array_equal(imported.overlay_image, without_override.overlay_image)
 
 
 def test_build_cellpose_result_from_pipeline_ignores_mismatched_background_image():
-    from neuroseq.importers.tif_import_dialog import (
-        _build_cellpose_result_from_pipeline,
-    )
+    from neuroseq.importers.tif_import_dialog import _build_segmentation_from_pipeline
 
     result = _make_pipeline_result_with_masks()
     wrong_shape_background = np.zeros((9, 9), dtype=np.float32)
 
-    imported = _build_cellpose_result_from_pipeline(
+    imported = _build_segmentation_from_pipeline(
         result, Path("stack.tif"), background_image=wrong_shape_background
     )
 
-    without_override = _build_cellpose_result_from_pipeline(result, Path("stack.tif"))
+    without_override = _build_segmentation_from_pipeline(result, Path("stack.tif"))
     np.testing.assert_array_equal(
         imported.overlay_image, without_override.overlay_image
     )
@@ -836,7 +830,7 @@ def test_resolve_masks_requires_cellpose_when_loaded_radio_selected(qtbot, mocke
     dialog = TifImportDialog(parent=None, cellpose_import=MagicMock())
     qtbot.addWidget(dialog)
     # Force "use loaded" radio but clear the cellpose import.
-    dialog._cellpose_import = None
+    dialog._segmentation_import = None
     dialog._use_loaded_radio.setEnabled(True)
     dialog._use_loaded_radio.setChecked(True)
     with pytest.raises(ValueError, match="No Cellpose data"):
@@ -1485,8 +1479,8 @@ def test_batch_with_new_segmentation_keeps_the_first_files_masks(
     mocker.patch.object(QtWidgets.QDialog, "accept", accepted)
     dialog._start_pipeline()
     qtbot.waitUntil(lambda: accepted.called, timeout=WAIT_TIMEOUT_MS)
-    assert dialog.new_cellpose_result is not None
-    assert dialog.new_cellpose_result.image_path == a
+    assert dialog.new_segmentation is not None
+    assert dialog.new_segmentation.image_path == a
 
 
 def test_listed_files_are_remembered_per_project(qtbot, tmp_path):

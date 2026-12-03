@@ -22,7 +22,7 @@ from neuroseq.segmentation import generate_aoi_stimulus_mapping
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.substrates.slice import project_ops as slice_ops
-from neuroseq.visualization_support.cellpose_ids import compute_cell_centroids
+from neuroseq.visualization_support.cell_ids import compute_cell_centroids
 from tests.test_exporter_syscon2 import _template_header
 
 here = pathlib.Path(__file__).parent

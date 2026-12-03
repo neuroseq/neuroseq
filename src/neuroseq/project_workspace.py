@@ -472,7 +472,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             parent=self, state=self._spatial_footprint_state
         )
         self.spatial_footprint_widget.import_requested.connect(
-            self.btn_import_cellpose_data_clicked
+            self.btn_import_segmentation_clicked
         )
         self.spatial_footprint_widget.neurons_greyed_out_changed.connect(
             self._on_neurons_greyed_out_changed
@@ -520,14 +520,14 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
         # "Grab FOV" in the ScanImage tab: segment the averaged field of view.
         self.acquisition_controller.fov_ready.connect(
-            lambda path: self.btn_import_cellpose_data_clicked(
+            lambda path: self.btn_import_segmentation_clicked(
                 segment=pathlib.Path(path),
                 auto_brightness=self.settings.fov_auto_brightness,
             )
         )
         # Compatibility handles for integrations using the workspace directly.
         self.scanimage_connection = self.acquisition_controller.connection
-        self.scanimage_controls = self.acquisition_controller.controls
+        self.imaging_controls = self.acquisition_controller.controls
         workspace_menus.create_menus_and_toolbars(self)
         self.setWindowIcon(QtGui.QIcon(str(console_art.app_icon_path())))
         main_horizontal_layout = QtWidgets.QHBoxLayout()
@@ -820,7 +820,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         # edit actually changed the timeline (e.g. trim/undo), not on every
         # pixel drawn.
         self._last_sim_timeline_secs: float | None = None
-        self.last_cellpose_import: Segmentation | None = None
+        self.last_segmentation_import: Segmentation | None = None
         self._last_custom_analysis: (
             tuple[
                 TraceData | SpikeData | SynapseData,
@@ -1291,7 +1291,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         if gui.edit(network, self.project, self):
             self.run_controller.attach_executors()
-            self._warn_if_cellpose_model_mismatch()
+            self._warn_if_segmentation_model_mismatch()
             self.project.update_limits()
             self.update_project(self.project)
 
@@ -1325,11 +1325,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
         if isinstance(project, Project):
             self.logger.info("Project loaded from Project object")
-            self.last_cellpose_import = clone_segmentation(
+            self.last_segmentation_import = clone_segmentation(
                 imaging_ops().slice_state(project).cell_segmentation
             )
             imaging_ops().set_slice_field(
-                project, "cell_segmentation", self.last_cellpose_import
+                project, "cell_segmentation", self.last_segmentation_import
             )
             _place(project)
             return
@@ -1351,11 +1351,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 return
             self.logger.info(f"Project loaded from {filename}")
             self.settings.add_recent_project(str(filename))
-            self.last_cellpose_import = clone_segmentation(
+            self.last_segmentation_import = clone_segmentation(
                 imaging_ops().slice_state(result).cell_segmentation
             )
             imaging_ops().set_slice_field(
-                result, "cell_segmentation", self.last_cellpose_import
+                result, "cell_segmentation", self.last_segmentation_import
             )
             _place(result)
             self._warn_about_unavailable_networks(result)
@@ -1425,11 +1425,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.custom_analysis_widget.clear_data()
         self._last_custom_analysis = None
         if self.project is not None:
-            self.last_cellpose_import = clone_segmentation(
+            self.last_segmentation_import = clone_segmentation(
                 imaging_ops().slice_state(self.project).cell_segmentation
             )
             imaging_ops().set_slice_field(
-                self.project, "cell_segmentation", self.last_cellpose_import
+                self.project, "cell_segmentation", self.last_segmentation_import
             )
 
         # A replaced project must not inherit the previous run's Design dynamic
@@ -1475,7 +1475,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             # Forced: slice edits change the values in place.
             self._refresh_stim_overlays(self._current_stim_array(), force=True)
 
-    def _warn_if_cellpose_model_mismatch(self) -> None:
+    def _warn_if_segmentation_model_mismatch(self) -> None:
         """Warn when Cellpose data is present but its cell count differs from the
         model's neuron count (the two must agree for neuron-to-cell mapping,
         e.g. holographic stimulation export)."""
@@ -1484,7 +1484,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             or imaging_ops().slice_state(self.project).cell_segmentation is None
         ):
             return
-        cellpose_count = imaging_ops().segmentation_cell_count(self.project)
+        cell_count = imaging_ops().segmentation_cell_count(self.project)
         # The models (networks that simulate) map their neurons to the cells.
         model_count = next(
             (
@@ -1494,12 +1494,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             ),
             0,
         )
-        if cellpose_count > 0 and model_count > 0 and cellpose_count != model_count:
+        if cell_count > 0 and model_count > 0 and cell_count != model_count:
             QtWidgets.QMessageBox.warning(
                 self,
                 "Cellpose / model size mismatch",
                 f"The model has {model_count} neuron(s) but the Cellpose "
-                f"segmentation has {cellpose_count} cell(s).\n\n"
+                f"segmentation has {cell_count} cell(s).\n\n"
                 "These counts should match so that model neurons map one-to-one "
                 "onto segmented cells (e.g. for holographic input export).",
             )
@@ -1523,14 +1523,14 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             resized_names.append(name)
         return resized_names
 
-    def _apply_cellpose_import_result(
+    def _apply_segmentation_import(
         self,
         imported: Segmentation,
     ) -> list[str]:
         imported_copy = clone_segmentation(imported)
         if imported_copy is None:
             return []
-        self.last_cellpose_import = imported_copy
+        self.last_segmentation_import = imported_copy
         if self.project is None:
             return []
 
@@ -2226,7 +2226,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         dialog = TifImportDialog(
             self,
-            cellpose_import=self.last_cellpose_import,
+            cellpose_import=self.last_segmentation_import,
             stim_arrays=self.project.stim_arrays,
             import_folders=self.import_folders,
         )
@@ -2260,8 +2260,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 ),
                 videos,
             )
-        if dialog.new_cellpose_result is not None:
-            self._apply_cellpose_import_result(dialog.new_cellpose_result)
+        if dialog.new_segmentation is not None:
+            self._apply_segmentation_import(dialog.new_segmentation)
             if hasattr(self, "_auto_show_widget"):
                 self._auto_show_widget(self.spatial_footprint_widget)
         if dialog.imported_tif_paths or dialog.batch_imports:
@@ -2376,8 +2376,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.update_limits()
         self._select_experiment_data(name)
 
-    def _recorded_scanimage_channel(self, index: dict | None, channel: int) -> int:
-        return self.acquisition_controller.recorded_scanimage_channel(index, channel)
+    def _recorded_imaging_channel(self, index: dict | None, channel: int) -> int:
+        return self.acquisition_controller.recorded_imaging_channel(index, channel)
 
     def btn_open_fiji_clicked(self) -> None:
         from neuroseq.external_tools import launch_fiji
@@ -2395,7 +2395,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
         resolve_fiji_path(self, force_prompt=True)
 
-    def btn_import_cellpose_data_clicked(
+    def btn_import_segmentation_clicked(
         self,
         *,
         segment: pathlib.Path | None = None,
@@ -2410,8 +2410,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         dialog = CellposeImportDialog(
             self,
-            existing_data=self.last_cellpose_import,
-            delete_handler=self._delete_cellpose_data,
+            existing_data=self.last_segmentation_import,
+            delete_handler=self._delete_segmentation,
             import_folders=self.import_folders,
         )
         if prefill is not None:
@@ -2428,7 +2428,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             imported = dialog.get_imported_data()
             if imported is None:
                 return
-            resized_names = self._apply_cellpose_import_result(imported)
+            resized_names = self._apply_segmentation_import(imported)
             if hasattr(self, "_auto_show_widget"):
                 self._auto_show_widget(self.spatial_footprint_widget)
             message = "Cell spatial footprints loaded."
@@ -2443,7 +2443,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 "Cell spatial footprint import",
                 message,
             )
-            self._warn_if_cellpose_model_mismatch()
+            self._warn_if_segmentation_model_mismatch()
 
     def _complete_import(
         self,
@@ -2516,15 +2516,15 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if not self.selection.set_trace(combo_label):
             self._apply_trace_selection(combo_label)
 
-    def _delete_cellpose_data(self) -> None:
+    def _delete_segmentation(self) -> None:
         """Remove stored cellpose data from both GUI and project."""
-        self.last_cellpose_import = None
+        self.last_segmentation_import = None
         if self.project is not None:
             imaging_ops().set_segmentation(self.project, None)
             self.update_limits()
         if hasattr(self, "spatial_footprint_widget"):
             self.spatial_footprint_widget.set_data(None)
-            self.calcium_video_widget.set_cellpose_data(None)
+            self.calcium_video_widget.set_cell_segmentation(None)
 
     def _on_spatial_footprint_data_changed_for_trim_action(self) -> None:
         """Keep the left toolbar's "Trim to Mapped Neurons…" action enabled
@@ -2787,7 +2787,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             restore_checkpoint=self.run_controller.restore_checkpoint,
             tools=self.substrate_tools,
             acquisition=self.acquisition_controller,
-            segment=self.btn_import_cellpose_data_clicked,
+            segment=self.btn_import_segmentation_clicked,
             select_video=self.slice_views.select_video,
             show_device=self.device_status.show_device,
             open_export_settings=lambda: self.syscon2_panel.open_generator_dialog(
@@ -3246,7 +3246,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if action == DROP_SEGMENT:
             # The usual dialog with the file waiting, so its model and
             # brightness options apply (issue #658).
-            self.btn_import_cellpose_data_clicked(prefill=segmentable[0])
+            self.btn_import_segmentation_clicked(prefill=segmentable[0])
         elif action == DROP_TRACES:
             self.btn_import_tif_clicked(paths=tiffs)
         else:

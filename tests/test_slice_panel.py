@@ -95,7 +95,7 @@ def test_a_non_slice_selection_keeps_the_last_slice_and_says_so(
 def test_a_segmentation_goes_to_the_selected_slice_only(gui: ProjectWorkspace) -> None:
     first, second = _two_slices(gui)
     gui.selection.set_network_id(second.id)
-    gui._apply_cellpose_import_result(_cellpose(3))
+    gui._apply_segmentation_import(_cellpose(3))
     cells = second.slice_state.cell_segmentation
     assert cells is not None and len(np.unique(cells.label_image)) == 4
     first_cells = first.slice_state.cell_segmentation

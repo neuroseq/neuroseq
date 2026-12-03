@@ -11,7 +11,7 @@ from PIL import Image
 from pytestqt.qtbot import QtBot
 
 from neuroseq.devices.syscon2.exporter import generate_syscon2_sequence_text
-from neuroseq.io import CELLPOSE_ORIENTATION
+from neuroseq.io import SEGMENTATION_ORIENTATION
 from neuroseq.io import load_from_zip
 from neuroseq.processing.cellpose.gui.import_dialog import CUSTOM_AOI_STRATEGY
 from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
@@ -22,7 +22,7 @@ from neuroseq.substrates.slice import project_ops as slice_ops
 from neuroseq.visualization.calcium_video_widget import CalciumVideoWidget
 from neuroseq.visualization.cell_overlay_widget import OverlayView
 from neuroseq.visualization.cell_overlay_widget import _pixel_at
-from neuroseq.visualization_support.cellpose_ids import compute_cell_centroids
+from neuroseq.visualization_support.cell_ids import compute_cell_centroids
 from tests.test_exporter_syscon2 import _template_header
 
 # Saved and exported by NeuroSeq before #601; see make_fixture.py and
@@ -95,7 +95,7 @@ def test_resaving_does_not_flip_again_and_hides_data_from_old_readers(
         # than raw arrays it would treat as flipped (mirrored SysCon targets).
         assert load_from_zip("cellpose_data", zf) == {}
     assert "cellpose_data.json" not in names
-    assert blob["cellpose_import"]["orientation"] == CELLPOSE_ORIENTATION
+    assert blob["cellpose_import"]["orientation"] == SEGMENTATION_ORIENTATION
 
 
 def test_image_views_flip_the_camera_not_the_data(qtbot: QtBot) -> None:

@@ -24,7 +24,7 @@ def video(qtbot: QtBot, tmp_path: Path) -> CalciumVideoWidget:
     tifffile.imwrite(path, pages)
     widget = CalciumVideoWidget()
     qtbot.addWidget(widget)
-    widget.set_video_paths([path], 20.0, warn_if_missing_cellpose=False)
+    widget.set_video_paths([path], 20.0, warn_if_missing_segmentation=False)
     return widget
 
 
@@ -123,7 +123,7 @@ def test_saved_frames_share_one_grey_scale(qtbot: QtBot, tmp_path: Path) -> None
     tifffile.imwrite(path, frames)
     widget = CalciumVideoWidget()
     qtbot.addWidget(widget)
-    widget.set_video_paths([path], 10.0, warn_if_missing_cellpose=False)
+    widget.set_video_paths([path], 10.0, warn_if_missing_segmentation=False)
 
     export = tmp_path / "marked.tif"
     widget.export_labeled_video(export)
@@ -144,7 +144,7 @@ def test_stimulation_marks_scale_with_the_image(qtbot: QtBot, tmp_path: Path) ->
     tifffile.imwrite(path, np.full((2, size, size), 100, dtype=np.uint16))
     widget = CalciumVideoWidget()
     qtbot.addWidget(widget)
-    widget.set_cellpose_data(
+    widget.set_cell_segmentation(
         Segmentation(
             image_path=tmp_path / "cells.png",
             label_image=segmentation,
@@ -158,7 +158,7 @@ def test_stimulation_marks_scale_with_the_image(qtbot: QtBot, tmp_path: Path) ->
     widget.set_stim_arrays(
         {"stim": StimArray("stim", StimType.Excitation, np.ones((100, 1)), "mW", 0.01)}
     )
-    widget.set_video_paths([path], 10.0, warn_if_missing_cellpose=False)
+    widget.set_video_paths([path], 10.0, warn_if_missing_segmentation=False)
 
     frame = widget._labeled_frame(0)
     red = np.all(frame == (255, 0, 0), axis=-1)

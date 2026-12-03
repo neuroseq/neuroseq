@@ -22,8 +22,8 @@ def _permutation(cell_segmentation: Segmentation | None) -> dict[int, int]:
         return {}
 
 
-def cellpose_to_stim_ids(
-    cellpose_ids: Iterable[int], cell_segmentation: Segmentation | None
+def cell_to_stim_ids(
+    cell_ids: Iterable[int], cell_segmentation: Segmentation | None
 ) -> dict[int, int]:
     """Neuron (stimulus) id of each non-negative Cellpose id.
 
@@ -35,18 +35,16 @@ def cellpose_to_stim_ids(
     mapping is resolved once for all ids.
     """
     permutation = _permutation(cell_segmentation)
-    ids = {int(i) for i in cellpose_ids if int(i) >= 0}
+    ids = {int(i) for i in cell_ids if int(i) >= 0}
     return {cell: permutation.get(cell, cell) for cell in ids}
 
 
-def cellpose_to_stim_id(
-    cellpose_id: int, cell_segmentation: Segmentation | None
-) -> int | None:
+def cell_to_stim_id(cell_id: int, cell_segmentation: Segmentation | None) -> int | None:
     """See :func:`cellpose_to_stim_ids`; ``None`` for a negative (background) id."""
-    return cellpose_to_stim_ids([cellpose_id], cell_segmentation).get(int(cellpose_id))
+    return cell_to_stim_ids([cell_id], cell_segmentation).get(int(cell_id))
 
 
-def stim_ids_to_cellpose_ids(
+def stim_ids_to_cell_ids(
     stim_ids: Iterable[int], cell_segmentation: Segmentation | None
 ) -> dict[int, int]:
     """The Cellpose cell whose traces get each non-negative neuron id (the
@@ -56,13 +54,13 @@ def stim_ids_to_cellpose_ids(
     return {stim: inverse.get(stim, stim) for stim in ids}
 
 
-def stim_id_to_cellpose_id(
+def stim_id_to_cell_id(
     stim_id: int | None, cell_segmentation: Segmentation | None
 ) -> int | None:
     """See :func:`stim_ids_to_cellpose_ids`; ``None`` for ``None``/negative ids."""
     if stim_id is None:
         return None
-    return stim_ids_to_cellpose_ids([stim_id], cell_segmentation).get(int(stim_id))
+    return stim_ids_to_cell_ids([stim_id], cell_segmentation).get(int(stim_id))
 
 
 def compute_cell_centroids(

@@ -20,9 +20,9 @@ from neuroseq.data import TraceData
 from neuroseq.importers.importer_tif import DEFAULT_TAU
 from neuroseq.importers.importer_tif import ProgressCallback
 from neuroseq.importers.importer_tif import TifPipelineParams
-from neuroseq.importers.importer_tif import cellpose_result_to_masks
 from neuroseq.importers.importer_tif import impute_contaminated_frames
 from neuroseq.importers.importer_tif import run_roi_average_pipeline
+from neuroseq.importers.importer_tif import segmentation_to_masks
 from neuroseq.importers.importer_tif import stimulation_contaminated_frames
 from neuroseq.processing.suite2p.pipeline import run_suite2p_pipeline
 from neuroseq.segmentation import remap_raw_roi_ids
@@ -134,7 +134,7 @@ def extract_recording_dff(
         )
     if fps <= 0:
         raise ValueError("The recording has no valid frame rate.")
-    masks = cellpose_result_to_masks(cell_segmentation)
+    masks = segmentation_to_masks(cell_segmentation)
     params = TifPipelineParams(
         fs=fps,
         nchannels=len(channels),
@@ -181,14 +181,14 @@ def extract_recording_dff(
         labels = result.extra["roi_labels"]
     else:
         raise ValueError(f"Unknown trace extraction method '{method}'.")
-    cellpose_ids = np.asarray(labels, dtype=np.uint32) - 1
+    cell_ids = np.asarray(labels, dtype=np.uint32) - 1
     return TraceData(
         DFF_TRACE_NAME,
         delta_f_over_f(fluorescence, baseline_frame_count(stim_block, fps), divisor),
-        remap_raw_roi_ids(cellpose_ids, resolve_stimulus_to_roi(cell_segmentation)),
+        remap_raw_roi_ids(cell_ids, resolve_stimulus_to_roi(cell_segmentation)),
         DFF_UNITS,
         1.0 / fps,
-        cellpose_ids,
+        cell_ids,
     )
 
 

@@ -396,11 +396,11 @@ class WorkspaceAcquisitionController(QtCore.QObject):
     def set_scanimage_channel(self, channel: int) -> None:
         index = imaging_ops().calcium_recording_index(self._project())
         if index is not None:
-            channel = self.recorded_scanimage_channel(index, channel)
+            channel = self.recorded_imaging_channel(index, channel)
         for widget in self._video_widgets():
             widget.set_recorded_channel(channel)
 
-    def recorded_scanimage_channel(self, index: dict | None, channel: int) -> int:
+    def recorded_imaging_channel(self, index: dict | None, channel: int) -> int:
         if index is not None and channel not in index["channels"]:
             selected = index["channels"][0]
             # Only the display falls back: the Functional channel stays what the

@@ -127,7 +127,7 @@ def test_slider_tooltip_shows_seconds_and_movie_frame(qtbot: QtBot, tmp_path) ->
     tifffile.imwrite(path, np.zeros((30, 8, 8), dtype=np.uint16))
     video = CalciumVideoWidget()
     qtbot.addWidget(video)
-    video.set_video_paths([path], 10.0, warn_if_missing_cellpose=False)
+    video.set_video_paths([path], 10.0, warn_if_missing_segmentation=False)
     slider.connect_widget(video)
 
     # Frames are counted from 1, as in Fiji; past the end shows the last one.

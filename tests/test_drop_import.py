@@ -40,7 +40,7 @@ def calls(
         "btn_import_syscon2_seq_clicked",
         "btn_import_patch_clamp_input_clicked",
         "btn_import_patch_clamp_output_clicked",
-        "btn_import_cellpose_data_clicked",
+        "btn_import_segmentation_clicked",
         "btn_import_tif_clicked",
         "_on_calcium_video_import_requested",
     ):
@@ -84,7 +84,7 @@ def test_waves_dropped_on_the_input_array_become_inputs(
 @pytest.mark.parametrize(
     ("target", "expected"),
     [
-        ("segmentation", "btn_import_cellpose_data_clicked"),
+        ("segmentation", "btn_import_segmentation_clicked"),
         ("traces", "btn_import_tif_clicked"),
         ("imaging", "_on_calcium_video_import_requested"),
     ],
@@ -107,7 +107,7 @@ def test_imaging_files_follow_the_panel(
 
     assert [name for name, _ in calls] == [expected]
     assert prompts == []
-    if expected == "btn_import_cellpose_data_clicked":
+    if expected == "btn_import_segmentation_clicked":
         # The segmentation dialog opens with the file waiting (issue #658).
         assert calls[0][1] == {"args": (), "prefill": Path("fov.tif")}
 

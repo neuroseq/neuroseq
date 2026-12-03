@@ -39,7 +39,7 @@ dialog._set_aoi_controls(
 )
 dialog._regenerate_aoi_mapping()
 dialog.import_button.click()
-gui._apply_cellpose_import_result(dialog.get_imported_data())
+gui._apply_segmentation_import(dialog.get_imported_data())
 gui.project.save("legacy_aoi_dialog.nseq", SaveLoadOptions(True, True, False, True))
 result = slice_ops.slice_state(gui.project).cell_segmentation
 print(result.mapping_strategy, result.stimulus_to_roi, result.aoi_config)

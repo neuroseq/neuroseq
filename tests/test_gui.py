@@ -1201,7 +1201,7 @@ def test_closing_a_tab_shows_the_next_projects_own_data(
     assert gui.active_workspace.project is blank
     assert gui.project_tabs.currentIndex() == 0
     assert gui.calcium_video_widget._paths == []
-    assert gui.spatial_footprint_widget._cellpose_data is None
+    assert gui.spatial_footprint_widget._cell_segmentation is None
     assert gui.trace_widget.data is None
     assert len(gui.selection.options(gui.project, "trace")) == 0
     assert (
@@ -1228,22 +1228,22 @@ def test_switching_project_tabs_restores_each_tabs_own_spatial_footprint_selecti
         tab1_project, "cell_segmentation", _make_gui_cellpose_result(mapping=None)
     )
     gui._add_workspace(tab1_project)
-    assert gui._spatial_footprint_state.selected_cellpose_ids == set()
+    assert gui._spatial_footprint_state.selected_cell_ids == set()
 
     gui.spatial_footprint_widget.overlay_widget.neuron_clicked.emit(2)
-    assert gui._spatial_footprint_state.selected_cellpose_ids == {2}
+    assert gui._spatial_footprint_state.selected_cell_ids == {2}
 
     gui.project_tabs.setCurrentIndex(0)
-    assert gui._spatial_footprint_state.selected_cellpose_ids == set()
+    assert gui._spatial_footprint_state.selected_cell_ids == set()
 
     gui.spatial_footprint_widget.overlay_widget.neuron_clicked.emit(1)
-    assert gui._spatial_footprint_state.selected_cellpose_ids == {1}
+    assert gui._spatial_footprint_state.selected_cell_ids == {1}
 
     gui.project_tabs.setCurrentIndex(1)
-    assert gui._spatial_footprint_state.selected_cellpose_ids == {2}  # restored
+    assert gui._spatial_footprint_state.selected_cell_ids == {2}  # restored
 
     gui.project_tabs.setCurrentIndex(0)
-    assert gui._spatial_footprint_state.selected_cellpose_ids == {1}  # restored
+    assert gui._spatial_footprint_state.selected_cell_ids == {1}  # restored
 
 
 def test_closing_gui_with_open_detached_windows_does_not_crash(qtbot: QtBot) -> None:
@@ -1682,7 +1682,7 @@ def test_import_cellpose_data_populates_and_shows_spatial_footprint_panel(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
-    gui.btn_import_cellpose_data_clicked()
+    gui.btn_import_segmentation_clicked()
 
     assert gui.spatial_footprint_widget.overlay_widget.segmentation is not None
     assert gui.spatial_footprint_widget.empty_state_widget.isHidden()
@@ -1700,7 +1700,7 @@ def test_import_tif_with_new_segmentation_populates_spatial_footprint_panel(
         experiment_name = "fake"
         experiment_duration = 1.0
         imported_data: list[Any] = []
-        new_cellpose_result = imported
+        new_segmentation = imported
         imported_tif_paths: list[Any] = []
         imported_fps = 30.0
         batch_imports: list[Any] = []
@@ -1740,7 +1740,7 @@ def test_import_tif_reusing_loaded_segmentation_does_not_reset_spatial_footprint
         experiment_name = "fake"
         experiment_duration = 1.0
         imported_data: list[Any] = []
-        new_cellpose_result = None
+        new_segmentation = None
         imported_tif_paths: list[Any] = []
         imported_fps = 30.0
         batch_imports: list[Any] = []
@@ -1759,7 +1759,7 @@ def test_import_tif_reusing_loaded_segmentation_does_not_reset_spatial_footprint
         def __init__(self) -> None:
             self.project = Project()
             slice_ops.set_slice_field(self.project, "cell_segmentation", existing)
-            self.last_cellpose_import = existing
+            self.last_segmentation_import = existing
             self.spatial_footprint_widget = SimpleNamespace()
             self.import_folders = None
             self.slice_views = SimpleNamespace(
@@ -1771,7 +1771,7 @@ def test_import_tif_reusing_loaded_segmentation_does_not_reset_spatial_footprint
         ) -> None:
             appended.append(experiment)
 
-        def _apply_cellpose_import_result(
+        def _apply_segmentation_import(
             self,
             imported: Segmentation,
         ) -> list[str]:
@@ -1783,7 +1783,7 @@ def test_import_tif_reusing_loaded_segmentation_does_not_reset_spatial_footprint
 
     assert len(appended) == 1
     assert slice_ops.slice_state(fake_gui.project).cell_segmentation is existing
-    assert fake_gui.last_cellpose_import is existing
+    assert fake_gui.last_segmentation_import is existing
     assert slice_ops.slice_state(
         fake_gui.project
     ).cell_segmentation.stimulus_to_roi == {
@@ -1814,7 +1814,7 @@ def test_batch_tif_import_adds_one_data_group_per_file(
         experiment_name = "unused"
         experiment_duration = 0.0
         imported_data: list[Any] = []
-        new_cellpose_result = None
+        new_segmentation = None
         imported_tif_paths: list[Any] = []
         imported_fps = 30.0
         imported_channels = 1
@@ -1896,7 +1896,7 @@ def test_single_tif_import_adds_its_movie_in_the_same_undo_step(
         experiment_name = "rec"
         experiment_duration = 1.0
         imported_data = [trace]
-        new_cellpose_result = None
+        new_segmentation = None
         imported_tif_paths = [tmp_path / "rec.tif"]
         imported_fps = 30.0
         imported_channels = 1
@@ -2003,7 +2003,7 @@ def test_deleting_cellpose_data_clears_spatial_footprint_panel(qtbot: QtBot) -> 
     gui.project.update_limits()
     gui.project.dirty = False
 
-    gui._delete_cellpose_data()
+    gui._delete_segmentation()
 
     assert slice_ops.slice_state(gui.project).cell_segmentation is None
     # Removing the data is an unsaved project change.
@@ -4229,7 +4229,7 @@ def test_gui_apply_cellpose_import_result_expands_stim_arrays(
     class _FakeGui:
         def __init__(self, project: Project) -> None:
             self.project = project
-            self.last_cellpose_import: Segmentation | None = None
+            self.last_segmentation_import: Segmentation | None = None
             self.updated_projects: list[Project] = []
             self.update_limits_calls = 0
 
@@ -4264,10 +4264,10 @@ def test_gui_apply_cellpose_import_result_expands_stim_arrays(
         stimulus_to_roi=None,
     )
 
-    resized_names = ProjectWorkspace._apply_cellpose_import_result(fake_gui, imported)  # type: ignore[arg-type]
+    resized_names = ProjectWorkspace._apply_segmentation_import(fake_gui, imported)  # type: ignore[arg-type]
 
     assert resized_names == ["stim"]
-    assert fake_gui.last_cellpose_import is not None
+    assert fake_gui.last_segmentation_import is not None
     assert project.stim_arrays["stim"].values.shape[1] == 100
     assert fake_gui.updated_projects == [project]
     assert fake_gui.update_limits_calls == 0
@@ -4276,7 +4276,7 @@ def test_gui_apply_cellpose_import_result_expands_stim_arrays(
 class _RemapFakeGui:
     def __init__(self, project: Project) -> None:
         self.project = project
-        self.last_cellpose_import: Segmentation | None = None
+        self.last_segmentation_import: Segmentation | None = None
 
     def update_limits(self) -> None:
         pass
@@ -4314,7 +4314,7 @@ def test_gui_apply_cellpose_import_result_remaps_existing_trace_data() -> None:
     project.add_experiment(Experiment("exp", 1.0, [0.0, 1.0], [trace_data]))
     fake_gui = _RemapFakeGui(project)
 
-    ProjectWorkspace._apply_cellpose_import_result(
+    ProjectWorkspace._apply_segmentation_import(
         fake_gui,  # type: ignore[arg-type]
         _cellpose_result_with_mapping({9: 0, 2: 1}),
     )
@@ -4341,7 +4341,7 @@ def test_gui_apply_cellpose_import_result_warns_on_remap_conflict(
     fake_gui = _RemapFakeGui(project)
 
     # Two stimulus IDs target Cellpose id 0 - a mapping that cannot be resolved.
-    ProjectWorkspace._apply_cellpose_import_result(
+    ProjectWorkspace._apply_segmentation_import(
         fake_gui,  # type: ignore[arg-type]
         _cellpose_result_with_mapping({0: 0, 1: 0}),
     )
@@ -4725,17 +4725,17 @@ def test_warn_if_cellpose_model_mismatch(qmessagebox_calls: list) -> None:
 
     # no cellpose data -> no warning
     slice_ops.set_slice_field(project, "cell_segmentation", None)
-    ProjectWorkspace._warn_if_cellpose_model_mismatch(fake)  # type: ignore[arg-type]
+    ProjectWorkspace._warn_if_segmentation_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 0
 
     # matching counts (10 cells, 10 neurons) -> no warning
     slice_ops.set_slice_field(project, "cell_segmentation", _cellpose_with(10))
-    ProjectWorkspace._warn_if_cellpose_model_mismatch(fake)  # type: ignore[arg-type]
+    ProjectWorkspace._warn_if_segmentation_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 0
 
     # mismatch (25 cells vs 10 neurons) -> warning
     slice_ops.set_slice_field(project, "cell_segmentation", _cellpose_with(25))
-    ProjectWorkspace._warn_if_cellpose_model_mismatch(fake)  # type: ignore[arg-type]
+    ProjectWorkspace._warn_if_segmentation_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 1
     assert qmessagebox_calls[0]["name"] == "warning"
     assert "mismatch" in qmessagebox_calls[0]["title"].lower()
@@ -4747,7 +4747,7 @@ def test_warn_if_cellpose_model_mismatch(qmessagebox_calls: list) -> None:
     mapped = _cellpose_with(25)
     mapped.stimulus_to_roi = {i: i for i in range(10)}
     slice_ops.set_slice_field(project, "cell_segmentation", mapped)
-    ProjectWorkspace._warn_if_cellpose_model_mismatch(fake)  # type: ignore[arg-type]
+    ProjectWorkspace._warn_if_segmentation_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 1
 
 

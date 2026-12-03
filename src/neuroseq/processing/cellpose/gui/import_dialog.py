@@ -858,16 +858,16 @@ class CellposeImportDialog(QtWidgets.QDialog):
         if checked:
             self._refresh_manual_mapping_text()
 
-    def _on_manual_click_cell(self, cellpose_id: int) -> None:
+    def _on_manual_click_cell(self, cell_id: int) -> None:
         if (
             not self.manual_click_checkbox.isChecked()
             or self._get_mapping_strategy() != "Custom"
         ):
             return
-        if cellpose_id in self._manual_click_order:
-            self._manual_click_order.remove(cellpose_id)
+        if cell_id in self._manual_click_order:
+            self._manual_click_order.remove(cell_id)
         else:
-            self._manual_click_order.append(cellpose_id)
+            self._manual_click_order.append(cell_id)
         self._refresh_manual_mapping_text()
 
     def _clear_manual_click_order(self) -> None:
@@ -889,16 +889,14 @@ class CellposeImportDialog(QtWidgets.QDialog):
         original_ids = self.importer._original_cellpose_ids
         if original_ids is None:
             return
-        clicked = [int(cellpose_id) for cellpose_id in self._manual_click_order]
+        clicked = [int(cell_id) for cell_id in self._manual_click_order]
         remaining = sorted(
-            int(cellpose_id)
-            for cellpose_id in original_ids
-            if int(cellpose_id) not in clicked
+            int(cell_id) for cell_id in original_ids if int(cell_id) not in clicked
         )
         ordered_cellpose_ids = clicked + remaining
         text = ",".join(
-            f"{stim_id}:{cellpose_id}"
-            for stim_id, cellpose_id in enumerate(ordered_cellpose_ids)
+            f"{stim_id}:{cell_id}"
+            for stim_id, cell_id in enumerate(ordered_cellpose_ids)
         )
         self.custom_mapping_line.setText(text)
 
@@ -931,7 +929,7 @@ class CellposeImportDialog(QtWidgets.QDialog):
             else True
         )
         self.overlay_widget.set_display_options(
-            show_cellpose_ids=show_labels,
+            show_cell_ids=show_labels,
             show_stimulus_ids=show_labels,
             show_segmentation=show_segmentation,
         )
@@ -1097,14 +1095,12 @@ class CellposeImportDialog(QtWidgets.QDialog):
 
     def _mapping_to_text(self, mapping: dict[int, int]) -> str:
         filtered_pairs = [
-            (stim_id, cellpose_id)
-            for stim_id, cellpose_id in mapping.items()
-            if stim_id != cellpose_id
+            (stim_id, cell_id)
+            for stim_id, cell_id in mapping.items()
+            if stim_id != cell_id
         ]
         filtered_pairs.sort(key=lambda pair: pair[0])
-        return ",".join(
-            f"{stim_id}:{cellpose_id}" for stim_id, cellpose_id in filtered_pairs
-        )
+        return ",".join(f"{stim_id}:{cell_id}" for stim_id, cell_id in filtered_pairs)
 
     def _parse_custom_mapping(self, mapping_str: str) -> dict[int, int]:
         """Parse custom mapping string like '1:12,2:3' into {1: 12, 2: 3}"""
@@ -1125,9 +1121,9 @@ class CellposeImportDialog(QtWidgets.QDialog):
                 if not stim_key_str or not cellpose_id_str:
                     continue
                 stim_key = int(stim_key_str)
-                cellpose_id = int(cellpose_id_str)
+                cell_id = int(cellpose_id_str)
                 stim_keys.append(stim_key)
-                mapping[stim_key] = cellpose_id
+                mapping[stim_key] = cell_id
             ensure_unique_ids(
                 stim_keys,
                 "Custom mapping would assign input ID {value} more than once.",
@@ -1152,14 +1148,14 @@ class CellposeImportDialog(QtWidgets.QDialog):
         status = "" if enabled else " <span style='color:#666'>(disabled)</span>"
         if members:
             stim_ids = ", ".join(str(stim_id) for stim_id, _ in members)
-            cellpose_ids = ", ".join(str(cellpose_id) for _, cellpose_id in members)
+            cell_ids = ", ".join(str(cell_id) for _, cell_id in members)
         else:
             stim_ids = "none"
-            cellpose_ids = "none"
+            cell_ids = "none"
         return (
             f"<p><b>{shape_name}</b> {self._role_html(role)}{status}<br>"
             f"Input IDs: {stim_ids}<br>"
-            f"Cellpose IDs: {cellpose_ids}</p>"
+            f"Cellpose IDs: {cell_ids}</p>"
         )
 
     def _update_aoi_summary(self, mapping: dict[int, int] | None = None) -> None:
@@ -1177,22 +1173,20 @@ class CellposeImportDialog(QtWidgets.QDialog):
         if mapping is None:
             mapping = self._compute_aoi_mapping()
 
-        reverse_mapping = {
-            cellpose_id: stim_id for stim_id, cellpose_id in mapping.items()
-        }
+        reverse_mapping = {cell_id: stim_id for stim_id, cell_id in mapping.items()}
         square_members: list[tuple[int, int]] = []
         circle_members: list[tuple[int, int]] = []
-        for cellpose_id, (
+        for cell_id, (
             x,
             y,
         ) in self.overlay_widget.overlay_view._label_centers.items():
-            stim_id = reverse_mapping.get(int(cellpose_id))
+            stim_id = reverse_mapping.get(int(cell_id))
             if stim_id is None:
                 continue
             if config.square.enabled and point_in_square(x, y, config.square):
-                square_members.append((int(stim_id), int(cellpose_id)))
+                square_members.append((int(stim_id), int(cell_id)))
             if config.circle.enabled and point_in_circle(x, y, config.circle):
-                circle_members.append((int(stim_id), int(cellpose_id)))
+                circle_members.append((int(stim_id), int(cell_id)))
 
         square_members.sort()
         circle_members.sort()
@@ -1755,19 +1749,15 @@ class CellposeImportDialog(QtWidgets.QDialog):
                     []
                     if self.importer._original_cellpose_ids is None
                     else [
-                        int(cellpose_id)
-                        for cellpose_id in self.importer._original_cellpose_ids
+                        int(cell_id) for cell_id in self.importer._original_cellpose_ids
                     ]
                 )
                 mapped_cellpose_ids = set(stimulus_mapping.values())
                 mapped_stim_ids = set(stimulus_mapping.keys())
-                for cellpose_id in original_ids:
-                    if (
-                        cellpose_id in mapped_cellpose_ids
-                        or cellpose_id in mapped_stim_ids
-                    ):
+                for cell_id in original_ids:
+                    if cell_id in mapped_cellpose_ids or cell_id in mapped_stim_ids:
                         continue
-                    stimulus_mapping[cellpose_id] = cellpose_id
+                    stimulus_mapping[cell_id] = cell_id
             stored_mapping = (
                 stimulus_mapping
                 if mapping_strategy in ("Custom", CUSTOM_AOI_STRATEGY)
