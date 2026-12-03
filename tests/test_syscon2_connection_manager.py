@@ -7,10 +7,10 @@ import threading
 import pytest
 from pytestqt.qtbot import QtBot
 
-import neuroseq.device_control.syscon2_connection_manager as connection_manager_module
-from neuroseq.device_control.syscon2_client import SysCon2ConnectionError
-from neuroseq.device_control.syscon2_connection_manager import SysCon2ConnectionManager
-from neuroseq.device_control.syscon2_protocol import encode_string
+import neuroseq.devices.syscon2.connection_manager as connection_manager_module
+from neuroseq.devices.syscon2.client import SysCon2ConnectionError
+from neuroseq.devices.syscon2.connection_manager import SysCon2ConnectionManager
+from neuroseq.devices.syscon2.protocol import encode_string
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 # A string response whose declared length (DWord header) is honored, but whose

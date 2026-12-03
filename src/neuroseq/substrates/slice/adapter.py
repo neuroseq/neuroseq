@@ -1,15 +1,17 @@
-"""A slice field of view as a NeuralNetwork (refactor phase 08).
+"""A slice field of view as a NeuralNetwork.
 
 Holds what NeuroSeq knows about one organotypic slice seen through one
-field of view: the Cellpose segmentation (its neurons), calcium videos and
-ScanImage acquisitions (the sensor), and the SysCon2/HOLO4D export settings
-and power LUTs (the actuator).
+field of view: its cell segmentation (the neurons), calcium videos and
+imaging acquisitions, and the settings of the devices that stimulate and
+image it. The devices are plugins (core.devices) named by key in the
+slice state; this substrate names none of them.
 
 A block runs in one of two modes (``slice_state.execution_mode``):
-HANDOFF writes the .seq into the network's run folder and waits until the
-recording is imported and attached (Project.attach_import_to_pending_run);
-DIRECT delivers it through the workspace's SysCon2 host, which records it
-with ScanImage, and returns the ΔF/F traces and deconvolved spikes.
+HANDOFF writes the stimulator's files into the network's run folder and
+waits until the recording is imported and attached
+(Project.attach_import_to_pending_run); DIRECT delivers it through the
+workspace's delivery host of the stimulator, which records it with the
+imager, and returns the ΔF/F traces and deconvolved spikes.
 """
 
 from __future__ import annotations
@@ -47,13 +49,12 @@ from neuroseq.core.structure import groups_from_tags
 from neuroseq.core.structure import positions_from_locators
 from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.substrates import register_substrate
-from neuroseq.substrates.slice.actuator import SliceBlock
 from neuroseq.substrates.slice.actuator import check_block
+from neuroseq.substrates.slice.actuator import imager_of
 from neuroseq.substrates.slice.actuator import recording_payload_datasets
-from neuroseq.substrates.slice.actuator import run_folder
-from neuroseq.substrates.slice.actuator import write_block
-from neuroseq.substrates.slice.registry import cellpose_neuron_count
-from neuroseq.substrates.slice.registry import registry_from_cellpose
+from neuroseq.substrates.slice.actuator import stimulator_of
+from neuroseq.substrates.slice.registry import registry_from_segmentation
+from neuroseq.substrates.slice.registry import segmentation_cell_count
 from neuroseq.substrates.slice.state import NETWORK_ONLY_KEYS
 from neuroseq.substrates.slice.state import SliceState
 from neuroseq.substrates.slice.state import state_from_metadata
@@ -98,24 +99,25 @@ class SliceNetwork(BaseNetwork):
         self.slice_state = state if state is not None else SliceState()
         self._registry_key: tuple | None = None
         self._registry = NeuronRegistry()
-        #: The workspace's SysCon2StimulationHost (direct runs), if attached.
+        #: The workspace's delivery host of the stimulator (direct runs), if
+        #: attached: signals block_completed, block_failed, block_note.
         self._host: Any = None
         #: Live handles of this session's runs, by run id.
         self._handles: dict[str, RunHandle] = {}
 
     # descriptive API -----------------------------------------------------
     def neurons(self) -> NeuronRegistry:
-        cellpose = self.slice_state.cell_segmentation
-        mapping = getattr(cellpose, "stimulus_to_roi", None)
+        cells = self.slice_state.cell_segmentation
+        mapping = getattr(cells, "stimulus_to_roi", None)
         key = (
-            id(cellpose),
-            id(getattr(cellpose, "label_image", None)),
+            id(cells),
+            id(getattr(cells, "label_image", None)),
             tuple(sorted(mapping.items())) if mapping else None,
-            getattr(cellpose, "linear_offset", None),
-            getattr(cellpose, "mapping_strategy", None),
+            getattr(cells, "linear_offset", None),
+            getattr(cells, "mapping_strategy", None),
         )
         if key != self._registry_key:
-            self._registry = registry_from_cellpose(cellpose)
+            self._registry = registry_from_segmentation(cells)
             self._registry_key = key
         return self._registry
 
@@ -176,16 +178,28 @@ class SliceNetwork(BaseNetwork):
             typical_block_latency_s=60.0,
             notes=(
                 "Biological tissue cannot be reset; every block changes it.",
-                "Holographic stimulation through SysCon2, imaging through ScanImage.",
+                *self._device_note(),
             ),
         )
 
+    def _device_note(self) -> tuple[str, ...]:
+        stimulator = stimulator_of(self.slice_state)
+        imager = imager_of(self.slice_state)
+        if stimulator is None or imager is None:
+            return ()
+        return (
+            f"Stimulation through {stimulator.short_name}, imaging through "
+            f"{imager.short_name}.",
+        )
+
     def calibration(self) -> Calibration:
-        settings = self.slice_state.syscon_export_settings
-        power = float(getattr(settings, "target_power_mw", 1.0) or 1.0)
+        """1 drive = the stimulator's target power (its own unit)."""
+        stimulator = stimulator_of(self.slice_state)
+        drive = getattr(stimulator, "drive_calibration", None)
+        unit, gain = drive(self.slice_state) if callable(drive) else ("mW", 1.0)
         defaults: dict[InputKey, ChannelCalibration] = {
             (capability.modality, None): ChannelCalibration(
-                capability.modality, "mW", power
+                capability.modality, unit, gain
             )
             for capability in self.capabilities().inputs
         }
@@ -212,7 +226,7 @@ class SliceNetwork(BaseNetwork):
         self.slice_state.execution_mode = mode
 
     def attach_host(self, host: Any) -> None:
-        """Use the workspace's SysCon2StimulationHost for direct runs."""
+        """Use the workspace's delivery host of the stimulator for direct runs."""
         if host is self._host:
             return
         if self._host is not None:
@@ -250,13 +264,14 @@ class SliceNetwork(BaseNetwork):
     def _compile_native(self, request: BlockRequest) -> tuple[object, CompileReport]:
         block, report = check_block(self.slice_state, request)
         if block is not None and self.execution_mode == DIRECT and self._host is None:
+            name = getattr(stimulator_of(self.slice_state), "short_name", "device")
             report = report.merged(
                 CompileReport(
                     (
                         CompileIssue(
                             Severity.ERROR,
-                            "no_syscon2_host",
-                            "Direct runs need the SysCon2 tab of a workspace.",
+                            "no_delivery_host",
+                            f"Direct runs need the {name} controls of a workspace.",
                         ),
                     )
                 )
@@ -264,33 +279,30 @@ class SliceNetwork(BaseNetwork):
         return block, report
 
     def _submit_native(self, block: CompiledBlock) -> RunHandle:
-        payload = block.payload
-        assert isinstance(payload, SliceBlock)
+        payload: Any = block.payload
+        stimulator = stimulator_of(self.slice_state)
         name = f"{payload.label}_{datetime.datetime.now():%Y-%m-%d_%H%M%S}"
         try:
-            result = write_block(
-                self.slice_state, payload, run_folder(self.slice_state, self.name), name
-            )
+            result = stimulator.write_block(self.slice_state, payload, self.name, name)
         except Exception as exc:
             return RunHandle.failed(f"Could not write the block: {exc}")
         if block.execution_mode == ExecutionMode.HANDOFF:
             return self._hand_off(payload, result, block.content_hash)
         return self._deliver(payload, result)
 
-    def _advance_clock(self, payload: SliceBlock) -> None:
+    def _advance_clock(self, payload: Any) -> None:
         self.slice_state.clock_s = max(
             float(self.slice_state.clock_s), float(payload.window_s[1])
         )
 
-    def _hand_off(
-        self, payload: SliceBlock, result: Any, content_hash: str
-    ) -> RunHandle:
+    def _hand_off(self, payload: Any, result: Any, content_hash: str) -> RunHandle:
         handle = RunHandle()
+        stimulator = stimulator_of(self.slice_state)
         self.slice_state.pending_runs.append(
             {
                 "run_id": handle.run_id,
                 "label": payload.label,
-                "seq_path": str(result.seq_path),
+                "seq_path": str(stimulator.handoff_file(result)),
                 "stim_array": payload.stim.name,
                 "content_hash": content_hash,
                 "window_s": [float(payload.window_s[0]), float(payload.window_s[1])],
@@ -300,10 +312,7 @@ class SliceNetwork(BaseNetwork):
         self._handles[handle.run_id] = handle
         self._advance_clock(payload)
         handle._await_import()
-        handle._report_progress(
-            f"{result.seq_path.name} written to {result.seq_path.parent}. Run it in "
-            "SysCon2, record it, then import the recording and attach it to this run."
-        )
+        handle._report_progress(stimulator.handoff_instructions(result))
         return handle
 
     def complete_pending(self, run_id: str) -> dict:
@@ -320,41 +329,20 @@ class SliceNetwork(BaseNetwork):
             handle._finish(None)  # the imported data group holds the data
         return record
 
-    def _deliver(self, payload: SliceBlock, result: Any) -> RunHandle:
-        from neuroseq.device_control.syscon2_stimulation_host import BlockRecording
-
-        host = self._host
+    def _deliver(self, payload: Any, result: Any) -> RunHandle:
+        stimulator = stimulator_of(self.slice_state)
         handle = RunHandle(canceller=lambda: self._cancel(handle))
         options = {**DEFAULT_DIRECT_OPTIONS, **self.slice_state.direct_options}
-        recording = (
-            BlockRecording(
-                label=payload.label,
-                stim_block=payload.stim,
-                tail_s=float(options["tail_s"]),
-                spike_threshold=float(options["spike_threshold"]),
-                remove_artefact=bool(options["remove_artefact"]),
-                extraction=str(options["extraction"]),
-                store_data=False,
-            )
-            if options["record"]
-            else None
-        )
         self._handles[handle.run_id] = handle
         handle._running()
         self._delivering = (handle, payload)
-        if not host.deliver_exported(
-            result,
-            payload.duration_s,
-            owner=handle,
-            recording=recording,
-            settings=payload.settings,
-        ):
+        if not stimulator.deliver(self._host, payload, result, options, owner=handle):
             self._handles.pop(handle.run_id, None)
             if not handle.finished:
-                handle._fail("SysCon2 did not accept the block.")
+                handle._fail(f"{stimulator.short_name} did not accept the block.")
         return handle
 
-    _delivering: tuple[RunHandle, SliceBlock] | None = None
+    _delivering: tuple[RunHandle, Any] | None = None
 
     def _cancel(self, handle: RunHandle) -> None:
         if self._host is not None:
@@ -409,7 +397,7 @@ class SliceNetwork(BaseNetwork):
             handle._report_progress(message)
 
 
-def _cellpose_blob(state: SliceState) -> bytes:
+def _segmentation_blob(state: SliceState) -> bytes:
     from neuroseq.io import append_to_zip
 
     buffer = io.BytesIO()
@@ -418,7 +406,7 @@ def _cellpose_blob(state: SliceState) -> bytes:
     return buffer.getvalue()
 
 
-def _cellpose_from_blob(data: bytes) -> Any:
+def _segmentation_from_blob(data: bytes) -> Any:
     from neuroseq.io import load_from_zip
 
     with zipfile.ZipFile(io.BytesIO(data)) as memory:
@@ -454,7 +442,7 @@ class SliceAdapter:
     def cell_count(self, state: SliceState) -> int:
         """Neurons implied by the state's segmentation (see
         registry.cellpose_neuron_count)."""
-        return cellpose_neuron_count(state.cell_segmentation)
+        return segmentation_cell_count(state.cell_segmentation)
 
     version = VERSION
     max_per_project: int | None = None
@@ -495,7 +483,7 @@ class SliceAdapter:
         state = network.slice_state
         blobs: dict[str, bytes] = {}
         if include_state and state.cell_segmentation is not None:
-            blobs["cellpose.zip"] = _cellpose_blob(state)
+            blobs["cellpose.zip"] = _segmentation_blob(state)
         manifest = {
             "kind": KIND,
             "adapter_version": VERSION,
@@ -517,7 +505,7 @@ class SliceAdapter:
         )
         blob = payload.blobs.get("cellpose.zip")
         if blob:
-            network.slice_state.cell_segmentation = _cellpose_from_blob(blob)
+            network.slice_state.cell_segmentation = _segmentation_from_blob(blob)
         return network
 
 

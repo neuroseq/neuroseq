@@ -5,7 +5,7 @@ Since the substrate refactor this is a thin layer over the project's
 routine dialogs use until they run on networks directly (phase 09).
 
 The BrainScaleS-2 counterpart of the Brian2 simulation host and of
-:class:`~neuroseq.device_control.syscon2_stimulation_host.SysCon2StimulationHost`: a
+:class:`~neuroseq.devices.syscon2.stimulation_host.SysCon2StimulationHost`: a
 closed-loop routine (rheobase) appends a block to the stim array and asks the host to run
 it. Here that means one constant-current run of the block on the chip through the
 workspace's :class:`~neuroseq.device_control.workspace_devices.Bss2Session`; its spikes (and the membrane

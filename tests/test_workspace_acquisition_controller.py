@@ -10,9 +10,9 @@ from qtpy import QtWidgets
 import neuroseq.workspace_acquisition_controller as controller_module
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.device_control.syscon2_stimulation_host import BlockRecording
 from neuroseq.devices.scanimage.connection import ScanImageConnection
-from neuroseq.export.syscon2_export_service import SysconExportSettings
+from neuroseq.devices.syscon2.export_service import SysconExportSettings
+from neuroseq.devices.syscon2.stimulation_host import BlockRecording
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
@@ -349,7 +349,7 @@ def test_tab_first_frame_timeout_leaves_block_recordings_alone(setup):
 def test_block_deadline_allows_for_a_second_upload(setup):
     """The recording is armed before SysCon2 runs the block, and that run may
     upload the sequence again first: a slow upload must not hit the TTL deadline."""
-    from neuroseq.device_control.syscon2_stimulation_host import UPLOAD_TIMEOUT_S
+    from neuroseq.devices.syscon2.stimulation_host import UPLOAD_TIMEOUT_S
 
     s = setup
     _ready_for_blocks(s)

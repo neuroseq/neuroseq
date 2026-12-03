@@ -24,25 +24,26 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 from qtpy.compat import getopenfilename
 
-from neuroseq.device_control.syscon2_client import LightsourceStatus
-from neuroseq.device_control.syscon2_client import SysCon2Client
-from neuroseq.device_control.syscon2_connection_manager import SysCon2ConnectionManager
-from neuroseq.device_control.syscon2_protocol import holo4d_ready_to_run
-from neuroseq.device_control.syscon2_protocol import normalized_holo4d_state
-from neuroseq.device_control.syscon2_stimulation_host import (
+from neuroseq.devices.syscon2.client import LightsourceStatus
+from neuroseq.devices.syscon2.client import SysCon2Client
+from neuroseq.devices.syscon2.connection_manager import SysCon2ConnectionManager
+from neuroseq.devices.syscon2.export_service import SysconExportError
+from neuroseq.devices.syscon2.export_service import SysconExportResult
+from neuroseq.devices.syscon2.export_service import SysconExportSettings
+from neuroseq.devices.syscon2.export_service import default_export_directory
+from neuroseq.devices.syscon2.export_service import default_export_settings
+from neuroseq.devices.syscon2.export_service import default_target_directory
+from neuroseq.devices.syscon2.export_service import export_stim_array
+from neuroseq.devices.syscon2.exporter import generate_syscon2_timeline_overview_png
+from neuroseq.devices.syscon2.gui.export_dialog import StimulationGeneratorDialog
+from neuroseq.devices.syscon2.gui.export_dialog import next_default_export_name
+from neuroseq.devices.syscon2.protocol import holo4d_ready_to_run
+from neuroseq.devices.syscon2.protocol import normalized_holo4d_state
+from neuroseq.devices.syscon2.slice_settings import settings_of
+from neuroseq.devices.syscon2.stimulation_host import (
     COMMAND_PREFIX as STIM_HOST_COMMAND_PREFIX,
 )
-from neuroseq.device_control.syscon2_stimulation_host import SysCon2StimulationHost
-from neuroseq.export.exporter_syscon2 import generate_syscon2_timeline_overview_png
-from neuroseq.export.stimulation_generator_dialog import StimulationGeneratorDialog
-from neuroseq.export.stimulation_generator_dialog import next_default_export_name
-from neuroseq.export.syscon2_export_service import SysconExportError
-from neuroseq.export.syscon2_export_service import SysconExportResult
-from neuroseq.export.syscon2_export_service import SysconExportSettings
-from neuroseq.export.syscon2_export_service import default_export_directory
-from neuroseq.export.syscon2_export_service import default_export_settings
-from neuroseq.export.syscon2_export_service import default_target_directory
-from neuroseq.export.syscon2_export_service import export_stim_array
+from neuroseq.devices.syscon2.stimulation_host import SysCon2StimulationHost
 from neuroseq.stimulation.stim import StimArray
 
 if TYPE_CHECKING:
@@ -299,11 +300,7 @@ class SysCon2Panel(QtWidgets.QWidget):
     @property
     def _export_settings(self) -> SysconExportSettings | None:
         """Export options of the project: last used by a dialog export or a routine."""
-        return (
-            self._project.slice_state().syscon_export_settings
-            if self._project
-            else None
-        )
+        return settings_of(self._project).export_settings if self._project else None
 
     @_export_settings.setter
     def _export_settings(self, settings: SysconExportSettings | None) -> None:

@@ -23,6 +23,7 @@ import numpy as np
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
+from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.project import Project
 from neuroseq.substrates.brian2.adapter import brian2_network
 from neuroseq.substrates.python_model.adapter import python_model_network
@@ -121,21 +122,23 @@ def fingerprint(project: Project) -> dict[str, Any]:
         ],
         "power_luts": {
             str(wavelength): lut.to_serializable()
-            for wavelength, lut in sorted(project.slice_state().power_luts.items())
+            for wavelength, lut in sorted(settings_of(project).power_luts.items())
         },
         "syscon_export_settings": (
             None
-            if project.slice_state().syscon_export_settings is None
+            if settings_of(project).export_settings is None
             else {
-                "laser_wavelength_nm": project.slice_state().syscon_export_settings.laser_wavelength_nm,
-                "target_power_mw": project.slice_state().syscon_export_settings.target_power_mw,
+                "laser_wavelength_nm": settings_of(
+                    project
+                ).export_settings.laser_wavelength_nm,
+                "target_power_mw": settings_of(project).export_settings.target_power_mw,
             }
         ),
         "cellpose": (
             None
             if cellpose is None
             else {
-                "neurons": int(project.cellpose_neuron_count()),
+                "neurons": int(project.segmentation_cell_count()),
                 "mapping": {
                     str(k): int(v)
                     for k, v in sorted((cellpose.stimulus_to_roi or {}).items())

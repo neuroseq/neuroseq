@@ -6,34 +6,34 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from neuroseq.export.exporter_syscon2 import PulseOverrunViolation
-from neuroseq.export.exporter_syscon2 import _compute_cell_centroids
-from neuroseq.export.exporter_syscon2 import _compute_cell_stimulation_spots
-from neuroseq.export.exporter_syscon2 import _find_pulse_overrun_violations
-from neuroseq.export.exporter_syscon2 import _resolve_neuron_to_cellpose_mapping
-from neuroseq.export.exporter_syscon2 import _ScheduledEntityWindow
-from neuroseq.export.exporter_syscon2 import align_overlapping_pulses_to_shortest
-from neuroseq.export.exporter_syscon2 import align_stim_values_left_for_slm
-from neuroseq.export.exporter_syscon2 import check_syscon2_input_sanity
-from neuroseq.export.exporter_syscon2 import equalize_simultaneous_durations_to_min
-from neuroseq.export.exporter_syscon2 import find_initial_slm_load_violation
-from neuroseq.export.exporter_syscon2 import find_overlapping_pulse_group_violations
-from neuroseq.export.exporter_syscon2 import find_simultaneous_duration_violations
-from neuroseq.export.exporter_syscon2 import find_slm_gap_violations
-from neuroseq.export.exporter_syscon2 import find_slm_off_on_overlap_violations
-from neuroseq.export.exporter_syscon2 import generate_syscon2_sequence_text
-from neuroseq.export.exporter_syscon2 import generate_syscon2_timeline_overview_png
-from neuroseq.export.exporter_syscon2 import resample_stim_values_to_dt
-from neuroseq.export.exporter_syscon2 import (
+from neuroseq.devices.syscon2.exporter import PulseOverrunViolation
+from neuroseq.devices.syscon2.exporter import _compute_cell_centroids
+from neuroseq.devices.syscon2.exporter import _compute_cell_stimulation_spots
+from neuroseq.devices.syscon2.exporter import _find_pulse_overrun_violations
+from neuroseq.devices.syscon2.exporter import _resolve_neuron_to_cellpose_mapping
+from neuroseq.devices.syscon2.exporter import _ScheduledEntityWindow
+from neuroseq.devices.syscon2.exporter import align_overlapping_pulses_to_shortest
+from neuroseq.devices.syscon2.exporter import align_stim_values_left_for_slm
+from neuroseq.devices.syscon2.exporter import check_syscon2_input_sanity
+from neuroseq.devices.syscon2.exporter import equalize_simultaneous_durations_to_min
+from neuroseq.devices.syscon2.exporter import find_initial_slm_load_violation
+from neuroseq.devices.syscon2.exporter import find_overlapping_pulse_group_violations
+from neuroseq.devices.syscon2.exporter import find_simultaneous_duration_violations
+from neuroseq.devices.syscon2.exporter import find_slm_gap_violations
+from neuroseq.devices.syscon2.exporter import find_slm_off_on_overlap_violations
+from neuroseq.devices.syscon2.exporter import generate_syscon2_sequence_text
+from neuroseq.devices.syscon2.exporter import generate_syscon2_timeline_overview_png
+from neuroseq.devices.syscon2.exporter import resample_stim_values_to_dt
+from neuroseq.devices.syscon2.exporter import (
     shift_stim_values_right_for_initial_slm_load,
 )
-from neuroseq.export.exporter_syscon2 import space_out_stim_values_for_slm
-from neuroseq.export.exporter_syscon2 import (
+from neuroseq.devices.syscon2.exporter import space_out_stim_values_for_slm
+from neuroseq.devices.syscon2.exporter import (
     space_out_stim_values_for_slm_off_on_overlap,
 )
-from neuroseq.export.power_lut import PowerLut
-from neuroseq.importers.importer_syscon2 import parse_syscon2_seq_text
-from neuroseq.importers.importer_syscon2 import sequence_to_stim_values
+from neuroseq.devices.syscon2.importer import parse_syscon2_seq_text
+from neuroseq.devices.syscon2.importer import sequence_to_stim_values
+from neuroseq.devices.syscon2.power_lut import PowerLut
 from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
@@ -398,7 +398,7 @@ def test_export_seq_starts_with_ttl_out_1_trigger_pulse() -> None:
         <= first_pulse.start_time_us
     )
     # An exported file is recognised as a Holo4D layout when re-imported.
-    from neuroseq.importers.importer_syscon2 import _looks_like_holo4d_timeline_layout
+    from neuroseq.devices.syscon2.importer import _looks_like_holo4d_timeline_layout
 
     assert _looks_like_holo4d_timeline_layout(sequence, tick_resolution_us=500)
 
@@ -2093,11 +2093,11 @@ def test_check_syscon2_input_sanity_computes_pulse_overrun_fix_values(
         neuron_index=0,
     )
     monkeypatch.setattr(
-        "neuroseq.export.exporter_syscon2._find_pulse_overrun_violations",
+        "neuroseq.devices.syscon2.exporter._find_pulse_overrun_violations",
         lambda *a, **kw: [fake_violation],
     )
     monkeypatch.setattr(
-        "neuroseq.export.exporter_syscon2.generate_syscon2_sequence_text",
+        "neuroseq.devices.syscon2.exporter.generate_syscon2_sequence_text",
         lambda *a, **kw: (_ for _ in ()).throw(
             ValueError("laser pulse end exceeds shape boundary")
         ),
@@ -2315,9 +2315,9 @@ def test_exact_slm_timing_delays_only_as_much_as_the_load_window_needs() -> None
 def test_original_stim_sidecar_restores_exact_timings_and_rows(
     tmp_path: Path, newline: str
 ) -> None:
-    from neuroseq.importers.importer_syscon2 import original_stim_sidecar_path
-    from neuroseq.importers.importer_syscon2 import parse_syscon2_seq_file
-    from neuroseq.importers.importer_syscon2 import write_original_stim_sidecar
+    from neuroseq.devices.syscon2.importer import original_stim_sidecar_path
+    from neuroseq.devices.syscon2.importer import parse_syscon2_seq_file
+    from neuroseq.devices.syscon2.importer import write_original_stim_sidecar
 
     n_neurons = 5
     values = np.zeros((900, n_neurons), dtype=np.float32)
@@ -2394,7 +2394,7 @@ def test_sanity_fixes_extend_array_instead_of_dropping_shifted_pulses(
 
 
 def test_preblank_insertion_grows_window_matrix_only_when_needed() -> None:
-    from neuroseq.export.exporter_syscon2 import _enforce_preblank_windows
+    from neuroseq.devices.syscon2.exporter import _enforce_preblank_windows
 
     # Trailing windows are blank: shifting loses nothing, nothing is appended.
     windows = np.zeros((4, 2), dtype=np.float32)

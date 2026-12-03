@@ -1,0 +1,106 @@
+"""SysCon2/HOLO4D as a device plugin: the STIMULATOR of slice networks.
+
+Turns stimulation blocks into SysCon2 holographic sequences (exporter.py,
+export_service.py, power_lut.py), delivers them through the SysCon2
+client (client.py, protocol.py, connection_manager.py,
+stimulation_host.py) and reads SysCon2 sequences back (importer.py).
+Qt-free here; the panel and dialogs are in gui/.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from neuroseq.core.devices import DeviceRole
+
+KEY = "syscon2"
+
+
+class SysCon2Adapter:
+    key = KEY
+    display_name = "SysCon2 (HOLO4D)"
+    short_name = "SysCon2"
+    version = "1"
+    roles = frozenset({DeviceRole.STIMULATOR})
+
+    def create_connection(self, parent: Any) -> Any:
+        """The app-level SysCon2 connection (Qt)."""
+        from neuroseq.devices.syscon2.connection_manager import SysCon2ConnectionManager
+
+        return SysCon2ConnectionManager()
+
+    # What SysCon2 keeps in a slice state (device_settings["syscon2"]) ------
+    def state_from_metadata(self, metadata: dict) -> Any:
+        from neuroseq.devices.syscon2.slice_settings import SysCon2SliceSettings
+
+        settings = SysCon2SliceSettings.from_metadata(metadata)
+        return None if settings.is_empty() else settings
+
+    def state_to_metadata(self, settings: Any) -> dict:
+        return settings.to_metadata() if settings is not None else {}
+
+    # STIMULATOR ------------------------------------------------------------
+    def check_block(self, state: Any, request: Any, stim: Any) -> tuple[Any, Any]:
+        """(block or None, CompileReport) of one input array's window."""
+        from neuroseq.devices.syscon2.stimulator import check_block
+
+        return check_block(state, request, stim)
+
+    def write_block(self, state: Any, block: Any, network_name: str, name: str) -> Any:
+        """Write a checked block for ``network_name``; returns what deliver()
+        and handoff_file() take."""
+        from neuroseq.devices.syscon2.stimulator import run_folder
+        from neuroseq.devices.syscon2.stimulator import write_block
+
+        return write_block(state, block, run_folder(state, network_name), name)
+
+    def drive_calibration(self, state: Any) -> tuple[str, float]:
+        """(unit, gain): 1 drive = the export settings' target power."""
+        from neuroseq.devices.syscon2.slice_settings import settings_of
+
+        settings = settings_of(state).export_settings
+        return "mW", float(getattr(settings, "target_power_mw", 1.0) or 1.0)
+
+    def handoff_file(self, result: Any) -> Any:
+        """The file a person runs for a handed-off block."""
+        return result.seq_path
+
+    def handoff_instructions(self, result: Any) -> str:
+        return (
+            f"{result.seq_path.name} written to {result.seq_path.parent}. Run it "
+            "in SysCon2, record it, then import the recording and attach it to "
+            "this run."
+        )
+
+    def deliver(
+        self, host: Any, block: Any, result: Any, options: dict, owner: object
+    ) -> bool:
+        """Deliver a written block through the workspace's SysCon2 host,
+        recording it as ``options`` ask; False when SysCon2 refused it."""
+        from neuroseq.devices.syscon2.stimulation_host import BlockRecording
+
+        recording = (
+            BlockRecording(
+                label=block.label,
+                stim_block=block.stim,
+                tail_s=float(options["tail_s"]),
+                spike_threshold=float(options["spike_threshold"]),
+                remove_artefact=bool(options["remove_artefact"]),
+                extraction=str(options["extraction"]),
+                store_data=False,
+            )
+            if options["record"]
+            else None
+        )
+        return bool(
+            host.deliver_exported(
+                result,
+                block.duration_s,
+                owner=owner,
+                recording=recording,
+                settings=block.settings,
+            )
+        )
+
+
+ADAPTER = SysCon2Adapter()

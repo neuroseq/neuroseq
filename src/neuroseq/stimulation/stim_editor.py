@@ -46,7 +46,7 @@ from neuroseq.visualization_support.constrained_pan_zoom_controller import (
 from neuroseq.workspace_selection import WorkspaceSelection
 
 if TYPE_CHECKING:
-    from neuroseq.device_control.syscon2_stimulation_host import SysCon2StimulationHost
+    from neuroseq.devices.syscon2.stimulation_host import SysCon2StimulationHost
 
 
 class DrawMode(Enum):
@@ -1312,7 +1312,7 @@ class StimEditor(QtWidgets.QWidget):
 
     def prepare_syscon_timestep(self, parent: QtWidgets.QWidget | None = None) -> bool:
         """Offer to resample the selected input before a hardware routine starts."""
-        from neuroseq.export.exporter_syscon2 import _SYSCON2_TTL_PULSE_QUANTUM_S
+        from neuroseq.devices.syscon2.exporter import _SYSCON2_TTL_PULSE_QUANTUM_S
 
         if self.project is None or self.current_stim_modifier is None:
             return False

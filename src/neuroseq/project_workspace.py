@@ -45,10 +45,11 @@ from neuroseq.data_kinds import infer_kind
 from neuroseq.data_views_controller import DataViewsController
 from neuroseq.detached_panels import build_detached_widget
 from neuroseq.device_control.device_status import DeviceStatusBar
-from neuroseq.device_control.syscon2_panel import SysCon2Panel
 from neuroseq.device_control.workspace_devices import SCANIMAGE
 from neuroseq.device_control.workspace_devices import SYSCON2
 from neuroseq.device_control.workspace_devices import WorkspaceDevices
+from neuroseq.devices.syscon2.gui.import_dialog import Syscon2ImportDialog
+from neuroseq.devices.syscon2.gui.panel import SysCon2Panel
 from neuroseq.elise_support.workflows import elise_network
 from neuroseq.example_projects import default_project
 from neuroseq.export.stimulus_export_dialog import show_stimulus_export_dialog
@@ -61,7 +62,6 @@ from neuroseq.importers.patch_clamp_data_input_import_dialog import (
     PatchClampDataInputImportDialog,
 )
 from neuroseq.importers.suite2p_import_dialog import Suite2pImportDialog
-from neuroseq.importers.syscon2_import_dialog import Syscon2ImportDialog
 from neuroseq.llm.chat_widget import ChatWidget
 from neuroseq.llm.chat_widget import notify_llm_settings_changed
 from neuroseq.llm.llm_settings_dialog import LLMSettingsDialog
@@ -1475,7 +1475,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         e.g. holographic stimulation export)."""
         if self.project is None or self.project.slice_state().cell_segmentation is None:
             return
-        cellpose_count = self.project.cellpose_neuron_count()
+        cellpose_count = self.project.segmentation_cell_count()
         # The models (networks that simulate) map their neurons to the cells.
         model_count = next(
             (
@@ -1538,7 +1538,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 "duplicate or out-of-range IDs); their displayed indices were left "
                 "unchanged.",
             )
-        detected_neurons = self.project.cellpose_neuron_count()
+        detected_neurons = self.project.segmentation_cell_count()
         resized_names: list[str] = []
         if detected_neurons > 0 and self.project.stim_arrays:
             current_max_neurons = max(
@@ -2421,7 +2421,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 self._auto_show_widget(self.spatial_footprint_widget)
             message = "Cell spatial footprints loaded."
             if resized_names:
-                detected_neurons = self.project.cellpose_neuron_count()
+                detected_neurons = self.project.segmentation_cell_count()
                 message += (
                     "\n\nExpanded "
                     f"{len(resized_names)} input array(s) to {detected_neurons} neurons."

@@ -18,7 +18,7 @@ from qtpy import QtCore
 from qtpy import QtWidgets
 
 import neuroseq
-import neuroseq.device_control.syscon2_panel as syscon2_panel_module
+import neuroseq.devices.syscon2.gui.panel as syscon2_panel_module
 import neuroseq.export.stimulus_export_dialog as stimulus_export_dialog_module
 import neuroseq.stimulation.stim
 import neuroseq.stimulation.stim_editor
@@ -4815,7 +4815,7 @@ def test_gui_export_dialog_opens_on_the_current_input_array(
 
 
 def test_import_keeps_syscon_routine_settings_and_selected_stim(qtbot, monkeypatch):
-    from neuroseq.export.syscon2_export_service import SysconExportSettings
+    from neuroseq.devices.syscon2.export_service import SysconExportSettings
     from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
 
     gui = ProjectWorkspace()
@@ -4897,7 +4897,7 @@ def test_main_menu_export_uses_stored_folder_and_settings(qtbot, monkeypatch, tm
     """The menu SysCon2 export opens the same generator as the panel's "Export with settings…":
     last-used folder, remembered settings and target power, and it stores
     the chosen folder for next time."""
-    from neuroseq.export.syscon2_export_service import SysconExportSettings
+    from neuroseq.devices.syscon2.export_service import SysconExportSettings
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
@@ -5138,7 +5138,7 @@ def _open_getting_started_from_file(qtbot, tmp_path, monkeypatch) -> ProjectWork
 
 
 def _calcium_recording(project: Project) -> Experiment:
-    n_cells = project.cellpose_neuron_count()
+    n_cells = project.segmentation_cell_count()
     traces = np.random.default_rng(0).random((n_cells, 300))
     return Experiment(
         "calcium",

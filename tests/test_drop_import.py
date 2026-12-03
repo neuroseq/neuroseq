@@ -219,7 +219,7 @@ def test_dropping_on_a_panel(
 def test_dropped_seq_file_is_loaded_in_the_dialog(
     gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from neuroseq.importers.syscon2_import_dialog import Syscon2ImportDialog
+    from neuroseq.devices.syscon2.gui.import_dialog import Syscon2ImportDialog
 
     seen: list[str] = []
 

@@ -33,14 +33,14 @@ from typing import Protocol
 
 from qtpy import QtCore
 
-from neuroseq.device_control.syscon2_client import SysCon2Client
-from neuroseq.device_control.syscon2_protocol import SysCon2Error
-from neuroseq.device_control.syscon2_protocol import holo4d_ready_to_run
-from neuroseq.device_control.syscon2_protocol import normalized_holo4d_state
-from neuroseq.export.syscon2_export_service import SysconExportError
-from neuroseq.export.syscon2_export_service import SysconExportResult
-from neuroseq.export.syscon2_export_service import SysconExportSettings
-from neuroseq.export.syscon2_export_service import export_stim_array
+from neuroseq.devices.syscon2.client import SysCon2Client
+from neuroseq.devices.syscon2.export_service import SysconExportError
+from neuroseq.devices.syscon2.export_service import SysconExportResult
+from neuroseq.devices.syscon2.export_service import SysconExportSettings
+from neuroseq.devices.syscon2.export_service import export_stim_array
+from neuroseq.devices.syscon2.protocol import SysCon2Error
+from neuroseq.devices.syscon2.protocol import holo4d_ready_to_run
+from neuroseq.devices.syscon2.protocol import normalized_holo4d_state
 from neuroseq.stimulation.stim import StimArray
 
 logger = logging.getLogger(__name__)

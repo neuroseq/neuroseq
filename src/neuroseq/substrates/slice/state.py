@@ -1,4 +1,9 @@
-"""What a slice field of view knows: segmentation, movies, rig settings."""
+"""What a slice field of view knows: segmentation, movies, device settings.
+
+Generic: the devices that stimulate and image the slice are named by key
+(``stimulator``, ``imager``; empty: the first available device of that
+role) and keep their own settings in ``device_settings[key]``, which only
+they read and write (core.devices adapters)."""
 
 from __future__ import annotations
 
@@ -21,15 +26,13 @@ class SliceState:
     calcium_videos: list[dict] = field(default_factory=list)
     selected_calcium_video_id: str | None = None
     imaging_acquisitions: list[dict] = field(default_factory=list)
-    power_luts: dict[int, Any] = field(default_factory=dict)  # wavelength -> PowerLut
-    syscon_export_settings: Any = None  # SysconExportSettings | None
-    syscon2_export_template_text: str | None = None
     #: Folders last used by device workflows, by purpose.
     device_folders: dict[str, str] = field(default_factory=dict)
     #: Biological metadata: slice id, DIV, indicator, opsin(s), FOV, notes.
     preparation: dict[str, Any] = field(default_factory=dict)
-    #: How Run delivers blocks: "handoff" (write the .seq; a person runs it and
-    #: the recording is imported) or "direct" (SysCon2 + ScanImage).
+    #: How Run delivers blocks: "handoff" (write the stimulator's files; a
+    #: person runs them and the recording is imported) or "direct" (the
+    #: stimulator delivers, the imager records).
     execution_mode: str = "handoff"
     #: Recording options of direct runs (see BlockRecording).
     direct_options: dict[str, Any] = field(default_factory=dict)
@@ -37,15 +40,21 @@ class SliceState:
     clock_s: float = 0.0
     #: Handed-off blocks whose recording has not been imported yet.
     pending_runs: list[dict] = field(default_factory=list)
+    #: Device keys of the stimulator and the imager ("": the default one).
+    stimulator: str = ""
+    imager: str = ""
+    #: Each device's own settings for this slice, by device key.
+    device_settings: dict[str, Any] = field(default_factory=dict)
 
     def is_empty(self) -> bool:
         return not (
             self.cell_segmentation is not None
             or self.calcium_videos
             or self.imaging_acquisitions
-            or self.power_luts
-            or self.syscon_export_settings is not None
-            or self.syscon2_export_template_text is not None
+            or any(
+                not getattr(settings, "is_empty", lambda: False)()
+                for settings in self.device_settings.values()
+            )
             or self.device_folders
             or self.preparation
             or self.pending_runs
@@ -58,9 +67,6 @@ PROJECT_FIELDS = (
     "calcium_videos",
     "selected_calcium_video_id",
     "imaging_acquisitions",
-    "power_luts",
-    "syscon_export_settings",
-    "syscon2_export_template_text",
     "device_folders",
 )
 
@@ -84,27 +90,20 @@ def _json_clean(value: Any) -> Any:
 def state_to_metadata(state: SliceState) -> dict[str, Any]:
     """The JSON part of ``state`` (everything but the segmentation), keyed
     like the version-2 project metadata so both formats share this code."""
-    from neuroseq.export.syscon2_export_service import export_settings_to_dict
+    from neuroseq.core.devices import devices
 
     metadata: dict[str, Any] = {}
-    if state.power_luts:
-        metadata["power_luts"] = {
-            str(wavelength_nm): lut.to_serializable()
-            for wavelength_nm, lut in state.power_luts.items()
-        }
+    for device in devices():
+        to_metadata = getattr(device, "state_to_metadata", None)
+        if callable(to_metadata) and device.key in state.device_settings:
+            metadata.update(to_metadata(state.device_settings[device.key]))
     if state.calcium_videos:
         metadata["calcium_videos"] = state.calcium_videos
         metadata["selected_calcium_video_id"] = state.selected_calcium_video_id
     if state.imaging_acquisitions:
         metadata["imaging_acquisitions"] = state.imaging_acquisitions
-    if state.syscon_export_settings is not None:
-        metadata["syscon_export_settings"] = export_settings_to_dict(
-            state.syscon_export_settings
-        )
     if state.device_folders:
         metadata["device_folders"] = state.device_folders
-    if state.syscon2_export_template_text is not None:
-        metadata["syscon2_export_template_text"] = state.syscon2_export_template_text
     if state.preparation:
         metadata["preparation"] = state.preparation
     if state.execution_mode != "handoff":
@@ -115,6 +114,10 @@ def state_to_metadata(state: SliceState) -> dict[str, Any]:
         metadata["clock_s"] = state.clock_s
     if state.pending_runs:
         metadata["pending_runs"] = state.pending_runs
+    if state.stimulator:
+        metadata["stimulator"] = state.stimulator
+    if state.imager:
+        metadata["imager"] = state.imager
     return _json_clean(metadata)
 
 
@@ -125,6 +128,8 @@ NETWORK_ONLY_KEYS = (
     "direct_options",
     "clock_s",
     "pending_runs",
+    "stimulator",
+    "imager",
 )
 
 
@@ -137,21 +142,23 @@ _UNFINISHED_ACQUISITION = frozenset(
 def state_from_metadata(metadata: dict[str, Any]) -> SliceState:
     """Inverse of :func:`state_to_metadata` (version-2 project metadata too,
     except the pre-multi-video single-video keys, which Project migrates)."""
-    from neuroseq.devices.scanimage.recordings import compact_index
-    from neuroseq.export.power_lut import PowerLut
-    from neuroseq.export.syscon2_export_service import export_settings_from_dict
+    from neuroseq.core.devices import DeviceRole
+    from neuroseq.core.devices import default_device
+    from neuroseq.core.devices import device
+    from neuroseq.core.devices import devices
 
     state = SliceState()
-    state.power_luts = {
-        int(wavelength): PowerLut.from_serializable(payload)
-        for wavelength, payload in metadata.get("power_luts", {}).items()
-    }
-    if "syscon_export_settings" in metadata:
-        state.syscon_export_settings = export_settings_from_dict(
-            metadata["syscon_export_settings"]
-        )
+    state.stimulator = str(metadata.get("stimulator", ""))
+    state.imager = str(metadata.get("imager", ""))
+    for plugin in devices():
+        from_metadata = getattr(plugin, "state_from_metadata", None)
+        if callable(from_metadata):
+            settings = from_metadata(metadata)
+            if settings is not None:
+                state.device_settings[plugin.key] = settings
     state.device_folders = dict(metadata.get("device_folders", {}))
-    state.syscon2_export_template_text = metadata.get("syscon2_export_template_text")
+    imager = device(state.imager) or default_device(DeviceRole.IMAGER)
+    compact_index = getattr(imager, "compact_index", None) or (lambda index: index)
     state.imaging_acquisitions = list(metadata.get("imaging_acquisitions", []))
     for acquisition in state.imaging_acquisitions:
         if "recording" in acquisition:

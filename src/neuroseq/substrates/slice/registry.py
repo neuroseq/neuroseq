@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 LOCATOR_KIND = "cellpose_roi"
 
 
-def cellpose_neuron_count(cell_segmentation: Segmentation | None) -> int:
+def segmentation_cell_count(cell_segmentation: Segmentation | None) -> int:
     """Neuron/stimulus-index-space count implied by ``cellpose_data`` alone.
 
     Before a stimulus-to-Cellpose mapping is chosen, every segmented ROI is
@@ -81,12 +81,12 @@ def _centroids(segmentation: np.ndarray | None) -> dict[int, tuple[float, float]
     }
 
 
-def registry_from_cellpose(
+def registry_from_segmentation(
     cell_segmentation: Segmentation | None,
 ) -> NeuronRegistry:
     """One neuron per stimulus index; locator ``{"roi", "x", "y"}`` (the
     Cellpose id and its centroid in pixels; missing where not mapped)."""
-    n = cellpose_neuron_count(cell_segmentation)
+    n = segmentation_cell_count(cell_segmentation)
     if cell_segmentation is None or n == 0:
         return NeuronRegistry()
     try:

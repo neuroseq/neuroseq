@@ -16,7 +16,7 @@ from qtpy import QtWidgets
 from neuroseq import theme as theme_module
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
-from neuroseq.device_control.syscon2_stimulation_host import routine_run_name
+from neuroseq.devices.syscon2.stimulation_host import routine_run_name
 from neuroseq.qt_helpers import SelfRaisingDialog
 from neuroseq.qt_helpers import WheelToScrollFilter
 from neuroseq.qt_helpers import set_native_minimized_position

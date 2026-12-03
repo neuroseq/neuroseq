@@ -7,18 +7,19 @@ import pytest
 from pytestqt.qtbot import QtBot
 from qtpy import QtWidgets
 
-import neuroseq.export.stimulation_generator_dialog as stimulation_generator_dialog_module
-import neuroseq.export.syscon2_export_service as syscon2_export_service_module
-from neuroseq.export.exporter_syscon2 import _SYSCON2_TTL_PULSE_QUANTUM_S
-from neuroseq.export.exporter_syscon2 import InitialSlmLoadViolation
-from neuroseq.export.exporter_syscon2 import OverlappingPulseGroupViolation
-from neuroseq.export.exporter_syscon2 import SimultaneousDurationViolation
-from neuroseq.export.exporter_syscon2 import SlmGapViolation
-from neuroseq.export.exporter_syscon2 import SlmOffOnOverlapViolation
-from neuroseq.export.exporter_syscon2 import SysconExportReport
-from neuroseq.export.exporter_syscon2 import SysconInputSanityReport
-from neuroseq.export.power_lut import PowerLut
-from neuroseq.export.stimulation_generator_dialog import StimulationGeneratorDialog
+import neuroseq.devices.syscon2.export_service as syscon2_export_service_module
+import neuroseq.devices.syscon2.gui.export_dialog as stimulation_generator_dialog_module
+from neuroseq.devices.syscon2.exporter import _SYSCON2_TTL_PULSE_QUANTUM_S
+from neuroseq.devices.syscon2.exporter import InitialSlmLoadViolation
+from neuroseq.devices.syscon2.exporter import OverlappingPulseGroupViolation
+from neuroseq.devices.syscon2.exporter import SimultaneousDurationViolation
+from neuroseq.devices.syscon2.exporter import SlmGapViolation
+from neuroseq.devices.syscon2.exporter import SlmOffOnOverlapViolation
+from neuroseq.devices.syscon2.exporter import SysconExportReport
+from neuroseq.devices.syscon2.exporter import SysconInputSanityReport
+from neuroseq.devices.syscon2.gui.export_dialog import StimulationGeneratorDialog
+from neuroseq.devices.syscon2.power_lut import PowerLut
+from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.project import Project
 from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
@@ -310,7 +311,7 @@ def test_stimulation_generator_dialog_load_lut_assigns_to_selected_wavelength(
     dialog._apply_lut_from_path(str(lut_path), 1100)
     dialog.laser_combo.setCurrentIndex(dialog.laser_combo.findData(1100))
 
-    assert project.slice_state().power_luts[1100].description == "1100nm 1 spot"
+    assert settings_of(project).power_luts[1100].description == "1100nm 1 spot"
     # The label-status path is exercised by _format_lut_status; we avoid
     # asserting on dialog.lut_status_label.text() here because setting QLabel
     # text on a never-shown widget can leave a pending paint event that
@@ -331,7 +332,7 @@ def test_stimulation_generator_dialog_passes_target_power_and_lut_to_exporter(
         description="custom",
         tuples=((0.0, 0.0), (100.0, 50.0)),
     )
-    project.slice_state().power_luts[1100] = custom_lut
+    settings_of(project).power_luts[1100] = custom_lut
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
     dialog.laser_combo.setCurrentIndex(dialog.laser_combo.findData(1100))
@@ -1475,7 +1476,7 @@ def test_standalone_sanity_fix_marks_project_dirty(qtbot):
 def test_default_export_name_counts_todays_exports(tmp_path: Path) -> None:
     import datetime
 
-    from neuroseq.export.stimulation_generator_dialog import next_default_export_name
+    from neuroseq.devices.syscon2.gui.export_dialog import next_default_export_name
 
     day = datetime.date(2026, 10, 8)
     assert next_default_export_name(None, day) == "export_seq_2026-10-08_1"
@@ -1488,7 +1489,7 @@ def test_default_export_name_counts_todays_exports(tmp_path: Path) -> None:
 def test_default_export_name_avoids_every_collision_source(tmp_path: Path) -> None:
     import datetime
 
-    from neuroseq.export.stimulation_generator_dialog import next_default_export_name
+    from neuroseq.devices.syscon2.gui.export_dialog import next_default_export_name
 
     day = datetime.date(2026, 10, 8)
     (tmp_path / "export_seq_2026-10-08_1.seq").write_text("x")
@@ -1561,12 +1562,12 @@ def test_loaded_940_lut_marks_dirty_and_survives_project_save(qtbot, tmp_path):
     saved = tmp_path / "calibrated.nseq"
     project.save(saved, SaveLoadOptions(True, True, True, True))
     loaded = Project(saved)
-    assert loaded.slice_state().power_luts[940] == project.slice_state().power_luts[940]
+    assert settings_of(loaded).power_luts[940] == settings_of(project).power_luts[940]
 
 
 def test_dialog_starts_with_the_given_output_folder(qtbot, tmp_path) -> None:
     """Issue #614: scripts can be generated without browsing for a folder."""
-    from neuroseq.export.stimulation_generator_dialog import StimulationGeneratorDialog
+    from neuroseq.devices.syscon2.gui.export_dialog import StimulationGeneratorDialog
     from neuroseq.project import Project
 
     dialog = StimulationGeneratorDialog(Project(), output_folder=tmp_path)

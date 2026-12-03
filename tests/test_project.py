@@ -13,9 +13,10 @@ from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
+from neuroseq.devices.syscon2.export_service import SysconExportSettings
+from neuroseq.devices.syscon2.power_lut import PowerLut
+from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.example_projects import default_project
-from neuroseq.export.power_lut import PowerLut
-from neuroseq.export.syscon2_export_service import SysconExportSettings
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.segmentation import Segmentation
@@ -1215,23 +1216,20 @@ def test_save_load_preserves_independent_dataset_timing(
 
 def test_project_power_luts_persist_through_save_load(tmp_path: Path) -> None:
     project = Project()
-    project.set_slice_field(
-        "power_luts",
-        {
-            1100: PowerLut(
-                description="synthetic",
-                tuples=((0.0, 0.0), (100.0, 50.0)),
-            )
-        },
-    )
+    settings_of(project).power_luts = {
+        1100: PowerLut(
+            description="synthetic",
+            tuples=((0.0, 0.0), (100.0, 50.0)),
+        )
+    }
     filepath = tmp_path / "power_lut_project.nseq"
 
     project.save(filepath, SaveLoadOptions(True, True, True, True))
 
     loaded = Project(filepath)
-    assert 1100 in loaded.slice_state().power_luts
-    assert loaded.slice_state().power_luts[1100].description == "synthetic"
-    assert loaded.slice_state().power_luts[1100].tuples == ((0.0, 0.0), (100.0, 50.0))
+    assert 1100 in settings_of(loaded).power_luts
+    assert settings_of(loaded).power_luts[1100].description == "synthetic"
+    assert settings_of(loaded).power_luts[1100].tuples == ((0.0, 0.0), (100.0, 50.0))
 
 
 def test_load_without_metadata_preserves_stim_dt(tmp_path: Path) -> None:
@@ -1504,10 +1502,10 @@ def test_syscon2_export_template_is_saved_with_the_project(tmp_path):
     project.set_syscon2_export_template_text("template text")
     path = tmp_path / "template.nseq"
     project.save(path, SaveLoadOptions(True, True, False, False))
-    assert Project(path).slice_state().syscon2_export_template_text == "template text"
+    assert settings_of(Project(path)).template_text == "template text"
     project.set_syscon2_export_template_text(None)
     project.save(path, SaveLoadOptions(True, True, False, False))
-    assert Project(path).slice_state().syscon2_export_template_text is None
+    assert settings_of(Project(path)).template_text is None
 
 
 def test_save_keeps_dirty_when_project_changes_during_the_write(
@@ -1569,11 +1567,8 @@ def test_import_experimental_data_brings_its_cellpose_data(tmp_path: Path) -> No
 
 def test_device_settings_are_saved_with_the_project(tmp_path):
     project = Project()
-    project.set_slice_field(
-        "syscon_export_settings",
-        SysconExportSettings(
-            config_text="cfg", target_power_mw=23.0, laser_wavelength_nm=1100
-        ),
+    settings_of(project).export_settings = SysconExportSettings(
+        config_text="cfg", target_power_mw=23.0, laser_wavelength_nm=1100
     )
     project.set_slice_field(
         "device_folders", {"scanimage_recording": "D:/data", "syscon_export": "E:/"}
@@ -1581,10 +1576,7 @@ def test_device_settings_are_saved_with_the_project(tmp_path):
     path = tmp_path / "devices.nseq"
     project.save(path, SaveLoadOptions(True, True, False, False))
     loaded = Project(path)
-    assert (
-        loaded.slice_state().syscon_export_settings
-        == project.slice_state().syscon_export_settings
-    )
+    assert settings_of(loaded).export_settings == settings_of(project).export_settings
     assert loaded.slice_state().device_folders == project.slice_state().device_folders
 
 
@@ -1595,7 +1587,7 @@ def test_device_settings_setters_mark_the_project_dirty_only_on_change():
     project.set_syscon_export_settings(settings)
     project.set_device_folder("syscon_export", "E:/exports")
     assert project.dirty
-    assert project.slice_state().syscon_export_settings is settings
+    assert settings_of(project).export_settings is settings
     assert project.slice_state().device_folders == {"syscon_export": "E:/exports"}
     project.dirty = False
     project.set_syscon_export_settings(SysconExportSettings(config_text="cfg"))
@@ -1894,13 +1886,13 @@ def test_set_cellpose_data_updates_limits_and_marks_dirty() -> None:
 
     project.set_cellpose_data(cellpose)
     assert project.dirty
-    assert project.cellpose_neuron_count() == 12
+    assert project.segmentation_cell_count() == 12
     assert project.max_neurons >= 12
 
     project.dirty = False
     project.set_cellpose_data(None)
     assert project.dirty
-    assert project.cellpose_neuron_count() == 0
+    assert project.segmentation_cell_count() == 0
     assert project.max_neurons < 12
 
 

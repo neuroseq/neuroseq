@@ -28,5 +28,11 @@ class ScanImageAdapter:
 
         return ScanImageConnection(parent)
 
+    def compact_index(self, index: Any) -> Any:
+        """A recording index as stored in a project (see recordings.py)."""
+        from neuroseq.devices.scanimage.recordings import compact_index
+
+        return compact_index(index)
+
 
 ADAPTER = ScanImageAdapter()

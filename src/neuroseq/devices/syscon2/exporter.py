@@ -12,16 +12,16 @@ from dataclasses import field
 import numpy as np
 from scipy.ndimage import distance_transform_edt
 
-from neuroseq.export.power_lut import PowerLut
-from neuroseq.export.power_lut import power_lut_mw_to_percent
-from neuroseq.importers.importer_syscon2 import _BLOCK_START_RE
-from neuroseq.importers.importer_syscon2 import _HEADER_HASH_RE
-from neuroseq.importers.importer_syscon2 import _SYSCON2_TTL_PULSE_QUANTUM_US
-from neuroseq.importers.importer_syscon2 import _SYSCON2_WINDOW_TICKS
-from neuroseq.importers.importer_syscon2 import SysconSequenceObject
-from neuroseq.importers.importer_syscon2 import _extract_lightsource_ids
-from neuroseq.importers.importer_syscon2 import _strip_comment
-from neuroseq.importers.importer_syscon2 import parse_syscon2_seq_text
+from neuroseq.devices.syscon2.importer import _BLOCK_START_RE
+from neuroseq.devices.syscon2.importer import _HEADER_HASH_RE
+from neuroseq.devices.syscon2.importer import _SYSCON2_TTL_PULSE_QUANTUM_US
+from neuroseq.devices.syscon2.importer import _SYSCON2_WINDOW_TICKS
+from neuroseq.devices.syscon2.importer import SysconSequenceObject
+from neuroseq.devices.syscon2.importer import _extract_lightsource_ids
+from neuroseq.devices.syscon2.importer import _strip_comment
+from neuroseq.devices.syscon2.importer import parse_syscon2_seq_text
+from neuroseq.devices.syscon2.power_lut import PowerLut
+from neuroseq.devices.syscon2.power_lut import power_lut_mw_to_percent
 from neuroseq.segmentation import Segmentation
 from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.stimulation.stim import StimArray

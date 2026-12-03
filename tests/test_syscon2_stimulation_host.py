@@ -6,17 +6,17 @@ import numpy as np
 import pytest
 from qtpy import QtCore
 
-import neuroseq.device_control.syscon2_stimulation_host as host_module
-from neuroseq.device_control.syscon2_protocol import SysCon2Error
-from neuroseq.device_control.syscon2_stimulation_host import BlockRecording
-from neuroseq.device_control.syscon2_stimulation_host import SysCon2StimulationHost
-from neuroseq.device_control.syscon2_stimulation_host import next_block_name
-from neuroseq.device_control.syscon2_stimulation_host import remote_sequence_path
-from neuroseq.device_control.syscon2_stimulation_host import routine_run_name
-from neuroseq.export.syscon2_export_service import SysconExportError
-from neuroseq.export.syscon2_export_service import SysconExportResult
-from neuroseq.export.syscon2_export_service import SysconExportSettings
-from neuroseq.export.syscon2_export_service import slice_stim_array
+import neuroseq.devices.syscon2.stimulation_host as host_module
+from neuroseq.devices.syscon2.export_service import SysconExportError
+from neuroseq.devices.syscon2.export_service import SysconExportResult
+from neuroseq.devices.syscon2.export_service import SysconExportSettings
+from neuroseq.devices.syscon2.export_service import slice_stim_array
+from neuroseq.devices.syscon2.protocol import SysCon2Error
+from neuroseq.devices.syscon2.stimulation_host import BlockRecording
+from neuroseq.devices.syscon2.stimulation_host import SysCon2StimulationHost
+from neuroseq.devices.syscon2.stimulation_host import next_block_name
+from neuroseq.devices.syscon2.stimulation_host import remote_sequence_path
+from neuroseq.devices.syscon2.stimulation_host import routine_run_name
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType

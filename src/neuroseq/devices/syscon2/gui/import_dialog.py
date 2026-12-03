@@ -10,16 +10,16 @@ import numpy as np
 from qtpy import QtWidgets
 from qtpy.compat import getopenfilename
 
-from neuroseq.export.exporter_syscon2 import _SYSCON2_TTL_PULSE_QUANTUM_S
+from neuroseq.devices.syscon2.exporter import _SYSCON2_TTL_PULSE_QUANTUM_S
+from neuroseq.devices.syscon2.importer import SysconSequence
+from neuroseq.devices.syscon2.importer import get_timed_objects
+from neuroseq.devices.syscon2.importer import group_timed_objects_by_neuron_target
+from neuroseq.devices.syscon2.importer import import_sequence_into_stim_array
+from neuroseq.devices.syscon2.importer import parse_syscon2_seq_file
+from neuroseq.devices.syscon2.importer import sequence_to_stim_values
 from neuroseq.importers.import_folders import ImportFolders
 from neuroseq.importers.import_folders import remember_folder
 from neuroseq.importers.import_folders import start_directory
-from neuroseq.importers.importer_syscon2 import SysconSequence
-from neuroseq.importers.importer_syscon2 import get_timed_objects
-from neuroseq.importers.importer_syscon2 import group_timed_objects_by_neuron_target
-from neuroseq.importers.importer_syscon2 import import_sequence_into_stim_array
-from neuroseq.importers.importer_syscon2 import parse_syscon2_seq_file
-from neuroseq.importers.importer_syscon2 import sequence_to_stim_values
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.stimulation.stim_timing import format_milliseconds

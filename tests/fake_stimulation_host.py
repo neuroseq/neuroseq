@@ -6,7 +6,7 @@ from pathlib import Path
 
 from qtpy import QtCore
 
-from neuroseq.export.syscon2_export_service import SysconExportSettings
+from neuroseq.devices.syscon2.export_service import SysconExportSettings
 
 
 class FakeStimulationHost(QtCore.QObject):

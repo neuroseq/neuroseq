@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from neuroseq.export import syscon2_export_service as service
+from neuroseq.devices.syscon2 import export_service as service
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 
@@ -12,7 +12,7 @@ from neuroseq.stimulation.stim import StimType
 def export_input(mocker):
     stim = StimArray("stim", StimType.External, np.ones((64, 2)), "", 0.0005208125)
     settings = service.SysconExportSettings(config_text="template", target_power_mw=0)
-    state = SimpleNamespace(cell_segmentation=None, power_luts={})
+    state = SimpleNamespace(cell_segmentation=None, device_settings={})
     project = SimpleNamespace(
         slice_state=lambda: state,
         set_slice_field=lambda name, value: setattr(state, name, value),
@@ -159,7 +159,7 @@ def test_amplitude_sweeps_need_a_target_power_and_lut(
 
 
 def test_target_above_the_lut_maximum_is_flagged(export_input, tmp_path, mocker):
-    from neuroseq.export.power_lut import PowerLut
+    from neuroseq.devices.syscon2.power_lut import PowerLut
 
     project, stim, _, _, generate = export_input
     lut = PowerLut("1100 nm", ((0.0, 0.0), (100.0, 49.0)))
@@ -204,7 +204,7 @@ def test_routine_blocks_need_every_target_mapped(export_input, tmp_path):
     [(), ((float("nan"), 1),), ((50, float("inf")),), ((101, 1),), ((20, -1),)],
 )
 def test_invalid_calibration_cannot_export(export_input, tmp_path, mocker, tuples):
-    from neuroseq.export.power_lut import PowerLut
+    from neuroseq.devices.syscon2.power_lut import PowerLut
 
     project, stim, _, _, generate = export_input
     mocker.patch.object(service, "_power_lut", return_value=PowerLut("bad", tuples))

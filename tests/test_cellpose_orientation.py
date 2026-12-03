@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 from pytestqt.qtbot import QtBot
 
-from neuroseq.export.exporter_syscon2 import generate_syscon2_sequence_text
+from neuroseq.devices.syscon2.exporter import generate_syscon2_sequence_text
 from neuroseq.importers.cellpose_import_dialog import CUSTOM_AOI_STRATEGY
 from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
 from neuroseq.io import CELLPOSE_ORIENTATION

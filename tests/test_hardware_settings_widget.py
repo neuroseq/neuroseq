@@ -1,6 +1,6 @@
 import numpy as np
 
-from neuroseq.export.syscon2_export_service import SysconExportSettings
+from neuroseq.devices.syscon2.export_service import SysconExportSettings
 from neuroseq.stimulation.dynamic_input.hardware_settings_widget import (
     HardwareSettingsWidget,
 )

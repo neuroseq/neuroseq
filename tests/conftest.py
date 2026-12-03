@@ -43,7 +43,7 @@ from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
-from neuroseq.export.stimulation_generator_dialog import StimulationGeneratorDialog
+from neuroseq.devices.syscon2.gui.export_dialog import StimulationGeneratorDialog
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType

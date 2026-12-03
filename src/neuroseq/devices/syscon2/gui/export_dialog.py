@@ -16,37 +16,38 @@ from qtpy import QtCore
 from qtpy import QtWidgets
 from qtpy.compat import getexistingdirectory
 
-from neuroseq.export.exporter_syscon2 import _SYSCON2_TTL_PULSE_QUANTUM_S
-from neuroseq.export.exporter_syscon2 import InitialSlmLoadViolation
-from neuroseq.export.exporter_syscon2 import SimultaneousDurationViolation
-from neuroseq.export.exporter_syscon2 import SlmGapViolation
-from neuroseq.export.exporter_syscon2 import SlmOffOnOverlapViolation
-from neuroseq.export.exporter_syscon2 import SysconExportReport
-from neuroseq.export.exporter_syscon2 import SysconInputSanityReport
-from neuroseq.export.exporter_syscon2 import align_overlapping_pulses_to_shortest
-from neuroseq.export.exporter_syscon2 import check_syscon2_input_sanity
-from neuroseq.export.exporter_syscon2 import equalize_simultaneous_durations_to_min
-from neuroseq.export.exporter_syscon2 import find_initial_slm_load_violation
-from neuroseq.export.exporter_syscon2 import find_overlapping_pulse_group_violations
-from neuroseq.export.exporter_syscon2 import find_simultaneous_duration_violations
-from neuroseq.export.exporter_syscon2 import find_slm_gap_violations
-from neuroseq.export.exporter_syscon2 import find_slm_off_on_overlap_violations
-from neuroseq.export.exporter_syscon2 import resample_stim_values_to_dt
-from neuroseq.export.exporter_syscon2 import (
+from neuroseq.devices.syscon2.export_service import SysconExportSettings
+from neuroseq.devices.syscon2.export_service import default_syscon2_config_text
+from neuroseq.devices.syscon2.export_service import export_stim_array
+from neuroseq.devices.syscon2.export_service import generate_sequence_text
+from neuroseq.devices.syscon2.export_service import validate_export_name
+from neuroseq.devices.syscon2.exporter import _SYSCON2_TTL_PULSE_QUANTUM_S
+from neuroseq.devices.syscon2.exporter import InitialSlmLoadViolation
+from neuroseq.devices.syscon2.exporter import SimultaneousDurationViolation
+from neuroseq.devices.syscon2.exporter import SlmGapViolation
+from neuroseq.devices.syscon2.exporter import SlmOffOnOverlapViolation
+from neuroseq.devices.syscon2.exporter import SysconExportReport
+from neuroseq.devices.syscon2.exporter import SysconInputSanityReport
+from neuroseq.devices.syscon2.exporter import align_overlapping_pulses_to_shortest
+from neuroseq.devices.syscon2.exporter import check_syscon2_input_sanity
+from neuroseq.devices.syscon2.exporter import equalize_simultaneous_durations_to_min
+from neuroseq.devices.syscon2.exporter import find_initial_slm_load_violation
+from neuroseq.devices.syscon2.exporter import find_overlapping_pulse_group_violations
+from neuroseq.devices.syscon2.exporter import find_simultaneous_duration_violations
+from neuroseq.devices.syscon2.exporter import find_slm_gap_violations
+from neuroseq.devices.syscon2.exporter import find_slm_off_on_overlap_violations
+from neuroseq.devices.syscon2.exporter import resample_stim_values_to_dt
+from neuroseq.devices.syscon2.exporter import (
     shift_stim_values_right_for_initial_slm_load,
 )
-from neuroseq.export.exporter_syscon2 import space_out_stim_values_for_slm
-from neuroseq.export.exporter_syscon2 import (
+from neuroseq.devices.syscon2.exporter import space_out_stim_values_for_slm
+from neuroseq.devices.syscon2.exporter import (
     space_out_stim_values_for_slm_off_on_overlap,
 )
-from neuroseq.export.power_lut import PowerLut
-from neuroseq.export.power_lut import parse_power_lut_text
-from neuroseq.export.power_lut import resolve_power_lut
-from neuroseq.export.syscon2_export_service import SysconExportSettings
-from neuroseq.export.syscon2_export_service import default_syscon2_config_text
-from neuroseq.export.syscon2_export_service import export_stim_array
-from neuroseq.export.syscon2_export_service import generate_sequence_text
-from neuroseq.export.syscon2_export_service import validate_export_name
+from neuroseq.devices.syscon2.power_lut import PowerLut
+from neuroseq.devices.syscon2.power_lut import parse_power_lut_text
+from neuroseq.devices.syscon2.power_lut import resolve_power_lut
+from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.icon_manager import icons
 
 if TYPE_CHECKING:
@@ -1274,13 +1275,13 @@ class StimulationGeneratorDialog(QtWidgets.QDialog):
 
     def _selected_power_lut(self) -> PowerLut | None:
         wavelength_nm = self._selected_laser_wavelength_nm()
-        lut, _ = resolve_power_lut(self.project.slice_state().power_luts, wavelength_nm)
+        lut, _ = resolve_power_lut(settings_of(self.project).power_luts, wavelength_nm)
         return lut
 
     def _format_lut_status(self) -> str:
         wavelength_nm = self._selected_laser_wavelength_nm()
         lut, is_override = resolve_power_lut(
-            self.project.slice_state().power_luts, wavelength_nm
+            settings_of(self.project).power_luts, wavelength_nm
         )
         if lut is None:
             return f"No LUT loaded for {wavelength_nm} nm"

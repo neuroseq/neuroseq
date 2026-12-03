@@ -269,7 +269,6 @@ class ReadAccess:
             "cell_segmentation",
             "calcium_videos",
             "imaging_acquisitions",
-            "syscon2_export_template_text",
         ):
             root[key] = getattr(state, key)
         # Every network of the project, described in its own terms.

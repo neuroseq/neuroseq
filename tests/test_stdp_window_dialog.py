@@ -10,7 +10,7 @@ from qtpy import QtWidgets
 from neuroseq import theme
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
-from neuroseq.export.exporter_syscon2 import _SYSCON2_TTL_PULSE_QUANTUM_S
+from neuroseq.devices.syscon2.exporter import _SYSCON2_TTL_PULSE_QUANTUM_S
 from neuroseq.stimulation.dynamic_input.stdp_synaptic_tuning_dialog import (
     EPSPMeasurement,
 )

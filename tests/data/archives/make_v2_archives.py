@@ -23,13 +23,13 @@ import numpy as np
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
+from neuroseq.devices.syscon2.export_service import DEFAULT_SYSCON2_CONFIG_TEXT
+from neuroseq.devices.syscon2.export_service import SysconExportSettings
+from neuroseq.devices.syscon2.power_lut import PowerLut
 from neuroseq.example_projects import _getting_started_cellpose_data
 from neuroseq.example_projects import default_project
 from neuroseq.example_projects import single_lif_neuron
 from neuroseq.example_projects import sinus_offset_project
-from neuroseq.export.power_lut import PowerLut
-from neuroseq.export.syscon2_export_service import DEFAULT_SYSCON2_CONFIG_TEXT
-from neuroseq.export.syscon2_export_service import SysconExportSettings
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from tests.archive_fingerprint import fingerprint

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from qtpy import QtWidgets
 
+from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.substrates.slice.adapter import DIRECT
 from neuroseq.substrates.slice.adapter import HANDOFF
 from neuroseq.substrates.slice.gui.preparation_dialog import SlicePreparationDialog
@@ -147,17 +148,17 @@ class SliceSetupPanel(QtWidgets.QWidget):
         self.cmb_mode.setCurrentIndex(
             max(0, self.cmb_mode.findData(state.execution_mode))
         )
-        settings = state.syscon_export_settings
+        settings = settings_of(state).export_settings
         self.lbl_power.setText(
             f"{settings.target_power_mw:g} mW" if settings is not None else "defaults"
         )
         luts = [
             f"{wavelength} nm" + (f" ({lut.description})" if lut.description else "")
-            for wavelength, lut in sorted(state.power_luts.items())
+            for wavelength, lut in sorted(settings_of(state).power_luts.items())
         ]
         self.lbl_luts.setText(", ".join(luts) or "none")
         self.lbl_template.setText(
-            "imported" if state.syscon2_export_template_text else "default"
+            "imported" if settings_of(state).template_text else "default"
         )
         folder = state.device_folders.get("syscon_export", "")
         self.lbl_folder.setText(folder or "not chosen yet")

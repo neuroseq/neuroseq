@@ -1,5 +1,5 @@
 """Qt-free SysCon2 ``.seq`` export used by the generator dialog, the panel's one-click
-export, and :mod:`neuroseq.device_control.syscon2_stimulation_host`.
+export, and :mod:`neuroseq.devices.syscon2.stimulation_host`.
 
 Keeping a single code path here means every way of producing a sequence applies the same
 export settings and the same sanity gate.
@@ -20,17 +20,18 @@ from typing import Any
 
 import numpy as np
 
-from neuroseq.export.exporter_syscon2 import SysconExportReport
-from neuroseq.export.exporter_syscon2 import check_syscon2_input_sanity
-from neuroseq.export.exporter_syscon2 import generate_syscon2_sequence_text
-from neuroseq.export.exporter_syscon2 import generate_syscon2_timeline_overview_png
-from neuroseq.export.power_lut import resolve_power_lut
-from neuroseq.importers.importer_syscon2 import original_stim_sidecar_path
-from neuroseq.importers.importer_syscon2 import write_original_stim_sidecar
+from neuroseq.devices.syscon2.exporter import SysconExportReport
+from neuroseq.devices.syscon2.exporter import check_syscon2_input_sanity
+from neuroseq.devices.syscon2.exporter import generate_syscon2_sequence_text
+from neuroseq.devices.syscon2.exporter import generate_syscon2_timeline_overview_png
+from neuroseq.devices.syscon2.importer import original_stim_sidecar_path
+from neuroseq.devices.syscon2.importer import write_original_stim_sidecar
+from neuroseq.devices.syscon2.power_lut import resolve_power_lut
+from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.stimulation.stim import StimArray
 
 if TYPE_CHECKING:
-    from neuroseq.export.power_lut import PowerLut
+    from neuroseq.devices.syscon2.power_lut import PowerLut
     from neuroseq.project import Project
     from neuroseq.segmentation import Segmentation
 
@@ -93,7 +94,7 @@ def _state_of(project: Any) -> Any:
 
 def default_syscon2_config_text(project: Project | None) -> str:
     """The HOLO4D configuration block: the project's imported template, if any."""
-    template = getattr(_state_of(project), "syscon2_export_template_text", None)
+    template = settings_of(project).template_text if project is not None else None
     return template or DEFAULT_SYSCON2_CONFIG_TEXT
 
 
@@ -123,7 +124,7 @@ class SysconExportResult:
 
 
 def _power_lut(project: Project, wavelength_nm: int) -> PowerLut | None:
-    lut, _ = resolve_power_lut(_state_of(project).power_luts, wavelength_nm)
+    lut, _ = resolve_power_lut(settings_of(project).power_luts, wavelength_nm)
     return lut
 
 

@@ -14,7 +14,8 @@ from qtpy import QtCore
 from neuroseq.core.capabilities import InputModality
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.network import NeuralNetwork
-from neuroseq.export.power_lut import PowerLut
+from neuroseq.devices.syscon2.power_lut import PowerLut
+from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.segmentation import Segmentation
@@ -53,7 +54,7 @@ def test_an_empty_project_has_no_slice_network() -> None:
     )
     assert (
         project.slice_state().device_folders == {}
-        and project.slice_state().power_luts == {}
+        and settings_of(project).power_luts == {}
     )
     assert slice_networks(project) == []
 
@@ -144,7 +145,7 @@ def test_slice_networks_round_trip(tmp_path) -> None:
         1: 1,
     }
     assert [v["name"] for v in loaded.slice_state().calcium_videos] == ["FOV 1"]
-    assert set(loaded.slice_state().power_luts) == {1040}
+    assert set(settings_of(loaded).power_luts) == {1040}
     assert loaded.slice_state().device_folders == {"syscon_export": "/data/seq"}
 
 
@@ -261,8 +262,8 @@ def _handoff_run(project: Project):
 def test_a_handed_off_block_writes_the_seq_and_waits(tmp_path) -> None:
     from neuroseq.core.capabilities import ExecutionMode
     from neuroseq.core.runs import RunStatus
-    from neuroseq.export.syscon2_export_service import default_export_settings
-    from neuroseq.export.syscon2_export_service import export_stim_array
+    from neuroseq.devices.syscon2.export_service import default_export_settings
+    from neuroseq.devices.syscon2.export_service import export_stim_array
 
     project = _pulse_project(tmp_path)
     network, block, handle = _handoff_run(project)
@@ -372,7 +373,7 @@ def test_a_direct_block_needs_a_host(tmp_path) -> None:
     block = project.compile_block(
         network.id, project.prepare_run(network.id, 800 * SYSCON_DT)
     )
-    assert "no_syscon2_host" in {i.code for i in block.report.errors}
+    assert "no_delivery_host" in {i.code for i in block.report.errors}
 
 
 def test_device_leases_keep_other_tabs_out(qtbot) -> None:
@@ -400,10 +401,10 @@ def test_device_leases_keep_other_tabs_out(qtbot) -> None:
 
 
 def test_the_host_fails_fast_when_another_tab_holds_syscon2(tmp_path, qtbot, mocker):
-    import neuroseq.device_control.syscon2_stimulation_host as host_module
-    from neuroseq.device_control.syscon2_stimulation_host import SysCon2StimulationHost
-    from neuroseq.export.syscon2_export_service import SysconExportResult
-    from neuroseq.export.syscon2_export_service import SysconExportSettings
+    import neuroseq.devices.syscon2.stimulation_host as host_module
+    from neuroseq.devices.syscon2.export_service import SysconExportResult
+    from neuroseq.devices.syscon2.export_service import SysconExportSettings
+    from neuroseq.devices.syscon2.stimulation_host import SysCon2StimulationHost
 
     taken: list = []
 

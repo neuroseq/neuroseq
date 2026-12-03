@@ -57,8 +57,9 @@ from neuroseq.data_names import split_data_name
 from neuroseq.data_names import unique_group_name
 from neuroseq.data_names import unique_name
 from neuroseq.devices.scanimage.recordings import compact_index
-from neuroseq.export.power_lut import PowerLut
-from neuroseq.export.syscon2_export_service import SysconExportSettings
+from neuroseq.devices.syscon2.export_service import SysconExportSettings
+from neuroseq.devices.syscon2.power_lut import PowerLut
+from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.importers.importer_suite2p import remap_raw_cellpose_ids
 from neuroseq.io import _to_seconds
 from neuroseq.io import append_to_zip
@@ -553,21 +554,21 @@ class Project:
 
     def set_syscon_export_settings(self, settings: SysconExportSettings | None) -> None:
         """Store the holographic export options used by the SysCon2 panel and routines."""
-        if settings == self.slice_state().syscon_export_settings:
+        if settings == settings_of(self).export_settings:
             return
-        self.set_slice_field("syscon_export_settings", settings)
+        settings_of(self).export_settings = settings
         self.mark_dirty()
 
     def set_power_lut(self, wavelength_nm: int, lut: PowerLut) -> None:
         """Store the SysCon2 power LUT used for ``wavelength_nm`` exports."""
-        self.slice_state().power_luts[int(wavelength_nm)] = lut
+        settings_of(self).power_luts[int(wavelength_nm)] = lut
         self.mark_dirty()
 
     def set_syscon2_export_template_text(self, text: str | None) -> None:
         """Store the .seq header template SysCon2 exports start from."""
-        if text == self.slice_state().syscon2_export_template_text:
+        if text == settings_of(self).template_text:
             return
-        self.set_slice_field("syscon2_export_template_text", text)
+        settings_of(self).template_text = text
         self.mark_dirty()
 
     def set_device_folder(
@@ -1419,7 +1420,7 @@ class Project:
         self.update_limits()
         self.mark_dirty()
 
-    def cellpose_neuron_count(self) -> int:
+    def segmentation_cell_count(self) -> int:
         """Neuron/stimulus-index-space count implied by the Cellpose data."""
         return self._imaging().cell_count(self.slice_state())
 
