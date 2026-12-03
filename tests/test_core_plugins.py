@@ -1,0 +1,43 @@
+from __future__ import annotations
+
+import sys
+import types
+
+import pytest
+
+from neuroseq.core import devices as core_devices
+from neuroseq.core.devices import DeviceRole
+from neuroseq.core.plugins import PluginRegistry
+
+
+class _Plugin:
+    def __init__(self, key: str, roles=()) -> None:
+        self.key = key
+        self.roles = frozenset(roles)
+
+
+def test_registry_finds_builtins_in_order_and_records_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    package = types.ModuleType("neuroseq_test_plugins")
+    package.__dict__["BUILTIN"] = ("b", "a", "broken")
+    monkeypatch.setitem(sys.modules, "neuroseq_test_plugins", package)
+    for name in ("a", "b"):
+        module = types.ModuleType(f"neuroseq_test_plugins.{name}.adapter")
+        module.__dict__["ADAPTER"] = _Plugin(name, {DeviceRole.IMAGER})
+        monkeypatch.setitem(
+            sys.modules, f"neuroseq_test_plugins.{name}", types.ModuleType("x")
+        )
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+    registry: PluginRegistry = PluginRegistry("neuroseq_test_plugins", "none.group")
+    registry.register(_Plugin("plugin"))
+    assert [p.key for p in registry.all()] == ["b", "a", "plugin"]
+    assert [p.key for p in registry.with_role(DeviceRole.IMAGER)] == ["b", "a"]
+    assert "neuroseq_test_plugins.broken.adapter" in registry.unavailable()
+    with pytest.raises(ValueError):
+        registry.register(_Plugin("a"))
+
+
+def test_device_lookup_handles_unknown_keys() -> None:
+    assert core_devices.device(None) is None
+    assert core_devices.device("no such device") is None
