@@ -9,6 +9,7 @@ import pytest
 import tifffile
 from pytestqt.qtbot import QtBot
 
+from neuroseq.substrates.slice import project_ops as slice_ops
 from neuroseq.visualization.calcium_video_widget import CalciumVideoWidget
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
@@ -87,8 +88,8 @@ def test_gui_keeps_the_channel_choice_per_video(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     # A TIFF import with two channels shows its functional channel.
-    gui.project.add_calcium_video(
-        [two_channel_movie], 10.0, channels=2, shown_channel=2
+    slice_ops.add_calcium_video(
+        gui.project, [two_channel_movie], 10.0, channels=2, shown_channel=2
     )
     gui.slice_views.refresh_videos()
     video = gui.calcium_video_widget
@@ -96,11 +97,11 @@ def test_gui_keeps_the_channel_choice_per_video(
 
     video.channel_combo.setCurrentIndex(video.channel_combo.findData(1))
     video.channel_combo.activated.emit(video.channel_combo.currentIndex())
-    assert gui.project.calcium_video_channels == (2, 1)
+    assert slice_ops.calcium_video_channels(gui.project) == (2, 1)
 
     archive = tmp_path / "channels.nseq"
     gui.project.save(archive, SaveLoadOptions(True, True, False, False))
-    assert Project(archive).calcium_video_channels == (2, 1)
+    assert slice_ops.calcium_video_channels(Project(archive)) == (2, 1)
     gui._close_confirmed = True
 
 

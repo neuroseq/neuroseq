@@ -23,6 +23,7 @@ from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.slice import project_ops as slice_ops
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -585,7 +586,9 @@ def test_routines_get_default_settings_with_the_panel_power(panel):
 
 def test_export_folder_is_remembered_per_project(panel, mocker, tmp_path):
     first, second = Project(), Project()
-    first.slice_state().device_folders["syscon_export"] = str(tmp_path / "first")
+    slice_ops.slice_state(first).device_folders["syscon_export"] = str(
+        tmp_path / "first"
+    )
     panel.set_project(first)
     assert panel._export_directory() == tmp_path / "first"
     panel.set_project(second)
@@ -593,10 +596,10 @@ def test_export_folder_is_remembered_per_project(panel, mocker, tmp_path):
     dialog_cls = mocker.patch.object(syscon2_panel_module, "StimulationGeneratorDialog")
     dialog_cls.return_value.output_folder = tmp_path / "second"
     panel.open_generator_dialog()
-    assert second.slice_state().device_folders["syscon_export"] == str(
+    assert slice_ops.slice_state(second).device_folders["syscon_export"] == str(
         tmp_path / "second"
     )
-    assert first.slice_state().device_folders["syscon_export"] == str(
+    assert slice_ops.slice_state(first).device_folders["syscon_export"] == str(
         tmp_path / "first"
     )
 

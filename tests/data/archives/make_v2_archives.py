@@ -23,6 +23,7 @@ import numpy as np
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
+from neuroseq.devices.syscon2 import slice_settings as syscon2_settings
 from neuroseq.devices.syscon2.export_service import DEFAULT_SYSCON2_CONFIG_TEXT
 from neuroseq.devices.syscon2.export_service import SysconExportSettings
 from neuroseq.devices.syscon2.power_lut import PowerLut
@@ -32,6 +33,7 @@ from neuroseq.example_projects import single_lif_neuron
 from neuroseq.example_projects import sinus_offset_project
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.substrates.slice import project_ops as slice_ops
 from tests.archive_fingerprint import fingerprint
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -81,18 +83,21 @@ def bio_only() -> Project:
     project.add_experiment(
         Experiment("Slice 1 recording", duration, [0.0, duration], [traces, spikes])
     )
-    project.add_calcium_video([pathlib.Path("recording_00001.tif")], fps)
-    project.set_power_lut(
-        1040, PowerLut("reference LUT", ((0.0, 0.0), (50.0, 20.0), (100.0, 40.0)))
+    slice_ops.add_calcium_video(project, [pathlib.Path("recording_00001.tif")], fps)
+    syscon2_settings.set_power_lut(
+        project,
+        1040,
+        PowerLut("reference LUT", ((0.0, 0.0), (50.0, 20.0), (100.0, 40.0))),
     )
-    project.set_syscon_export_settings(
+    syscon2_settings.set_export_settings(
+        project,
         SysconExportSettings(
             config_text=DEFAULT_SYSCON2_CONFIG_TEXT,
             laser_wavelength_nm=1040,
             target_power_mw=23.0,
-        )
+        ),
     )
-    project.set_cellpose_data(_getting_started_cellpose_data(n_cells))
+    slice_ops.set_segmentation(project, _getting_started_cellpose_data(n_cells))
     return project
 
 

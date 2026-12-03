@@ -17,6 +17,7 @@ import numpy as np
 
 from neuroseq.analysis_plugins import builtin_plugin_names
 from neuroseq.analysis_plugins import user_plugins_directory
+from neuroseq.core.substrates import imaging_ops
 from neuroseq.project import Project
 
 #: ``confirm(target, content, previous_content_or_None) -> accepted``
@@ -264,7 +265,7 @@ class ReadAccess:
             )
         }
         # The current slice network's state, as before networks existed.
-        state = project.slice_state()
+        state = imaging_ops().slice_state(project)
         for key in (
             "cell_segmentation",
             "calcium_videos",

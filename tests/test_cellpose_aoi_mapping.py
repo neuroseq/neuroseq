@@ -23,6 +23,7 @@ from neuroseq.segmentation import default_aoi_config
 from neuroseq.segmentation import generate_aoi_stimulus_mapping
 from neuroseq.segmentation import point_in_circle
 from neuroseq.segmentation import point_in_square
+from neuroseq.substrates.slice import project_ops as slice_ops
 
 
 def _save_and_reload_json(data: dict, tmp_path: Path) -> dict:
@@ -446,19 +447,25 @@ def test_aoi_drag_import_persists_through_project_save_reload(
     # Mirrors gui.py's _apply_cellpose_import_result, which unconditionally
     # assigns the dialog's result onto the project.
     project = Project()
-    project.set_slice_field("cell_segmentation", imported)
+    slice_ops.set_slice_field(project, "cell_segmentation", imported)
 
     tmp_file = tmp_path / "project_with_dragged_aoi.nseq"
     project.save(tmp_file, SaveLoadOptions(True, True, False, True))
 
     reloaded = Project(tmp_file)
-    assert reloaded.slice_state().cell_segmentation is not None
+    assert slice_ops.slice_state(reloaded).cell_segmentation is not None
     assert (
-        reloaded.slice_state().cell_segmentation.mapping_strategy == CUSTOM_AOI_STRATEGY
+        slice_ops.slice_state(reloaded).cell_segmentation.mapping_strategy
+        == CUSTOM_AOI_STRATEGY
     )
-    assert reloaded.slice_state().cell_segmentation.stimulus_to_roi == dragged_mapping
-    assert reloaded.slice_state().cell_segmentation.aoi_config == dragged_config
     assert (
-        reloaded.slice_state().cell_segmentation.segmentation_path
+        slice_ops.slice_state(reloaded).cell_segmentation.stimulus_to_roi
+        == dragged_mapping
+    )
+    assert (
+        slice_ops.slice_state(reloaded).cell_segmentation.aoi_config == dragged_config
+    )
+    assert (
+        slice_ops.slice_state(reloaded).cell_segmentation.segmentation_path
         == imported.segmentation_path
     )

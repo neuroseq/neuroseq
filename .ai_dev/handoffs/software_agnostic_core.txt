@@ -195,4 +195,31 @@ key source files), docs/ pages that name these modules.
 
 IMPLEMENTATION NOTE
 -------------------
-(filled in as phases land)
+P0 73a1e54a  handoff + rule R6 (tests/test_import_layering.py); R6 also
+             checks substrates/slice and flags allowlist entries whose
+             file is gone.
+P1 18c631a5  neuroseq/segmentation.py (not core/: it uses neuroseq.data):
+             Segmentation + AOI types + mapping helpers. Renames:
+             CellposeImportResult->Segmentation, segmentation_array->
+             label_image, original_cellpose_ids->roi_ids,
+             stimulus_to_cellpose_mapping->stimulus_to_roi,
+             TraceData/SpikeData.raw_cellpose_ids->raw_roi_ids (not roi_ids:
+             both occur in the same scopes), slice field cellpose_data->
+             cell_segmentation (plain "segmentation" collided).
+             Archive tags/keys unchanged.
+P2 c77d0898  core/plugins.py PluginRegistry, core/devices.py,
+             core/processing.py.
+P3 e4734b1f  devices/scanimage (connection, engine_worker, files,
+             recordings, traces, gui/controls, adapter IMAGER).
+P4 dc28bb30  devices/syscon2 (client, protocol, connection_manager,
+             stimulation_host, gui/panel, exporter, export_service,
+             power_lut, gui/export_dialog, importer, gui/import_dialog,
+             slice_settings, stimulator, adapter STIMULATOR). Slice state:
+             stimulator/imager keys + device_settings; SysCon2SliceSettings
+             under "syscon2"; slice actuator generic.
+P5 242a9dea  processing/cellpose (importer, gui/import_dialog, annotation,
+             test_data, adapter SEGMENTER), processing/suite2p (importer,
+             gui/import_dialog, pipeline, adapter TRACE_EXTRACTOR).
+Known cross-plugin import to remove in P7: devices/scanimage/traces.py
+imports processing/suite2p/pipeline (block extraction) -> go through the
+TRACE_EXTRACTOR role.

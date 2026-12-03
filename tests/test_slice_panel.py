@@ -18,6 +18,7 @@ from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.segmentation import Segmentation
 from neuroseq.substrates.brian2.adapter import add_brian2_network
+from neuroseq.substrates.slice import project_ops as slice_ops
 from neuroseq.substrates.slice.adapter import SliceNetwork
 
 
@@ -71,10 +72,12 @@ def test_the_slice_views_follow_the_selected_slice(gui: ProjectWorkspace) -> Non
     assert gui.spatial_footprint_widget.source_label.text() == "Slice A"
     gui.selection.set_network_id(second.id)
     assert _shown_cells(gui) == 4
-    assert gui.project.slice_state().calcium_videos == []
+    assert slice_ops.slice_state(gui.project).calcium_videos == []
     assert gui.spatial_footprint_widget.source_label.text() == "Slice B"
     gui.selection.set_network_id(first.id)
-    assert [v["name"] for v in gui.project.slice_state().calcium_videos] == ["rec A"]
+    assert [v["name"] for v in slice_ops.slice_state(gui.project).calcium_videos] == [
+        "rec A"
+    ]
 
 
 def test_a_non_slice_selection_keeps_the_last_slice_and_says_so(
@@ -116,7 +119,7 @@ def test_an_ambiguous_slice_import_asks_which_slice(
     monkeypatch.setattr(neuroseq.slice_views_controller, "ask_slice_target", ask)
     assert gui.slice_views.choose_slice_for_import("this segmentation")
     assert asked[0][0] == [(first.id, "Slice A"), (second.id, "Slice B")]
-    assert gui.project.focused_slice_id == second.id
+    assert slice_ops.focused_network_id(gui.project) == second.id
     assert gui.selection.network_id == second.id
 
     gui.selection.set_network_id(brian2.id)
@@ -128,7 +131,7 @@ def test_an_ambiguous_slice_import_asks_which_slice(
         lambda *a, **k: ("Slice C", True),
     )
     assert gui.slice_views.choose_slice_for_import("this recording")
-    new = gui.project.networks[gui.project.focused_slice_id]
+    new = gui.project.networks[slice_ops.focused_network_id(gui.project) or ""]
     assert new.name == "Slice C"
     monkeypatch.setattr(
         neuroseq.slice_views_controller, "ask_slice_target", lambda *a: None

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import brian2.numpy_ as np
 
+from neuroseq.core.substrates import imaging_ops
 from neuroseq.example_projects._registry import register_example_project
 from neuroseq.example_projects.networks.default_project import default_project
 from neuroseq.processing.cellpose.importer import CellPoseImporter
@@ -45,7 +46,8 @@ def getting_started_project() -> Project:
     project = default_project()
     network = brian2_network(project)
     assert network is not None
-    project.set_slice_field(
+    imaging_ops().set_slice_field(
+        project,
         "cell_segmentation",
         _getting_started_cellpose_data(network.model.get_defined_neuron_count()),
     )

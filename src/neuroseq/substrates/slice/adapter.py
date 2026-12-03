@@ -54,8 +54,6 @@ from neuroseq.substrates.slice.actuator import imager_of
 from neuroseq.substrates.slice.actuator import recording_payload_datasets
 from neuroseq.substrates.slice.actuator import stimulator_of
 from neuroseq.substrates.slice.registry import registry_from_segmentation
-from neuroseq.substrates.slice.registry import segmentation_cell_count
-from neuroseq.substrates.slice.state import NETWORK_ONLY_KEYS
 from neuroseq.substrates.slice.state import SliceState
 from neuroseq.substrates.slice.state import state_from_metadata
 from neuroseq.substrates.slice.state import state_to_metadata
@@ -422,27 +420,38 @@ class SliceAdapter:
     #: project reaches it through core.substrates.imaging_substrate().
     holds_imaging_state = True
 
-    def new_state(self) -> SliceState:
-        """An empty imaging state (kept on a project without a slice network
-        until it holds something)."""
-        return SliceState()
+    @property
+    def ops(self) -> Any:
+        """What projects do with slices (project_ops), for shared code that
+        must not import this substrate (core.substrates.imaging_ops())."""
+        from neuroseq.substrates.slice import project_ops
 
-    def state_from_metadata(self, metadata: dict[str, Any]) -> SliceState:
-        """The state of the flat (version-2 style) project metadata keys."""
-        return state_from_metadata(metadata)
+        return project_ops
 
-    def state_metadata(self, state: SliceState) -> dict[str, Any]:
-        """``state`` as the flat version-2 keys an older NeuroSeq reads."""
-        return {
-            key: value
-            for key, value in state_to_metadata(state).items()
-            if key not in NETWORK_ONLY_KEYS
-        }
+    # Project hooks (Project calls them on every substrate that has them) --
+    def begin_project_load(self, project: Any, zf: Any, metadata: dict) -> None:
+        self.ops.begin_load(project, zf, metadata)
 
-    def cell_count(self, state: SliceState) -> int:
-        """Neurons implied by the state's segmentation (see
-        registry.cellpose_neuron_count)."""
-        return segmentation_cell_count(state.cell_segmentation)
+    def finish_project_load(self, project: Any) -> None:
+        self.ops.finish_load(project)
+
+    def save_project_state(
+        self, project: Any, zf: Any, metadata: dict, options: Any
+    ) -> None:
+        self.ops.save_state(project, zf, metadata, options)
+
+    def read_import_state(self, zf: Any) -> Any:
+        return self.ops.read_import_state(zf)
+
+    def apply_import_state(self, project: Any, extras: Any) -> None:
+        self.ops.apply_import_state(project, extras)
+
+    def neurons_trimmed(self, project: Any, kept_ids: list[int]) -> None:
+        self.ops.neurons_trimmed(project, kept_ids)
+
+    def neuron_count_hint(self, project: Any) -> int:
+        """Neurons the project's current segmentation implies."""
+        return int(self.ops.segmentation_cell_count(project))
 
     version = VERSION
     max_per_project: int | None = None

@@ -30,6 +30,7 @@ from qtpy import QtWidgets
 
 from neuroseq.background_jobs import BackgroundIOWorker
 from neuroseq.background_jobs import BackgroundJob
+from neuroseq.core.substrates import imaging_ops
 from neuroseq.data import Experiment
 from neuroseq.devices.scanimage.files import STIMULUS_SUFFIX
 from neuroseq.devices.scanimage.files import stimulus_file_name
@@ -197,17 +198,21 @@ class WorkspaceAcquisitionController(QtCore.QObject):
         """Show the recording folder of the (new) project; one without a folder of
         its own starts from the folder last used in any project (the default for
         new projects), not from whatever the previous project showed."""
-        folder = self._project().slice_state().device_folders.get(RECORDING_FOLDER)
+        folder = (
+            imaging_ops()
+            .slice_state(self._project())
+            .device_folders.get(RECORDING_FOLDER)
+        )
         self.controls.set_directory(
             folder or self.controls.settings.scanimage_recording_directory
         )
 
     def _remember_directory(self, directory: str) -> None:
-        self._project().set_device_folder(RECORDING_FOLDER, directory)
+        imaging_ops().set_device_folder(self._project(), RECORDING_FOLDER, directory)
 
     def _record(self, run_id: str) -> dict | None:
         """The project's record of ``run_id``; ``None`` if the project was replaced."""
-        return self._project().imaging_acquisition(run_id)
+        return imaging_ops().imaging_acquisition(self._project(), run_id)
 
     def _forget_run(self, run_id: str) -> None:
         self.run_ids.discard(run_id)
@@ -323,7 +328,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             if samples_path is not None:
                 samples_path.unlink(missing_ok=True)
             return False
-        project.add_imaging_acquisition(record)
+        imaging_ops().add_imaging_acquisition(project, record)
         # The project records the folder its recordings went to.
         self._remember_directory(str(arguments["directory"]))
         self.run_ids.add(arguments["run_id"])
@@ -383,11 +388,13 @@ class WorkspaceAcquisitionController(QtCore.QObject):
         ):
             if source in status:
                 changes[target] = status[source]
-        if not self._project().update_imaging_acquisition(run_id, changes, remove):
+        if not imaging_ops().update_imaging_acquisition(
+            self._project(), run_id, changes, remove
+        ):
             logger.warning("No project record for ScanImage run %s", run_id)
 
     def set_scanimage_channel(self, channel: int) -> None:
-        index = self._project().calcium_scanimage_index
+        index = imaging_ops().calcium_recording_index(self._project())
         if index is not None:
             channel = self.recorded_scanimage_channel(index, channel)
         for widget in self._video_widgets():
@@ -422,7 +429,8 @@ class WorkspaceAcquisitionController(QtCore.QObject):
                 )
             self._fail_block(run_id, "The project changed during the recording.")
             return
-        project.update_imaging_acquisition(
+        imaging_ops().update_imaging_acquisition(
+            project,
             run_id,
             {
                 "status": result["status"],
@@ -441,7 +449,9 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             pass  # the network run's readout goes where the project puts it
         elif block is not None and block.group is not None:
             # Its traces join the routine run's data group (see _extract_block).
-            project.update_imaging_acquisition(run_id, {"experiment_name": block.group})
+            imaging_ops().update_imaging_acquisition(
+                project, run_id, {"experiment_name": block.group}
+            )
         else:
             if name in project.experiments:
                 name = f"{name} ({run_id[:8]})"
@@ -450,8 +460,11 @@ class WorkspaceAcquisitionController(QtCore.QObject):
                     name=name, duration=result["duration_s"], timepoints=[], data=[]
                 )
             )
-            project.update_imaging_acquisition(run_id, {"experiment_name": name})
-        project.add_calcium_video(
+            imaging_ops().update_imaging_acquisition(
+                project, run_id, {"experiment_name": name}
+            )
+        imaging_ops().add_calcium_video(
+            project,
             [pathlib.Path(p) for p in result["paths"]],
             result["fps"],
             name=name,
@@ -493,8 +506,8 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             return str(target)
 
         def finished(_path: object) -> None:
-            self._project().update_imaging_acquisition(
-                run_id, {"fov_image": str(target)}
+            imaging_ops().update_imaging_acquisition(
+                self._project(), run_id, {"fov_image": str(target)}
             )
             recorded = ", ".join(path.name for path in paths)
             self.controls.show_message(
@@ -627,7 +640,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
     ) -> None:
         # The project recorded into, even if another one is open when this finishes.
         project = self._project()
-        cellpose = project.slice_state().cell_segmentation
+        cellpose = imaging_ops().slice_state(project).cell_segmentation
         paths = list(result["paths"])
         fps = float(result["fps"])
         channels = list(result["channels"])
@@ -786,7 +799,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             return "Connect to ScanImage first (Stimulation setup > ScanImage)."
         if self.connection.run_id is not None:
             return "ScanImage is still busy with another recording."
-        if self._project().slice_state().cell_segmentation is None:
+        if imaging_ops().slice_state(self._project()).cell_segmentation is None:
             return (
                 "Load a Cellpose segmentation of the field of view first: it defines "
                 "the neurons whose calcium responses are measured."

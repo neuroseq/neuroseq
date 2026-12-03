@@ -18,6 +18,8 @@ import pathlib
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from neuroseq.core.substrates import imaging_ops
+
 if TYPE_CHECKING:
     from neuroseq.gui_settings import GuiSettings
     from neuroseq.project import Project
@@ -47,7 +49,7 @@ class ImportFolders:
         """The folder to open the next file dialog in ("" lets Qt choose)."""
         project = self._project()
         folder = (
-            project.slice_state().device_folders.get(IMPORT_FOLDER, "")
+            imaging_ops().slice_state(project).device_folders.get(IMPORT_FOLDER, "")
             if project
             else ""
         )
@@ -63,7 +65,9 @@ class ImportFolders:
         folder = str(path if path.is_dir() else path.parent)
         project = self._project()
         if project is not None:
-            project.set_device_folder(IMPORT_FOLDER, folder, mark_dirty=False)
+            imaging_ops().set_device_folder(
+                project, IMPORT_FOLDER, folder, mark_dirty=False
+            )
         if self._settings is not None and self._settings.import_directory != folder:
             self._settings.import_directory = folder
 

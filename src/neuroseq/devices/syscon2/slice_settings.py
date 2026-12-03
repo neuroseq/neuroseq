@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from dataclasses import field
 from typing import Any
 
+from neuroseq.core.substrates import imaging_ops
 from neuroseq.devices.syscon2.power_lut import PowerLut
 
 KEY = "syscon2"
@@ -68,9 +69,32 @@ class SysCon2SliceSettings:
 def settings_of(state: Any) -> SysCon2SliceSettings:
     """SysCon2's settings in a slice state (``state`` may also be a project:
     its current slice network's state), created on first use."""
-    if hasattr(state, "slice_state"):
-        state = state.slice_state()
+    if not hasattr(state, "device_settings"):  # a project
+        state = imaging_ops().slice_state(state)
     found = state.device_settings.get(KEY)
     if found is None:
         found = state.device_settings[KEY] = SysCon2SliceSettings()
     return found
+
+
+def set_export_settings(project: Any, settings: Any) -> None:
+    """Store the holographic export options the SysCon2 panel and routines
+    use (on the project's current slice network)."""
+    if settings == settings_of(project).export_settings:
+        return
+    settings_of(project).export_settings = settings
+    project.mark_dirty()
+
+
+def set_power_lut(project: Any, wavelength_nm: int, lut: PowerLut) -> None:
+    """Store the power LUT used for ``wavelength_nm`` exports."""
+    settings_of(project).power_luts[int(wavelength_nm)] = lut
+    project.mark_dirty()
+
+
+def set_template_text(project: Any, text: str | None) -> None:
+    """Store the .seq header template SysCon2 exports start from."""
+    if text == settings_of(project).template_text:
+        return
+    settings_of(project).template_text = text
+    project.mark_dirty()

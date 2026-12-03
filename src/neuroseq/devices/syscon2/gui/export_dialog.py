@@ -16,6 +16,8 @@ from qtpy import QtCore
 from qtpy import QtWidgets
 from qtpy.compat import getexistingdirectory
 
+from neuroseq.core.substrates import imaging_ops
+from neuroseq.devices.syscon2 import slice_settings as syscon2_settings
 from neuroseq.devices.syscon2.export_service import SysconExportSettings
 from neuroseq.devices.syscon2.export_service import default_syscon2_config_text
 from neuroseq.devices.syscon2.export_service import export_stim_array
@@ -589,7 +591,7 @@ class StimulationGeneratorDialog(QtWidgets.QDialog):
         force_binary_intensity = self.binary_mode_checkbox.isChecked()
         return check_syscon2_input_sanity(
             stim_array,
-            self.project.slice_state().cell_segmentation,
+            imaging_ops().slice_state(self.project).cell_segmentation,
             template_text=self.config_data_edit.toPlainText(),
             tick_resolution_us=500,
             active_threshold=0.0,
@@ -1311,7 +1313,7 @@ class StimulationGeneratorDialog(QtWidgets.QDialog):
                 f"Could not parse LUT file:\n{exc}",
             )
             return
-        self.project.set_power_lut(wavelength_nm, lut)
+        syscon2_settings.set_power_lut(self.project, wavelength_nm, lut)
         self.lut_status_label.setText(self._format_lut_status())
 
     def _default_syscon2_config_text(self) -> str:

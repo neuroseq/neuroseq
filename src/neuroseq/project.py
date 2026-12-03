@@ -19,7 +19,6 @@ from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
 from dataclasses import field
-from typing import TYPE_CHECKING
 from typing import Any
 from typing import overload
 
@@ -40,7 +39,6 @@ from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunProvenance
 from neuroseq.core.substrates import ArchivePayload
-from neuroseq.core.substrates import imaging_substrate
 from neuroseq.core.substrates import substrate
 from neuroseq.core.substrates import substrates
 from neuroseq.core.substrates import unavailable_substrates
@@ -56,10 +54,6 @@ from neuroseq.data_names import group_name_problem
 from neuroseq.data_names import split_data_name
 from neuroseq.data_names import unique_group_name
 from neuroseq.data_names import unique_name
-from neuroseq.devices.scanimage.recordings import compact_index
-from neuroseq.devices.syscon2.export_service import SysconExportSettings
-from neuroseq.devices.syscon2.power_lut import PowerLut
-from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.io import _to_seconds
 from neuroseq.io import append_to_zip
 from neuroseq.io import load_from_zip
@@ -67,9 +61,6 @@ from neuroseq.project_history import ProjectCommand
 from neuroseq.project_history import ProjectHistory
 from neuroseq.project_history import StaleCommandError
 from neuroseq.save_load_options import SaveLoadOptions
-from neuroseq.segmentation import Segmentation
-from neuroseq.segmentation import remap_raw_roi_ids
-from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.stimulation.stim_timing import ensure_2d_stim_values
@@ -81,23 +72,6 @@ from neuroseq.stimulation.stim_timing import validate_stim_dt_seconds
 from neuroseq.utils import append_data
 from neuroseq.utils import find_by_name_and_type
 from neuroseq.utils import get_downsample_factor
-
-if TYPE_CHECKING:
-    from neuroseq.substrates.slice.state import SliceState
-
-
-@dataclass(frozen=True)
-class CalciumVideoSpec:
-    """A calcium imaging movie to add with imported data (see
-    :meth:`Project.add_experiments`); the fields are those of
-    :meth:`Project.add_calcium_video`."""
-
-    paths: Sequence[pathlib.Path]
-    fps: float | None
-    name: str | None = None
-    run_id: str | None = None
-    channels: int = 1
-    shown_channel: int = 1
 
 
 def _metadata_json_default(obj: object) -> object:
@@ -146,7 +120,8 @@ class ImportedComponents:
     #: Networks read from the file (their substrates' read_v2_archive).
     networks: list[NeuralNetwork] = field(default_factory=list)
     experiments: dict[str, Experiment] | None = None
-    cell_segmentation: Segmentation | None = None
+    #: What substrates read with the data, by kind (read_import_state).
+    substrate_extras: dict[str, Any] = field(default_factory=dict)
     stim_arrays: dict[str, StimArray] | None = None
 
 
@@ -174,12 +149,12 @@ class Project:
         self.history = ProjectHistory()
         self.history.subscribe(self._history_changed)
         self.filepath = None
-        # Networks of any substrate (Brian2 model, Python model, BSS-2 chip,
-        # slice field of view), in display order; see neuroseq.core.
+        # Networks of any substrate, in display order; see neuroseq.core.
         self.networks: dict[str, NeuralNetwork] = {}
         self.active_network_id: str | None = None
-        #: The slice network slice operations act on by default (focus_slice).
-        self.focused_slice_id: str | None = None
+        #: Data a substrate keeps on the project outside its networks, by
+        #: substrate kind (e.g. slice state waiting for a slice network).
+        self.substrate_state: dict[str, Any] = {}
         # Network id -> name of the data group its runs are stored in.
         self._network_sessions: dict[str, str] = {}
         #: Network id -> palette slot of its colour (network_colors.py).
@@ -190,12 +165,6 @@ class Project:
         self.project_section: str | None = None
         self.experiments: dict[str, Experiment] = {}
         self.stim_arrays: dict[str, StimArray] = {}
-        # Slice state (segmentation, calcium videos, ScanImage acquisitions,
-        # SysCon2 export settings, ...) belongs to a slice network; the
-        # properties below expose the current slice network's. Without one it
-        # is kept here until it holds something, then becomes a slice network.
-        self._detached_slice = self._new_imaging_state()
-        self._loading_slice = False
         # Files listed in an import dialog, by purpose (e.g. the raw calcium
         # TIFFs, #643), so reopening the dialog offers them again.
         self.import_file_lists: dict[str, list[str]] = {}
@@ -223,28 +192,17 @@ class Project:
                 drive_migrated = False
                 self.experiments = load_from_zip("experimental_data", zf)
                 self.stim_arrays = load_from_zip("stim_arrays", zf)
-                # Version-2 archives (and version-3 ones written before slice
-                # networks) keep the slice state as flat metadata keys; newer
-                # archives keep the same keys for one release. Read them here,
-                # into the detached state, and decide after the networks load.
-                self._loading_slice = True
-                # "cellpose_data_v2" holds results in their raw orientation
-                # (#601); older NeuroSeq versions do not read it, so they see no
-                # segmentation instead of a mirrored one. Older archives keep
-                # "cell_segmentation", which io.py migrates on load.
-                legacy_cellpose = (
-                    load_from_zip("cellpose_data_v2", zf)
-                    or load_from_zip("cellpose_data", zf)
-                ).get("cellpose_import")
                 if "project_metadata.json" in zf.namelist():
                     _meta = json.loads(zf.read("project_metadata.json"))
-                    self._detached_slice = self._imaging().state_from_metadata(_meta)
+                # Substrates read what they keep outside networks (e.g. the
+                # flat slice keys of older archives) before the networks load.
+                for begin in self._substrate_hooks("begin_project_load"):
+                    begin(self, zf, _meta)
+                if _meta:
                     self.import_file_lists = {
                         str(purpose): [str(path) for path in paths]
                         for purpose, paths in _meta.get("import_file_lists", {}).items()
                     }
-                    if "calcium_videos" not in _meta:
-                        self._load_single_calcium_video(_meta)
                     self._loaded_schema_version = int(_meta.get("schema_version", 1))
                     network_entries = list(_meta.get("networks", []))
                     drive_migrated = bool(_meta.get("drive_migration"))
@@ -264,9 +222,8 @@ class Project:
                 for link in (NetworkLink.from_dict(e) for e in link_entries)
                 if link.source_id in self.networks and link.target_id in self.networks
             ]
-            self._detached_slice.cell_segmentation = legacy_cellpose
-            self._loading_slice = False
-            self._adopt_legacy_slice_state()
+            for finish in self._substrate_hooks("finish_project_load"):
+                finish(self)
             self._migrate_networks()
             if not drive_migrated:
                 self._migrate_to_drive()
@@ -277,95 +234,11 @@ class Project:
         # happened to route through a mutating method.
         self.dirty = False
 
-    # Slice state: the current slice network's (see _slice_state).
-
-    def focus_slice(self, network_id: str | None) -> None:
-        """Make ``network_id`` the slice network that slice operations without
-        an explicit network act on (the GUI: the one selected in the Project
-        tree). Ignored unless it is a slice network."""
-        network = self.networks.get(network_id or "")
-        if network is not None and hasattr(network, "slice_state"):
-            self.focused_slice_id = network.id
-
-    def _current_slice_network(self) -> NeuralNetwork | None:
-        """The focused slice network, else the active one if it is a slice
-        network, else the first slice network."""
-        for candidate in (self.focused_slice_id, self.active_network_id):
-            network = self.networks.get(candidate or "")
-            if network is not None and hasattr(network, "slice_state"):
-                return network
-        return next(
-            (n for n in self.networks.values() if hasattr(n, "slice_state")), None
-        )
-
-    def slice_state(self, network_id: str | None = None) -> SliceState:
-        """The slice state (segmentation, imaging, delivery settings) of the
-        slice network ``network_id``, or of the current one (see
-        _current_slice_network).
-
-        Without a slice network the state is kept on the project; once it
-        holds anything (e.g. a caller appended a video to the list it got),
-        it becomes a new slice network."""
-        if network_id is not None:
-            return self.networks[network_id].slice_state  # type: ignore[attr-defined]
-        network = self._current_slice_network()
-        if network is not None:
-            return network.slice_state  # type: ignore[attr-defined]
-        if not self._loading_slice and not self._detached_slice.is_empty():
-            network = self._attach_slice_network()
-            if network is not None:
-                return network.slice_state  # type: ignore[attr-defined]
-        return self._detached_slice
-
-    def set_slice_field(
-        self, name: str, value: Any, network_id: str | None = None
-    ) -> None:
-        """Set one field of a slice network's state (see slice_state)."""
-        if self._loading_slice:
-            setattr(self._detached_slice, name, value)
-            return
-        state = self.slice_state(network_id)
-        setattr(state, name, value)
-        if state is self._detached_slice and not state.is_empty():
-            self._attach_slice_network()
-
-    def _attach_slice_network(self) -> NeuralNetwork | None:
-        """Turn the project's detached slice state into a slice network.
-
-        Implicit, so it neither becomes the active network nor touches the
-        undo history; the change that filled the state marked the project
-        dirty already."""
-        adapter = imaging_substrate()
-        if adapter is None:
-            return None
-        base = getattr(adapter, "default_network_name", adapter.display_name)
-        network = adapter.create(
-            {}, name=unique_name(base, (n.name for n in self.networks.values()))
-        )
-        network.slice_state = self._detached_slice  # type: ignore[attr-defined]
-        self._detached_slice = self._new_imaging_state()
-        self.networks[network.id] = network
-        return network
-
     @staticmethod
-    def _imaging() -> Any:
-        """The adapter of the substrate keeping the imaging state."""
-        adapter = imaging_substrate()
-        if adapter is None:
-            raise RuntimeError("No substrate keeps imaging state (slice networks).")
-        return adapter
-
-    def _new_imaging_state(self) -> SliceState:
-        return self._imaging().new_state()
-
-    def _adopt_legacy_slice_state(self) -> None:
-        """After loading: flat (version-2 style) slice state becomes a slice
-        network unless the archive had slice networks (then it duplicates
-        theirs)."""
-        if self._current_slice_network() is not None:
-            self._detached_slice = self._new_imaging_state()
-        elif not self._detached_slice.is_empty():
-            self._attach_slice_network()
+    def _substrate_hooks(name: str) -> list[Callable]:
+        """The substrates' adapter methods ``name`` (those that have it)."""
+        hooks = (getattr(adapter, name, None) for adapter in substrates())
+        return [hook for hook in hooks if callable(hook)]
 
     def mark_dirty(self) -> None:
         """Flag this project as having changes not yet saved to filepath.
@@ -442,86 +315,29 @@ class Project:
 
         return restore
 
-    def _calcium_video_additions_restorer(
-        self,
-    ) -> Callable[[], tuple[Callable[[], None], Callable[[], None]]]:
-        """Track calcium videos added from now on, for undo/redo.
-
-        Call the result after the additions; it returns ``(remove, re_add)``:
-        ``remove`` takes the added videos out again (selecting what was
-        selected before, if still there), ``re_add`` puts the same entries
-        back and selects what was selected after. Videos added or removed
-        by other means in between are left alone.
-        """
-        ids_before = {video["id"] for video in self.slice_state().calcium_videos}
-        selected_before = self.slice_state().selected_calcium_video_id
-
-        def finish() -> tuple[Callable[[], None], Callable[[], None]]:
-            added = [
-                v
-                for v in self.slice_state().calcium_videos
-                if v["id"] not in ids_before
-            ]
-            added_ids = {video["id"] for video in added}
-            selected_after = self.slice_state().selected_calcium_video_id
-
-            def remove() -> None:
-                self.set_slice_field(
-                    "calcium_videos",
-                    [
-                        v
-                        for v in self.slice_state().calcium_videos
-                        if v["id"] not in added_ids
-                    ],
-                )
-                ids = {video["id"] for video in self.slice_state().calcium_videos}
-                if self.slice_state().selected_calcium_video_id not in ids:
-                    self.set_slice_field(
-                        "selected_calcium_video_id",
-                        (
-                            selected_before
-                            if selected_before in ids
-                            else (
-                                self.slice_state().calcium_videos[-1]["id"]
-                                if ids
-                                else None
-                            )
-                        ),
-                    )
-
-            def re_add() -> None:
-                present = {video["id"] for video in self.slice_state().calcium_videos}
-                self.slice_state().calcium_videos.extend(
-                    v for v in added if v["id"] not in present
-                )
-                if selected_after in {
-                    v["id"] for v in self.slice_state().calcium_videos
-                }:
-                    self.set_slice_field("selected_calcium_video_id", selected_after)
-
-            return remove, re_add
-
-        return finish
-
     @contextmanager
     def edit_experiments(
-        self, names: Sequence[str], label: str, *, calcium_videos: bool = False
+        self,
+        names: Sequence[str],
+        label: str,
+        *,
+        tracker: Callable[[], tuple[Callable[[], None], Callable[[], None]]]
+        | None = None,
     ) -> Iterator[None]:
         """Record the edits made to the named data groups as one undoable command.
 
         Edits inside the block must replace array buffers instead of writing
         into them (see :meth:`_experiment_restorer`). An exception rolls the
-        groups back and records nothing. With ``calcium_videos``, calcium
-        videos added inside the block are part of the same command: removed
-        on undo and restored on redo.
+        groups back and records nothing. ``tracker`` makes other changes made
+        inside the block part of the same command: called after the block,
+        it returns (undo, redo) of those changes (e.g. calcium videos a
+        substrate added alongside the data).
         """
         names = list(dict.fromkeys(names))
         undo = self._experiment_restorer(names)
         before = {name: self.experiments.get(name) for name in names}
         was_dirty = self.dirty
-        finish_videos = (
-            self._calcium_video_additions_restorer() if calcium_videos else None
-        )
+        finish_videos = tracker
         try:
             yield
         except Exception:
@@ -551,39 +367,6 @@ class Project:
             self.history.record_applied(
                 ProjectCommand(label, do, undo_command, affects_inputs=False)
             )
-
-    def set_syscon_export_settings(self, settings: SysconExportSettings | None) -> None:
-        """Store the holographic export options used by the SysCon2 panel and routines."""
-        if settings == settings_of(self).export_settings:
-            return
-        settings_of(self).export_settings = settings
-        self.mark_dirty()
-
-    def set_power_lut(self, wavelength_nm: int, lut: PowerLut) -> None:
-        """Store the SysCon2 power LUT used for ``wavelength_nm`` exports."""
-        settings_of(self).power_luts[int(wavelength_nm)] = lut
-        self.mark_dirty()
-
-    def set_syscon2_export_template_text(self, text: str | None) -> None:
-        """Store the .seq header template SysCon2 exports start from."""
-        if text == settings_of(self).template_text:
-            return
-        settings_of(self).template_text = text
-        self.mark_dirty()
-
-    def set_device_folder(
-        self, purpose: str, folder: str, *, mark_dirty: bool = True
-    ) -> None:
-        """Remember the folder this project's ``purpose`` workflow used last.
-
-        With ``mark_dirty=False`` (a mere convenience, e.g. the start folder of
-        file dialogs) the folder is saved with the project's next save but does
-        not by itself ask to save."""
-        if self.slice_state().device_folders.get(purpose) == folder:
-            return
-        self.slice_state().device_folders[purpose] = folder
-        if mark_dirty:
-            self.mark_dirty()
 
     def set_import_files(self, purpose: str, paths: Sequence[str]) -> None:
         """Remember the files listed in ``purpose``'s import dialog.
@@ -692,239 +475,6 @@ class Project:
             datum.name = new_name
             self.mark_dirty()
 
-    @property
-    def selected_calcium_video(self) -> dict | None:
-        return next(
-            (
-                video
-                for video in self.slice_state().calcium_videos
-                if video["id"] == self.slice_state().selected_calcium_video_id
-            ),
-            None,
-        )
-
-    @property
-    def calcium_video_paths(self) -> list[pathlib.Path]:
-        video = self.selected_calcium_video
-        return [pathlib.Path(p) for p in video["paths"]] if video else []
-
-    @property
-    def calcium_video_fps(self) -> float | None:
-        video = self.selected_calcium_video
-        return video["fps"] if video else None
-
-    @property
-    def calcium_video_channels(self) -> tuple[int, int]:
-        """Interleaved channels of the selected video and the one shown
-        (counted from 1, 0 for every frame)."""
-        video = self.selected_calcium_video
-        if video is None:
-            return 1, 1
-        return int(video.get("channels", 1)), int(video.get("shown_channel", 1))
-
-    def set_calcium_video_channels(self, channels: int, shown_channel: int) -> None:
-        video = self.selected_calcium_video
-        if video is None:
-            return
-        if (video.get("channels", 1), video.get("shown_channel", 1)) == (
-            channels,
-            shown_channel,
-        ):
-            return
-        video["channels"] = int(channels)
-        video["shown_channel"] = int(shown_channel)
-        self.mark_dirty()
-
-    @property
-    def calcium_scanimage_index(self) -> dict | None:
-        video = self.selected_calcium_video
-        if video is None:
-            return None
-        if "index" in video:
-            return video["index"]
-        return self.scanimage_recording(video.get("run_id"))
-
-    def imaging_acquisition(self, run_id: str) -> dict | None:
-        """The record of ScanImage run ``run_id`` (a copy), or None."""
-        record = self._imaging_acquisition(run_id)
-        return None if record is None else dict(record)
-
-    def _imaging_acquisition(self, run_id: str) -> dict | None:
-        return next(
-            (
-                record
-                for record in self.slice_state().imaging_acquisitions
-                if record.get("run_id") == run_id
-            ),
-            None,
-        )
-
-    def add_imaging_acquisition(self, record: dict) -> None:
-        """Record a ScanImage acquisition (keyed by its ``run_id``)."""
-        self.slice_state().imaging_acquisitions.append(record)
-        self.mark_dirty()
-
-    def update_imaging_acquisition(
-        self, run_id: str, changes: dict, remove: tuple[str, ...] = ()
-    ) -> bool:
-        """Set ``changes`` on, and drop the ``remove`` keys from, the record of
-        ``run_id``; marks the project dirty if that changed anything. Returns
-        False when there is no such record (e.g. the project was replaced)."""
-        record = self._imaging_acquisition(run_id)
-        if record is None:
-            return False
-        changed = any(
-            record.get(key, object()) != value for key, value in changes.items()
-        )
-        changed |= any(key in record for key in remove)
-        record.update(changes)
-        for key in remove:
-            record.pop(key, None)
-        if changed:
-            self.mark_dirty()
-        return True
-
-    def scanimage_recording(self, run_id: str | None) -> dict | None:
-        if run_id is None:
-            return None
-        return next(
-            (
-                record["recording"]
-                for record in self.slice_state().imaging_acquisitions
-                if record.get("run_id") == run_id and "recording" in record
-            ),
-            None,
-        )
-
-    def add_calcium_video(
-        self,
-        paths: list[pathlib.Path],
-        fps: float | None,
-        name: str | None = None,
-        run_id: str | None = None,
-        channels: int = 1,
-        shown_channel: int = 1,
-    ) -> dict:
-        """Add a video and select it; returns the new entry.
-
-        Not recorded in the undo history by itself; to add a video together
-        with its imported data as one undoable step, pass a
-        :class:`CalciumVideoSpec` to :meth:`add_experiments`."""
-        base = name or (pathlib.Path(paths[0]).stem if paths else "Imaging")
-        unique = unique_name(
-            base, (video["name"] for video in self.slice_state().calcium_videos)
-        )
-        video: dict = {
-            "id": uuid.uuid4().hex,
-            "name": unique,
-            "paths": [str(path) for path in paths],
-            "fps": float(fps) if fps is not None else None,
-        }
-        if channels > 1:
-            video["channels"] = int(channels)
-            video["shown_channel"] = int(shown_channel)
-        if run_id is not None:
-            video["run_id"] = run_id
-        self.slice_state().calcium_videos.append(video)
-        self.set_slice_field("selected_calcium_video_id", video["id"])
-        self.mark_dirty()
-        return video
-
-    def _add_calcium_video_specs(self, specs: Sequence[CalciumVideoSpec]) -> None:
-        for spec in specs:
-            self.add_calcium_video(
-                list(spec.paths),
-                spec.fps,
-                name=spec.name,
-                run_id=spec.run_id,
-                channels=spec.channels,
-                shown_channel=spec.shown_channel,
-            )
-
-    def relocate_calcium_video(
-        self, video_id: str | None, chosen: pathlib.Path
-    ) -> list[pathlib.Path]:
-        """Point a video (the selected one by default) at its files' new place.
-
-        ``chosen`` is the new location of one of the video's files; the other
-        files are looked for by name in its folder, and a file found in neither
-        place keeps its old path. Returns the paths still missing. Raises
-        ``ValueError`` if ``chosen`` is not named like any file of a video made
-        of several files (a single-file video takes any name).
-        """
-        video_id = video_id or self.slice_state().selected_calcium_video_id
-        video = next(
-            (v for v in self.slice_state().calcium_videos if v["id"] == video_id), None
-        )
-        if video is None:
-            raise ValueError("No imaging data to relocate")
-        chosen = pathlib.Path(chosen)
-        old_paths = [pathlib.Path(p) for p in video["paths"]]
-        if len(old_paths) == 1:
-            new_paths = [chosen]
-        else:
-            if chosen.name not in {path.name for path in old_paths}:
-                raise ValueError(
-                    f"{chosen.name} is not one of this imaging data's files: "
-                    + ", ".join(path.name for path in old_paths)
-                )
-            new_paths = []
-            for old in old_paths:
-                candidate = chosen.parent / old.name
-                keep_old = not candidate.is_file() and old.is_file()
-                new_paths.append(old if keep_old else candidate)
-        if new_paths != old_paths:
-            video["paths"] = [str(path) for path in new_paths]
-            index = video.get("index")
-            if isinstance(index, dict) and len(index.get("paths", [])) == len(
-                new_paths
-            ):
-                index["paths"] = list(video["paths"])
-            self.mark_dirty()
-        return [path for path in new_paths if not path.is_file()]
-
-    def select_calcium_video(self, video_id: str | None) -> None:
-        if video_id != self.slice_state().selected_calcium_video_id:
-            self.set_slice_field("selected_calcium_video_id", video_id)
-            self.mark_dirty()
-
-    def remove_calcium_video(self, video_id: str | None = None) -> None:
-        """Remove a video (the selected one by default); select the last left."""
-        video_id = video_id or self.slice_state().selected_calcium_video_id
-        self.set_slice_field(
-            "calcium_videos",
-            [v for v in self.slice_state().calcium_videos if v["id"] != video_id],
-        )
-        if self.slice_state().selected_calcium_video_id == video_id:
-            self.set_slice_field(
-                "selected_calcium_video_id",
-                (
-                    self.slice_state().calcium_videos[-1]["id"]
-                    if self.slice_state().calcium_videos
-                    else None
-                ),
-            )
-        self.mark_dirty()
-
-    def _load_single_calcium_video(self, meta: dict) -> None:
-        # Projects saved before multiple videos stored a single selected one.
-        index = meta.get("calcium_scanimage_index")
-        recording = self.scanimage_recording((index or {}).get("run_id"))
-        if recording is None and index is not None and "frames" in index:
-            recording = compact_index(index)
-        paths = meta.get("calcium_video_paths") or (recording or {}).get("paths", [])
-        if not paths:
-            return
-        fps = meta.get("calcium_video_fps", (recording or {}).get("fps"))
-        video = self.add_calcium_video(
-            [pathlib.Path(p) for p in paths], float(fps) if fps is not None else None
-        )
-        if recording is not None:
-            if self.scanimage_recording(recording.get("run_id")) is recording:
-                video["run_id"] = recording["run_id"]
-            else:
-                video["index"] = recording
-
     def import_project(
         self,
         filepath: str | pathlib.Path,
@@ -969,12 +519,14 @@ class Project:
             if options.include_experimental_data:
                 self.logger.info("  - importing experimental data")
                 components.experiments = load_from_zip("experimental_data", zf)
-                # The data's Cellpose ids refer to the Cellpose data saved with it
-                # (see __init__ for the two archive names).
-                components.cell_segmentation = (
-                    load_from_zip("cellpose_data_v2", zf)
-                    or load_from_zip("cellpose_data", zf)
-                ).get("cellpose_import")
+                # What substrates keep with the data (e.g. the segmentation
+                # its ROI ids refer to).
+                for adapter in substrates():
+                    read_extras = getattr(adapter, "read_import_state", None)
+                    if callable(read_extras):
+                        extras = read_extras(zf)
+                        if extras is not None:
+                            components.substrate_extras[adapter.kind] = extras
             if options.include_stim_arrays:
                 self.logger.info("  - importing input arrays")
                 components.stim_arrays = load_from_zip("stim_arrays", zf)
@@ -995,8 +547,11 @@ class Project:
         if components.experiments is not None:
             self.experiments = components.experiments
             # Data saved without Cellpose data has no ids to match; keep ours.
-            if components.cell_segmentation is not None:
-                self.set_cellpose_data(components.cell_segmentation)
+            for kind, extras in components.substrate_extras.items():
+                adapter = substrate(kind)
+                apply_extras = getattr(adapter, "apply_import_state", None)
+                if callable(apply_extras):
+                    apply_extras(self, extras)
         if components.stim_arrays is not None:
             self.stim_arrays = components.stim_arrays
         self.update_limits()
@@ -1176,7 +731,7 @@ class Project:
                 f"{n_neurons} - trimming the rest of the project to match "
                 "(same behavior as Trim to Mapped Neurons)"
             )
-            self._trim_to_neuron_ids(list(range(n_neurons)))
+            self.trim_to_neuron_ids(list(range(n_neurons)))
         elif n_neurons > current_n_neurons:
             self.logger.info(
                 f"Increasing neurons in StimArray {name} from {current_n_neurons} to {n_neurons}"
@@ -1262,10 +817,8 @@ class Project:
             )
             n_stim_neurons = int(stim_array.values.shape[1])
             self.max_neurons = max(self.max_neurons, n_stim_neurons)
-        self.max_neurons = max(
-            self.max_neurons,
-            self._imaging().cell_count(self.slice_state()),
-        )
+        for hint in self._substrate_hooks("neuron_count_hint"):
+            self.max_neurons = max(self.max_neurons, int(hint(self)))
 
     def issues_with_appending_experimental_data(
         self,
@@ -1347,7 +900,10 @@ class Project:
         duration_seconds: float,
         new_data: Sequence[TraceData | SpikeData | SynapseData],
         time_offset_seconds: float,
-        calcium_videos: Sequence[CalciumVideoSpec] = (),
+        *,
+        alongside: Callable[[], None] | None = None,
+        tracker: Callable[[], tuple[Callable[[], None], Callable[[], None]]]
+        | None = None,
     ):
         """
         Append new experimental data to an existing experiment
@@ -1362,8 +918,9 @@ class Project:
             List of data objects to append to the experiment
         time_offset_seconds : float
             Time in seconds at which to insert the new data.
-        calcium_videos : Sequence[CalciumVideoSpec]
-            Movies to add (and select) in the same undoable edit
+        alongside, tracker
+            Other changes made in the same undoable edit, and their undo
+            tracker (see edit_experiments), e.g. calcium videos
         """
         if experiment_name not in self.experiments:
             self.logger.warning(
@@ -1376,9 +933,10 @@ class Project:
         with self.edit_experiments(
             [experiment_name],
             "Append experimental data",
-            calcium_videos=bool(calcium_videos),
+            tracker=tracker,
         ):
-            self._add_calcium_video_specs(calcium_videos)
+            if alongside is not None:
+                alongside()
             existing_experiment = self.experiments[experiment_name]
             if time_offset_seconds is None:
                 time_offset_seconds = existing_experiment.duration
@@ -1414,64 +972,7 @@ class Project:
             self.update_limits()
             self.mark_dirty()
 
-    def set_cellpose_data(self, cell_segmentation: Segmentation | None) -> None:
-        """Replace (or with ``None`` remove) the project's Cellpose data."""
-        self.set_slice_field("cell_segmentation", cell_segmentation)
-        self.update_limits()
-        self.mark_dirty()
-
-    def segmentation_cell_count(self) -> int:
-        """Neuron/stimulus-index-space count implied by the Cellpose data."""
-        return self._imaging().cell_count(self.slice_state())
-
-    def remap_cellpose_indices(self) -> list[str]:
-        """
-        Re-resolve ``TraceData.indices``/``SpikeData.spike_indices`` for every
-        Suite2p-imported experiment against the current ``cellpose_data`` mapping.
-
-        Trace/spike data carries its raw, pre-mapping Cellpose ROI id
-        (``raw_cellpose_ids``) alongside the already-resolved ``indices``/
-        ``spike_indices``. Whenever ``cellpose_data``'s mapping changes, call this to
-        keep them in sync instead of leaving the old resolution in place.
-
-        Returns
-        -------
-        list[str]
-            Names of experiments whose data could not be remapped (e.g. the current
-            mapping collides for their raw ids) - those are left unchanged rather than
-            raising, so the caller can surface a warning.
-        """
-        self.history.clear()
-        mapping = resolve_stimulus_to_roi(self.slice_state().cell_segmentation)
-        failed: list[str] = []
-        for name, experiment in self.experiments.items():
-            for datum in experiment.data:
-                if not isinstance(datum, TraceData | SpikeData):
-                    continue
-                if datum.raw_roi_ids is None:
-                    continue
-                try:
-                    new_ids = remap_raw_roi_ids(datum.raw_roi_ids, mapping)
-                except ValueError:
-                    self.logger.warning(
-                        f"Could not remap trace/spike indices for experiment "
-                        f"'{name}' under the current Cellpose mapping",
-                        exc_info=True,
-                    )
-                    failed.append(name)
-                    continue
-                if isinstance(datum, TraceData):
-                    datum.indices = new_ids
-                else:
-                    datum.spike_indices = new_ids
-        self.mark_dirty()
-        return failed
-
-    def add_experiment(
-        self,
-        experiment: Experiment,
-        calcium_videos: Sequence[CalciumVideoSpec] = (),
-    ):
+    def add_experiment(self, experiment: Experiment):
         """
         Add a new experiment to the model as one undoable edit
 
@@ -1479,24 +980,26 @@ class Project:
         ----------
         experiment : Experiment
             Experiment object to add
-        calcium_videos : Sequence[CalciumVideoSpec]
-            Movies to add (and select) in the same undoable edit
 
         Raises
         ------
         ValueError
             If an experiment with the same name already exists
         """
-        self.add_experiments([experiment], calcium_videos, label="Add data group")
+        self.add_experiments([experiment], label="Add data group")
 
     def add_experiments(
         self,
         experiments: Sequence[Experiment],
-        calcium_videos: Sequence[CalciumVideoSpec] = (),
         label: str = "Add data groups",
+        *,
+        alongside: Callable[[], None] | None = None,
+        tracker: Callable[[], tuple[Callable[[], None], Callable[[], None]]]
+        | None = None,
     ) -> None:
-        """Add several data groups, and their calcium videos, as one undoable
-        edit (e.g. a batch import): undo removes them all, movies included.
+        """Add several data groups as one undoable edit (e.g. a batch
+        import): undo removes them all, with what ``alongside`` changed when
+        ``tracker`` tracks it (see edit_experiments).
 
         Raises ``ValueError`` (adding nothing) if a name is already used, by an
         existing group or twice among ``experiments``.
@@ -1508,9 +1011,9 @@ class Project:
                     f"Add requested but experiment '{name}' already exists"
                 )
                 raise ValueError(f"Experiment '{name}' already exists")
-        if not experiments and not calcium_videos:
+        if not experiments and alongside is None:
             return
-        with self.edit_experiments(names, label, calcium_videos=bool(calcium_videos)):
+        with self.edit_experiments(names, label, tracker=tracker):
             for experiment in experiments:
                 self.logger.info(
                     f"Adding experimental data for experiment '{experiment.name}'"
@@ -1519,7 +1022,8 @@ class Project:
                     if t not in experiment.timepoints:
                         experiment.timepoints.append(t)
                 self.experiments[experiment.name] = experiment
-            self._add_calcium_video_specs(calcium_videos)
+            if alongside is not None:
+                alongside()
             self.update_limits()
             self.mark_dirty()
 
@@ -1745,26 +1249,22 @@ class Project:
         self.update_limits()
         self.mark_dirty()
 
-    def _trim_to_neuron_ids(self, kept_ids: list[int]) -> None:
+    def trim_to_neuron_ids(self, kept_ids: list[int]) -> None:
         """Keep only the given neuron/stim ids across every StimArray and
         every experiment's TraceData/SpikeData/SynapseData in the project,
         re-indexing the kept ones to a contiguous ``0..n_kept-1`` numbering
-        (in the order given). Also drops/renumbers any
-        ``cellpose_data.stimulus_to_cellpose_mapping`` entry the same way,
-        so a neuron dropped here can't leave a dangling mapping entry
-        behind. Does not call `update_limits()` - callers do that once
+        (in the order given); substrates renumber what refers to neuron ids
+        (``neurons_trimmed`` hook, e.g. a segmentation's mapping). Does not call `update_limits()` - callers do that once
         they're done (e.g. after also renaming/resizing the array that
         triggered the trim).
 
-        Shared core behind `trim_to_mapped_neurons()` (kept_ids = the
-        Cellpose-mapped stim ids) and `update_stim_array_properties()`'s
+        Shared core behind trimming to the mapped neurons (slice) and `update_stim_array_properties()`'s
         neuron-count decrease (kept_ids = ``range(new_n_neurons)``) - both
         need the same project-wide consistency, not just a resize of the
         one array/dataset that triggered it.
         """
         self.history.clear()
         old_to_new = {old_id: new_id for new_id, old_id in enumerate(kept_ids)}
-        kept_ids_set = set(kept_ids)
 
         for name, stim_array in self.stim_arrays.items():
             n_neurons = int(stim_array.values.shape[1])
@@ -1831,52 +1331,8 @@ class Project:
                     datum.values = datum.values[
                         np.ix_(valid_ids_arr, valid_ids_arr, np.arange(n_timesteps))
                     ]
-
-        if (
-            self.slice_state().cell_segmentation is not None
-            and self.slice_state().cell_segmentation.stimulus_to_roi
-        ):
-            self.slice_state().cell_segmentation.stimulus_to_roi = {
-                old_to_new[old_stim_id]: cellpose_id
-                for old_stim_id, cellpose_id in (
-                    self.slice_state().cell_segmentation.stimulus_to_roi.items()
-                )
-                if old_stim_id in kept_ids_set
-            }
-
-    def trim_to_mapped_neurons(self) -> None:
-        """
-        Permanently keep only the neurons that have a Cellpose cell mapped to
-        them (per ``cellpose_data.stimulus_to_cellpose_mapping``), discarding
-        every other neuron from every StimArray and every experiment's
-        TraceData/SpikeData/SynapseData. The kept neurons are re-indexed to a
-        contiguous ``0..n_kept-1`` numbering (in mapping order), and
-        ``stimulus_to_cellpose_mapping`` is rewritten to match.
-
-        This is a one-way, in-memory change - the caller is responsible for
-        having the result saved under a new file name rather than silently
-        overwriting anything the trim discarded data from.
-
-        Raises
-        ------
-        ValueError
-            If there is no Cellpose data, or its stimulus mapping is empty
-            (nothing to trim to).
-        """
-        if (
-            self.slice_state().cell_segmentation is None
-            or not self.slice_state().cell_segmentation.stimulus_to_roi
-        ):
-            raise ValueError(
-                "No Cellpose input mapping to trim to - import Cellpose "
-                "data with a mapping first."
-            )
-        kept_stim_ids = sorted(
-            self.slice_state().cell_segmentation.stimulus_to_roi.keys()
-        )
-        self._trim_to_neuron_ids(kept_stim_ids)
-        self.update_limits()
-        self.mark_dirty()
+        for trimmed in self._substrate_hooks("neurons_trimmed"):
+            trimmed(self, kept_ids)
 
     def loop_stim_arrays(self, n_loops: int) -> None:
         """Tile every stim array's values along the time axis."""
@@ -2811,17 +2267,10 @@ class Project:
                         continue
                     write(network, zf, metadata, options.include_simulation_data)
                     written.add(network.substrate)
-            # The current slice network's state also as the version-2 flat
-            # keys, so an older NeuroSeq still finds it (remove after one
-            # release of slice networks).
-            slice_state = self.slice_state()
-            metadata.update(self._imaging().state_metadata(slice_state))
-            if self.calcium_video_paths:
-                # Lets earlier NeuroSeq versions still open the selected video.
-                metadata["calcium_video_paths"] = [
-                    str(path) for path in self.calcium_video_paths
-                ]
-                metadata["calcium_video_fps"] = self.calcium_video_fps
+            # What substrates keep outside networks, and their version-2
+            # copies (e.g. the flat slice keys an older NeuroSeq reads).
+            for save in self._substrate_hooks("save_project_state"):
+                save(self, zf, metadata, options)
             if self.import_file_lists:
                 metadata["import_file_lists"] = self.import_file_lists
             entries: list[dict] = []
@@ -2869,15 +2318,8 @@ class Project:
             )
             if options.include_stim_arrays:
                 append_to_zip(self.stim_arrays, "stim_arrays", zf)
-            # Todo: We could consider another option for cellpose data. I originally leaned towards that, but after merging  #388 and #390 this cellpose data may be in experimental data anyway, and seems inextricably related to it.
             if options.include_experimental_data:
                 append_to_zip(self.experiments, "experimental_data", zf)
-                if slice_state.cell_segmentation is not None:
-                    append_to_zip(
-                        {"cellpose_import": slice_state.cell_segmentation},
-                        "cellpose_data_v2",
-                        zf,
-                    )
 
 
 def _place_block_spikes(

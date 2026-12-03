@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from qtpy import QtCore
 from qtpy import QtWidgets
 
+from neuroseq.core.substrates import imaging_ops
 from neuroseq.core.substrates import imaging_substrate
 from neuroseq.importers.slice_target import NEW_SLICE
 from neuroseq.importers.slice_target import ask_slice_target
@@ -33,12 +34,12 @@ class SliceViewsController(QtCore.QObject):
         """Show the focused slice network's segmentation and imaging."""
         if not hasattr(self.ws, "spatial_footprint_widget"):
             return
-        state = self.ws.project.slice_state()
+        state = imaging_ops().slice_state(self.ws.project)
         if state.cell_segmentation is not self.ws.last_cellpose_import:
             self.ws.last_cellpose_import = clone_segmentation(state.cell_segmentation)
             state.cell_segmentation = self.ws.last_cellpose_import
         self.ws.spatial_footprint_widget.set_data(
-            self.ws.project.slice_state().cell_segmentation
+            imaging_ops().slice_state(self.ws.project).cell_segmentation
         )
         self.refresh_videos()
         self.show_source()
@@ -53,7 +54,7 @@ class SliceViewsController(QtCore.QObject):
         ]
         if selected in slices or len(slices) < 2:
             return True
-        current = self.ws.project._current_slice_network()
+        current = imaging_ops().current_network(self.ws.project)
         choice = ask_slice_target(
             self.ws,
             [(n.id, n.name) for n in slices],
@@ -71,14 +72,14 @@ class SliceViewsController(QtCore.QObject):
                 return False
             choice = network.id
         self.ws.selection.set_network_id(choice)
-        self.ws.project.focus_slice(choice)
+        imaging_ops().focus_slice(self.ws.project, choice)
         self.ws.update_project(self.ws.project, preserve_dynamic_input=True)
         return True
 
     def show_source(self) -> None:
         if not hasattr(self.ws, "spatial_footprint_widget"):
             return
-        network = self.ws.project._current_slice_network()
+        network = imaging_ops().current_network(self.ws.project)
         selected = self.ws.project.networks.get(self.ws.selection.network_id or "")
         if network is None:
             text, tip = "", "No slice network yet: importing a segmentation adds one."
@@ -90,13 +91,13 @@ class SliceViewsController(QtCore.QObject):
         self.ws.spatial_footprint_widget.set_source(text, tip)
 
     def remove_video(self) -> None:
-        self.ws.project.remove_calcium_video()
+        imaging_ops().remove_calcium_video(self.ws.project)
         self.refresh_videos()
 
     def locate_video(self, *, path: pathlib.Path | None = None) -> None:
         """Let the user point the selected video at its files' new place, e.g.
         after opening the project on another computer."""
-        video = self.ws.project.selected_calcium_video
+        video = imaging_ops().selected_calcium_video(self.ws.project)
         if video is None or not video["paths"]:
             return
         missing = [p for p in video["paths"] if not pathlib.Path(p).is_file()]
@@ -118,7 +119,9 @@ class SliceViewsController(QtCore.QObject):
                 return
             path = pathlib.Path(chosen)
         try:
-            still_missing = self.ws.project.relocate_calcium_video(video["id"], path)
+            still_missing = imaging_ops().relocate_calcium_video(
+                self.ws.project, video["id"], path
+            )
         except ValueError as error:
             QtWidgets.QMessageBox.warning(self.ws, "Wrong imaging file", str(error))
             return
@@ -132,7 +135,9 @@ class SliceViewsController(QtCore.QObject):
             )
 
     def set_channels(self, channels: int, shown_channel: int) -> None:
-        self.ws.project.set_calcium_video_channels(channels, shown_channel)
+        imaging_ops().set_calcium_video_channels(
+            self.ws.project, channels, shown_channel
+        )
         for widget in self.ws.findChildren(CalciumVideoWidget):
             widget.set_channels(channels, shown_channel)
 
@@ -140,36 +145,40 @@ class SliceViewsController(QtCore.QObject):
         """Which movies the project lists and which one is selected."""
         return (
             tuple(
-                video["id"] for video in self.ws.project.slice_state().calcium_videos
+                video["id"]
+                for video in imaging_ops().slice_state(self.ws.project).calcium_videos
             ),
-            self.ws.project.slice_state().selected_calcium_video_id,
+            imaging_ops().slice_state(self.ws.project).selected_calcium_video_id,
         )
 
     def refresh_videos(self) -> None:
         self.ws._calcium_videos_shown = self.videos_state()
         for widget in self.ws.findChildren(CalciumVideoWidget):
-            widget.set_cellpose_data(self.ws.project.slice_state().cell_segmentation)
+            widget.set_cellpose_data(
+                imaging_ops().slice_state(self.ws.project).cell_segmentation
+            )
             widget.set_stim_arrays(self.ws.project.stim_arrays)
             widget.set_video_paths(
-                self.ws.project.calcium_video_paths,
-                self.ws.project.calcium_video_fps,
-                scanimage_index=self.ws.project.calcium_scanimage_index,
+                imaging_ops().calcium_video_paths(self.ws.project),
+                imaging_ops().calcium_video_fps(self.ws.project),
+                scanimage_index=imaging_ops().calcium_recording_index(self.ws.project),
                 channel=self.ws._recorded_scanimage_channel(
-                    self.ws.project.calcium_scanimage_index,
+                    imaging_ops().calcium_recording_index(self.ws.project),
                     self.ws.scanimage_controls.channel_spin.value(),
                 ),
-                channels=self.ws.project.calcium_video_channels[0],
-                shown_channel=self.ws.project.calcium_video_channels[1],
+                channels=imaging_ops().calcium_video_channels(self.ws.project)[0],
+                shown_channel=imaging_ops().calcium_video_channels(self.ws.project)[1],
             )
 
     def select_video(self, video_id: str | None) -> None:
         """Show a video of the focused slice network in the Imaging view."""
         if (
             video_id is None
-            or video_id == self.ws.project.slice_state().selected_calcium_video_id
+            or video_id
+            == imaging_ops().slice_state(self.ws.project).selected_calcium_video_id
         ):
             return
         # Missing files are shown in the video panel with a "Locate file…" button.
-        self.ws.project.select_calcium_video(video_id)
+        imaging_ops().select_calcium_video(self.ws.project, video_id)
         self.refresh_videos()
         self.ws._auto_show_widget(self.ws.calcium_video_widget)

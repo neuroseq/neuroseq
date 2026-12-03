@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from qtpy import QtWidgets
 
 from neuroseq.console_widget import ConsoleWidget
+from neuroseq.core.substrates import imaging_ops
 from neuroseq.llm.chat_widget import ChatWidget
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWidget
 from neuroseq.visualization.data_widget import DataWidget
@@ -110,19 +111,19 @@ def build_fresh_spatial_footprint_widget(
     widget.calcium_video_widget.locate_requested.connect(ws.slice_views.locate_video)
     widget.calcium_video_widget.channels_changed.connect(ws.slice_views.set_channels)
     widget.calcium_video_widget.set_cellpose_data(
-        ws.project.slice_state().cell_segmentation
+        imaging_ops().slice_state(ws.project).cell_segmentation
     )
     widget.calcium_video_widget.set_stim_arrays(ws.project.stim_arrays)
     widget.calcium_video_widget.set_video_paths(
-        ws.project.calcium_video_paths,
-        ws.project.calcium_video_fps,
-        scanimage_index=ws.project.calcium_scanimage_index,
+        imaging_ops().calcium_video_paths(ws.project),
+        imaging_ops().calcium_video_fps(ws.project),
+        scanimage_index=imaging_ops().calcium_recording_index(ws.project),
         channel=ws._recorded_scanimage_channel(
-            ws.project.calcium_scanimage_index,
+            imaging_ops().calcium_recording_index(ws.project),
             ws.scanimage_controls.channel_spin.value(),
         ),
-        channels=ws.project.calcium_video_channels[0],
-        shown_channel=ws.project.calcium_video_channels[1],
+        channels=imaging_ops().calcium_video_channels(ws.project)[0],
+        shown_channel=imaging_ops().calcium_video_channels(ws.project)[1],
         warn_if_missing_cellpose=False,
     )
     return widget

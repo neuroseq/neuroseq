@@ -90,5 +90,6 @@ def test_roles_are_found_by_what_substrates_declare() -> None:
     imported = substrates.imported_data_substrate()
     assert imaging is not None and imaging.kind == "slice"
     assert imported is not None and imported.kind == "recorded"
-    state = imaging.new_state()  # type: ignore[attr-defined]
-    assert imaging.cell_count(state) == 0  # type: ignore[attr-defined]
+    from neuroseq.project import Project
+
+    assert substrates.imaging_ops().segmentation_cell_count(Project()) == 0

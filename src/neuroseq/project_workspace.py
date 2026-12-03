@@ -35,6 +35,7 @@ from neuroseq.background_jobs import wait_for_jobs
 from neuroseq.console_widget import ConsoleWidget
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.network import NeuralNetwork
+from neuroseq.core.substrates import imaging_ops
 from neuroseq.core.substrates import imported_data_substrate
 from neuroseq.core.substrates import substrates
 from neuroseq.data import Experiment
@@ -73,7 +74,6 @@ from neuroseq.network_gui_registry import substrate_guis
 from neuroseq.network_panel import NetworkPanel
 from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
 from neuroseq.processing.suite2p.gui.import_dialog import Suite2pImportDialog
-from neuroseq.project import CalciumVideoSpec
 from neuroseq.project import ImportedComponents
 from neuroseq.project import Project
 from neuroseq.project_tree import ProjectTree
@@ -987,9 +987,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             network = self.project.networks[value]
             if (
                 hasattr(network, "slice_state")
-                and self.project.focused_slice_id != value
+                and imaging_ops().focused_network_id(self.project) != value
             ):
-                self.project.focus_slice(value)
+                imaging_ops().focus_slice(self.project, value)
                 self.slice_views.refresh()
             self.slice_views.show_source()
 
@@ -1326,9 +1326,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if isinstance(project, Project):
             self.logger.info("Project loaded from Project object")
             self.last_cellpose_import = clone_segmentation(
-                project.slice_state().cell_segmentation
+                imaging_ops().slice_state(project).cell_segmentation
             )
-            project.set_slice_field("cell_segmentation", self.last_cellpose_import)
+            imaging_ops().set_slice_field(
+                project, "cell_segmentation", self.last_cellpose_import
+            )
             _place(project)
             return
 
@@ -1350,9 +1352,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.logger.info(f"Project loaded from {filename}")
             self.settings.add_recent_project(str(filename))
             self.last_cellpose_import = clone_segmentation(
-                result.slice_state().cell_segmentation
+                imaging_ops().slice_state(result).cell_segmentation
             )
-            result.set_slice_field("cell_segmentation", self.last_cellpose_import)
+            imaging_ops().set_slice_field(
+                result, "cell_segmentation", self.last_cellpose_import
+            )
             _place(result)
             self._warn_about_unavailable_networks(result)
 
@@ -1422,9 +1426,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self._last_custom_analysis = None
         if self.project is not None:
             self.last_cellpose_import = clone_segmentation(
-                self.project.slice_state().cell_segmentation
+                imaging_ops().slice_state(self.project).cell_segmentation
             )
-            self.project.set_slice_field("cell_segmentation", self.last_cellpose_import)
+            imaging_ops().set_slice_field(
+                self.project, "cell_segmentation", self.last_cellpose_import
+            )
 
         # A replaced project must not inherit the previous run's Design dynamic
         # input state (plots, log, EPSP history) or static pattern designer;
@@ -1473,9 +1479,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         """Warn when Cellpose data is present but its cell count differs from the
         model's neuron count (the two must agree for neuron-to-cell mapping,
         e.g. holographic stimulation export)."""
-        if self.project is None or self.project.slice_state().cell_segmentation is None:
+        if (
+            self.project is None
+            or imaging_ops().slice_state(self.project).cell_segmentation is None
+        ):
             return
-        cellpose_count = self.project.segmentation_cell_count()
+        cellpose_count = imaging_ops().segmentation_cell_count(self.project)
         # The models (networks that simulate) map their neurons to the cells.
         model_count = next(
             (
@@ -1525,8 +1534,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if self.project is None:
             return []
 
-        self.project.set_cellpose_data(imported_copy)
-        failed_remaps = self.project.remap_cellpose_indices()
+        imaging_ops().set_segmentation(self.project, imported_copy)
+        failed_remaps = imaging_ops().remap_segmentation_indices(self.project)
         if failed_remaps:
             QtWidgets.QMessageBox.warning(
                 self,
@@ -1538,7 +1547,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 "duplicate or out-of-range IDs); their displayed indices were left "
                 "unchanged.",
             )
-        detected_neurons = self.project.segmentation_cell_count()
+        detected_neurons = imaging_ops().segmentation_cell_count(self.project)
         resized_names: list[str] = []
         if detected_neurons > 0 and self.project.stim_arrays:
             current_max_neurons = max(
@@ -1569,7 +1578,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.update_limits()
         if hasattr(self, "spatial_footprint_widget"):
             self.spatial_footprint_widget.set_data(
-                self.project.slice_state().cell_segmentation
+                imaging_ops().slice_state(self.project).cell_segmentation
             )
         return resized_names
 
@@ -1883,7 +1892,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def _append_experimental_data(
         self,
         experiment: Experiment,
-        calcium_videos: Sequence[CalciumVideoSpec] = (),
+        calcium_videos: Sequence[Any] = (),
     ) -> None:
         """Ask whether to add ``experiment`` as a new data group or append it
         to one, then do so as one undoable step together with its
@@ -1893,15 +1902,18 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             if not dialog.exec():
                 return
             if dialog.append_to_experiment:
-                self.project.append_experimental_data(
+                imaging_ops().append_experimental_data_with_videos(
+                    self.project,
                     dialog.append_experiment_name,
                     dialog.experiment.duration,
                     dialog.experiment.data,
                     dialog.offset,
-                    calcium_videos=calcium_videos,
+                    calcium_videos,
                 )
             else:
-                self.project.add_experiment(experiment, calcium_videos)
+                imaging_ops().add_experiments_with_videos(
+                    self.project, [experiment], calcium_videos, "Add data group"
+                )
             self.update_project(self.project, preserve_dynamic_input=True)
             self._select_experiment_data(experiment.name)
             group = (
@@ -2189,7 +2201,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         dialog = Suite2pImportDialog(
             self,
             stimulus_to_roi=resolve_stimulus_to_roi(
-                self.project.slice_state().cell_segmentation
+                imaging_ops().slice_state(self.project).cell_segmentation
             ),
             import_folders=self.import_folders,
         )
@@ -2228,7 +2240,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             # The movie is added with the data, in the same undo step.
             videos = (
                 [
-                    CalciumVideoSpec(
+                    imaging_ops().CalciumVideoSpec(
                         list(dialog.imported_tif_paths),
                         dialog.imported_fps,
                         name=dialog.experiment_name,
@@ -2262,7 +2274,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         named after the file, with its movie in the Imaging tab - all as one
         undoable step."""
         experiments: list[Experiment] = []
-        videos: list[CalciumVideoSpec] = []
+        videos: list[Any] = []
         for item in dialog.batch_imports:
             if item.status != "imported":
                 continue
@@ -2271,7 +2283,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             )
             experiments.append(Experiment(name, item.duration, [], item.data))
             videos.append(
-                CalciumVideoSpec(
+                imaging_ops().CalciumVideoSpec(
                     [item.path],
                     dialog.imported_fps,
                     name=name,
@@ -2280,8 +2292,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 )
             )
         if experiments:
-            self.project.add_experiments(
-                experiments, videos, label="Import calcium imaging files"
+            imaging_ops().add_experiments_with_videos(
+                self.project, experiments, videos, label="Import calcium imaging files"
             )
             self.update_project(self.project, preserve_dynamic_input=True)
             self._select_experiment_data(experiments[-1].name)
@@ -2309,7 +2321,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if not ok:
             return
         tif_paths = [pathlib.Path(path) for path in paths]
-        self.project.add_calcium_video(tif_paths, fps)
+        imaging_ops().add_calcium_video(self.project, tif_paths, fps)
         self.slice_views.refresh_videos()
         self._auto_show_widget(self.calcium_video_widget)
 
@@ -2421,7 +2433,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 self._auto_show_widget(self.spatial_footprint_widget)
             message = "Cell spatial footprints loaded."
             if resized_names:
-                detected_neurons = self.project.segmentation_cell_count()
+                detected_neurons = imaging_ops().segmentation_cell_count(self.project)
                 message += (
                     "\n\nExpanded "
                     f"{len(resized_names)} input array(s) to {detected_neurons} neurons."
@@ -2508,7 +2520,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         """Remove stored cellpose data from both GUI and project."""
         self.last_cellpose_import = None
         if self.project is not None:
-            self.project.set_cellpose_data(None)
+            imaging_ops().set_segmentation(self.project, None)
             self.update_limits()
         if hasattr(self, "spatial_footprint_widget"):
             self.spatial_footprint_widget.set_data(None)
@@ -2528,9 +2540,14 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         """Permanently keep only Cellpose-mapped neurons across the whole
         project, then require the result to be saved under a new file (never
         silently overwriting the currently-open one)."""
-        if self.project is None or self.project.slice_state().cell_segmentation is None:
+        if (
+            self.project is None
+            or imaging_ops().slice_state(self.project).cell_segmentation is None
+        ):
             return
-        mapping = self.project.slice_state().cell_segmentation.stimulus_to_roi
+        mapping = (
+            imaging_ops().slice_state(self.project).cell_segmentation.stimulus_to_roi
+        )
         if not mapping:
             QtWidgets.QMessageBox.information(
                 self,
@@ -2564,7 +2581,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
         if reply != QtWidgets.QMessageBox.StandardButton.Yes:
             return
-        self.project.trim_to_mapped_neurons()
+        imaging_ops().trim_to_mapped_neurons(self.project)
         self.update_project(self.project)
         if not self._save_project(force_dialog=True):
             QtWidgets.QMessageBox.information(

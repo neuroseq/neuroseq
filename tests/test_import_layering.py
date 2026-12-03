@@ -231,7 +231,6 @@ R6_ALLOWLIST: set[str] = {
     "importers/importer_tif.py",
     "importers/tif_import_dialog.py",
     "io.py",
-    "project.py",
     "project_workspace.py",
     "run_controller.py",
     "slice_views_controller.py",

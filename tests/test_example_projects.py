@@ -14,6 +14,7 @@ from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.substrates.brian2.adapter import brian2_network
 from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.substrates.python_model.adapter import python_model_network
+from neuroseq.substrates.slice import project_ops as slice_ops
 
 project_generators = [
     pytest.param(project_generator, id=f"{section}/{name}")
@@ -172,11 +173,11 @@ def test_getting_started_project_bundles_a_cell_segmentation() -> None:
     plain default_project() (also used as the app's blank "New Project"
     template) must not carry it, or every new project would open with
     someone else's imaging data already attached."""
-    assert default_project().slice_state().cell_segmentation is None
+    assert slice_ops.slice_state(default_project()).cell_segmentation is None
 
     project = getting_started_project()
 
-    cell_segmentation = project.slice_state().cell_segmentation
+    cell_segmentation = slice_ops.slice_state(project).cell_segmentation
     assert cell_segmentation is not None
     assert cell_segmentation.label_image is not None
     assert cell_segmentation.overlay_image is not None

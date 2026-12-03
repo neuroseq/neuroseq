@@ -20,6 +20,7 @@ from typing import Any
 
 import numpy as np
 
+from neuroseq.core.substrates import imaging_ops
 from neuroseq.devices.syscon2.exporter import SysconExportReport
 from neuroseq.devices.syscon2.exporter import check_syscon2_input_sanity
 from neuroseq.devices.syscon2.exporter import generate_syscon2_sequence_text
@@ -89,7 +90,9 @@ def _state_of(project: Any) -> Any:
     """The slice state the exporter reads (power LUTs, Cellpose data,
     template): a project's current slice network's, or a slice state
     passed directly (the slice network's actuator does)."""
-    return project.slice_state() if hasattr(project, "slice_state") else project
+    if hasattr(project, "device_settings"):  # a slice state already
+        return project
+    return imaging_ops().slice_state(project)
 
 
 def default_syscon2_config_text(project: Project | None) -> str:

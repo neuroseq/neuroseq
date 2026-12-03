@@ -160,6 +160,13 @@ def imaging_substrate() -> SubstrateAdapter | None:
     )
 
 
+def imaging_ops() -> Any:
+    """What projects do with the imaging substrate's networks (the slice
+    adapter's ``ops``: calcium videos, segmentation, acquisitions, ...);
+    None when no substrate keeps imaging state."""
+    return getattr(imaging_substrate(), "ops", None)
+
+
 def imported_data_substrate() -> SubstrateAdapter | None:
     """The substrate whose networks stand for imported recordings (an
     adapter with ``holds_imported_data``), if one is available."""

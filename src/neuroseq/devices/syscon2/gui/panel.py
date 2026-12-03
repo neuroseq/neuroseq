@@ -24,6 +24,8 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 from qtpy.compat import getopenfilename
 
+from neuroseq.core.substrates import imaging_ops
+from neuroseq.devices.syscon2 import slice_settings as syscon2_settings
 from neuroseq.devices.syscon2.client import LightsourceStatus
 from neuroseq.devices.syscon2.client import SysCon2Client
 from neuroseq.devices.syscon2.connection_manager import SysCon2ConnectionManager
@@ -305,7 +307,7 @@ class SysCon2Panel(QtWidgets.QWidget):
     @_export_settings.setter
     def _export_settings(self, settings: SysconExportSettings | None) -> None:
         if self._project is not None:
-            self._project.set_syscon_export_settings(settings)
+            syscon2_settings.set_export_settings(self._project, settings)
 
     @property
     def export_settings(self) -> SysconExportSettings | None:
@@ -1065,7 +1067,7 @@ class SysCon2Panel(QtWidgets.QWidget):
         if dialog.output_folder is not None:
             folder = str(dialog.output_folder)
             if self._project is not None:
-                self._project.set_device_folder("syscon_export", folder)
+                imaging_ops().set_device_folder(self._project, "syscon_export", folder)
             if self._settings is not None:
                 self._settings.syscon_export_directory = folder
 
@@ -1073,7 +1075,9 @@ class SysCon2Panel(QtWidgets.QWidget):
         """The folder this project used last (issue #581), else the folder used last in
         any project, else a default one (issue #614)."""
         stored = (
-            self._project.slice_state().device_folders.get("syscon_export", "")
+            imaging_ops()
+            .slice_state(self._project)
+            .device_folders.get("syscon_export", "")
             if self._project is not None
             else ""
         ) or (self._settings.syscon_export_directory if self._settings else "")

@@ -13,6 +13,7 @@ from neuroseq.data import TraceData
 from neuroseq.processing.suite2p.gui.import_dialog import Suite2pImportDialog
 from neuroseq.processing.suite2p.importer import compute_normalized_suite2p_traces
 from neuroseq.segmentation import Segmentation
+from neuroseq.substrates.slice import project_ops as slice_ops
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -273,7 +274,8 @@ def test_workspace_passes_the_project_mapping_to_the_suite2p_dialog(
     monkeypatch.setattr("neuroseq.project_workspace.Suite2pImportDialog", _FakeDialog)
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    gui.project.set_slice_field(
+    slice_ops.set_slice_field(
+        gui.project,
         "cell_segmentation",
         Segmentation(
             image_path=Path("cellpose.png"),

@@ -27,6 +27,7 @@ from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.project import Project
 from neuroseq.substrates.brian2.adapter import brian2_network
 from neuroseq.substrates.python_model.adapter import python_model_network
+from neuroseq.substrates.slice import project_ops as slice_ops
 from neuroseq.substrates.slice.adapter import slice_networks
 
 
@@ -104,7 +105,7 @@ def fingerprint(project: Project) -> dict[str, Any]:
         }
         for name, experiment in sorted(project.experiments.items())
     }
-    cellpose = project.slice_state().cell_segmentation
+    cellpose = slice_ops.slice_state(project).cell_segmentation
     return {
         "stim_arrays": stim_arrays,
         "datasets": dict(sorted(datasets.items())),
@@ -118,7 +119,7 @@ def fingerprint(project: Project) -> dict[str, Any]:
         "slice_networks": len(slice_networks(project)),
         "calcium_videos": [
             {"name": video["name"], "paths": list(video["paths"]), "fps": video["fps"]}
-            for video in project.slice_state().calcium_videos
+            for video in slice_ops.slice_state(project).calcium_videos
         ],
         "power_luts": {
             str(wavelength): lut.to_serializable()
@@ -138,7 +139,7 @@ def fingerprint(project: Project) -> dict[str, Any]:
             None
             if cellpose is None
             else {
-                "neurons": int(project.segmentation_cell_count()),
+                "neurons": int(slice_ops.segmentation_cell_count(project)),
                 "mapping": {
                     str(k): int(v)
                     for k, v in sorted((cellpose.stimulus_to_roi or {}).items())

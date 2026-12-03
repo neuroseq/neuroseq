@@ -20,6 +20,7 @@ from neuroseq.stimulation.stim import StimType
 from neuroseq.substrates.brian2.adapter import add_brian2_network
 from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.substrates.python_model.adapter import add_python_model_network
+from neuroseq.substrates.slice import project_ops as slice_ops
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -349,7 +350,7 @@ def test_recording_workspace_stays_open_until_its_acquisition_ends(
         assert connection.run_id is None
         assert not workspace.acquisition_controller.run_ids
         assert (
-            workspace.project.slice_state().imaging_acquisitions[0]["status"]
+            slice_ops.slice_state(workspace.project).imaging_acquisitions[0]["status"]
             == "failed"
         )
         workspace.project.dirty = False
