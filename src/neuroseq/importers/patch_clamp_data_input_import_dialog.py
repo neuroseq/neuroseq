@@ -631,6 +631,11 @@ class PatchClampDataInputImportDialog(QtWidgets.QDialog):
             return current_data
         return StimType.External
 
+    @property
+    def had_successful_import(self) -> bool:
+        """Whether the dialog has already added data to the project."""
+        return self._had_successful_import
+
     def _promote_cancel_to_close(self) -> None:
         """Promote Cancel to Close once the dialog has modified the project."""
         if self.cancel_button.text() == "Close":

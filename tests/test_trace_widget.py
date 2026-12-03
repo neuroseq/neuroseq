@@ -873,9 +873,6 @@ def test_trace_widget_hover_value_units(
     qtbot.addWidget(widget)
     captured: dict[str, str] = {}
     monkeypatch.setattr(
-        widget.text, "set_pos", lambda pos, text, *_: captured.__setitem__("t", text)
-    )
-    monkeypatch.setattr(
         widget.subplot,
         "map_screen_to_world",
         lambda ev: np.array([0.0, 0.0, 0.0]),
@@ -891,6 +888,10 @@ def test_trace_widget_hover_value_units(
                 units=trace_units,
             )
         )
+    # set_data() rebuilds the hover text, so patch the current one.
+    monkeypatch.setattr(
+        widget.text, "set_pos", lambda pos, text, *_: captured.__setitem__("t", text)
+    )
     widget.pointer_move(SimpleNamespace(x=0.0))
     assert captured["t"] == f"Neuron 0\n{expected}"
     assert isinstance(widget.data, TraceData)
@@ -2041,13 +2042,14 @@ def test_trace_widget_hover_reads_the_row_of_the_hovered_neuron_id(
     qtbot.addWidget(widget)
     captured: dict[str, str] = {}
     monkeypatch.setattr(
-        widget.text, "set_pos", lambda pos, text, *_: captured.__setitem__("t", text)
-    )
-    monkeypatch.setattr(
         widget.subplot, "map_screen_to_world", lambda ev: np.array([3.0, 0.0, 0.0])
     )
     traces = np.stack([np.full(10, 1.0), np.full(10, 2.0)])[: len(indices)]
     widget.set_data(TraceData("t", traces, np.array(indices), "a.u.", 0.001))
+    # set_data() rebuilds the hover text, so patch the current one.
+    monkeypatch.setattr(
+        widget.text, "set_pos", lambda pos, text, *_: captured.__setitem__("t", text)
+    )
 
     widget.pointer_move(SimpleNamespace(x=0.0))
 
@@ -2271,7 +2273,6 @@ def test_trace_widget_hover_reads_nearest_sample_and_its_time(
         captured["text"] = text
         captured["time"] = time_text
 
-    monkeypatch.setattr(widget.text, "set_pos", capture)
     world = {"x": 0.0}
     monkeypatch.setattr(
         widget.subplot,
@@ -2282,6 +2283,8 @@ def test_trace_widget_hover_reads_nearest_sample_and_its_time(
     # 30 Hz calcium trace (dt = 33.3 ms) with a transient peak at sample 3.
     traces = np.array([[100.0, 101.0, 150.0, 1234.5, 140.0]], dtype=np.float32)
     widget.set_data(TraceData("ca", traces, np.array([0]), "a.u.", 1 / 30))
+    # set_data() rebuilds the hover text, so patch the current one.
+    monkeypatch.setattr(widget.text, "set_pos", capture)
 
     world["x"] = 3 * 1000 / 30 - 10.0  # just left of the peak vertex
     widget.pointer_move(SimpleNamespace(x=0.0))
