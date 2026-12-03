@@ -34,7 +34,7 @@ class Bss2SettingsPage(QtWidgets.QWidget):
         )
         note.setWordWrap(True)
         form.addRow(note)
-        current = Bss2Settings.from_dict(settings.substrate_settings_of(KIND)).to_dict()
+        current = Bss2Settings.from_dict(settings.plugin_settings_of(KIND)).to_dict()
         self.edits: dict[str, QtWidgets.QLineEdit] = {}
         for key, label in FIELDS:
             edit = QtWidgets.QLineEdit(str(current[key]), self)
@@ -43,10 +43,10 @@ class Bss2SettingsPage(QtWidgets.QWidget):
             form.addRow(label, edit)
 
     def _save(self) -> None:
-        values = self.settings.substrate_settings_of(KIND)
+        values = self.settings.plugin_settings_of(KIND)
         for key, edit in self.edits.items():
             text = edit.text().strip()
             values[key] = int(text) if key == "setup_port" and text.isdigit() else text
         merged = Bss2Settings.from_dict(values).to_dict()
-        if merged != self.settings.substrate_settings_of(KIND):
-            self.settings.set_substrate_settings(KIND, merged)
+        if merged != self.settings.plugin_settings_of(KIND):
+            self.settings.set_plugin_settings(KIND, merged)

@@ -53,7 +53,9 @@ class ScanImageControls(QtWidgets.QWidget):
         self._next_file_stale = True
         layout = QtWidgets.QVBoxLayout(self)
         connection_row = QtWidgets.QHBoxLayout()
-        self.python_edit = QtWidgets.QLineEdit(settings.scanimage_python_path)
+        self.python_edit = QtWidgets.QLineEdit(
+            settings.plugin_setting("scanimage", "python_path", "")
+        )
         self.python_edit.setPlaceholderText("MATLAB-compatible Python executable")
         self.python_edit.setToolTip(
             "Python containing the MATLAB Engine matching your MATLAB release, numpy "
@@ -81,10 +83,12 @@ class ScanImageControls(QtWidgets.QWidget):
         layout.addLayout(connection_row)
         form = QtWidgets.QFormLayout()
         self.directory_edit = QtWidgets.QLineEdit(
-            settings.scanimage_recording_directory
+            settings.plugin_setting("scanimage", "recording_directory", "")
         )
         #: The folder last shown or chosen, to tell a real edit from a focus-out.
-        self._shown_directory = settings.scanimage_recording_directory
+        self._shown_directory = settings.plugin_setting(
+            "scanimage", "recording_directory", ""
+        )
         self.directory_edit.setToolTip(
             "Every recording is saved directly in this folder as one TIFF named "
             "<date>_<number>.tif, with its metadata in <date>_<number>.json."
@@ -246,7 +250,7 @@ class ScanImageControls(QtWidgets.QWidget):
         )
         if path:
             self.python_edit.setText(path)
-            self.settings.scanimage_python_path = path
+            self.settings.set_plugin_setting("scanimage", "python_path", path)
 
     def _browse_directory(self) -> None:
         path = QtWidgets.QFileDialog.getExistingDirectory(self, "Recording folder")
@@ -259,7 +263,7 @@ class ScanImageControls(QtWidgets.QWidget):
         # editingFinished also fires when the field merely loses focus.
         if path and path != self._shown_directory:
             self._shown_directory = path
-            self.settings.scanimage_recording_directory = path
+            self.settings.set_plugin_setting("scanimage", "recording_directory", path)
             self.directory_changed.emit(path)
         self._update_next_file()
 
@@ -290,7 +294,7 @@ class ScanImageControls(QtWidgets.QWidget):
                 "Select a Python executable containing MATLAB Engine, numpy and tifffile."
             )
             return
-        self.settings.scanimage_python_path = python
+        self.settings.set_plugin_setting("scanimage", "python_path", python)
         self.connect_button.setEnabled(False)
         self.status_label.setText("Connecting to the named MATLAB session…")
         self.connection.connect_session(python, self.session_edit.text().strip())
@@ -360,7 +364,9 @@ class ScanImageControls(QtWidgets.QWidget):
             raise ValueError("Tick at least one channel to save.")
         stem = recording_stem()
         number = next_recording_number(directory, stem)
-        self.settings.scanimage_recording_directory = str(directory)
+        self.settings.set_plugin_setting(
+            "scanimage", "recording_directory", str(directory)
+        )
         return {
             "run_id": uuid.uuid4().hex,
             "directory": str(directory),

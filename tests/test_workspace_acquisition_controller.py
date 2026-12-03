@@ -756,7 +756,9 @@ def test_a_project_without_a_folder_starts_from_the_default_and_keeps_it(
     controls = s.controller.controls
     default = tmp_path / "default"
     default.mkdir()
-    controls.settings.scanimage_recording_directory = str(default)
+    controls.settings.set_plugin_setting(
+        "scanimage", "recording_directory", str(default)
+    )
     other = tmp_path / "previous"
     other.mkdir()
     controls.set_directory(str(other))

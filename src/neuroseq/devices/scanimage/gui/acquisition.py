@@ -223,7 +223,10 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             .device_folders.get(RECORDING_FOLDER)
         )
         self.controls.set_directory(
-            folder or self.controls.settings.scanimage_recording_directory
+            folder
+            or self.controls.settings.plugin_setting(
+                "scanimage", "recording_directory", ""
+            )
         )
 
     def _remember_directory(self, directory: str) -> None:

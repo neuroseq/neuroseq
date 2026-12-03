@@ -457,7 +457,7 @@ class Bss2Panel(QtWidgets.QWidget):
 
     def _load_settings(self) -> None:
         stored = (
-            self._gui_settings.substrate_settings_of(SETTINGS_KIND)
+            self._gui_settings.plugin_settings_of(SETTINGS_KIND)
             if self._gui_settings
             else {}
         )
@@ -516,8 +516,8 @@ class Bss2Panel(QtWidgets.QWidget):
         if self._loading or self._gui_settings is None:
             return
         values = self.current_settings().to_dict()
-        if values != self._gui_settings.substrate_settings_of(SETTINGS_KIND):
-            self._gui_settings.set_substrate_settings(SETTINGS_KIND, values)
+        if values != self._gui_settings.plugin_settings_of(SETTINGS_KIND):
+            self._gui_settings.set_plugin_settings(SETTINGS_KIND, values)
 
     def _on_browse_image(self) -> None:
         path, _ = getopenfilename(

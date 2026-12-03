@@ -1056,7 +1056,11 @@ def test_export_dialog_starts_in_the_folder_used_last(
     """Issue #614: no need to pick the output folder for every export."""
     from types import SimpleNamespace
 
-    settings = SimpleNamespace(syscon_export_directory="")
+    stored: dict = {}
+    settings = SimpleNamespace(
+        plugin_setting=lambda _key, name, default=None: stored.get(name, default),
+        set_plugin_setting=lambda _key, name, value: stored.__setitem__(name, value),
+    )
     widget = SysCon2Panel(
         manager=SysCon2ConnectionManager(poll_interval_ms=3_600_000),
         settings=settings,  # type: ignore[arg-type]
@@ -1068,7 +1072,7 @@ def test_export_dialog_starts_in_the_folder_used_last(
 
     widget.open_generator_dialog()
     assert dialog_cls.call_args.kwargs["output_folder"] == default_export_directory()
-    assert settings.syscon_export_directory == str(tmp_path / "chosen")
+    assert stored["export_directory"] == str(tmp_path / "chosen")
 
     widget.open_generator_dialog()
     assert dialog_cls.call_args.kwargs["output_folder"] == tmp_path / "chosen"

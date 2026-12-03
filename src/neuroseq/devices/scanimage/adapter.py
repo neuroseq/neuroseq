@@ -22,6 +22,19 @@ class ScanImageAdapter:
     version = "1"
     roles = frozenset({DeviceRole.IMAGER})
 
+    def load_settings(self, stored: Any, config: Any) -> dict:
+        """``python_path`` (the MATLAB engine's Python) and
+        ``recording_directory``; config files written before the settings
+        moved per plugin kept them as top-level keys."""
+        values = dict(stored) if isinstance(stored, dict) else {}
+        for name, legacy in (
+            ("python_path", "scanimage_python_path"),
+            ("recording_directory", "scanimage_recording_directory"),
+        ):
+            if name not in values and config.get(legacy):
+                values[name] = str(config[legacy])
+        return values
+
     def create_connection(self, parent: Any) -> Any:
         """The app-level connection to the ScanImage engine (Qt)."""
         from neuroseq.devices.scanimage.connection import ScanImageConnection

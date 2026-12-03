@@ -32,7 +32,7 @@ def _add(project: Project, parent: QtWidgets.QWidget) -> NeuralNetwork | None:
     network = project.new_network(KIND, name=name.strip())
     assert isinstance(network, SliceNetwork)
     # The mode new slice networks start in (Settings ▸ Slice field of view).
-    defaults = GuiSettings().substrate_settings_of(KIND)
+    defaults = GuiSettings().plugin_settings_of(KIND)
     network.set_execution_mode(defaults.get("execution_mode", HANDOFF))
     return network
 

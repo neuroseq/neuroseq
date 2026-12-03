@@ -30,6 +30,7 @@ def test_every_setting_has_a_page(gui: ProjectWorkspace) -> None:
         "Brian2 model",
         "BrainScaleS-2 chip",
         "Slice field of view",
+        "SysCon2 (HOLO4D)",
     ]
     texts = [a.text().replace("&", "") for a in gui.menu_settings.actions()]
     assert texts == ["Settings…", "Theme"]
@@ -56,12 +57,10 @@ def test_bss2_defaults_are_saved_without_the_token(gui: ProjectWorkspace) -> Non
     page.edits["setup_host"].setText("quiggeldy.example")
     page.edits["setup_port"].setText("11717")
     page._save()
-    stored = gui.settings.substrate_settings_of("bss2")
+    stored = gui.settings.plugin_settings_of("bss2")
     assert stored["setup_host"] == "quiggeldy.example"
     assert stored["setup_port"] == 11717
-    assert not any(
-        "token" in key for key in GuiSettings().substrate_settings_of("bss2")
-    )
+    assert not any("token" in key for key in GuiSettings().plugin_settings_of("bss2"))
     dialog.accept()
 
 
@@ -69,11 +68,16 @@ def test_slice_defaults(gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch) 
     dialog: Any = gui.open_settings("Slice field of view")
     page = dialog.page_widgets["Slice field of view"]
     page.cmb_mode.activated.emit(page.cmb_mode.findData("direct"))
+    dialog.accept()
+    dialog = gui.open_settings("SysCon2 (HOLO4D)")
+    page = dialog.page_widgets["SysCon2 (HOLO4D)"]
     page.edit_folder.setText("/data/exports")
     page._folder_edited()
     dialog.accept()
-    assert GuiSettings().substrate_settings_of("slice")["execution_mode"] == "direct"
-    assert GuiSettings().syscon_export_directory == "/data/exports"
+    assert GuiSettings().plugin_settings_of("slice")["execution_mode"] == "direct"
+    assert (
+        GuiSettings().plugin_setting("syscon2", "export_directory") == "/data/exports"
+    )
     monkeypatch.setattr(
         QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Slice A", True)
     )

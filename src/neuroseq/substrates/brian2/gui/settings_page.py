@@ -36,7 +36,7 @@ class Brian2SettingsPage(QtWidgets.QWidget):
         form.addRow("Synapse matrix RAM limit", self.spn_synapse_ram)
 
     def _backend(self) -> str:
-        values = self.settings.substrate_settings_of(KIND)
+        values = self.settings.plugin_settings_of(KIND)
         return str(values.get("codegen_target", DEFAULT_CODEGEN_TARGET))
 
     def _backend_chosen(self, index: int) -> None:
@@ -51,7 +51,7 @@ class Brian2SettingsPage(QtWidgets.QWidget):
             )
             self.cmb_backend.setCurrentText(self._backend())
             return
-        self.settings.set_substrate_settings(
+        self.settings.set_plugin_settings(
             KIND,
-            {**self.settings.substrate_settings_of(KIND), "codegen_target": backend},
+            {**self.settings.plugin_settings_of(KIND), "codegen_target": backend},
         )

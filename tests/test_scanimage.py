@@ -348,7 +348,7 @@ def test_controls_remember_python_and_folder_across_sessions(
     reopened.python_edit.setText(str(other))
     reopened.connect_button.click()
     connect.assert_called_once_with(str(other), "NeuroSeqScanImage")
-    assert GuiSettings().scanimage_python_path == str(other)
+    assert GuiSettings().plugin_setting("scanimage", "python_path") == str(other)
 
 
 def test_controls_start_at_channel_1_and_grab_300_fov_frames(

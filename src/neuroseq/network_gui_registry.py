@@ -85,6 +85,8 @@ class LabDevice:
     #: Builds the device's tool of one project tab (see
     #: SubstrateGui.workspace_tool), e.g. the SysCon2 panel.
     workspace_tool: Callable[[ToolContext], Any] | None = None
+    #: The device's page of the Settings dialog (None: no settings).
+    settings_page: Callable[[Any, QtWidgets.QWidget], QtWidgets.QWidget] | None = None
 
 
 @dataclass(frozen=True)

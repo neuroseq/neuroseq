@@ -32,6 +32,12 @@ def _tool(context: Any) -> Any:
     return panel
 
 
+def _settings_page(settings: Any, parent: Any) -> Any:
+    from neuroseq.devices.syscon2.gui.settings_page import SysCon2SettingsPage
+
+    return SysCon2SettingsPage(settings, parent)
+
+
 DEVICE_GUI = LabDevice(
     "syscon2",
     "SysCon2 (HOLO4D)",
@@ -40,6 +46,7 @@ DEVICE_GUI = LabDevice(
     lambda link: bool(link.is_connected),
     lambda link: (link.manager.connected, link.manager.disconnected),
     workspace_tool=_tool,
+    settings_page=_settings_page,
 )
 
 

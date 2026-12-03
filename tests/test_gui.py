@@ -4502,7 +4502,7 @@ def test_gui_brian2_backend(
     assert b2.prefs.codegen.target == "numpy"
     dialog.accept()
     # it also opens if the stored value is somehow invalid
-    gui.settings.substrate_settings = {"brian2": {"codegen_target": "invalid"}}
+    gui.settings.plugin_settings = {"brian2": {"codegen_target": "invalid"}}
     dialog, page = _settings_page(gui, "Brian2 model")
     page.cmb_backend.activated.emit(page.cmb_backend.findText("numpy"))
     assert b2.prefs.codegen.target == "numpy"
@@ -4946,7 +4946,7 @@ def test_main_menu_export_uses_stored_folder_and_settings(qtbot, monkeypatch, tm
     panel = gui.device_tools["syscon2"]
     stored = tmp_path / "stored"
     chosen = tmp_path / "chosen"
-    monkeypatch.setattr(panel._settings, "syscon_export_directory", str(stored))
+    panel._settings.set_plugin_setting("syscon2", "export_directory", str(stored))
     settings = SysconExportSettings(config_text="config", target_power_mw=12.0)
     panel._show_export_settings(settings)
     seen: dict[str, object] = {}
@@ -4971,7 +4971,7 @@ def test_main_menu_export_uses_stored_folder_and_settings(qtbot, monkeypatch, tm
     gui.btn_export_light_stimulus_clicked()
 
     assert seen == {"settings": settings, "folder": stored, "power": 12.0}
-    assert panel._settings.syscon_export_directory == str(chosen)
+    assert panel._settings.plugin_setting("syscon2", "export_directory") == str(chosen)
     gui._close_confirmed = True
 
 

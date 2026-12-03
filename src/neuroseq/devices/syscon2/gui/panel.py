@@ -1101,7 +1101,7 @@ class SysCon2Panel(QtWidgets.QWidget):
             if self._project is not None:
                 imaging_ops().set_device_folder(self._project, "syscon_export", folder)
             if self._settings is not None:
-                self._settings.syscon_export_directory = folder
+                self._settings.set_plugin_setting("syscon2", "export_directory", folder)
 
     def _export_directory(self) -> pathlib.Path:
         """The folder this project used last (issue #581), else the folder used last in
@@ -1112,7 +1112,11 @@ class SysCon2Panel(QtWidgets.QWidget):
             .device_folders.get("syscon_export", "")
             if self._project is not None
             else ""
-        ) or (self._settings.syscon_export_directory if self._settings else "")
+        ) or (
+            self._settings.plugin_setting("syscon2", "export_directory", "")
+            if self._settings
+            else ""
+        )
         return pathlib.Path(stored) if stored else default_export_directory()
 
     def _on_target_power_changed(self, value: float) -> None:

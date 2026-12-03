@@ -1,7 +1,7 @@
 """One Settings dialog: General, Assistant and a page per kind of network.
 
 Each page writes its GuiSettings fields as they change (GuiSettings saves
-each key as it is set). Substrate pages come from SubstrateGui.settings_page.
+each key as it is set). Substrate and device pages come from their GUIs (settings_page).
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from qtpy import QtWidgets
 
 from neuroseq import theme as theme_module
+from neuroseq.network_gui_registry import device_guis
 from neuroseq.network_gui_registry import substrate_guis
 
 if TYPE_CHECKING:
@@ -107,6 +108,9 @@ class SettingsDialog(QtWidgets.QDialog):
         for gui in substrate_guis().values():
             if gui.settings_page is not None:
                 self.add_page(gui.label.rstrip("…"), gui.settings_page(settings, self))
+        for device in device_guis().values():
+            if device.settings_page is not None:
+                self.add_page(device.name, device.settings_page(settings, self))
         self.pages.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.pages.setCurrentRow(0)
 

@@ -6,6 +6,7 @@ import pathlib
 import shutil
 from dataclasses import dataclass
 from dataclasses import field
+from typing import Any
 
 from platformdirs import user_config_dir
 
@@ -66,21 +67,30 @@ def _read_config_file() -> dict:
     return config if isinstance(config, dict) else {}
 
 
-def _load_substrate_settings(config: dict) -> dict:
-    """The stored settings of each substrate, cleaned by its adapter's
-    ``load_settings(stored, config)`` (which may also migrate keys of an
-    older config file); kinds without an adapter keep what was stored."""
-    stored = config.get("substrate_settings")
+def _plugins() -> list:
+    """Every plugin adapter that may keep app-level settings: substrates and
+    devices, as (key, adapter)."""
+    from neuroseq.core.devices import devices
+
+    return [(a.kind, a) for a in substrates()] + [(a.key, a) for a in devices()]
+
+
+def _load_plugin_settings(config: dict) -> dict:
+    """The stored settings of each plugin (substrate or device), cleaned by
+    its adapter's ``load_settings(stored, config)`` (which may also migrate
+    keys of an older config file); keys without an adapter keep what was
+    stored."""
+    stored = config.get("plugin_settings")
     stored = stored if isinstance(stored, dict) else {}
     result = {k: v for k, v in stored.items() if isinstance(v, dict)}
-    for adapter in substrates():
-        raw = stored.get(adapter.kind)
+    for key, adapter in _plugins():
+        raw = stored.get(key)
         load = getattr(adapter, "load_settings", None)
         values = load(raw, config) if callable(load) else raw
         if isinstance(values, dict) and values:
-            result[adapter.kind] = _without_secrets(values)
+            result[key] = _without_secrets(values)
         else:
-            result.pop(adapter.kind, None)
+            result.pop(key, None)
     return result
 
 
@@ -100,9 +110,6 @@ class GuiSettings:
     #: Missing providers use ``llm_project_data_private``'s default.
     llm_private_project_data: dict = field(default_factory=dict)
     fiji_executable_path: str = ""
-    scanimage_python_path: str = ""
-    scanimage_recording_directory: str = ""
-    syscon_export_directory: str = ""
     #: Folder of the file picked last in any project's data import dialogs;
     #: the start folder for a project that has none of its own (#646).
     import_directory: str = ""
@@ -111,7 +118,7 @@ class GuiSettings:
     #: Settings of each substrate, by kind (JSON). Each adapter reads,
     #: cleans and applies its own (``load_settings``/``apply_settings``).
     #: Never contains tokens.
-    substrate_settings: dict = field(default_factory=dict)
+    plugin_settings: dict = field(default_factory=dict)
     recent_projects: list[str] = field(default_factory=list)
     #: The Project tree (left of the input editor) is shown, and its width.
     project_tree_visible: bool = True
@@ -125,36 +132,47 @@ class GuiSettings:
         self.logger.info("loading GUI settings")
         self.__dict__["fiji_executable_path"] = _autodetect_fiji()
         self.__dict__["recent_projects"] = []
-        self.__dict__["substrate_settings"] = {}
+        self.__dict__["plugin_settings"] = {}
         self.__dict__["llm_private_project_data"] = {}
         self.load_config_settings()
-        if not self.substrate_settings:  # no config file: the defaults
-            self.__dict__["substrate_settings"] = _load_substrate_settings({})
-        for adapter in substrates():
-            self._apply_substrate_settings(adapter)
+        if not self.plugin_settings:  # no config file: the defaults
+            self.__dict__["plugin_settings"] = _load_plugin_settings({})
+        for key, adapter in _plugins():
+            self._apply_plugin_settings(key, adapter)
 
-    def substrate_settings_of(self, kind: str) -> dict:
-        """A copy of the settings of the substrate ``kind``."""
-        return dict(self.substrate_settings.get(kind, {}))
+    def plugin_settings_of(self, kind: str) -> dict:
+        """A copy of the settings of the plugin ``kind`` (substrate or device)."""
+        return dict(self.plugin_settings.get(kind, {}))
 
-    def set_substrate_settings(self, kind: str, values: dict) -> None:
-        """Store (and apply) the settings of the substrate ``kind``, keeping
-        what other GuiSettings instances stored for other substrates."""
-        stored = _read_config_file().get("substrate_settings")
+    def set_plugin_settings(self, kind: str, values: dict) -> None:
+        """Store (and apply) the settings of the plugin ``kind``, keeping
+        what other GuiSettings instances stored for other plugins."""
+        stored = _read_config_file().get("plugin_settings")
         current = stored if isinstance(stored, dict) else {}
-        self.substrate_settings = {
-            **self.substrate_settings,
+        self.plugin_settings = {
+            **self.plugin_settings,
             **{k: v for k, v in current.items() if isinstance(v, dict)},
             kind: _without_secrets(dict(values)),
         }
-        adapter = next((a for a in substrates() if a.kind == kind), None)
-        if adapter is not None:
-            self._apply_substrate_settings(adapter)
+        for key, adapter in _plugins():
+            if key == kind:
+                self._apply_plugin_settings(key, adapter)
 
-    def _apply_substrate_settings(self, adapter) -> None:
+    def plugin_setting(self, kind: str, name: str, default: Any = None) -> Any:
+        """One setting of the plugin ``kind``."""
+        return self.plugin_settings_of(kind).get(name, default)
+
+    def set_plugin_setting(self, kind: str, name: str, value: Any) -> None:
+        """Change one setting of the plugin ``kind`` (keeping the others)."""
+        if self.plugin_setting(kind, name) != value:
+            self.set_plugin_settings(
+                kind, {**self.plugin_settings_of(kind), name: value}
+            )
+
+    def _apply_plugin_settings(self, key: str, adapter) -> None:
         apply = getattr(adapter, "apply_settings", None)
         if callable(apply):
-            apply(self.substrate_settings_of(adapter.kind))
+            apply(self.plugin_settings_of(key))
 
     def add_recent_project(self, path: str) -> None:
         """Record ``path`` as the most recently opened/saved project file,
@@ -197,14 +215,11 @@ class GuiSettings:
             "llm_claude_executable": self.llm_claude_executable,
             "llm_private_project_data": self.llm_private_project_data,
             "fiji_executable_path": self.fiji_executable_path,
-            "scanimage_python_path": self.scanimage_python_path,
-            "scanimage_recording_directory": self.scanimage_recording_directory,
-            "syscon_export_directory": self.syscon_export_directory,
             "import_directory": self.import_directory,
             "fov_auto_brightness": self.fov_auto_brightness,
-            "substrate_settings": {
+            "plugin_settings": {
                 kind: _without_secrets(values)
-                for kind, values in self.substrate_settings.items()
+                for kind, values in self.plugin_settings.items()
             },
             "recent_projects": self.recent_projects,
             "project_tree_visible": self.project_tree_visible,
@@ -265,11 +280,6 @@ class GuiSettings:
                 "llm_openai_base_url", self.llm_openai_base_url
             )
             fiji_executable_path = config.get("fiji_executable_path", None)
-            scanimage_python_path = config.get("scanimage_python_path", "")
-            scanimage_recording_directory = config.get(
-                "scanimage_recording_directory", ""
-            )
-            syscon_export_directory = config.get("syscon_export_directory", "")
             import_directory = config.get("import_directory", "")
             fov_auto_brightness = config.get("fov_auto_brightness", True)
             recent_projects = config.get("recent_projects", [])
@@ -286,7 +296,7 @@ class GuiSettings:
                 self.__dict__["project_tree_width"] = tree_width
 
             # setting values
-            self.__dict__["substrate_settings"] = _load_substrate_settings(config)
+            self.__dict__["plugin_settings"] = _load_plugin_settings(config)
             try:
                 self.__dict__["max_ram_synapse_plot_matrix"] = max(
                     0, int(max_ram_synapse_plot_matrix)
@@ -371,13 +381,6 @@ class GuiSettings:
                 self.__dict__["fiji_executable_path"] = _autodetect_fiji()
             else:
                 self.__dict__["fiji_executable_path"] = str(fiji_executable_path)
-            self.__dict__["scanimage_python_path"] = str(scanimage_python_path or "")
-            self.__dict__["scanimage_recording_directory"] = str(
-                scanimage_recording_directory or ""
-            )
-            self.__dict__["syscon_export_directory"] = str(
-                syscon_export_directory or ""
-            )
             self.__dict__["import_directory"] = str(import_directory or "")
             self.__dict__["fov_auto_brightness"] = fov_auto_brightness is True
             if isinstance(recent_projects, list) and all(

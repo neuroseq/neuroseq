@@ -23,6 +23,14 @@ class SysCon2Adapter:
     version = "1"
     roles = frozenset({DeviceRole.STIMULATOR})
 
+    def load_settings(self, stored: Any, config: Any) -> dict:
+        """``export_directory``: the default folder of exported sequences;
+        older config files kept it as "syscon_export_directory"."""
+        values = dict(stored) if isinstance(stored, dict) else {}
+        if "export_directory" not in values and config.get("syscon_export_directory"):
+            values["export_directory"] = str(config["syscon_export_directory"])
+        return values
+
     def create_connection(self, parent: Any) -> Any:
         """The app-level SysCon2 connection (Qt)."""
         from neuroseq.devices.syscon2.connection_manager import SysCon2ConnectionManager

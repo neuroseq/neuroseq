@@ -225,23 +225,23 @@ def test_substrate_settings_round_trip_and_are_applied(tmp_config_dir) -> None:
     import brian2 as b2
 
     settings = GuiSettings()
-    assert settings.substrate_settings_of("brian2") == {"codegen_target": "numpy"}
-    settings.set_substrate_settings("brian2", {"codegen_target": "cython"})
+    assert settings.plugin_settings_of("brian2") == {"codegen_target": "numpy"}
+    settings.set_plugin_settings("brian2", {"codegen_target": "cython"})
     assert b2.prefs.codegen.target == "cython"
-    settings.set_substrate_settings("bss2", {"speedup": 10, "ebrains_token": "x"})
+    settings.set_plugin_settings("bss2", {"speedup": 10, "ebrains_token": "x"})
     loaded = GuiSettings()
-    assert loaded.substrate_settings_of("brian2") == {"codegen_target": "cython"}
-    assert loaded.substrate_settings_of("bss2") == {"speedup": 10}
-    loaded.set_substrate_settings("brian2", {"codegen_target": "numpy"})
+    assert loaded.plugin_settings_of("brian2") == {"codegen_target": "cython"}
+    assert loaded.plugin_settings_of("bss2") == {"speedup": 10}
+    loaded.set_plugin_settings("brian2", {"codegen_target": "numpy"})
     assert b2.prefs.codegen.target == "numpy"
 
 
 def test_substrate_adapters_clean_their_settings(tmp_config_dir) -> None:
     config = Path(tmp_config_dir) / "config.json"
     config.write_text(
-        json.dumps({"substrate_settings": {"brian2": {"codegen_target": "bogus"}}})
+        json.dumps({"plugin_settings": {"brian2": {"codegen_target": "bogus"}}})
     )
-    assert GuiSettings().substrate_settings_of("brian2") == {"codegen_target": "numpy"}
+    assert GuiSettings().plugin_settings_of("brian2") == {"codegen_target": "numpy"}
 
 
 def test_settings_of_older_config_files_are_moved_per_substrate(
@@ -257,12 +257,33 @@ def test_settings_of_older_config_files_are_moved_per_substrate(
         )
     )
     settings = GuiSettings()
-    assert settings.substrate_settings_of("brian2") == {"codegen_target": "cython"}
-    assert settings.substrate_settings_of("bss2") == {"speedup": 3}
-    settings.set_substrate_settings("brian2", {"codegen_target": "numpy"})
+    assert settings.plugin_settings_of("brian2") == {"codegen_target": "cython"}
+    assert settings.plugin_settings_of("bss2") == {"speedup": 3}
+    settings.set_plugin_settings("brian2", {"codegen_target": "numpy"})
 
 
 def test_the_slice_mode_of_older_config_files_is_kept(tmp_config_dir) -> None:
     config = Path(tmp_config_dir) / "config.json"
     config.write_text(json.dumps({"slice_execution_mode": "direct"}))
-    assert GuiSettings().substrate_settings_of("slice") == {"execution_mode": "direct"}
+    assert GuiSettings().plugin_settings_of("slice") == {"execution_mode": "direct"}
+
+
+def test_device_settings_of_older_config_files_are_moved_per_plugin(
+    tmp_config_dir,
+) -> None:
+    config = Path(tmp_config_dir) / "config.json"
+    config.write_text(
+        json.dumps(
+            {
+                "scanimage_python_path": "C:/matlab/python.exe",
+                "scanimage_recording_directory": "D:/rec",
+                "syscon_export_directory": "D:/seq",
+            }
+        )
+    )
+    settings = GuiSettings()
+    assert settings.plugin_settings_of("scanimage") == {
+        "python_path": "C:/matlab/python.exe",
+        "recording_directory": "D:/rec",
+    }
+    assert settings.plugin_setting("syscon2", "export_directory") == "D:/seq"
