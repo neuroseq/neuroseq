@@ -24,7 +24,7 @@ from typing import overload
 
 import numpy as np
 
-from neuroseq.core.calibration import DRIVE_UNIT
+from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.calibration import ChannelCalibration
 from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.capabilities import StateContinuity
@@ -189,7 +189,7 @@ class Project:
                 _meta: dict = {}
                 network_entries: list[dict] = []
                 link_entries: list[dict] = []
-                drive_migrated = False
+                arbitrary_migrated = False
                 self.experiments = load_from_zip("experimental_data", zf)
                 self.stim_arrays = load_from_zip("stim_arrays", zf)
                 if "project_metadata.json" in zf.namelist():
@@ -205,7 +205,10 @@ class Project:
                     }
                     self._loaded_schema_version = int(_meta.get("schema_version", 1))
                     network_entries = list(_meta.get("networks", []))
-                    drive_migrated = bool(_meta.get("drive_migration"))
+                    arbitrary_migrated = bool(
+                        _meta.get("arbitrary_unit_migration")
+                        or _meta.get("drive_migration")  # its earlier name
+                    )
                     self.active_network_id = _meta.get("active_network_id")
                     self._network_sessions = dict(_meta.get("network_sessions", {}))
                     self.network_colors = {
@@ -225,8 +228,8 @@ class Project:
             for finish in self._substrate_hooks("finish_project_load"):
                 finish(self)
             self._migrate_networks()
-            if not drive_migrated:
-                self._migrate_to_drive()
+            if not arbitrary_migrated:
+                self._migrate_to_arbitrary()
 
         self.update_limits()
         # Constructing a Project (fresh or loaded from filepath) always
@@ -2073,7 +2076,7 @@ class Project:
                 )
         return network
 
-    def _drive_consumers(self, stim_name: str) -> list[NeuralNetwork]:
+    def _calibrated_consumers(self, stim_name: str) -> list[NeuralNetwork]:
         """Networks with port calibrations that read ``stim_name``."""
         return [
             network
@@ -2082,8 +2085,9 @@ class Project:
             and getattr(network, "consumes", lambda name: False)(stim_name)
         ]
 
-    def _migrate_to_drive(self) -> None:
-        """Express stim arrays as drive (0-1) with per-network calibration.
+    def _migrate_to_arbitrary(self) -> None:
+        """Express stim arrays in a.u. with per-network calibration (files
+        saved before calibrations existed).
 
         Values already in [0, 1] keep their numbers (gain 1), so simulations
         and SysCon2 export power stay identical; arrays above 1 that a model
@@ -2092,7 +2096,7 @@ class Project:
         rest stay in their native units, untouched.
         """
         for stim in self.stim_arrays.values():
-            if stim.units == DRIVE_UNIT:
+            if stim.units == ARBITRARY_UNIT:
                 continue
             values = np.asarray(stim.values, dtype=np.float32)
             if values.size and float(np.nanmin(values)) < 0:
@@ -2100,21 +2104,23 @@ class Project:
                     f"'{stim.name}' has negative values; kept in {stim.units!r}."
                 )
                 continue
-            consumers = self._drive_consumers(stim.name)
+            consumers = self._calibrated_consumers(stim.name)
             modality = modality_for_stim_type(int(stim.stim_type))
             peak = float(np.nanmax(values)) if values.size else 0.0
             if peak <= 1.0:
                 gain = 1.0
-                drive = values
+                arbitrary = values
             else:
                 if not consumers:
                     continue  # no network to hold the gain: keep native
                 gain = peak
-                drive = (values.astype(np.float64) / gain).astype(np.float32)
-                back = ChannelCalibration(modality, stim.units, gain).to_native(drive)
+                arbitrary = (values.astype(np.float64) / gain).astype(np.float32)
+                back = ChannelCalibration(modality, stim.units, gain).to_native(
+                    arbitrary
+                )
                 if not np.array_equal(back, values):
                     self.logger.info(
-                        f"'{stim.name}' does not round-trip exactly as drive; kept "
+                        f"'{stim.name}' does not round-trip exactly in a.u.; kept "
                         f"in {stim.units!r}."
                     )
                     continue
@@ -2122,34 +2128,34 @@ class Project:
                 network.set_port_calibration(  # type: ignore[attr-defined]
                     stim.name, ChannelCalibration(modality, stim.units, gain)
                 )
-            stim.values = drive
-            stim.units = DRIVE_UNIT
+            stim.values = arbitrary
+            stim.units = ARBITRARY_UNIT
         self.history.clear()
 
-    def native_to_drive(self, stim_name: str, values: np.ndarray) -> np.ndarray:
-        """Native-unit values for the stim array ``stim_name`` as drive, using
+    def native_to_arbitrary(self, stim_name: str, values: np.ndarray) -> np.ndarray:
+        """Native-unit values for the stim array ``stim_name`` in a.u., using
         the calibration of a network that reads it (unchanged for a native
         array or one no network calibrates)."""
         stim = self.stim_arrays[stim_name]
-        if stim.units != DRIVE_UNIT:
+        if stim.units != ARBITRARY_UNIT:
             return values
-        for network in self._drive_consumers(stim_name):
+        for network in self._calibrated_consumers(stim_name):
             calibration = network.port_calibration.get(stim_name)  # type: ignore[attr-defined]
-            if calibration is not None and calibration.native_unit != DRIVE_UNIT:
-                return calibration.to_drive(values)
+            if calibration is not None and calibration.native_unit != ARBITRARY_UNIT:
+                return calibration.from_native(values)
         return values
 
-    def convert_stim_to_drive(self, stim_name: str, gain: float) -> None:
-        """Divide a native stim array by ``gain`` and mark it drive; networks
+    def convert_stim_to_arbitrary(self, stim_name: str, gain: float) -> None:
+        """Divide a native stim array by ``gain`` and mark it a.u.; networks
         reading it get calibration (old unit, gain). One undoable step."""
         if not gain > 0:
             raise ValueError("The gain must be positive.")
         stim = self.stim_arrays[stim_name]
-        if stim.units == DRIVE_UNIT:
-            raise ValueError(f"'{stim_name}' is already drive.")
+        if stim.units == ARBITRARY_UNIT:
+            raise ValueError(f"'{stim_name}' is already in a.u.")
         old_values, old_units = stim.values, stim.units
         modality = modality_for_stim_type(int(stim.stim_type))
-        consumers = self._drive_consumers(stim_name)
+        consumers = self._calibrated_consumers(stim_name)
         old_calibrations = [
             dict(network.port_calibration)  # type: ignore[attr-defined]
             for network in consumers
@@ -2158,7 +2164,7 @@ class Project:
 
         def apply() -> None:
             current = self.stim_arrays[stim_name]
-            current.values, current.units = new_values, DRIVE_UNIT
+            current.values, current.units = new_values, ARBITRARY_UNIT
             for network in consumers:
                 network.set_port_calibration(  # type: ignore[attr-defined]
                     stim_name, ChannelCalibration(modality, old_units, gain)
@@ -2174,7 +2180,7 @@ class Project:
 
         apply()
         self.history.record_applied(
-            ProjectCommand(f"Convert {stim_name} to drive", apply, revert)
+            ProjectCommand(f"Convert {stim_name} to a.u.", apply, revert)
         )
 
     def _migrate_networks(self) -> None:
@@ -2324,8 +2330,8 @@ class Project:
                 for link in self.links
                 if link.source_id in saved and link.target_id in saved
             ]
-            # Stim arrays were migrated to drive (0-1) on load; never again.
-            metadata["drive_migration"] = 1
+            # Stim arrays were migrated to a.u. on load; never again.
+            metadata["arbitrary_unit_migration"] = 1
             if self.active_network_id is not None:
                 metadata["active_network_id"] = self.active_network_id
             if self._network_sessions:

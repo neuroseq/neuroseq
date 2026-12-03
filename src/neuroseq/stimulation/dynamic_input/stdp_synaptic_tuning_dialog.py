@@ -848,10 +848,10 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         if self._array_cursor is None:
             raise RuntimeError("No routine is running.")
         stim = self._require_stim()
-        # Simulation amplitudes are in the model's units; a drive (0-1) array
+        # Simulation amplitudes are in the model's units; an a.u. array
         # gets them through the model's calibration.
         if self.project is not None:
-            block = self.project.native_to_drive(stim.name, block)
+            block = self.project.native_to_arbitrary(stim.name, block)
         return self._array_cursor.place_block(self.editor, stim, block)
 
     def _request_simulation(self, seconds: float) -> None:

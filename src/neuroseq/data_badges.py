@@ -174,19 +174,19 @@ def broadcast_traces(project: Project, broadcast_id: str) -> list[tuple[str, Any
     return arrays
 
 
-def drive_header(project: Project, stim: StimArray) -> str:
-    """ "stimulus · drive 0–1 · read by: Brian2 (1 = 2 nS), Slice A (1 = 23 mW)"."""
-    from neuroseq.core.calibration import DRIVE_UNIT
+def stim_header(project: Project, stim: StimArray) -> str:
+    """ "stimulus · a.u. · read by: Brian2 (1 a.u. = 2 nS), Slice A (1 a.u. = 23 mW)"."""
+    from neuroseq.core.calibration import ARBITRARY_UNIT
     from neuroseq.core.capabilities import modality_for_stim_type
 
-    is_drive = stim.units == DRIVE_UNIT
-    unit = "drive 0–1" if is_drive else f"in {stim.units}"
+    is_arbitrary = stim.units == ARBITRARY_UNIT
+    unit = "a.u." if is_arbitrary else f"in {stim.units}"
     readers = []
     for network in project.networks.values():
         if not _reads(network, stim.name):
             continue
         hint = ""
-        if not is_drive:  # used as they are: no calibration involved
+        if not is_arbitrary:  # used as they are: no calibration involved
             readers.append(network.name)
             continue
         try:
@@ -196,7 +196,7 @@ def drive_header(project: Project, stim: StimArray) -> str:
         except Exception:
             calibration = None
         if calibration is not None:
-            hint = f" (1 = {calibration.gain:g} {calibration.native_unit})"
+            hint = f" (1 a.u. = {calibration.gain:g} {calibration.native_unit})"
         readers.append(network.name + hint)
     text = f"{stim.name} · {unit}"
     return text + (

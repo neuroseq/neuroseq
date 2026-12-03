@@ -153,7 +153,7 @@ def spiking_capabilities(
     from neuroseq.core.capabilities import ObservableKind
 
     return Capabilities(
-        inputs=(InputCapability(InputModality.EXCITATORY, "drive"),),
+        inputs=(InputCapability(InputModality.EXCITATORY, "a.u."),),
         observables=(ObservableCapability(ObservableKind.SPIKES, "spikes"),),
         state_continuity=continuity,
     )

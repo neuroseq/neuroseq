@@ -27,7 +27,7 @@ from typing import Any
 import numpy as np
 
 from neuroseq.background_jobs import SimulationCancelledError
-from neuroseq.core.calibration import DRIVE_UNIT
+from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.calibration import ChannelCalibration
 from neuroseq.core.calibration import PortCalibrations
@@ -118,10 +118,10 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
         self._executor = executor or SynchronousExecutor()
         #: Seconds run so far; the clock of models without their own.
         self.time_run_s = 0.0
-        #: Drive -> native per stims_dict key; uncalibrated drive passes through.
+        #: a.u. -> native per stims_dict key; uncalibrated a.u. pass through.
         self.port_calibration: dict[str, ChannelCalibration] = {}
-        self.uncalibrated_drive = ChannelCalibration(
-            InputModality.CURRENT, DRIVE_UNIT, 1.0
+        self.uncalibrated_arbitrary = ChannelCalibration(
+            InputModality.CURRENT, ARBITRARY_UNIT, 1.0
         )
         self.reload()
 
@@ -270,7 +270,7 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
                     "array": (self.native_values(stim.name, stim) or (stim.values, ""))[
                         0
                     ]
-                    if stim.units == DRIVE_UNIT
+                    if stim.units == ARBITRARY_UNIT
                     else stim.values,
                     "dt": stim.dt,
                 }

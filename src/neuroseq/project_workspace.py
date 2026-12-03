@@ -2075,7 +2075,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         SimulationGuard.release(self)
 
     def edit_network_calibration(self) -> None:
-        """Edit drive -> native calibration of the active network's inputs."""
+        """Edit a.u. -> native calibration of the active network's inputs."""
         network = self.project.active_network()
         if network is None or not hasattr(network, "port_calibration"):
             QtWidgets.QMessageBox.information(

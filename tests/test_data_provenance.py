@@ -12,7 +12,7 @@ from neuroseq.data import Experiment
 from neuroseq.data import TraceData
 from neuroseq.data_badges import badge
 from neuroseq.data_badges import broadcast_traces
-from neuroseq.data_badges import drive_header
+from neuroseq.data_badges import stim_header
 from neuroseq.network_colors import NO_NETWORK
 from neuroseq.network_colors import PALETTE_DARK
 from neuroseq.network_colors import PALETTE_LIGHT
@@ -140,12 +140,12 @@ def test_the_input_header_names_the_networks_that_read_it() -> None:
     brian2 = project.network_of_kind("brian2")
     assert brian2 is not None
     stim = project.stim_arrays["stimulus"]
-    assert drive_header(project, stim) == f"stimulus · in 1 · read by: {brian2.name}"
-    drive = StimArray("stimulus", StimType.Excitation, stim.values, "drive", stim.dt)
-    text = drive_header(project, drive)
-    assert text.startswith(f"stimulus · drive 0–1 · read by: {brian2.name}")
+    assert stim_header(project, stim) == f"stimulus · in 1 · read by: {brian2.name}"
+    drive = StimArray("stimulus", StimType.Excitation, stim.values, "a.u.", stim.dt)
+    text = stim_header(project, drive)
+    assert text.startswith(f"stimulus · a.u. · read by: {brian2.name}")
     project.remove_network(brian2.id)
-    assert drive_header(project, drive).endswith("read by: no network")
+    assert stim_header(project, drive).endswith("read by: no network")
 
 
 @pytest.fixture
@@ -213,13 +213,11 @@ def test_views_wear_the_badge_of_their_data(gui: ProjectWorkspace) -> None:
     brian2 = add_brian2_network(project)
     _group(project, "b", brian2, [_run(brian2)], {"v": "membrane_voltage"})
     project.add_stim_array(
-        StimArray("stimulus", StimType.Excitation, np.zeros((5, 2)), "drive", 0.001)
+        StimArray("stimulus", StimType.Excitation, np.zeros((5, 2)), "a.u.", 0.001)
     )
     gui.update_project(project)
     gui.selection.set_trace("b :: v")
     label = gui.data_views.badges["trace"]
     assert label.text().endswith("Brian2 model · brian2 · simulated")
     assert "membrane voltage" in label.toolTip()
-    assert gui.data_views.input_header.text().startswith(
-        "stimulus · drive 0–1 · read by:"
-    )
+    assert gui.data_views.input_header.text().startswith("stimulus · a.u. · read by:")

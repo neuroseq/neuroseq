@@ -1,4 +1,4 @@
-"""Drive (0 to 1) to native units, per network input."""
+"""Arbitrary units (a.u.) to native units, per network input."""
 
 from __future__ import annotations
 
@@ -16,8 +16,20 @@ from neuroseq.core.capabilities import InputModality
 from neuroseq.core.capabilities import modality_for_stim_type
 from neuroseq.core.neurons import NeuronId
 
-#: StimArray.units of a portable array: values are drive in [0, 1].
-DRIVE_UNIT = "drive"
+#: StimArray.units of a portable array: values in arbitrary units (a.u.),
+#: which each network turns into its native units through its calibration
+#: (any range and sign: a negative current is a negative value).
+ARBITRARY_UNIT = "a.u."
+#: Earlier names of ARBITRARY_UNIT, read from older project files.
+LEGACY_ARBITRARY_UNITS = frozenset({"drive"})
+
+
+def normalized_unit(units: Any) -> Any:
+    """``units`` with a legacy name of the arbitrary unit replaced."""
+    if isinstance(units, str) and units in LEGACY_ARBITRARY_UNITS:
+        return ARBITRARY_UNIT
+    return units
+
 
 #: (modality, port). Port None means "any input of this modality". Ports
 #: matter because one network can have several inputs of one modality with
@@ -34,12 +46,12 @@ class ChannelCalibration:
     native_min: float | None = None
     native_max: float | None = None
 
-    def to_native(self, drive: ArrayLike) -> NDArray[np.float32]:
-        return (self.offset + self.gain * np.asarray(drive, dtype=np.float64)).astype(
+    def to_native(self, values: ArrayLike) -> NDArray[np.float32]:
+        return (self.offset + self.gain * np.asarray(values, dtype=np.float64)).astype(
             np.float32
         )
 
-    def to_drive(self, native: ArrayLike) -> NDArray[np.float32]:
+    def from_native(self, native: ArrayLike) -> NDArray[np.float32]:
         if self.gain == 0:
             raise ValueError("A calibration with gain 0 cannot be inverted.")
         return (
@@ -152,27 +164,27 @@ class PortCalibrations:
     name: Brian2 TimedArrays, Python-model stims_dict keys).
 
     ``port_calibration`` maps a port to its ChannelCalibration (saved with
-    the network). A drive (portable) array on an uncalibrated port uses
-    ``uncalibrated_drive``: None makes compiling report the port; a
+    the network). An a.u. (portable) array on an uncalibrated port uses
+    ``uncalibrated_arbitrary``: None makes compiling report the port; a
     ChannelCalibration passes it through that way.
     """
 
     port_calibration: dict[str, ChannelCalibration]
-    uncalibrated_drive: ChannelCalibration | None = None
+    uncalibrated_arbitrary: ChannelCalibration | None = None
 
     def set_port_calibration(self, port: str, calibration: ChannelCalibration) -> None:
         self.port_calibration[port] = calibration
 
     def port_native_unit(self, port: str, stim: Any) -> str:
         """The native unit the port feeds into the substrate."""
-        if stim.units != DRIVE_UNIT:
+        if stim.units != ARBITRARY_UNIT:
             return str(stim.units)
         calibration = self.port_calibration.get(port)
         if calibration is not None:
             return calibration.native_unit
-        if self.uncalibrated_drive is not None:
-            return self.uncalibrated_drive.native_unit
-        return DRIVE_UNIT
+        if self.uncalibrated_arbitrary is not None:
+            return self.uncalibrated_arbitrary.native_unit
+        return ARBITRARY_UNIT
 
     def calibration_for_ports(self, ports: Mapping[str, Any]) -> Calibration:
         """Calibration covering ``ports`` (name -> stim array)."""
@@ -180,7 +192,7 @@ class PortCalibrations:
         for port, stim in ports.items():
             modality = modality_for_stim_type(int(stim.stim_type))
             stored = self.port_calibration.get(port)
-            if stim.units != DRIVE_UNIT:
+            if stim.units != ARBITRARY_UNIT:
                 # A native array: identity in its own units (not portable).
                 cal = ChannelCalibration(modality, str(stim.units), 1.0)
             elif stored is not None:
@@ -192,11 +204,11 @@ class PortCalibrations:
                     stored.native_min,
                     stored.native_max,
                 )
-            elif self.uncalibrated_drive is not None:
+            elif self.uncalibrated_arbitrary is not None:
                 cal = ChannelCalibration(
                     modality,
-                    self.uncalibrated_drive.native_unit,
-                    self.uncalibrated_drive.gain,
+                    self.uncalibrated_arbitrary.native_unit,
+                    self.uncalibrated_arbitrary.gain,
                 )
             else:
                 continue
@@ -207,11 +219,11 @@ class PortCalibrations:
         self, port: str, stim: Any
     ) -> tuple[NDArray[np.float32], str] | None:
         """(values, unit) the substrate receives for ``stim`` on ``port``;
-        None for a drive array on an uncalibrated port."""
+        None for an a.u. array on an uncalibrated port."""
         values = np.asarray(stim.values, dtype=np.float32)
-        if stim.units != DRIVE_UNIT:
+        if stim.units != ARBITRARY_UNIT:
             return values, str(stim.units)
-        calibration = self.port_calibration.get(port) or self.uncalibrated_drive
+        calibration = self.port_calibration.get(port) or self.uncalibrated_arbitrary
         if calibration is None:
             return None
         return calibration.to_native(values), calibration.native_unit

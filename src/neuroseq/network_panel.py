@@ -1,7 +1,7 @@
 """The Network panel: the network selected in the Project tree, one at a time.
 
 Sections: Overview (what it is and can do), Setup (the substrate's own
-panel, from its SubstrateGui), Calibration (drive -> native units) and
+panel, from its SubstrateGui), Calibration (a.u. -> native units) and
 Links. Setup panels are built on first selection, cached per network and
 dropped when the network is removed.
 """
@@ -233,7 +233,9 @@ class NetworkPanel(QtWidgets.QWidget):
             self.calibration_editor = editor
             self.calibration.set_content(widget)
             return
-        rows = [row for row in overview_rows(project, network) if row[0] == "Drive"]
+        rows = [
+            row for row in overview_rows(project, network) if row[0] == "Calibration"
+        ]
         text = rows[0][1] if rows else "This network reports no input calibration."
         label = QtWidgets.QLabel(text.replace("; ", "\n"))
         label.setWordWrap(True)

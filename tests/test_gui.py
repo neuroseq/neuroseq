@@ -5073,7 +5073,7 @@ def test_refused_hardware_rheobase_keeps_the_existing_input(qtbot, monkeypatch):
     qtbot.addWidget(dialog)
     dialog.refresh()
     assert dialog.cmb_target.currentData() == network.id
-    dialog.spn_max_amplitude.setValue(5.0)  # refused: above 1
+    dialog.spn_min_amplitude.setValue(0.0)  # refused: a probe needs amplitude > 0
     dialog.start()
     assert not dialog._running
     after = gui.stim_editor.current_stim_modifier.stim_array.values

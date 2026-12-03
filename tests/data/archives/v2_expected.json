@@ -4,7 +4,7 @@
       "stimulus": {
         "shape": [1180, 10],
         "dt": 0.001,
-        "units": "drive",
+        "units": "a.u.",
         "stim_type": 1,
         "sha256": "75033320a42e9407ded8111109f57a79290c492a1dfa01717ea2d2e8564174ab"
       }
@@ -52,7 +52,7 @@
       "stimulus": {
         "shape": [1000, 1],
         "dt": 0.001,
-        "units": "drive",
+        "units": "a.u.",
         "stim_type": 3,
         "sha256": "2c9d10a548eec5ce642559462912c5939ea321ddbf10819c15775119e9d6af73"
       }
@@ -151,7 +151,7 @@
       "offset": {
         "shape": [4000, 5],
         "dt": 0.001,
-        "units": "drive",
+        "units": "a.u.",
         "stim_type": 3,
         "sha256": "4e04caca934d56ceffda19fd20db4f7f743b4b6b144035d410d3dd15f8b80c5e"
       }

@@ -6,7 +6,8 @@ from enum import IntEnum
 import numpy as np
 from numpy.typing import NDArray
 
-from neuroseq.core.calibration import DRIVE_UNIT
+from neuroseq.core.calibration import ARBITRARY_UNIT
+from neuroseq.core.calibration import normalized_unit
 
 
 class StimType(IntEnum):
@@ -38,13 +39,14 @@ class StimArray:
 
     def __post_init__(self) -> None:
         self.values = np.asarray(self.values, dtype=np.float32)
+        self.units = normalized_unit(self.units)
 
     @property
     def portable(self) -> bool:
-        """Whether the values are drive (0 off .. 1 full), which every network
-        translates through its own calibration; otherwise they are in
+        """Whether the values are in arbitrary units (a.u.), which every
+        network translates through its own calibration; otherwise they are in
         ``units`` and only run where that unit is native."""
-        return self.units == DRIVE_UNIT
+        return self.units == ARBITRARY_UNIT
 
 
 class DrawStimType(IntEnum):

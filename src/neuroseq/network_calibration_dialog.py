@@ -1,4 +1,5 @@
-"""Editing how a network turns drive (0-1) into its native units, per input."""
+"""Editing how a network turns arbitrary units (a.u.) into its native units,
+per input."""
 
 from __future__ import annotations
 
@@ -6,11 +7,11 @@ from typing import Any
 
 from qtpy import QtWidgets
 
-from neuroseq.core.calibration import DRIVE_UNIT
+from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.calibration import ChannelCalibration
 from neuroseq.core.capabilities import modality_for_stim_type
 
-COLUMNS = ("Input", "Type", "Native unit", "Gain (native per unit drive)")
+COLUMNS = ("Input", "Type", "Native unit", "Gain (native per a.u.)")
 
 
 class NetworkCalibrationEditor(QtWidgets.QWidget):
@@ -34,8 +35,8 @@ class NetworkCalibrationEditor(QtWidgets.QWidget):
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         hint = QtWidgets.QLabel(
-            "Drive arrays (0 off .. 1 full) reach the model as gain × drive in "
-            "the native unit. Arrays in their own units are used as they are."
+            "Arrays in a.u. reach the model as gain × value in the native "
+            "unit. Arrays in their own units are used as they are."
         )
         hint.setWordWrap(True)
         layout.addWidget(hint)
@@ -47,7 +48,7 @@ class NetworkCalibrationEditor(QtWidgets.QWidget):
             unit = (
                 stored.native_unit
                 if stored
-                else ("" if stim.units == DRIVE_UNIT else stim.units)
+                else ("" if stim.units == ARBITRARY_UNIT else stim.units)
             )
             gain = stored.gain if stored else 1.0
             self.table.setItem(row, 0, _readonly(port))

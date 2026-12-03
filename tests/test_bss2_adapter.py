@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from neuroseq.core.calibration import DRIVE_UNIT
+from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.compile import BlockRequest
@@ -27,7 +27,7 @@ from tests.test_bss2_panel import panel  # noqa: F401 - fixture
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
-def _stim(units: str = DRIVE_UNIT) -> StimArray:
+def _stim(units: str = ARBITRARY_UNIT) -> StimArray:
     values = np.zeros((40, 3), np.float32)
     values[20:30, 1] = 0.5
     return StimArray("probe", StimType.Excitation, values, units, 0.01)

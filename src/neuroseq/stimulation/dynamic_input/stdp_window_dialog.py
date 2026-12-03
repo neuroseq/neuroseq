@@ -1275,10 +1275,10 @@ class StdpWindowDialog(SelfRaisingDialog):
 
     def _place_block(self, block: np.ndarray) -> int:
         stim = self._require_stim()
-        # Simulation amplitudes are in the model's units; a drive (0-1) array
+        # Simulation amplitudes are in the model's units; an a.u. array
         # gets them through the model's calibration.
         if self.project is not None and not self._target_is_syscon2():
-            block = self.project.native_to_drive(stim.name, block)
+            block = self.project.native_to_arbitrary(stim.name, block)
         if self._reset_mode():
             # A reset point deliberately reuses the baseline region, already
             # cleared and padded once in _restore_baseline() /

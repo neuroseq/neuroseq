@@ -22,7 +22,7 @@ from typing import Any
 import brian2 as b2
 import numpy as np
 
-from neuroseq.core.calibration import DRIVE_UNIT
+from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.calibration import ChannelCalibration
 from neuroseq.core.calibration import PortCalibrations
@@ -142,7 +142,7 @@ class Brian2Network(PortCalibrations, BaseNetwork):
         #: by the project before compile/capability queries.
         self.stim_arrays: Mapping[str, StimArrayLike] = {}
         self.synapse_ram_mb = DEFAULT_SYNAPSE_RAM_MB
-        #: Drive -> native units per input port (Brian2 needs real units).
+        #: a.u. -> native units per input port (Brian2 needs real units).
         self.port_calibration: dict[str, ChannelCalibration] = {}
 
     # model ----------------------------------------------------------------
@@ -438,14 +438,14 @@ class Brian2Network(PortCalibrations, BaseNetwork):
                         CompileIssue(
                             Severity.ERROR,
                             "uncalibrated_input",
-                            f"'{stim.name}' is drive (0-1), but the model's "
+                            f"'{stim.name}' is in a.u., but the model's "
                             f"'{stim.name}' input has no calibration: set its "
                             "native unit and gain (Network calibration).",
                             stim.name,
                         )
                     )
                 continue
-            if stim.units == DRIVE_UNIT:
+            if stim.units == ARBITRARY_UNIT:
                 values, unit = native
                 stim = StimArray(stim.name, stim.stim_type, values, unit, stim.dt)
             stim_arrays[stim.name] = stim

@@ -750,14 +750,7 @@ class StimEditor(QtWidgets.QWidget):
         length: int | None = None,
         reverse: bool = False,
     ) -> np.ndarray | float:
-        values = self._raw_draw_stim_values(force_array, erase, length, reverse)
-        modifier = self.current_stim_modifier
-        if modifier is not None and modifier.stim_array.portable:
-            # Drive arrays hold 0 (off) .. 1 (full drive) only.
-            if isinstance(values, np.ndarray):
-                return np.clip(values, 0.0, 1.0)
-            return float(np.clip(values, 0.0, 1.0))
-        return values
+        return self._raw_draw_stim_values(force_array, erase, length, reverse)
 
     def _raw_draw_stim_values(
         self,
@@ -1140,7 +1133,7 @@ class StimEditor(QtWidgets.QWidget):
             return
         units = modifier.stim_array.units
         if modifier.stim_array.portable:
-            units = "drive, 0-1"
+            units = "a.u."
         amplitude_text, ok = QtWidgets.QInputDialog.getText(
             self,
             "Set amplitude",
@@ -1156,15 +1149,11 @@ class StimEditor(QtWidgets.QWidget):
             amplitude = float(amplitude_text)
             if not math.isfinite(amplitude):
                 raise ValueError
-            if modifier.stim_array.portable and not 0.0 <= amplitude <= 1.0:
-                raise ValueError
         except ValueError:
             QtWidgets.QMessageBox.critical(
                 self,
                 "Invalid amplitude",
-                "Enter a number between 0 and 1 (drive)."
-                if modifier.stim_array.portable
-                else "Enter a finite number for the amplitude.",
+                "Enter a finite number for the amplitude.",
             )
             return
         if np.all(values[nonzero] == amplitude):
@@ -1173,31 +1162,25 @@ class StimEditor(QtWidgets.QWidget):
         modifier.do(neuron_slice, time_slice, values)
         self._stim_values_updated()
 
-    def convert_current_stim_to_drive(self) -> None:
-        """Express the current array as drive (0-1): divide by a gain the
-        user confirms; the models reading it get that gain as calibration."""
+    def convert_current_stim_to_arbitrary(self) -> None:
+        """Express the current array in arbitrary units (a.u.): divide by a
+        gain the user confirms; the models reading it get that gain as
+        calibration."""
         modifier = self.current_stim_modifier
         if modifier is None or self.project is None:
             return
         stim = modifier.stim_array
         if stim.portable:
             QtWidgets.QMessageBox.information(
-                self, "Already drive", f"'{stim.name}' is already drive (0-1)."
+                self, "Already in a.u.", f"'{stim.name}' is already in a.u."
             )
             return
         values = np.asarray(stim.values)
-        if values.size and float(np.min(values)) < 0:
-            QtWidgets.QMessageBox.warning(
-                self,
-                "Cannot convert",
-                f"'{stim.name}' has negative values; drive runs from 0 to 1.",
-            )
-            return
-        peak = float(np.max(values)) if values.size else 0.0
+        peak = float(np.max(np.abs(values))) if values.size else 0.0
         gain, ok = QtWidgets.QInputDialog.getDouble(
             self,
-            "Convert to drive",
-            f"Full drive (1) corresponds to how many {stim.units}?",
+            "Convert to a.u.",
+            f"1 a.u. corresponds to how many {stim.units}?",
             peak if peak > 0 else 1.0,
             1e-12,
             1e30,
@@ -1206,7 +1189,7 @@ class StimEditor(QtWidgets.QWidget):
         if not ok:
             return
         try:
-            self.project.convert_stim_to_drive(stim.name, gain)
+            self.project.convert_stim_to_arbitrary(stim.name, gain)
         except ValueError as error:
             QtWidgets.QMessageBox.critical(self, "Cannot convert", str(error))
             return
@@ -1785,9 +1768,9 @@ class StimEditor(QtWidgets.QWidget):
             self,
             icon="mdi6.repeat-variant",
         )
-        self.action_convert_to_drive = add_action(
-            "Convert input array to drive (0-1)…",
-            self.convert_current_stim_to_drive,
+        self.action_convert_to_arbitrary = add_action(
+            "Convert input array to arbitrary units (a.u.)…",
+            self.convert_current_stim_to_arbitrary,
             menu,
             None,
             self,

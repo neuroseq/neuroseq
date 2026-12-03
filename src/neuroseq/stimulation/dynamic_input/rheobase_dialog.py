@@ -56,11 +56,11 @@ from neuroseq.stimulation.dynamic_input.hardware_targets import hardware_start_s
 from neuroseq.stimulation.dynamic_input.rheobase import bisection_converged
 from neuroseq.stimulation.dynamic_input.rheobase import next_bracket
 from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
-from neuroseq.stimulation.dynamic_input.routine_session import drive_hint
 from neuroseq.stimulation.dynamic_input.routine_session import readout_spike_count
 from neuroseq.stimulation.dynamic_input.routine_session import (
     spike_response_requirement,
 )
+from neuroseq.stimulation.dynamic_input.routine_session import unit_hint
 from neuroseq.stimulation.stim_timing import format_milliseconds
 from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
 from neuroseq.stimulation.stim_timing import snap_milliseconds_to_dt
@@ -773,7 +773,8 @@ class RheobaseDialog(SelfRaisingDialog):
             "Brian2: simulate the probes. SysCon2: deliver each probe to the cells "
             "through SysCon2 and measure their calcium response. A network of the "
             "project (e.g. BrainScaleS-2): run each probe as a block on it and count "
-            "the spikes it reports; amplitudes are drive (0-1)."
+            "the spikes it reports; amplitudes are in a.u. (the network's "
+            "calibration turns them into its native units)."
         )
         #: Amplitude settings (min, max, fixed, tolerance) per target, so switching
         #: between Brian2 (stim units) and hardware (fractions) keeps both.
@@ -1305,13 +1306,13 @@ class RheobaseDialog(SelfRaisingDialog):
         """What amplitudes mean for the current target."""
         network_id = self._target_network_id()
         if network_id is not None and self.project is not None:
-            hint = drive_hint(
+            hint = unit_hint(
                 self.project.network(network_id),
                 int(self._require_stim().stim_type)
                 if self.editor.current_stim_modifier is not None
                 else 1,
             )
-            return f"drive ({hint})" if hint else "drive"
+            return f"a.u. ({hint})" if hint else "a.u."
         if self._target_is_syscon2():
             return "× target power"
         return stim_units
@@ -1541,14 +1542,15 @@ class RheobaseDialog(SelfRaisingDialog):
             )
             # Above 0: a zero-amplitude probe is an empty block, which SysCon2
             # cannot export.
-            if min(amplitudes) <= 0.0 or max(amplitudes) > 1.0:
+            if self._target_is_syscon2() and (
+                min(amplitudes) <= 0.0 or max(amplitudes) > 1.0
+            ):
                 return (
                     "For SysCon2 the amplitudes must be above 0 and at most 1 "
                     "(fraction of the export target power)."
-                    if self._target_is_syscon2()
-                    else "For a network target the amplitudes are drive: above 0 "
-                    "and at most 1."
                 )
+            if min(amplitudes) <= 0.0:
+                return "For a network target the amplitudes (a.u.) must be above 0."
         return None
 
     def _begin_search(self, *, clear_log: bool) -> None:
@@ -1619,12 +1621,12 @@ class RheobaseDialog(SelfRaisingDialog):
         if self._array_cursor is None:
             raise RuntimeError("No routine is running.")
         stim = self._require_stim()
-        # Simulation amplitudes are in the model's units; a drive (0-1) array
+        # Simulation amplitudes are in the model's units; an a.u. array
         # gets them through the model's calibration.
         if self.project is not None and not (
             self._target_is_syscon2() or self._target_is_network()
         ):
-            block = self.project.native_to_drive(stim.name, block)
+            block = self.project.native_to_arbitrary(stim.name, block)
         start = self._array_cursor.place_block(self.editor, stim, block)
         self._block_range = (start, start + block.shape[0])
         return start

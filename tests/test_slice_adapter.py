@@ -265,7 +265,7 @@ def _pulse_project(tmp_path) -> Project:
     values[50:90, 0] = 1
     values[400:440, 1] = 1
     project.add_stim_array(
-        StimArray("pulses", StimType.Excitation, values, "drive", SYSCON_DT)
+        StimArray("pulses", StimType.Excitation, values, "a.u.", SYSCON_DT)
     )
     return project
 

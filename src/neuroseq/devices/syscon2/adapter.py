@@ -64,8 +64,8 @@ class SysCon2Adapter:
 
         return write_block(state, block, run_folder(state, network_name), name)
 
-    def drive_calibration(self, state: Any) -> tuple[str, float]:
-        """(unit, gain): 1 drive = the export settings' target power."""
+    def unit_calibration(self, state: Any) -> tuple[str, float]:
+        """(unit, gain): 1 a.u. = the export settings' target power."""
         from neuroseq.devices.syscon2.slice_settings import settings_of
 
         settings = settings_of(state).export_settings

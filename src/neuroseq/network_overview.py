@@ -13,8 +13,8 @@ if TYPE_CHECKING:
     from neuroseq.project import Project
 
 
-def _drive_lines(network: NeuralNetwork) -> list[str]:
-    """ "1 drive = 2 nS" per calibrated input (defaults only)."""
+def _calibration_lines(network: NeuralNetwork) -> list[str]:
+    """ "1 a.u. = 2 nS" per calibrated input (defaults only)."""
     try:
         calibration = network.calibration()
     except Exception:
@@ -22,7 +22,7 @@ def _drive_lines(network: NeuralNetwork) -> list[str]:
     lines = []
     for (modality, port), channel in calibration.defaults.items():
         where = f"{modality}" + (f" ({port})" if port else "")
-        lines.append(f"{where}: 1 = {channel.gain:g} {channel.native_unit}")
+        lines.append(f"{where}: 1 a.u. = {channel.gain:g} {channel.native_unit}")
     return lines
 
 
@@ -47,9 +47,9 @@ def overview_rows(project: Project, network: NeuralNetwork) -> list[tuple[str, s
         for i in capabilities.inputs
     ]
     rows.append(("Inputs", ", ".join(inputs) or "none"))
-    drive = _drive_lines(network)
-    if drive:
-        rows.append(("Drive", "; ".join(drive)))
+    calibration = _calibration_lines(network)
+    if calibration:
+        rows.append(("Calibration", "; ".join(calibration)))
     observables = [
         f"{o.kind}" + (f" ({o.unit})" if o.unit else "")
         for o in capabilities.observables

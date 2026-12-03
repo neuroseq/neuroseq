@@ -22,7 +22,7 @@ from typing import Any
 
 import numpy as np
 
-from neuroseq.core.calibration import DRIVE_UNIT
+from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.calibration import ChannelCalibration
 from neuroseq.core.capabilities import Capabilities
@@ -61,7 +61,7 @@ if TYPE_CHECKING:
 KIND = "bss2"
 VERSION = "1"
 DEFAULT_NAME = "BrainScaleS-2"
-#: Drive 1 = the settings' full scale (i_offset max / spike weight).
+#: 1 a.u. = the settings' full scale (i_offset max / spike weight).
 FULL_SCALE_VALUE = 1.0
 logger = logging.getLogger(__name__)
 
@@ -168,7 +168,7 @@ class Bss2Network(BaseNetwork):
         )
 
     def calibration(self) -> Calibration:
-        """Drive 1 is the full scale. Arrays in other units are taken, as
+        """1 a.u. is the full scale. Arrays in other units are taken, as
         before, as fractions of full scale (see compile)."""
         calibration = Calibration()
         unit = self._native_unit()
@@ -224,7 +224,7 @@ class Bss2Network(BaseNetwork):
                 )
             )
         settings = self.settings
-        if stim.units == DRIVE_UNIT:
+        if stim.units == ARBITRARY_UNIT:
             settings = replace(settings, value_at_max=FULL_SCALE_VALUE)
         else:
             issues.append(
@@ -232,7 +232,7 @@ class Bss2Network(BaseNetwork):
                     Severity.WARNING,
                     "native_units_as_fraction",
                     f"'{stim.name}' is in {stim.units!r}; its values are used as "
-                    "fractions of full scale. Convert it to drive (0-1) to say so.",
+                    "fractions of full scale. Convert it to a.u. to say so.",
                     stim.name,
                 )
             )

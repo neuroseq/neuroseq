@@ -13,7 +13,7 @@ from typing import Protocol
 
 import numpy as np
 
-from neuroseq.core.calibration import DRIVE_UNIT
+from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import ExecutionMode
@@ -220,17 +220,9 @@ def generic_checks(
             )
             continue
         values = np.asarray(stim.values)[window_rows(stim, request.window_s)]
-        if stim.units == DRIVE_UNIT:
-            if values.size and (np.nanmin(values) < 0 or np.nanmax(values) > 1):
-                issues.append(
-                    CompileIssue(
-                        Severity.ERROR,
-                        "drive_out_of_range",
-                        f"'{stim.name}' has drive values outside 0-1.",
-                        stim.name,
-                    )
-                )
-        else:
+        # Values in a.u. have no fixed range (a negative current is a
+        # negative value); limits of a device are its adapter's to check.
+        if stim.units != ARBITRARY_UNIT:
             cal = calibration.lookup(modality, port)
             if cal is not None and cal.native_unit != stim.units:
                 issues.append(

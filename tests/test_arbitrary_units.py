@@ -1,4 +1,5 @@
-"""Portable drive (0-1) and per-network calibration (refactor phase 06)."""
+"""Portable arrays in arbitrary units (a.u.) and per-network calibration
+(refactor phase 06)."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from neuroseq.core.calibration import DRIVE_UNIT
+from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.calibration import ChannelCalibration
 from neuroseq.core.capabilities import InputModality
 from neuroseq.data import TraceData
@@ -34,7 +35,7 @@ def _load_archive(name: str, tmp_path: pathlib.Path) -> Project:
 
 
 def _resave_as_v2(project: Project, path: pathlib.Path) -> None:
-    """Save, then drop the networks' folders and drive marker, so loading
+    """Save, then drop the networks' folders and migration marker, so loading
     takes the version-2 path again (as a pre-refactor file would)."""
     project.save(path, ALL)
     with zipfile.ZipFile(path) as zf:
@@ -43,7 +44,7 @@ def _resave_as_v2(project: Project, path: pathlib.Path) -> None:
 
     metadata = json.loads(entries["project_metadata.json"])
     metadata.update(schema_version=2, networks=[], links=[])
-    metadata.pop("drive_migration", None)
+    metadata.pop("arbitrary_unit_migration", None)
     entries["project_metadata.json"] = json.dumps(metadata).encode()
     with zipfile.ZipFile(path, "w") as zf:
         for name, data in entries.items():
@@ -53,15 +54,42 @@ def _resave_as_v2(project: Project, path: pathlib.Path) -> None:
 
 def test_stim_arrays_know_whether_they_are_portable() -> None:
     assert StimArray(
-        "a", StimType.Excitation, np.zeros((2, 1)), DRIVE_UNIT, 0.1
+        "a", StimType.Excitation, np.zeros((2, 1)), ARBITRARY_UNIT, 0.1
     ).portable
     assert not StimArray("b", StimType.Excitation, np.zeros((2, 1)), "pA", 0.1).portable
+
+
+def test_files_of_the_earlier_drive_unit_still_load(tmp_path: pathlib.Path) -> None:
+    """The arbitrary unit was called "drive" (and its migration marker
+    "drive_migration"): such files load as a.u. and are not migrated twice."""
+    assert (
+        StimArray("a", StimType.Excitation, np.zeros((2, 1)), "drive", 0.1).units
+        == ARBITRARY_UNIT
+    )
+    project = single_lif_neuron()
+    project.convert_stim_to_arbitrary("stimulus", 500.0)
+    path = tmp_path / "earlier.nseq"
+    project.save(path, ALL)
+    with zipfile.ZipFile(path) as zf:
+        entries = {i.filename: zf.read(i.filename) for i in zf.infolist()}
+    import json
+
+    metadata = json.loads(entries["project_metadata.json"])
+    metadata["drive_migration"] = metadata.pop("arbitrary_unit_migration")
+    entries["project_metadata.json"] = json.dumps(metadata).encode()
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    loaded = Project(path)
+    stim = loaded.stim_arrays["stimulus"]
+    assert stim.portable
+    np.testing.assert_array_equal(stim.values, project.stim_arrays["stimulus"].values)
 
 
 def test_migration_rescales_currents_and_keeps_simulation_identical(
     tmp_path: pathlib.Path,
 ) -> None:
-    """The pA input (peak 1000) becomes drive with gain 1000; running the
+    """The pA input (peak 1000) becomes a.u. with gain 1000; running the
     migrated project gives bit-identical traces to the native one."""
     native = single_lif_neuron()
     native.run_network(0.02)
@@ -124,10 +152,10 @@ def test_migration_happens_once(tmp_path: pathlib.Path) -> None:
     ].gain == pytest.approx(1000)
 
 
-def test_uncalibrated_drive_on_a_brian2_input_is_an_error() -> None:
+def test_uncalibrated_arbitrary_units_on_a_brian2_input_are_an_error() -> None:
     project = single_lif_neuron()
     stim = project.stim_arrays["stimulus"]
-    stim.units = DRIVE_UNIT
+    stim.units = ARBITRARY_UNIT
     stim.values = np.clip(stim.values, 0, 1)
     network = require_brian2_network(project)
     block = project.compile_block(network.id, (0.0, 0.01))
@@ -144,7 +172,7 @@ def test_one_protocol_reaches_each_network_through_its_own_gain() -> None:
     project = single_lif_neuron()
     stim = project.stim_arrays["stimulus"]
     stim.values = np.clip(stim.values / 1000.0, 0, 1)
-    stim.units = DRIVE_UNIT
+    stim.units = ARBITRARY_UNIT
     brian2 = require_brian2_network(project)
     brian2.set_port_calibration("stimulus", ChannelCalibration(EXC, "pA", 1000.0))
     python = add_python_model_network(project, "neuroseq:sinus_offset")
@@ -162,22 +190,24 @@ def test_one_protocol_reaches_each_network_through_its_own_gain() -> None:
     )
 
 
-def test_python_models_get_uncalibrated_drive_unchanged() -> None:
+def test_python_models_get_uncalibrated_arbitrary_units_unchanged() -> None:
     project = Project()
     project.add_stim_array(
-        StimArray("opsin", StimType.Excitation, np.full((5, 1), 0.5), DRIVE_UNIT, 0.01)
+        StimArray(
+            "opsin", StimType.Excitation, np.full((5, 1), 0.5), ARBITRARY_UNIT, 0.01
+        )
     )
     network = add_python_model_network(project, "neuroseq:sinus_offset")
     block = project.compile_block(network.id, (0.0, 0.05))
     np.testing.assert_array_equal(block.payload.stims_dict["opsin"]["array"], 0.5)  # type: ignore[attr-defined]
 
 
-def test_convert_to_drive_is_one_undoable_step() -> None:
+def test_convert_to_arbitrary_units_is_one_undoable_step() -> None:
     project = single_lif_neuron()
     stim = project.stim_arrays["stimulus"]
     original = stim.values.copy()
     network = require_brian2_network(project)
-    project.convert_stim_to_drive("stimulus", 600.0)
+    project.convert_stim_to_arbitrary("stimulus", 600.0)
     assert stim.portable
     np.testing.assert_allclose(stim.values * 600.0, original, rtol=1e-6)
     assert network.port_calibration["stimulus"].gain == 600.0
@@ -188,22 +218,22 @@ def test_convert_to_drive_is_one_undoable_step() -> None:
     project.history.redo()
     assert stim.portable and network.port_calibration["stimulus"].gain == 600.0
     with pytest.raises(ValueError):
-        project.convert_stim_to_drive("stimulus", 2.0)
+        project.convert_stim_to_arbitrary("stimulus", 2.0)
 
 
-def test_routines_turn_native_amplitudes_into_drive() -> None:
+def test_routines_turn_native_amplitudes_into_arbitrary_units() -> None:
     project = single_lif_neuron()
-    project.convert_stim_to_drive("stimulus", 500.0)
+    project.convert_stim_to_arbitrary("stimulus", 500.0)
     np.testing.assert_allclose(
-        project.native_to_drive("stimulus", np.array([250.0, 500.0])), [0.5, 1.0]
+        project.native_to_arbitrary("stimulus", np.array([250.0, 500.0])), [0.5, 1.0]
     )
     native = single_lif_neuron()
     np.testing.assert_array_equal(
-        native.native_to_drive("stimulus", np.array([250.0])), [250.0]
+        native.native_to_arbitrary("stimulus", np.array([250.0])), [250.0]
     )
 
 
-def test_editor_clamps_drawing_and_converts(qtbot, monkeypatch) -> None:
+def test_editor_draws_any_value_and_converts(qtbot, monkeypatch) -> None:
     from qtpy import QtWidgets
 
     from neuroseq.stimulation.stim_editor import StimEditor
@@ -218,17 +248,18 @@ def test_editor_clamps_drawing_and_converts(qtbot, monkeypatch) -> None:
     monkeypatch.setattr(
         QtWidgets.QInputDialog, "getDouble", lambda *a, **k: (500.0, True)
     )
-    editor.convert_current_stim_to_drive()
+    editor.convert_current_stim_to_arbitrary()
     assert project.stim_arrays["stimulus"].portable
-    editor.draw_stim.value1 = 7.0
-    assert editor._current_draw_stim_values() == 1.0
+    # a.u. have no fixed range: drawn values are not clamped.
+    editor.draw_stim.value1 = -7.0
+    assert editor._current_draw_stim_values() == -7.0
 
 
 def test_calibration_dialog_edits_ports(qtbot) -> None:
     from neuroseq.network_calibration_dialog import NetworkCalibrationDialog
 
     project = single_lif_neuron()
-    project.convert_stim_to_drive("stimulus", 500.0)
+    project.convert_stim_to_arbitrary("stimulus", 500.0)
     network = require_brian2_network(project)
     dialog = NetworkCalibrationDialog(network, project.stim_arrays)
     qtbot.addWidget(dialog)

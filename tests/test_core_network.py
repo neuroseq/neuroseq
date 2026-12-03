@@ -26,7 +26,7 @@ CAPS = Capabilities(
 
 
 def _request(stop: float = 0.5) -> BlockRequest:
-    stim = StimArray("s", StimType.Excitation, np.zeros((100, 4)), "drive", 0.01)
+    stim = StimArray("s", StimType.Excitation, np.zeros((100, 4)), "a.u.", 0.01)
     return BlockRequest((stim,), (0.0, stop), IdAssignment.identity(4))
 
 

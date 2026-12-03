@@ -51,7 +51,7 @@ class _FakeProject:
     def is_simulated_data(self, name: str) -> bool:
         return name.startswith("Simulation :: ")
 
-    def native_to_drive(self, stim_name: str, values):
+    def native_to_arbitrary(self, stim_name: str, values):
         return values
 
     def get_data_names(self, data_type: type) -> list[str]:
@@ -1456,7 +1456,7 @@ def _network_dialog(qtbot, continuity=None, threshold: float = 0.5, auto=True):
     _fake, editor, _dialog = _make_dialog(qtbot)
     project = Project()
     stim = editor.current_stim_modifier.stim_array
-    stim.units = "drive"
+    stim.units = "a.u."
     project.stim_arrays[stim.name] = stim
     network = FakeNetwork(
         n_neurons=2,
@@ -1522,13 +1522,16 @@ def test_network_targets_need_spikes_or_voltage(qtbot) -> None:
     assert item.toolTip() == "The network takes no input blocks."
 
 
-def test_network_target_amplitudes_are_drive(qtbot) -> None:
+def test_network_target_amplitudes_are_arbitrary_units(qtbot) -> None:
+    """a.u. have no upper limit, but a probe must have a positive amplitude."""
     _project, _editor, dialog, network = _network_dialog(qtbot)
-    assert dialog.lbl_units.text() == "drive"
+    assert dialog.lbl_units.text() == "a.u."
     dialog.spn_max_amplitude.setValue(5.0)
+    assert dialog._settings_problem() is None
+    dialog.spn_min_amplitude.setValue(0.0)
     dialog.start()
     assert not network.submitted and not dialog._running
-    assert "amplitudes are drive" in dialog.log.toPlainText()
+    assert "amplitudes (a.u.) must be above 0" in dialog.log.toPlainText()
 
 
 def test_network_failure_or_empty_readout_stops_the_routine(qtbot) -> None:

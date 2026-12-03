@@ -14,7 +14,7 @@ from qtpy import QtWidgets
 
 from neuroseq.data_badges import badge
 from neuroseq.data_badges import broadcast_traces
-from neuroseq.data_badges import drive_header
+from neuroseq.data_badges import stim_header
 from neuroseq.data_names import NAME_SEPARATOR
 from neuroseq.qt_helpers import FloatingBadge
 from neuroseq.visualization.trace_comparison_window import TraceComparisonWindow
@@ -50,7 +50,7 @@ class DataViewsController(QtCore.QObject):
     def show_input_header(self) -> None:
         """Say what the shown input array drives and on which networks."""
         stim = self.ws._current_stim_array()
-        text = drive_header(self.ws.project, stim) if stim is not None else ""
+        text = stim_header(self.ws.project, stim) if stim is not None else ""
         self.input_header.set_badge(text, tooltip=text)
 
     def compare_broadcast(self, broadcast_id: str) -> QtWidgets.QWidget | None:

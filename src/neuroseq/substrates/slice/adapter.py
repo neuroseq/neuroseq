@@ -190,10 +190,14 @@ class SliceNetwork(BaseNetwork):
         )
 
     def calibration(self) -> Calibration:
-        """1 drive = the stimulator's target power (its own unit)."""
+        """1 a.u. = the stimulator's target power (its own unit)."""
         stimulator = stimulator_of(self.slice_state)
-        drive = getattr(stimulator, "drive_calibration", None)
-        unit, gain = drive(self.slice_state) if callable(drive) else ("mW", 1.0)
+        unit_calibration = getattr(stimulator, "unit_calibration", None)
+        unit, gain = (
+            unit_calibration(self.slice_state)
+            if callable(unit_calibration)
+            else ("mW", 1.0)
+        )
         defaults: dict[InputKey, ChannelCalibration] = {
             (capability.modality, None): ChannelCalibration(
                 capability.modality, unit, gain

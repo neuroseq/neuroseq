@@ -48,14 +48,14 @@ def spike_response_requirement(capabilities: Capabilities) -> str | None:
     return "The network reports neither spikes nor membrane voltage."
 
 
-def drive_hint(network: NeuralNetwork, stim_type: int) -> str:
-    """What drive 1 means on ``network`` for a stim array of ``stim_type``,
-    e.g. "1 = 500 i_offset" (empty when the network has no calibration)."""
+def unit_hint(network: NeuralNetwork, stim_type: int) -> str:
+    """What 1 a.u. means on ``network`` for a stim array of ``stim_type``,
+    e.g. "1 a.u. = 500 i_offset" (empty when the network has no calibration)."""
     modality = modality_for_stim_type(int(stim_type))
     calibration = network.calibration().lookup(modality, None)
     if calibration is None:
         return ""
-    return f"1 = {calibration.gain:g} {calibration.native_unit}"
+    return f"1 a.u. = {calibration.gain:g} {calibration.native_unit}"
 
 
 class RoutineSession:

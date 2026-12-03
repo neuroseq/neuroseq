@@ -101,7 +101,7 @@ def _project_with_input(*networks: FakeNetwork) -> Project:
     values = np.zeros((100, 2), np.float32)
     values[10:20, 0] = 1.0
     project.add_stim_array(
-        StimArray("input", StimType.Excitation, values, "drive", 0.001)
+        StimArray("input", StimType.Excitation, values, "a.u.", 0.001)
     )
     for network in networks:
         project.add_network(network)
@@ -173,7 +173,7 @@ def test_two_networks_drive_each_other_block_by_block() -> None:
             "twin input",
             StimType.Excitation,
             np.zeros((1, 2), np.float32),
-            "drive",
+            "a.u.",
             0.001,
         )
     )

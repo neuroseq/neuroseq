@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from neuroseq.core.calibration import DRIVE_UNIT
+from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.calibration import ChannelCalibration
 from neuroseq.core.capabilities import Capabilities
@@ -33,7 +33,7 @@ CAPS = Capabilities(
 
 
 def _stim(
-    name="s", values=None, units=DRIVE_UNIT, dt=0.01, stim_type=StimType.Excitation
+    name="s", values=None, units=ARBITRARY_UNIT, dt=0.01, stim_type=StimType.Excitation
 ):
     if values is None:
         values = np.zeros((100, 3))
@@ -140,15 +140,17 @@ def test_all_arrays_ignored_is_a_warning() -> None:
     assert "no_usable_input" in {issue.code for issue in report.warnings}
 
 
-def test_drive_out_of_range() -> None:
+def test_arbitrary_units_have_no_fixed_range() -> None:
+    """a.u. may exceed 1 or be negative (e.g. a hyperpolarising current)."""
     values = np.zeros((100, 3))
     values[5, 0] = 1.5
+    values[6, 1] = -2.0
     report = generic_checks(
         BlockRequest((_stim(values=values),), (0.0, 1.0), IdAssignment.identity(3)),
         CAPS,
         Calibration(),
     )
-    assert "drive_out_of_range" in _codes(report)
+    assert report.ok
 
 
 def test_native_unit_mismatch_uses_port_lookup() -> None:

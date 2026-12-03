@@ -19,12 +19,12 @@ def test_to_native_and_back() -> None:
     native = cal.to_native(drive)
     assert native.dtype == np.float32
     np.testing.assert_allclose(native, 0.5 + 23.0 * drive, rtol=1e-6)
-    np.testing.assert_allclose(cal.to_drive(native), drive, atol=1e-6)
+    np.testing.assert_allclose(cal.from_native(native), drive, atol=1e-6)
 
 
 def test_gain_zero_cannot_be_inverted() -> None:
     with pytest.raises(ValueError):
-        ChannelCalibration(EXC, "mW", gain=0.0).to_drive([1.0])
+        ChannelCalibration(EXC, "mW", gain=0.0).from_native([1.0])
 
 
 def test_lookup_precedence() -> None:

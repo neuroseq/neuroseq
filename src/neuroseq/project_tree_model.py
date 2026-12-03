@@ -350,7 +350,7 @@ def build_tree(
         SECTION_INPUTS,
         NodeKind.SECTION,
         "Inputs",
-        tooltip="Input arrays (drive 0–1 per neuron and time).",
+        tooltip="Input arrays (values per neuron and time, in a.u. or a native unit).",
         children=_input_nodes(project),
     )
     networks = TreeNode(
