@@ -4771,9 +4771,13 @@ def test_warn_if_cellpose_model_mismatch(qmessagebox_calls: list) -> None:
     assert len(qmessagebox_calls) == 1
 
 
-def test_brian2_busy_notifies_dynamic_input(
-    qtbot: QtBot, monkeypatch: MonkeyPatch
+def test_a_routine_block_on_a_busy_tab_fails_instead_of_stalling(
+    qtbot: QtBot,
 ) -> None:
+    """Routine blocks run on the tab's background job: when it is busy the
+    block fails with the reason (the routine stops instead of stalling)."""
+    from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
+
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     gui.show()
@@ -4782,17 +4786,16 @@ def test_brian2_busy_notifies_dynamic_input(
     gui._dispatch_io_task(
         lambda report: release.wait(WAIT_TIMEOUT_MS / 1000), "Busy", lambda _: None
     )
-    dropped: list[str] = []
-    monkeypatch.setattr(
-        gui.dynamic_input_controller,
-        "dynamic_input_simulation_failed",
-        lambda message: dropped.append(message),
-    )
+    gui.run_controller.attach_executors()
+    network = gui.project.active_network()
+    assert network is not None
+    session = RoutineSession(gui.project, network.id, group="routine")
+    stim_name = next(iter(gui.project.stim_arrays))
+    failures: list[str] = []
+    handle = session.run_next(stim_name, 0.01)
+    handle.on_failed(failures.append)
 
-    gui.run_controller.run_on_network(0.1)
-
-    # The dropped request is reported to the designer instead of stalling it.
-    assert dropped
+    assert failures == ["another operation is already in progress"]
     release.set()
     qtbot.waitUntil(lambda: not gui._background_job.busy, timeout=WAIT_TIMEOUT_MS)
 

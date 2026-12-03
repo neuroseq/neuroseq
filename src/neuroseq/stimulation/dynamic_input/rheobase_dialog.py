@@ -29,6 +29,7 @@ from neuroseq.stimulation.dynamic_input.active_network import rheobase_requires
 from neuroseq.stimulation.dynamic_input.active_network import routine_target
 from neuroseq.stimulation.dynamic_input.dialog_helpers import confirm_start_routine
 from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_blocked
+from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_sample
 from neuroseq.stimulation.dynamic_input.dynamic_input_blocks import RoutineArrayCursor
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
     calcium_rise_fraction,
@@ -36,7 +37,6 @@ from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import RoutineBackend
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import SimulationHost
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import backend_property
-from neuroseq.stimulation.dynamic_input.hardware_targets import hardware_start_sample
 from neuroseq.stimulation.dynamic_input.rheobase import bisection_converged
 from neuroseq.stimulation.dynamic_input.rheobase import next_bracket
 from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
@@ -545,7 +545,6 @@ class RheobaseRunConfig:
 class RheobaseDialog(SelfRaisingDialog):
     """Closed-loop search for the smallest direct stimulus that evokes a spike."""
 
-    simulation_requested = QtCore.Signal(float)
     #: Emitted when a run starts or ends (the controller locks the editor).
     running_changed = QtCore.Signal(bool)
     #: "change…" next to "Runs on": the user wants another active network.
@@ -1114,13 +1113,13 @@ class RheobaseDialog(SelfRaisingDialog):
         than by spikes."""
         return self.cmb_response.currentText() == self.RISE_RESPONSE
 
-    def _hardware_start_sample(self, choice: str, run_label: str) -> int:
+    def _routine_start_sample(self, choice: str, run_label: str) -> int:
         """Where a hardware run places its first block. With ``choice == "new"``
         the run gets an input array of its own: an empty copy of the selected one,
         named after the run (as its data group of traces and spikes is), so its
         probes start at 0 and earlier runs keep their array and data."""
         if choice != "new":
-            return hardware_start_sample(self.editor, choice)
+            return routine_start_sample(self.editor, choice)
         old_name = self._require_stim().name
         base = _RUN_SUFFIX.sub("", old_name) or old_name
         name = self.editor.add_empty_stim_array_like_current(f"{base} {run_label}")
@@ -1146,7 +1145,7 @@ class RheobaseDialog(SelfRaisingDialog):
             return
         group = f"{network.name} rheobase {datetime.now():%Y-%m-%d %H-%M-%S}"
         self._session = RoutineSession(project, network_id, group=group)
-        self._append_start_sample = self._hardware_start_sample(choice, group)
+        self._append_start_sample = self._routine_start_sample(choice, group)
         # Nothing delivered yet: ending now keeps the array up to here.
         self._delivered_end_sample = self._append_start_sample
         hint = self._amplitude_units(self._require_stim().units)

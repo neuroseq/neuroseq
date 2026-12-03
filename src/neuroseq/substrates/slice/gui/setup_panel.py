@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from qtpy import QtWidgets
 
+from neuroseq.calcium_traces import extraction_methods
 from neuroseq.substrates.slice.actuator import imager_of
 from neuroseq.substrates.slice.actuator import stimulator_of
 from neuroseq.substrates.slice.adapter import DIRECT
@@ -125,6 +126,43 @@ class SliceSetupPanel(QtWidgets.QWidget):
         row.addWidget(self.btn_export_settings)
         row.addWidget(self.btn_stimulator)
         form.addRow(row)
+        # How direct runs record each block (routines measure these readouts).
+        self.spn_tail_s = QtWidgets.QDoubleSpinBox(group)
+        self.spn_tail_s.setRange(0.0, 600.0)
+        self.spn_tail_s.setDecimals(1)
+        self.spn_tail_s.setSuffix(" s")
+        self.spn_tail_s.setToolTip(
+            "How long the imager keeps recording after a direct block, so the "
+            "calcium response of its last pulses is captured."
+        )
+        self.cmb_extraction = QtWidgets.QComboBox(group)
+        for method, label in extraction_methods().items():
+            self.cmb_extraction.addItem(label, method)
+        self.cmb_extraction.setToolTip(
+            "How the ΔF/F traces of a recorded block are extracted from its movie."
+        )
+        self.spn_spike_threshold = QtWidgets.QDoubleSpinBox(group)
+        self.spn_spike_threshold.setRange(0.001, 100.0)
+        self.spn_spike_threshold.setDecimals(3)
+        self.spn_spike_threshold.setSingleStep(0.05)
+        self.spn_spike_threshold.setSuffix(" ΔF/F")
+        self.spn_spike_threshold.setToolTip(
+            "Threshold of the spikes deconvolved from each block's ΔF/F."
+        )
+        self.chk_remove_artefact = QtWidgets.QCheckBox(
+            "Remove the stimulation artefact", group
+        )
+        for signal in (
+            self.spn_tail_s.editingFinished,
+            self.cmb_extraction.activated,
+            self.spn_spike_threshold.editingFinished,
+            self.chk_remove_artefact.toggled,
+        ):
+            signal.connect(self._direct_options_edited)
+        form.addRow("Record after block", self.spn_tail_s)
+        form.addRow("Trace extraction", self.cmb_extraction)
+        form.addRow("Spike threshold", self.spn_spike_threshold)
+        form.addRow(self.chk_remove_artefact)
         self.pending = QtWidgets.QListWidget(group)
         self.pending.setMaximumHeight(80)
         self.pending.setToolTip("Blocks handed off and waiting for their recording.")
@@ -163,6 +201,26 @@ class SliceSetupPanel(QtWidgets.QWidget):
         self.cmb_mode.setCurrentIndex(
             max(0, self.cmb_mode.findData(state.execution_mode))
         )
+        options = self.network.direct_options()
+        for widget in (
+            self.spn_tail_s,
+            self.cmb_extraction,
+            self.spn_spike_threshold,
+            self.chk_remove_artefact,
+        ):
+            widget.blockSignals(True)
+        self.spn_tail_s.setValue(float(options["tail_s"]))
+        index = self.cmb_extraction.findData(options["extraction"])
+        self.cmb_extraction.setCurrentIndex(max(0, index))
+        self.spn_spike_threshold.setValue(float(options["spike_threshold"]))
+        self.chk_remove_artefact.setChecked(bool(options["remove_artefact"]))
+        for widget in (
+            self.spn_tail_s,
+            self.cmb_extraction,
+            self.spn_spike_threshold,
+            self.chk_remove_artefact,
+        ):
+            widget.blockSignals(False)
         summary = getattr(stimulator_of(state), "slice_summary", None)
         for title, text in summary(state) if callable(summary) else ():
             if title in self.summary_labels:
@@ -189,6 +247,21 @@ class SliceSetupPanel(QtWidgets.QWidget):
         if preparation != state.preparation:
             state.preparation = preparation
             self.project.mark_dirty()
+
+    def _direct_options_edited(self, *_args: object) -> None:
+        """The recording options of direct runs, kept with the network."""
+        edited = {
+            "tail_s": float(self.spn_tail_s.value()),
+            "extraction": str(self.cmb_extraction.currentData()),
+            "spike_threshold": float(self.spn_spike_threshold.value()),
+            "remove_artefact": bool(self.chk_remove_artefact.isChecked()),
+        }
+        options = dict(self.network.slice_state.direct_options)
+        if all(options.get(key) == value for key, value in edited.items()):
+            return
+        options.update(edited)
+        self.network.slice_state.direct_options = options
+        self.project.mark_dirty()
 
     def _video_clicked(self, item: QtWidgets.QListWidgetItem) -> None:
         video_id = item.data(256)

@@ -617,10 +617,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self._focus_network_picker
         )
         self.dynamic_input_controller.routine_running_changed.connect(
-            lambda _running: self._refresh_run_bar()
-        )
-        self.dynamic_input_controller.simulation_requested.connect(
-            self.run_controller.run_routine_block
+            self._on_routine_running_changed
         )
         self.stim_editor.time_range_focus_requested.connect(
             self.trace_controller.focus_time_range
@@ -1819,6 +1816,13 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.project_tree.view.setExpanded(index, True)
             self.project_tree.view.setCurrentIndex(index)
         self.project_tree.view.setFocus()
+
+    def _on_routine_running_changed(self, running: bool) -> None:
+        """A routine runs its blocks on the active network: on this tab's
+        background job and delivery host."""
+        if running:
+            self.run_controller.attach_executors()
+        self._refresh_run_bar()
 
     def _on_networks_changed(self) -> None:
         self.run_controller.attach_executors()

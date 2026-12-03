@@ -161,10 +161,7 @@ SUBSTRATE_SPECIFIC = (
 )
 #: Shared modules that still name a substrate (rule R5). Entries only ever
 #: leave this set: a listed file that no longer names one fails the test too.
-R5_ALLOWLIST: set[str] = {
-    "stimulation/dynamic_input/active_network.py",
-    "stimulation/dynamic_input/stdp_synaptic_tuning_dialog.py",
-}
+R5_ALLOWLIST: set[str] = set()
 
 
 def _substrate_mentions(path) -> list[str]:
@@ -214,11 +211,7 @@ PLUGIN_SPECIFIC = (*SUBSTRATE_SPECIFIC, "devices/", "processing/")
 SOFTWARE_NAMES = ("syscon", "scanimage", "cellpose", "suite2p", "holo4d")
 #: Shared modules that still name a lab software (rule R6). Entries only ever
 #: leave this set: a listed file that no longer names one fails the test too.
-R6_ALLOWLIST: set[str] = {
-    # The routines' SysCon2 fallback path (UI phase 07): kept until direct
-    # delivery through the slice network is verified on the rig.
-    "stimulation/dynamic_input/hardware_settings_widget.py",
-}
+R6_ALLOWLIST: set[str] = set()
 
 
 def _software_mentions(path) -> list[str]:

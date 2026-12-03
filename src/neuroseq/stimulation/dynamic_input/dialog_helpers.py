@@ -99,3 +99,15 @@ def confirm_start_routine(
     if new_button is not None and clicked is new_button:
         return "new"
     return "cancel"
+
+
+def routine_start_sample(editor: StimEditor, choice: str) -> int:
+    """Where a routine places its first block: at 0 after clearing the array
+    (``choice == "clear"``), else right after its last stimulus (a network
+    that keeps its state runs from its clock, so earlier input is delivered
+    with the first block)."""
+    if choice == "clear":
+        editor.zero_current_stim_array()
+        editor.reset_stim_array()
+        return 0
+    return editor.current_stim_array_last_stimulus_sample()

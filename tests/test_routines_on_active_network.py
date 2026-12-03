@@ -97,7 +97,7 @@ def test_stdp_refuses_an_episodic_network(gui: ProjectWorkspace) -> None:
     assert "episodic" in window.log.toPlainText()
     tuning = _open(gui, controller.STDP_SYNAPTIC_TUNING_ROUTINE)
     assert not tuning.btn_start.isEnabled()
-    assert "Brian2" in tuning.runs_on.reason.text()
+    assert "episodic" in tuning.runs_on.reason.text()
 
 
 def test_the_active_network_is_locked_while_a_routine_runs(

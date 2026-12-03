@@ -27,8 +27,6 @@ def test_controller_forwards_lifecycle_to_active_routines(qtbot) -> None:
     controller = DynamicInputController(cast(StimEditor, SimpleNamespace()))
     events = []
     dialog = SimpleNamespace(
-        simulation_finished=lambda: events.append("finished"),
-        simulation_failed=lambda message: events.append(message),
         refresh=lambda: events.append("refresh"),
         apply_theme=lambda theme: events.append(theme),
         close=lambda: events.append("close"),
@@ -36,14 +34,12 @@ def test_controller_forwards_lifecycle_to_active_routines(qtbot) -> None:
     )
     controller._rheobase_dialog = cast(RheobaseDialog, dialog)
 
-    controller.dynamic_input_simulation_finished()
-    controller.dynamic_input_simulation_failed("failed")
     controller.refresh()
     controller.apply_dynamic_input_theme("dark")
     controller.discard_dynamic_input_dialogs()
     controller.discard_dynamic_input_dialogs()
 
-    assert events == ["finished", "failed", "refresh", "dark", "close", "delete"]
+    assert events == ["refresh", "dark", "close", "delete"]
     assert controller._rheobase_dialog is None
     assert controller._dynamic_input_theme == "dark"
 

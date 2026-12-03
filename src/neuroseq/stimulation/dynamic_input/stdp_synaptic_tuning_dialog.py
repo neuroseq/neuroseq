@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from math import copysign
 from typing import TYPE_CHECKING
 from typing import cast
@@ -13,6 +14,8 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 
 from neuroseq import theme as theme_module
+from neuroseq.core.capabilities import ObservableKind
+from neuroseq.core.runs import Readout
 from neuroseq.data import TraceData
 from neuroseq.qt_helpers import SelfRaisingDialog
 from neuroseq.qt_helpers import WheelToScrollFilter
@@ -24,14 +27,15 @@ from neuroseq.stimulation.dynamic_input.active_network import routine_target
 from neuroseq.stimulation.dynamic_input.active_network import tuning_requires
 from neuroseq.stimulation.dynamic_input.dialog_helpers import confirm_start_routine
 from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_blocked
+from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_sample
 from neuroseq.stimulation.dynamic_input.dynamic_input_blocks import RoutineArrayCursor
-from neuroseq.stimulation.dynamic_input.dynamic_input_blocks import run_to_sample
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import EPSPMeasurement
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import measure_epsp
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import RoutineBackend
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import SimulationHost
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import backend_property
-from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
+from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
+from neuroseq.stimulation.dynamic_input.routine_session import readout_dataset
 from neuroseq.stimulation.stim_timing import snap_milliseconds_to_dt
 
 if TYPE_CHECKING:
@@ -251,7 +255,6 @@ class StdpSynapticTuningRunConfig:
 class StdpSynapticTuningDialog(SelfRaisingDialog):
     """Closed-loop EPSP targeting with an STDP induction protocol."""
 
-    simulation_requested = QtCore.Signal(float)
     #: Emitted when a run starts or ends (the controller locks the editor).
     running_changed = QtCore.Signal(bool)
     #: "change…" next to "Runs on": the user wants another active network.
@@ -292,6 +295,17 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         self._compact_height: int | None = None
         self._array_cursor: RoutineArrayCursor | None = None
         self._append_start_sample = 0
+        #: The stim-array range of the block in flight and the end of the last
+        #: delivered one (the array keeps everything up to it at the end).
+        self._block_range = (0, 0)
+        self._delivered_end_sample = 0
+        #: The network the routine runs on (the active one when last synced),
+        #: the routine run on it and the readout of the block just completed.
+        self._target_id: str | None = None
+        self._session: RoutineSession | None = None
+        self._block_readout: Readout | None = None
+        #: Protocol time at which the measured readout starts.
+        self._readout_t0_s = 0.0
         self.setWindowTitle("STDP synaptic tuning")
         self.resize(640, 620)
 
@@ -344,7 +358,6 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         explanation.setWordWrap(True)
         parameters_layout.addWidget(explanation)
         form = QtWidgets.QFormLayout()
-        self.cmb_trace = QtWidgets.QComboBox(self)
         self.spn_presynaptic = QtWidgets.QSpinBox(self)
         self.spn_presynaptic.setMinimum(0)
         self.spn_presynaptic.setValue(0)
@@ -405,7 +418,6 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         self.runs_on = RunsOnRow(self)
         self.runs_on.change_requested.connect(self.change_network_requested)
         form.addRow("Runs on:", self.runs_on)
-        form.addRow("Trace to analyze:", self.cmb_trace)
         form.addRow("Presynaptic neuron ID:", self.spn_presynaptic)
         form.addRow("Postsynaptic neuron ID:", self.spn_postsynaptic)
         form.addRow("Pulse amplitude:", amplitude_row)
@@ -629,15 +641,8 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
 
     def refresh(self) -> None:
         self.project = self.editor.project
-        selected = self.cmb_trace.currentText()
-        self.cmb_trace.clear()
         if self.project is None:
             return
-        trace_names = self.project.get_data_names(TraceData)
-        self.cmb_trace.addItems(trace_names)
-        preferred_trace = self._preferred_trace_name(trace_names, selected)
-        if preferred_trace:
-            self.cmb_trace.setCurrentText(preferred_trace)
         modifier = self.editor.current_stim_modifier
         if modifier is not None:
             stim = modifier.stim_array
@@ -661,41 +666,15 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         self.sync_active_target()
 
     def sync_active_target(self) -> RoutineTarget:
-        """Tuning runs on the active network when it is a Brian2 model."""
+        """Tuning runs on the active network when it keeps its state and
+        reports membrane voltage (the EPSPs it tunes)."""
         target = routine_target(self.project, tuning_requires)
+        if target.network is not None and not self._running:
+            self._target_id = target.network.id
         self.runs_on.set_target(target, self._running)
         if not self._running:
             self.btn_start.setEnabled(target.why_not is None)
         return target
-
-    def _preferred_trace_name(
-        self, trace_names: list[str], previously_selected: str
-    ) -> str:
-        if not trace_names:
-            return ""
-        if self._is_simulation_voltage_trace(previously_selected):
-            return previously_selected
-        for trace_name in trace_names:
-            if self._is_simulation_voltage_trace(trace_name):
-                return trace_name
-        if previously_selected in trace_names:
-            return previously_selected
-        return trace_names[0]
-
-    def _is_simulation_voltage_trace(self, trace_name: str) -> bool:
-        if self.project is None or not trace_name:
-            return False
-        group = self.project.session_group_of_kind("brian2")
-        if (
-            group is None
-            or not trace_name.startswith(f"{group} :: ")
-            or not trace_name.endswith(" / v")
-        ):
-            return False
-        trace = self.project.get_data(trace_name, TraceData)
-        if trace is None:
-            return False
-        return bool(np.any(trace.indices == self.spn_postsynaptic.value()))
 
     def start(self) -> None:
         self.refresh()
@@ -714,78 +693,29 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         if choice == "cancel":
             self._append_log("Routine cancelled.")
             return
-        stim = self._require_stim()
         project = self._require_project()
-        prepare_seconds = 0.0
-        if choice == "clear":
-            self.editor.zero_current_stim_array()
-            # Trim the (now all-zero) tail back to the simulation head, same
-            # as reset_stim_array() always did - there is nothing real left
-            # to lose, so "start from the beginning" means right after
-            # whatever has actually been simulated so far (0 for a fresh
-            # project), not literally sample 0 if some has already run.
-            self.editor.reset_stim_array()
-            target_secs = max(project.network_clock_s("brian2"), float(stim.dt))
-            self._append_start_sample = seconds_to_samples_nearest(
-                target_secs, float(stim.dt)
-            )
-        else:
-            # Continue after the last existing stimulus - not the
-            # simulation head, which can be well behind it (e.g. an example
-            # project's pre-authored stim array that has never been
-            # simulated in this session). Using the simulation head here
-            # would make reset_stim_array() silently discard that
-            # pre-existing content instead of preserving it.
-            self._append_start_sample = (
-                self.editor.current_stim_array_last_stimulus_sample()
-            )
-            last_stimulus_secs = self._append_start_sample * float(stim.dt)
-            current_sim_secs = project.network_clock_s("brian2")
-            if last_stimulus_secs > current_sim_secs + float(stim.dt) * 0.5:
-                # The network has to actually run through that pre-existing
-                # content before the routine starts appending and measuring
-                # after it.
-                prepare_seconds = run_to_sample(
-                    current_sim_secs, stim, self._append_start_sample
-                )
+        network = project.network(self._target_id) if self._target_id else None
+        if network is None:
+            self._append_log("The network is no longer in the project.")
+            return
+        self._append_start_sample = routine_start_sample(self.editor, choice)
+        # Nothing delivered yet: ending now keeps the array up to here.
+        self._delivered_end_sample = self._append_start_sample
+        group = f"{network.name} synaptic tuning {datetime.now():%Y-%m-%d %H-%M-%S}"
+        self._session = RoutineSession(project, network.id, group=group)
         # Get this dialog out of the way so the user can watch the stim
-        # array and traces fill up as the routine runs. Z-order hints
-        # (lower()/raise()) are not reliably honored by every window manager
-        # - especially for a window that still has focus from the Start
-        # click - so minimizing is used instead, since window state is
-        # enforced by the OS/WM rather than merely requested. Restored
-        # automatically when the routine finishes (_on_backend_finished).
-        # The plot window is left alone: minimizing/restoring it churns its
-        # live matplotlib canvas's Qt window state, which on macOS can fire
-        # a deferred redraw after the canvas is gone - a real crash seen in
-        # CI, not just a maybe.
+        # array and traces fill up as the routine runs (minimizing, since
+        # window managers do not reliably honour raise/lower hints).
+        # Restored when the routine finishes (_on_backend_finished).
         self.showMinimized()
         main_window = self.editor.window()
         if main_window is not None:
             main_window.raise_()
             main_window.activateWindow()
-        needs_trace_init = not self._is_simulation_voltage_trace(
-            self.cmb_trace.currentText()
+        self._append_log(
+            f"Runs on '{network.name}' ({network.substrate}); its readouts go to "
+            f"the data group '{group}'."
         )
-        if needs_trace_init or prepare_seconds > 0.0:
-            duration = max(prepare_seconds, 0.001)
-            self._running = True
-            self._phase = "initialize_trace"
-            self.btn_start.setEnabled(False)
-            self.btn_stop.setEnabled(True)
-            self.btn_pause.setEnabled(True)
-            if prepare_seconds > 0.0:
-                self._append_log(
-                    f"Simulating {duration:.3f} s to catch up to the "
-                    "existing input before the protocol starts."
-                )
-            else:
-                self._append_log(
-                    f"Running an initial {duration:.3f} s simulation to "
-                    "create trace monitors."
-                )
-            self._request_simulation(duration)
-            return
         self._begin_protocol(clear_log=True)
 
     def _begin_protocol(self, *, clear_log: bool) -> None:
@@ -848,56 +778,52 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         if self._array_cursor is None:
             raise RuntimeError("No routine is running.")
         stim = self._require_stim()
-        # Simulation amplitudes are in the model's units; an a.u. array
-        # gets them through the model's calibration.
-        if self.project is not None:
-            block = self.project.native_to_arbitrary(stim.name, block)
-        return self._array_cursor.place_block(self.editor, stim, block)
+        start = self._array_cursor.place_block(self.editor, stim, block)
+        self._block_range = (start, start + block.shape[0])
+        return start
 
     def _request_simulation(self, seconds: float) -> None:
         self._backend.request_simulation(seconds)
 
     def request_simulation(self, seconds: float) -> None:
-        self.simulation_requested.emit(seconds)
+        """Run the next ``seconds`` of the input array on the network."""
+        session = self._session
+        if session is None or self.project is None:
+            self._finish("The network is not available.")
+            return
+        handle = session.run_next(
+            self._require_stim().name, seconds, label="synaptic_tuning"
+        )
+        for issue in session.warnings:
+            self._append_log(f"{session.network.name}: {issue.message}")
+        handle.on_done(self._on_block_done)
+        handle.on_failed(self._on_block_failed)
 
-    def simulation_finished(self) -> None:
-        if not self._running or self.project is None:
+    def _on_block_done(self, readout: Readout | None) -> None:
+        if not self._running or self._session is None or not self._awaiting_simulation:
             return
-        if not self._awaiting_simulation:
-            # A simulation the designer did not request (e.g. a manual run)
-            # completed; do not advance the closed-loop protocol.
-            return
+        self._delivered_end_sample = self._block_range[1]
+        self._block_readout = readout
         self._backend.simulation_finished()
+
+    def _on_block_failed(self, message: str) -> None:
+        if self._running and self._session is not None:
+            self._finish(f"{self._session.network.name} failed: {message}")
 
     def _advance_domain(self) -> None:
         assert self.project is not None
-        if self._phase == "initialize_trace":
-            self.refresh()
-            if not self._is_simulation_voltage_trace(self.cmb_trace.currentText()):
-                self._finish(
-                    "The initial simulation completed, but no simulation voltage "
-                    "trace for the postsynaptic neuron became available. Add a "
-                    "StateMonitor for v to the model and try again."
-                )
-                return
-            self._append_log("Trace monitor created; starting the EPSP protocol.")
-            self._begin_protocol(clear_log=False)
-            return
+        readout, self._block_readout = self._block_readout, None
         if self._phase == "pairing":
             self._backend.probe()
             return
-        self.refresh()
-        trace_name = self.cmb_trace.currentText()
-        if not self._is_simulation_voltage_trace(trace_name):
+        trace = readout_dataset(readout, (ObservableKind.MEMBRANE_VOLTAGE,), TraceData)
+        if readout is None or trace is None:
             self._finish(
-                "The routine could not find a simulation voltage trace for the "
-                "postsynaptic neuron after simulation."
+                "The block's readout has no membrane voltage for the postsynaptic "
+                "neuron; the routine was stopped."
             )
             return
-        trace = self.project.get_data(trace_name, TraceData)
-        if trace is None:
-            self._finish("The selected trace is unavailable after simulation.")
-            return
+        self._readout_t0_s = float(readout.t0_s)
         try:
             measurement = self._measure_epsps(trace)
         except ValueError as exc:
@@ -906,11 +832,12 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         self._backend.record_measurement(measurement.amplitude, measurement.units)
 
     def _measure_epsps(self, trace: TraceData) -> EPSPMeasurement:
-        """Associate the shared EPSP plugin's detections with probe pulses."""
+        """Associate the shared EPSP plugin's detections with probe pulses
+        (``trace`` starts at the readout's protocol time)."""
         return measure_epsp(
             trace,
             self.spn_postsynaptic.value(),
-            self._probe_pulse_times,
+            [t - self._readout_t0_s for t in self._probe_pulse_times],
             baseline_ms=12.0,
             response_ms=40.0,
         )
@@ -996,11 +923,10 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         self._style_plot_axes()
         self.epsp_plot.draw()
 
-    def simulation_failed(self, message: str) -> None:
-        if self._running and self._awaiting_simulation:
-            self._finish(f"Simulation failed: {message}")
-
     def _finish(self, message: str) -> None:
+        if self._session is not None:
+            session, self._session = self._session, None
+            session.cancel()
         self._backend.finish(message)
 
     def _on_backend_finished(self, message: str) -> None:
@@ -1014,7 +940,12 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         # it out of the way of the stim array/traces.
         del message
         self.showNormal()
-        self.editor.reset_stim_array()
+        # Keep the delivered blocks; drop only the padding (and a block placed
+        # but never delivered) after them.
+        if self.editor.current_stim_modifier is not None:
+            dt = float(self._require_stim().dt)
+            self.editor.trim_stim_array_after(self._delivered_end_sample * dt)
+        self._session = None
         self._array_cursor = None
         self.btn_start.setEnabled(True)
         self.btn_stop.setEnabled(False)

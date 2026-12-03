@@ -31,6 +31,7 @@ from neuroseq.stimulation.dynamic_input.active_network import routine_target
 from neuroseq.stimulation.dynamic_input.active_network import stdp_requires
 from neuroseq.stimulation.dynamic_input.dialog_helpers import confirm_start_routine
 from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_blocked
+from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_sample
 from neuroseq.stimulation.dynamic_input.dynamic_input_blocks import RoutineArrayCursor
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import EPSPMeasurement
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import NoEpspDetected
@@ -41,7 +42,6 @@ from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import measure
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import RoutineBackend
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import SimulationHost
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import backend_property
-from neuroseq.stimulation.dynamic_input.hardware_targets import hardware_start_sample
 from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
 from neuroseq.stimulation.dynamic_input.routine_session import readout_dataset
 from neuroseq.stimulation.dynamic_input.stdp_window import classify_window
@@ -305,7 +305,6 @@ class StdpWindowRunConfig:
 class StdpWindowDialog(SelfRaisingDialog):
     """Sweep spike timing to measure the functional STDP timing window."""
 
-    simulation_requested = QtCore.Signal(float)
     #: Emitted when a run starts or ends (the controller locks the editor).
     running_changed = QtCore.Signal(bool)
     #: "change…" next to "Runs on": the user wants another active network.
@@ -849,7 +848,7 @@ class StdpWindowDialog(SelfRaisingDialog):
         if network is None:
             self._append_log("The network is no longer in the project.")
             return
-        self._append_start_sample = hardware_start_sample(self.editor, choice)
+        self._append_start_sample = routine_start_sample(self.editor, choice)
         # Nothing delivered yet: ending now keeps the array up to here.
         self._delivered_end_sample = self._append_start_sample
         group = f"{network.name} STDP window {datetime.now():%Y-%m-%d %H-%M-%S}"

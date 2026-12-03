@@ -217,6 +217,12 @@ class SliceNetwork(BaseNetwork):
         return float(self.slice_state.clock_s)
 
     # execution -----------------------------------------------------------
+    def direct_options(self) -> dict[str, Any]:
+        """How direct runs record each block: the network's own options over
+        the defaults (record tail, trace extraction, spike threshold,
+        artefact removal)."""
+        return {**DEFAULT_DIRECT_OPTIONS, **self.slice_state.direct_options}
+
     @property
     def execution_mode(self) -> str:
         return self.slice_state.execution_mode
@@ -334,7 +340,7 @@ class SliceNetwork(BaseNetwork):
     def _deliver(self, payload: Any, result: Any) -> RunHandle:
         stimulator = stimulator_of(self.slice_state)
         handle = RunHandle(canceller=lambda: self._cancel(handle))
-        options = {**DEFAULT_DIRECT_OPTIONS, **self.slice_state.direct_options}
+        options = self.direct_options()
         self._handles[handle.run_id] = handle
         handle._running()
         self._delivering = (handle, payload)

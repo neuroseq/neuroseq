@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 class DynamicInputController(QtCore.QObject):
     """Own dynamic-input routines, using the editor as an editing service."""
 
-    simulation_requested = QtCore.Signal(float)
     #: A routine dialog's "change…": show the active-network picker.
     change_network_requested = QtCore.Signal()
     #: A routine started or every routine ended (the active network is locked).
@@ -110,7 +109,6 @@ class DynamicInputController(QtCore.QObject):
             # none of them can be individually brought to the front of the
             # others by clicking - not even this one.
             dialog = cls(self.editor, None)
-            dialog.simulation_requested.connect(self.simulation_requested)
             dialog.change_network_requested.connect(self.change_network_requested)
             dialog.running_changed.connect(
                 lambda running, d=dialog: self._routine_running_changed(d, running)
@@ -168,14 +166,6 @@ class DynamicInputController(QtCore.QObject):
         if self._running_dialogs:
             self._running_dialogs.clear()
             self.editor.set_routine_running(False)
-
-    def dynamic_input_simulation_finished(self) -> None:
-        for dialog in self._dynamic_input_dialogs():
-            dialog.simulation_finished()
-
-    def dynamic_input_simulation_failed(self, message: str) -> None:
-        for dialog in self._dynamic_input_dialogs():
-            dialog.simulation_failed(message)
 
     def apply_dynamic_input_theme(self, theme: str) -> None:
         self._dynamic_input_theme = theme

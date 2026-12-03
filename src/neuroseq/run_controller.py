@@ -260,52 +260,38 @@ class RunController(QtCore.QObject):
         )
 
     def attach_executors(self) -> None:
-        """Networks run their work on this workspace's background job."""
+        """Networks run their work on this workspace's background job, and
+        networks that deliver through a device host (direct slice runs) use
+        this tab's."""
+        host = self.ws.stimulator_host()
         for network in self.ws.project.networks.values():
             network.set_executor(self.executor_for(network))  # type: ignore[attr-defined]
-
-    def run_routine_block(self, simulation_time: float) -> None:
-        """Design dynamic input asks for its next block (on the active
-        network, which the routine checked it can run on)."""
-        self.run_on_network(simulation_time, routine=True)
+            attach_host = getattr(network, "attach_host", None)
+            if attach_host is not None:
+                attach_host(host)
 
     def run_on_network(
         self,
         simulation_time: float,
         network_id: str | None = None,
         *,
-        routine: bool = False,
         broadcast_id: str | None = None,
     ) -> None:
         """Run ``simulation_time`` seconds of the stim arrays on a network
-        (default: the active one).
-
-        A routine's warnings go to the log instead of a dialog, since it
-        submits many blocks unattended; its failures stop the routine.
-        """
+        (default: the active one)."""
         project = self.ws.project
-        dynamic = self.ws.dynamic_input_controller
         network: NeuralNetwork | None
         if network_id is not None:
             network = project.network(network_id)
         else:
-            # A routine runs on the active network too (it cannot change
-            # while the routine runs: RunController.set_active_network).
             network = project.active_network()
         if network is None:
             message = "The project has no network to run; add a model first."
-            if not routine:
-                QtWidgets.QMessageBox.information(self.ws, "Nothing to run", message)
-            dynamic.dynamic_input_simulation_failed(message)
+            QtWidgets.QMessageBox.information(self.ws, "Nothing to run", message)
             return
         if self.ws._background_job.busy:
             QtWidgets.QMessageBox.information(
                 self.ws, "Busy", "Another operation is already in progress."
-            )
-            # If Design dynamic input requested this run, tell it the request
-            # was dropped so its closed loop stops instead of stalling forever.
-            dynamic.dynamic_input_simulation_failed(
-                "another operation is already in progress"
             )
             return
         try:
@@ -324,19 +310,16 @@ class RunController(QtCore.QObject):
             QtWidgets.QMessageBox.critical(
                 self.ws, "Run error", f"Could not run: {exc}"
             )
-            dynamic.dynamic_input_simulation_failed(str(exc))
             return
         for issue in block.report.infos:
             self.ws.logger.info(f"{network.name}: {issue.message}")
         if not block.report.ok:
-            summary = block.report.summary()
-            if not routine:
-                QtWidgets.QMessageBox.critical(self.ws, "Cannot run", summary)
-            dynamic.dynamic_input_simulation_failed(summary)
+            QtWidgets.QMessageBox.critical(
+                self.ws, "Cannot run", block.report.summary()
+            )
             return
-        accepted = self._accept_compile_warnings(network.id, block.report, routine)
+        accepted = self._accept_compile_warnings(network.id, block.report)
         if accepted is None:
-            dynamic.dynamic_input_simulation_failed("cancelled")
             return
         network.set_executor(self.executor_for(network))  # type: ignore[attr-defined]
         try:
@@ -348,10 +331,8 @@ class RunController(QtCore.QObject):
             QtWidgets.QMessageBox.critical(
                 self.ws, "Run error", f"Could not run: {exc}"
             )
-            dynamic.dynamic_input_simulation_failed(str(exc))
             return
         handle.on_done(lambda _readout: self._on_run_finished())
-        handle.on_failed(dynamic.dynamic_input_simulation_failed)
         handle.on_cancelled(self._on_run_cancelled)
         self.last_run_handle = handle
         if handle.status == RunStatus.AWAITING_IMPORT:
@@ -366,16 +347,12 @@ class RunController(QtCore.QObject):
             )
 
     def _accept_compile_warnings(
-        self, network_id: str, report: Any, routine: bool
+        self, network_id: str, report: Any
     ) -> list[str] | None:
         """Warning codes accepted for this run, or None if the user cancelled.
 
         Each (network, warning) is asked about once per session."""
         codes = [issue.code for issue in report.warnings]
-        if routine:
-            for issue in report.warnings:
-                self.ws.logger.warning(f"Routine block: {issue.message}")
-            return codes
         new = [
             i
             for i in report.warnings
@@ -403,7 +380,6 @@ class RunController(QtCore.QObject):
             "Run cancelled",
             "Run cancelled - no data was added to the project.",
         )
-        self.ws.dynamic_input_controller.dynamic_input_simulation_failed("cancelled")
 
     def _on_run_finished(self) -> None:
         self.ws.logger.info("Run finished.")
@@ -412,8 +388,3 @@ class RunController(QtCore.QObject):
         if visible_time_range is not None:
             self.ws.controller.focus_time_range(*visible_time_range)
             self.ws.trace_controller.focus_time_range(*visible_time_range)
-        # Let Qt paint the newly refreshed trace before Design dynamic input
-        # appends and focuses the next stimulation block.
-        QtCore.QTimer.singleShot(
-            0, self.ws.dynamic_input_controller.dynamic_input_simulation_finished
-        )

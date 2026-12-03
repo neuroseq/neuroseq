@@ -8,7 +8,15 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 
 from neuroseq import theme
+from neuroseq.core.capabilities import Capabilities
+from neuroseq.core.capabilities import InputCapability
+from neuroseq.core.capabilities import InputModality
+from neuroseq.core.capabilities import ObservableCapability
+from neuroseq.core.capabilities import ObservableKind
+from neuroseq.core.capabilities import StateContinuity
+from neuroseq.core.runs import Readout
 from neuroseq.data import TraceData
+from neuroseq.project import Project
 from neuroseq.stimulation.dynamic_input.stdp_synaptic_tuning_dialog import (
     EPSPMeasurement,
 )
@@ -17,13 +25,25 @@ from neuroseq.stimulation.dynamic_input.stdp_synaptic_tuning_dialog import (
 )
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
+from tests.fake_network import FakeNetwork
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
-class _FakeProject:
+def _voltage_readout(block) -> Readout:
+    """A membrane-voltage readout of the block (the tests measure EPSPs
+    through a patched _measure_epsps)."""
+    start, stop = block.request.window_s
+    n = max(1, int(round((stop - start) / 0.001)))
+    trace = TraceData("v", np.zeros((2, n), np.float32), np.array([0, 1]), "mV", 0.001)
+    return Readout([trace], {"v": ObservableKind.MEMBRANE_VOLTAGE}, t0_s=start)
+
+
+class _FakeProject(Project):
+    """A project whose active network keeps its state and reports membrane
+    voltage; ``trace`` is a voltage trace for measuring EPSPs directly."""
+
     def __init__(self) -> None:
-        self.trace_available = True
+        super().__init__()
         self.trace = TraceData(
             "Simulation :: P / v",
             np.zeros((2, 2000), dtype=np.float32),
@@ -31,32 +51,27 @@ class _FakeProject:
             "mV",
             0.001,
         )
-        self.traces = {self.trace.name: self.trace}
+        self.model = FakeNetwork(
+            n_neurons=2,
+            name="Model",
+            capabilities=Capabilities(
+                inputs=(InputCapability(InputModality.EXCITATORY, "mwatt / um2"),),
+                observables=(
+                    ObservableCapability(ObservableKind.MEMBRANE_VOLTAGE, "mV"),
+                ),
+                state_continuity=StateContinuity.CONTINUOUS,
+            ),
+            readout_factory=_voltage_readout,
+        )
+        self.add_network(self.model)
+        self.set_active_network(self.model.id)
 
-    # The project API the routine dialogs use (stands in for a Brian2 network
-    # whose session group is "Simulation").
-    def network_clock_s(self, kind: str) -> float:
-        return 0.0
 
-    def simulated_until_s(self) -> float:
-        return 0.0
-
-    def session_group_of_kind(self, kind: str) -> str | None:
-        return "Simulation"
-
-    def is_simulated_data(self, name: str) -> bool:
-        return name.startswith("Simulation :: ")
-
-    def native_to_arbitrary(self, stim_name: str, values):
-        return values
-
-    def get_data_names(self, data_type: type[TraceData]) -> list[str]:
-        assert data_type is TraceData
-        return list(self.traces) if self.trace_available else []
-
-    def get_data(self, name: str, data_type: type[TraceData]) -> TraceData | None:
-        assert data_type is TraceData
-        return self.traces.get(name)
+def _complete(dialog) -> None:
+    """The network finishes the block in flight."""
+    network = dialog.project.active_network()
+    assert network.pending is not None, "no block in flight"
+    network.complete()
 
 
 class _FakeEditor:
@@ -72,6 +87,7 @@ class _FakeEditor:
             0.001,
         )
         self.current_stim_modifier = SimpleNamespace(stim_array=stim)
+        project.stim_arrays = {stim.name: stim}
         self.calls: list[np.ndarray] = []
         self.time_slices: list[slice] = []
         self.cleared = 0
@@ -97,11 +113,8 @@ class _FakeEditor:
     def reset_stim_array(self) -> None:
         self.reset_count = getattr(self, "reset_count", 0) + 1
 
-    def current_stim_array_has_unsimulated_tail(self) -> bool:
-        stim = self.current_stim_modifier.stim_array
-        target_secs = max(self.project.simulated_until_s(), float(stim.dt))
-        n_keep = seconds_to_samples_nearest(target_secs, float(stim.dt))
-        return bool(np.any(stim.values[n_keep:, :]))
+    def trim_stim_array_after(self, end_seconds: float) -> None:
+        self.trimmed_after = end_seconds
 
     def current_stim_array_has_any_data(self) -> bool:
         return bool(np.any(self.current_stim_modifier.stim_array.values))
@@ -163,21 +176,21 @@ def test_stdp_synaptic_tuning_runs_probe_pairing_probe_and_reaches_target(
     assert np.count_nonzero(editor.calls[0][:, 0]) == 5 * 5
     assert np.count_nonzero(editor.calls[0][:, 1]) == 0
 
-    dialog.simulation_finished()
+    _complete(dialog)
     assert len(editor.calls) == 2
     pairing = editor.calls[1]
     pre_sample = int(np.flatnonzero(pairing[:, 0])[0])
     post_sample = int(np.flatnonzero(pairing[:, 1])[0])
     assert post_sample - pre_sample == 30
 
-    dialog.simulation_finished()
+    _complete(dialog)
     assert len(editor.calls) == 3
     # The camera is only refocused when the array is padded ahead again, not
     # once per block; this routine alternates long probe blocks and short
     # pairing blocks, so the running-average pad width itself varies a lot
     # between pads - just check padding (and therefore focusing) happened.
     assert editor.focused_ranges
-    dialog.simulation_finished()
+    _complete(dialog)
 
     assert not dialog._running
     assert dialog._epsp_percentages == [100.0, 125.0]
@@ -188,7 +201,7 @@ def test_stdp_synaptic_tuning_runs_probe_pairing_probe_and_reaches_target(
     # bypassing the dialog's own stop()/_finish() - _on_backend_finished,
     # wired as RoutineBackend.on_finished, is what actually ran the cleanup.
     assert dialog._array_cursor is None
-    assert editor.reset_count >= 1
+    assert hasattr(editor, "trimmed_after")  # padding after the last block trimmed
 
 
 def test_stdp_synaptic_tuning_uses_post_pre_pairing_for_depression(
@@ -207,7 +220,7 @@ def test_stdp_synaptic_tuning_uses_post_pre_pairing_for_depression(
     dialog.spn_tolerance.setValue(5.0)
 
     dialog.start()
-    dialog.simulation_finished()
+    _complete(dialog)
 
     pairing = editor.calls[1]
     assert np.flatnonzero(pairing[:, 1])[0] < np.flatnonzero(pairing[:, 0])[0]
@@ -267,18 +280,12 @@ def test_stdp_synaptic_tuning_continue_after_existing_input(qtbot, monkeypatch) 
 
     dialog.start()
 
-    # The fake simulation never advances its own clock, so the routine must
-    # catch it up to the pre-existing stimulus before appending any probes.
-    assert editor.calls == []
-    assert dialog._running
-    assert dialog._phase == "initialize_trace"
-    # "Continue" itself never trims - unlike "clear" it does not touch the
-    # array at all before appending.
+    # "Continue" never trims - unlike "clear" it does not touch the array
+    # before appending; a network keeping its state runs from its clock, so
+    # the existing stimulus is delivered with the first block.
     assert getattr(editor, "reset_count", 0) == 0
-
-    dialog.simulation_finished()
-
     assert editor.calls
+    assert project.model.submitted[0].request.window_s[0] == pytest.approx(0.0)
     assert editor.current_stim_modifier.stim_array.values[5, 0] == 1.0
     assert editor.time_slices[0].start == 6  # right after the last stimulus
 
@@ -303,13 +310,10 @@ def test_stdp_synaptic_tuning_clear_zeroes_existing_input_before_start(
 
     assert editor.calls
     assert editor.cleared == 1
-    # Trimmed back to the simulation head afterwards, same as reset_stim_array()
-    # always did - there is nothing real left to lose once the array is zeroed.
+    # Trimmed back afterwards: nothing real is left once the array is
+    # zeroed, and the probes start at its beginning.
     assert getattr(editor, "reset_count", 0) == 1
-    # Starts from (almost) the very beginning - reset_stim_array()'s own
-    # convention keeps at least one baseline sample rather than an empty
-    # array, so this is 1 sample in, not literally 0.
-    assert editor.time_slices[0].start == 1
+    assert editor.time_slices[0].start == 0
 
 
 def test_stdp_synaptic_tuning_pads_ahead_and_focuses_camera_once_on_first_probe(
@@ -375,13 +379,13 @@ def test_stdp_synaptic_tuning_adaptive_strategy_updates_signed_pairing_time(
     assert not dialog.spn_pairing_increment_ms.isHidden()
 
     dialog.start()
-    dialog.simulation_finished()
+    _complete(dialog)
     first_pairing = editor.calls[1]
     assert (
         np.flatnonzero(first_pairing[:, 0])[0] < np.flatnonzero(first_pairing[:, 1])[0]
     )
-    dialog.simulation_finished()
-    dialog.simulation_finished()
+    _complete(dialog)
+    _complete(dialog)
 
     assert dialog._pairing_times_ms == [10.0, 5.0]
     assert list(dialog.pairing_time_axes.lines[-1].get_ydata()) == [10.0, 5.0]
@@ -407,9 +411,9 @@ def test_stdp_synaptic_tuning_adaptive_strategy_increases_time_and_changes_sign(
     )
 
     dialog.start()
-    dialog.simulation_finished()
-    dialog.simulation_finished()
-    dialog.simulation_finished()
+    _complete(dialog)
+    _complete(dialog)
+    _complete(dialog)
 
     assert dialog._pairing_times_ms == [10.0, -15.0]
     second_pairing = editor.calls[3]
@@ -469,7 +473,7 @@ def test_stdp_synaptic_tuning_can_continue_after_convergence(
     )
 
     dialog.start()
-    dialog.simulation_finished()
+    _complete(dialog)
 
     assert dialog._running
     assert dialog._phase == "pairing"
@@ -512,83 +516,6 @@ def test_stdp_synaptic_tuning_positions_native_minimized_window_without_moving_r
         )
     ]
     assert dialog.pos() == original_position
-
-
-def test_stdp_synaptic_tuning_initializes_missing_trace_then_starts_protocol(
-    qtbot, monkeypatch
-) -> None:
-    project = _FakeProject()
-    project.trace_available = False
-    editor = _FakeEditor(project)
-    dialog = StdpSynapticTuningDialog(editor)  # type: ignore[arg-type]
-    qtbot.addWidget(dialog)
-
-    monkeypatch.setattr(
-        QtWidgets.QInputDialog,
-        "getDouble",
-        lambda *args: pytest.fail("trace initialization should be silent"),
-    )
-    requested: list[float] = []
-    dialog.simulation_requested.connect(requested.append)
-
-    dialog.start()
-
-    assert requested == [0.001]
-    assert dialog._phase == "initialize_trace"
-    project.trace_available = True
-    dialog.simulation_finished()
-    assert len(editor.calls) == 1
-    assert requested[1] > 0.001
-    assert dialog._phase == "baseline_probe"
-
-
-def test_stdp_synaptic_tuning_initializes_when_only_imported_trace_exists(
-    qtbot,
-) -> None:
-    project = _FakeProject()
-    imported_trace = TraceData(
-        "Imported EPSP trace",
-        np.zeros((2, 100), dtype=np.float32),
-        np.array([0, 1]),
-        "mV",
-        0.001,
-    )
-    project.traces = {imported_trace.name: imported_trace}
-    editor = _FakeEditor(project)
-    dialog = StdpSynapticTuningDialog(editor)  # type: ignore[arg-type]
-    qtbot.addWidget(dialog)
-    requested: list[float] = []
-    dialog.simulation_requested.connect(requested.append)
-
-    dialog.start()
-
-    assert requested == [0.001]
-    assert dialog._phase == "initialize_trace"
-
-
-def test_stdp_synaptic_tuning_prefers_simulation_voltage_trace_for_measurement(
-    qtbot,
-) -> None:
-    project = _FakeProject()
-    imported_trace = TraceData(
-        "Imported EPSP trace",
-        np.zeros((2, 100), dtype=np.float32),
-        np.array([0, 1]),
-        "mV",
-        0.001,
-    )
-    project.traces = {
-        imported_trace.name: imported_trace,
-        project.trace.name: project.trace,
-    }
-    editor = _FakeEditor(project)
-    dialog = StdpSynapticTuningDialog(editor)  # type: ignore[arg-type]
-    qtbot.addWidget(dialog)
-
-    dialog.cmb_trace.setCurrentText(imported_trace.name)
-    dialog.refresh()
-
-    assert dialog.cmb_trace.currentText() == project.trace.name
 
 
 def test_stdp_synaptic_tuning_reuses_epsp_plugin_detection(qtbot) -> None:
@@ -685,33 +612,6 @@ def test_stdp_synaptic_tuning_stops_routine_when_closed(qtbot, monkeypatch) -> N
     assert "dialog closed" in dialog.log.toPlainText()
 
 
-def test_stdp_synaptic_tuning_ignores_unrequested_simulation(
-    qtbot, monkeypatch
-) -> None:
-    project = _FakeProject()
-    editor = _FakeEditor(project)
-    dialog = StdpSynapticTuningDialog(editor)  # type: ignore[arg-type]
-    qtbot.addWidget(dialog)
-    measurements: list[int] = []
-
-    def measure(trace: TraceData) -> EPSPMeasurement:
-        del trace
-        measurements.append(1)
-        return EPSPMeasurement(2.0, (2.0,) * 5)
-
-    monkeypatch.setattr(dialog, "_measure_epsps", measure)
-    dialog.start()
-    blocks_after_start = len(editor.calls)
-
-    # A simulation the designer did not request (e.g. a manual Run) completes.
-    dialog._awaiting_simulation = False
-    dialog.simulation_finished()
-
-    assert measurements == []
-    assert len(editor.calls) == blocks_after_start
-    assert dialog._running
-
-
 def test_stdp_synaptic_tuning_adaptive_magnitude_clamped_to_maximum(
     qtbot, monkeypatch
 ) -> None:
@@ -733,9 +633,9 @@ def test_stdp_synaptic_tuning_adaptive_magnitude_clamped_to_maximum(
     )
 
     dialog.start()
-    dialog.simulation_finished()  # baseline -> pairing +10
-    dialog.simulation_finished()  # probe 130% -> increase would be 15, clamp to 12
-    dialog.simulation_finished()
+    _complete(dialog)  # baseline -> pairing +10
+    _complete(dialog)  # probe 130% -> increase would be 15, clamp to 12
+    _complete(dialog)
 
     # Without the clamp the second magnitude would be 15; the spinbox max is 12.
     assert dialog._pairing_times_ms == [10.0, -12.0]
@@ -762,7 +662,7 @@ def test_stdp_synaptic_tuning_adaptive_magnitude_floored_above_zero(
     for _ in range(14):
         if not dialog._running:
             break
-        dialog.simulation_finished()
+        _complete(dialog)
 
     # dt = 0.001 s -> one-sample floor of 1 ms; magnitude shrinks 10 -> 5 -> 1
     # and never collapses to 0.
@@ -922,41 +822,12 @@ def test_stdp_synaptic_tuning_pairing_time_recorded_as_effective_grid_value(
     )
 
     dialog.start()
-    dialog.simulation_finished()
-    dialog.simulation_finished()
-    dialog.simulation_finished()
+    _complete(dialog)
+    _complete(dialog)
+    _complete(dialog)
 
     assert dialog._pairing_times_ms == [10.0, -10.0]
     assert "pairing times are snapped" in dialog.log.toPlainText()
-
-
-def test_stdp_synaptic_tuning_pause_defers_next_simulation_and_resets_on_finish(
-    qtbot,
-) -> None:
-    project = _FakeProject()
-    editor = _FakeEditor(project)
-    dialog = StdpSynapticTuningDialog(editor)  # type: ignore[arg-type]
-    qtbot.addWidget(dialog)
-    requested: list[float] = []
-    dialog.simulation_requested.connect(requested.append)
-    dialog._running = True
-    dialog.btn_pause.setEnabled(True)
-
-    dialog.toggle_pause()
-    dialog._request_simulation(0.25)
-    assert dialog._paused
-    assert dialog._pending_simulation_seconds == 0.25
-    assert not dialog._awaiting_simulation
-    assert requested == []
-
-    dialog.toggle_pause()
-    assert requested == [0.25]
-    assert dialog._awaiting_simulation
-    dialog._finish("done")
-    assert not dialog._paused
-    assert dialog._pending_simulation_seconds is None
-    assert not dialog.btn_pause.isEnabled()
-    assert dialog.btn_pause.text() == "Pause"
 
 
 def test_plot_window_is_deleted_with_the_dialog(qtbot) -> None:
@@ -971,3 +842,58 @@ def test_plot_window_is_deleted_with_the_dialog(qtbot) -> None:
             None, QtCore.QEvent.Type.DeferredDelete
         )
     assert destroyed
+
+
+def test_stdp_synaptic_tuning_pause_defers_the_next_block_and_resets_on_finish(
+    qtbot, monkeypatch
+) -> None:
+    project = _FakeProject()
+    editor = _FakeEditor(project)
+    dialog = StdpSynapticTuningDialog(editor)  # type: ignore[arg-type]
+    qtbot.addWidget(dialog)
+    monkeypatch.setattr(
+        dialog, "_measure_epsps", lambda trace: EPSPMeasurement(2.0, (2.0,) * 5)
+    )
+    dialog.start()
+    assert len(project.model.submitted) == 1
+
+    dialog.toggle_pause()
+    _complete(dialog)  # the block in flight finishes and is measured
+    assert dialog._paused and dialog._pending_simulation_seconds is not None
+    assert project.model.pending is None
+
+    dialog.toggle_pause()
+    assert project.model.pending is not None
+    dialog._finish("done")
+    assert project.model.pending is None  # finishing cancels the block in flight
+    assert not dialog._paused
+    assert dialog._pending_simulation_seconds is None
+    assert not dialog.btn_pause.isEnabled()
+    assert dialog.btn_pause.text() == "Pause"
+
+
+def test_stdp_synaptic_tuning_needs_membrane_voltage(qtbot) -> None:
+    project = _FakeProject()
+    project.model._capabilities = Capabilities(
+        inputs=project.model._capabilities.inputs,
+        observables=(ObservableCapability(ObservableKind.DFF, "dF/F"),),
+        state_continuity=StateContinuity.CONTINUOUS,
+    )
+    editor = _FakeEditor(project)
+    dialog = StdpSynapticTuningDialog(editor)  # type: ignore[arg-type]
+    qtbot.addWidget(dialog)
+    dialog.refresh()
+    assert not dialog.btn_start.isEnabled()
+    assert "reports no membrane voltage" in dialog.runs_on.reason.text()
+
+
+def test_stdp_synaptic_tuning_stops_when_the_readout_lacks_voltage(qtbot) -> None:
+    project = _FakeProject()
+    project.model.readout_factory = lambda block: Readout()
+    editor = _FakeEditor(project)
+    dialog = StdpSynapticTuningDialog(editor)  # type: ignore[arg-type]
+    qtbot.addWidget(dialog)
+    dialog.start()
+    _complete(dialog)
+    assert not dialog._running
+    assert "has no membrane voltage" in dialog.log.toPlainText()

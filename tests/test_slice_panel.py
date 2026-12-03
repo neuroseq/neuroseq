@@ -182,3 +182,28 @@ def test_the_slice_panel_shows_and_edits_its_slice(
     panel.context.segment = lambda: segment.append(True)
     panel.btn_segment.click()
     assert segment == [True]
+
+
+def test_the_slice_panel_edits_how_direct_runs_record(gui: ProjectWorkspace) -> None:
+    """Routines measure a direct block from its recording: how long it is
+    recorded, how its traces are extracted and deconvolved is the slice's."""
+    first, _second = _two_slices(gui)
+    gui.selection.set_network_id(first.id)
+    panel: Any = gui.network_panel.setup_panels[first.id]
+    defaults = first.direct_options()
+    assert panel.spn_tail_s.value() == pytest.approx(defaults["tail_s"])
+    assert panel.chk_remove_artefact.isChecked() == defaults["remove_artefact"]
+    gui.project.dirty = False
+    panel.spn_tail_s.setValue(5.0)
+    panel.spn_spike_threshold.setValue(0.3)
+    panel.spn_tail_s.editingFinished.emit()
+    panel.chk_remove_artefact.setChecked(not defaults["remove_artefact"])
+    options = first.direct_options()
+    assert options["tail_s"] == pytest.approx(5.0)
+    assert options["spike_threshold"] == pytest.approx(0.3)
+    assert options["remove_artefact"] is not defaults["remove_artefact"]
+    assert options["extraction"] == panel.cmb_extraction.currentData()
+    assert gui.project.dirty
+    # Saved with the network and shown again.
+    panel.refresh()
+    assert panel.spn_tail_s.value() == pytest.approx(5.0)

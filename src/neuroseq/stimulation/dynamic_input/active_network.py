@@ -4,13 +4,10 @@ A routine dialog no longer picks its target: it shows "Runs on: <network>"
 and follows the project's active network (the run bar's picker). Each
 routine says which networks qualify (``requires``) and why not.
 
-Delivery per kind of network (the dialogs keep their internal paths):
-  brian2  the simulation path (blocks through the workspace's run);
-  slice   the SysCon2 path, its automatic/manual mode following the slice
-          network's direct/hand-off mode (kept as the rig-tested fallback
-          until direct delivery through the slice network is verified);
-  others  RoutineSession blocks (readout spikes or membrane voltage).
-No substrate is imported here (layering rule R4).
+Every routine runs its blocks as RoutineSession runs on that network and
+measures them from the readouts (spikes, membrane voltage, ΔF/F, synaptic
+weights); which networks qualify follows from their capabilities. No
+substrate is named here (layering rules R4/R5).
 """
 
 from __future__ import annotations
@@ -32,10 +29,6 @@ from neuroseq.stimulation.dynamic_input.routine_session import (
 if TYPE_CHECKING:
     from neuroseq.core.network import NeuralNetwork
     from neuroseq.project import Project
-
-#: Substrates with their own routine path inside the dialogs.
-SIMULATION = "brian2"
-SLICE = "slice"
 
 
 def rheobase_requires(network: NeuralNetwork) -> str | None:
@@ -69,10 +62,20 @@ def stdp_requires(network: NeuralNetwork) -> str | None:
 
 
 def tuning_requires(network: NeuralNetwork) -> str | None:
-    """Synaptic tuning reads the model's synapse weights (Brian2 only)."""
-    if network.substrate == SIMULATION:
-        return None
-    return f"Synaptic tuning edits a Brian2 model's synapses; {network.name} is {network.substrate}."
+    """Synaptic tuning pairs spikes until the postsynaptic EPSP reaches a
+    target: the network must keep its state between blocks and report
+    membrane voltage."""
+    capabilities: Capabilities = network.capabilities()
+    if not capabilities.controllable:
+        return "The network takes no input blocks."
+    if capabilities.state_continuity == StateContinuity.EPISODIC:
+        return (
+            f"Synaptic tuning pairs and tests across blocks, but {network.name} "
+            "restarts from rest every block (episodic)."
+        )
+    if capabilities.observable(ObservableKind.MEMBRANE_VOLTAGE) is None:
+        return f"Synaptic tuning measures EPSPs; {network.name} reports no membrane voltage."
+    return None
 
 
 @dataclass(frozen=True)
@@ -86,8 +89,10 @@ class RoutineTarget:
         if self.network is None:
             return "no network"
         mode = ""
+        # Networks that can deliver directly or hand blocks off say which.
         current = getattr(self.network, "execution_mode", None)
-        if current is not None and self.network.substrate == SLICE:
+        modes = self.network.capabilities().execution_modes
+        if current is not None and ExecutionMode.HANDOFF in modes:
             mode = ", " + ("direct" if current == ExecutionMode.DIRECT else "hand-off")
         return f"{self.network.name} ({self.network.substrate}{mode})"
 

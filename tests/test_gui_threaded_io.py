@@ -316,12 +316,6 @@ def test_simulation_that_cannot_be_prepared_is_reported_and_releases_the_guard(
 ) -> None:
     project = default_project()
     gui.load_project(project)
-    failures: list[str] = []
-    monkeypatch.setattr(
-        gui.dynamic_input_controller,
-        "dynamic_input_simulation_failed",
-        failures.append,
-    )
 
     def _fail(*_args: object) -> None:
         raise ValueError("bad stim arrays")
@@ -329,7 +323,6 @@ def test_simulation_that_cannot_be_prepared_is_reported_and_releases_the_guard(
     monkeypatch.setattr(project, "prepare_run", _fail)
     gui.run_controller.run_on_network(0.01)
 
-    assert failures == ["bad stim arrays"]
     assert [call["name"] for call in qmessagebox_calls] == ["critical"]
     assert SimulationGuard.held_by() is None
     assert gui._background_job.worker is None
