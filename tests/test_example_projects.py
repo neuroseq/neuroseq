@@ -172,23 +172,23 @@ def test_getting_started_project_bundles_a_cell_segmentation() -> None:
     plain default_project() (also used as the app's blank "New Project"
     template) must not carry it, or every new project would open with
     someone else's imaging data already attached."""
-    assert default_project().slice_state().cellpose_data is None
+    assert default_project().slice_state().cell_segmentation is None
 
     project = getting_started_project()
 
-    cellpose_data = project.slice_state().cellpose_data
-    assert cellpose_data is not None
-    assert cellpose_data.segmentation_array is not None
-    assert cellpose_data.overlay_image is not None
-    assert cellpose_data.image_path.exists()
+    cell_segmentation = project.slice_state().cell_segmentation
+    assert cell_segmentation is not None
+    assert cell_segmentation.label_image is not None
+    assert cell_segmentation.overlay_image is not None
+    assert cell_segmentation.image_path.exists()
 
     n_neurons = require_brian2_network(project).model.neurongroups["P"]["neuronnumber"]
-    mapping = cellpose_data.stimulus_to_cellpose_mapping
+    mapping = cell_segmentation.stimulus_to_roi
     assert mapping is not None
     assert set(mapping.keys()) == set(range(n_neurons))
     # more cells are detected than the model has neurons - only the first
     # n_neurons should be mapped, not every one of them
-    unique_ids = np.unique(cellpose_data.segmentation_array)
+    unique_ids = np.unique(cell_segmentation.label_image)
     n_detected_cells = int(np.sum(unique_ids >= 0))
     assert n_detected_cells > n_neurons
     # max_neurons must follow the mapping, not the full segmentation, or the

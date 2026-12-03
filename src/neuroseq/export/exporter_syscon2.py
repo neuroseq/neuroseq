@@ -14,8 +14,6 @@ from scipy.ndimage import distance_transform_edt
 
 from neuroseq.export.power_lut import PowerLut
 from neuroseq.export.power_lut import power_lut_mw_to_percent
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_cellpose import resolve_stimulus_to_cellpose_mapping
 from neuroseq.importers.importer_syscon2 import _BLOCK_START_RE
 from neuroseq.importers.importer_syscon2 import _HEADER_HASH_RE
 from neuroseq.importers.importer_syscon2 import _SYSCON2_TTL_PULSE_QUANTUM_US
@@ -24,6 +22,8 @@ from neuroseq.importers.importer_syscon2 import SysconSequenceObject
 from neuroseq.importers.importer_syscon2 import _extract_lightsource_ids
 from neuroseq.importers.importer_syscon2 import _strip_comment
 from neuroseq.importers.importer_syscon2 import parse_syscon2_seq_text
+from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim_timing import ceil_sample_position
 from neuroseq.stimulation.stim_timing import round_sample_position
@@ -538,7 +538,7 @@ def _build_pulse_window_state(
 
 def generate_syscon2_sequence_text(
     stim_array: StimArray,
-    cellpose_data: CellposeImportResult | None,
+    cell_segmentation: Segmentation | None,
     *,
     template_text: str,
     tick_resolution_us: int = 500,
@@ -576,9 +576,9 @@ def generate_syscon2_sequence_text(
         raise ValueError("binary_intensity must be within [0, 1]")
     if stimulation_spots_per_roi < 1:
         raise ValueError("stimulation_spots_per_roi must be at least 1")
-    if cellpose_data is None:
+    if cell_segmentation is None:
         raise ValueError("Cellpose data is required to export SysCon2 .seq")
-    if cellpose_data.segmentation_array is None:
+    if cell_segmentation.label_image is None:
         raise ValueError("Cellpose segmentation is required to export SysCon2 .seq")
 
     active_laser_wavelength_nm = _normalize_active_laser_wavelength_nm(
@@ -620,13 +620,13 @@ def generate_syscon2_sequence_text(
     if len(sanitized.sanitized_segments) == 0:
         raise ValueError("No active input remained after sanity quantization/fixes.")
 
-    segmentation = cellpose_data.segmentation_array
+    segmentation = cell_segmentation.label_image
     centroids = _compute_cell_centroids(segmentation)
     stimulation_spots = _compute_cell_stimulation_spots(
         segmentation, stimulation_spots_per_roi, stimulation_spot_algorithm
     )
     neuron_to_cellpose = _resolve_neuron_to_cellpose_mapping(
-        cellpose_data,
+        cell_segmentation,
         stim_array.values.shape[1],
         set(centroids.keys()),
     )
@@ -2084,7 +2084,7 @@ def generate_syscon2_timeline_overview_png(
 
 def check_syscon2_input_sanity(
     stim_array: StimArray,
-    cellpose_data: CellposeImportResult | None,
+    cell_segmentation: Segmentation | None,
     *,
     template_text: str,
     tick_resolution_us: int = 500,
@@ -2254,15 +2254,15 @@ def check_syscon2_input_sanity(
     # even though generate_syscon2_sequence_text raises on the first one.
     pulse_overrun_fix_values: np.ndarray | None = None
     if (
-        cellpose_data is not None
-        and cellpose_data.segmentation_array is not None
+        cell_segmentation is not None
+        and cell_segmentation.label_image is not None
         and len(sanitized.sanitized_segments) > 0
     ):
         try:
-            _cp_segmentation = cellpose_data.segmentation_array
+            _cp_segmentation = cell_segmentation.label_image
             _cp_centroids = _compute_cell_centroids(_cp_segmentation)
             _cp_neuron_to_cellpose = _resolve_neuron_to_cellpose_mapping(
-                cellpose_data,
+                cell_segmentation,
                 work_stim.values.shape[1],
                 set(_cp_centroids.keys()),
             )
@@ -2293,7 +2293,7 @@ def check_syscon2_input_sanity(
     try:
         _, export_report = generate_syscon2_sequence_text(
             work_stim,
-            cellpose_data,
+            cell_segmentation,
             template_text=template_text,
             tick_resolution_us=tick_resolution_us,
             active_threshold=active_threshold,
@@ -3196,13 +3196,13 @@ def _compute_cell_stimulation_spots(
 
 
 def _resolve_neuron_to_cellpose_mapping(
-    cellpose_data: CellposeImportResult,
+    cell_segmentation: Segmentation,
     n_neurons: int,
     available_cellpose_ids: set[int],
 ) -> dict[int, int]:
     # Resolved, so a Linear mapping's offset is applied: the readout of a recorded
     # block (importer_scanimage_traces) resolves the mapping the same way.
-    explicit_mapping = resolve_stimulus_to_cellpose_mapping(cellpose_data) or {}
+    explicit_mapping = resolve_stimulus_to_roi(cell_segmentation) or {}
     resolved: dict[int, int] = {}
 
     if explicit_mapping:
@@ -3219,8 +3219,8 @@ def _resolve_neuron_to_cellpose_mapping(
                 resolved[neuron_idx] = raw_cellpose_id
         return resolved
 
-    if cellpose_data.original_cellpose_ids is not None:
-        candidate_ids = [int(value) for value in cellpose_data.original_cellpose_ids]
+    if cell_segmentation.roi_ids is not None:
+        candidate_ids = [int(value) for value in cell_segmentation.roi_ids]
     else:
         candidate_ids = sorted(available_cellpose_ids)
 

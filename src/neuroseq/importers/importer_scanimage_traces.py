@@ -17,7 +17,6 @@ import numpy as np
 
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.importers.importer_cellpose import resolve_stimulus_to_cellpose_mapping
 from neuroseq.importers.importer_suite2p import remap_raw_cellpose_ids
 from neuroseq.importers.importer_tif import DEFAULT_TAU
 from neuroseq.importers.importer_tif import ProgressCallback
@@ -27,9 +26,10 @@ from neuroseq.importers.importer_tif import impute_contaminated_frames
 from neuroseq.importers.importer_tif import run_roi_average_pipeline
 from neuroseq.importers.importer_tif import run_suite2p_pipeline
 from neuroseq.importers.importer_tif import stimulation_contaminated_frames
+from neuroseq.segmentation import resolve_stimulus_to_roi
 
 if TYPE_CHECKING:
-    from neuroseq.importers.importer_cellpose import CellposeImportResult
+    from neuroseq.segmentation import Segmentation
     from neuroseq.stimulation.stim import StimArray
 
 #: How a recorded block's fluorescence is extracted: the mean of each Cellpose ROI's
@@ -97,7 +97,7 @@ def extract_recording_dff(
     fps: float,
     saved_channels: Sequence[int],
     functional_channel: int,
-    cellpose_data: CellposeImportResult | None,
+    cell_segmentation: Segmentation | None,
     stim_block: StimArray | None = None,
     remove_artefact: bool = True,
     method: ExtractionMethod = "roi_average",
@@ -121,7 +121,7 @@ def extract_recording_dff(
     into ΔF/F the same way. ``progress`` is passed to the pipeline, which
     calls it between its stages (raise ``PipelineCancelled`` there to stop it).
     """
-    if cellpose_data is None:
+    if cell_segmentation is None:
         raise ValueError(
             "Load a Cellpose segmentation of this field of view first: its masks "
             "define the neurons whose calcium traces are measured."
@@ -134,7 +134,7 @@ def extract_recording_dff(
         )
     if fps <= 0:
         raise ValueError("The recording has no valid frame rate.")
-    masks = cellpose_result_to_masks(cellpose_data)
+    masks = cellpose_result_to_masks(cell_segmentation)
     params = TifPipelineParams(
         fs=fps,
         nchannels=len(channels),
@@ -148,7 +148,7 @@ def extract_recording_dff(
             params,
             progress=progress,
             register=True,
-            reference_image=fov_reference_image(cellpose_data),
+            reference_image=fov_reference_image(cell_segmentation),
             traces_only=True,
         )
         if on_registered is not None and "registration" in result.extra:
@@ -186,7 +186,7 @@ def extract_recording_dff(
         DFF_TRACE_NAME,
         delta_f_over_f(fluorescence, baseline_frame_count(stim_block, fps), divisor),
         remap_raw_cellpose_ids(
-            cellpose_ids, resolve_stimulus_to_cellpose_mapping(cellpose_data)
+            cellpose_ids, resolve_stimulus_to_roi(cell_segmentation)
         ),
         DFF_UNITS,
         1.0 / fps,
@@ -194,10 +194,10 @@ def extract_recording_dff(
     )
 
 
-def fov_reference_image(cellpose_data: CellposeImportResult) -> np.ndarray | None:
+def fov_reference_image(cell_segmentation: Segmentation) -> np.ndarray | None:
     """The image the Cellpose masks were drawn on (e.g. a "Grab FOV" mean TIFF), as
     a 2D float array to register recordings to; None if it is not a readable TIFF."""
-    path = Path(cellpose_data.image_path)
+    path = Path(cell_segmentation.image_path)
     if path.suffix.lower() not in {".tif", ".tiff"} or not path.is_file():
         return None
     try:
@@ -236,9 +236,7 @@ def deconvolve_dff(
     rows, frames = np.nonzero(np.asarray(events) >= threshold)
     order = np.argsort(frames, kind="stable")
     rows, frames = rows[order], frames[order]
-    raw_ids = (
-        trace.raw_cellpose_ids[rows] if trace.raw_cellpose_ids is not None else None
-    )
+    raw_ids = trace.raw_roi_ids[rows] if trace.raw_roi_ids is not None else None
     return SpikeData(
         SPIKES_NAME,
         trace.indices[rows],

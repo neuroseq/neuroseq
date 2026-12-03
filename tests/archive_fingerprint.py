@@ -103,7 +103,7 @@ def fingerprint(project: Project) -> dict[str, Any]:
         }
         for name, experiment in sorted(project.experiments.items())
     }
-    cellpose = project.slice_state().cellpose_data
+    cellpose = project.slice_state().cell_segmentation
     return {
         "stim_arrays": stim_arrays,
         "datasets": dict(sorted(datasets.items())),
@@ -138,11 +138,9 @@ def fingerprint(project: Project) -> dict[str, Any]:
                 "neurons": int(project.cellpose_neuron_count()),
                 "mapping": {
                     str(k): int(v)
-                    for k, v in sorted(
-                        (cellpose.stimulus_to_cellpose_mapping or {}).items()
-                    )
+                    for k, v in sorted((cellpose.stimulus_to_roi or {}).items())
                 },
-                "segmentation_sha256": array_hash(cellpose.segmentation_array),
+                "segmentation_sha256": array_hash(cellpose.label_image),
             }
         ),
     }

@@ -56,9 +56,6 @@ from neuroseq.gui_settings import GuiSettings
 from neuroseq.icon_manager import icons
 from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
 from neuroseq.importers.import_folders import ImportFolders
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_cellpose import clone_cellpose_result
-from neuroseq.importers.importer_cellpose import resolve_stimulus_to_cellpose_mapping
 from neuroseq.importers.importer_tif import DEFAULT_FS
 from neuroseq.importers.patch_clamp_data_input_import_dialog import (
     PatchClampDataInputImportDialog,
@@ -85,6 +82,9 @@ from neuroseq.run_bar_state import RunBarState
 from neuroseq.run_controller import RunController
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.save_load_options import SaveLoadOptionsDialog
+from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import clone_segmentation
+from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.settings_dialog import SettingsDialog
 from neuroseq.slice_views_controller import SliceViewsController
 from neuroseq.startup_dialog import new_project_with
@@ -820,7 +820,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         # edit actually changed the timeline (e.g. trim/undo), not on every
         # pixel drawn.
         self._last_sim_timeline_secs: float | None = None
-        self.last_cellpose_import: CellposeImportResult | None = None
+        self.last_cellpose_import: Segmentation | None = None
         self._last_custom_analysis: (
             tuple[
                 TraceData | SpikeData | SynapseData,
@@ -1325,10 +1325,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
         if isinstance(project, Project):
             self.logger.info("Project loaded from Project object")
-            self.last_cellpose_import = clone_cellpose_result(
-                project.slice_state().cellpose_data
+            self.last_cellpose_import = clone_segmentation(
+                project.slice_state().cell_segmentation
             )
-            project.set_slice_field("cellpose_data", self.last_cellpose_import)
+            project.set_slice_field("cell_segmentation", self.last_cellpose_import)
             _place(project)
             return
 
@@ -1349,10 +1349,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 return
             self.logger.info(f"Project loaded from {filename}")
             self.settings.add_recent_project(str(filename))
-            self.last_cellpose_import = clone_cellpose_result(
-                result.slice_state().cellpose_data
+            self.last_cellpose_import = clone_segmentation(
+                result.slice_state().cell_segmentation
             )
-            result.set_slice_field("cellpose_data", self.last_cellpose_import)
+            result.set_slice_field("cell_segmentation", self.last_cellpose_import)
             _place(result)
             self._warn_about_unavailable_networks(result)
 
@@ -1421,10 +1421,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.custom_analysis_widget.clear_data()
         self._last_custom_analysis = None
         if self.project is not None:
-            self.last_cellpose_import = clone_cellpose_result(
-                self.project.slice_state().cellpose_data
+            self.last_cellpose_import = clone_segmentation(
+                self.project.slice_state().cell_segmentation
             )
-            self.project.set_slice_field("cellpose_data", self.last_cellpose_import)
+            self.project.set_slice_field("cell_segmentation", self.last_cellpose_import)
 
         # A replaced project must not inherit the previous run's Design dynamic
         # input state (plots, log, EPSP history) or static pattern designer;
@@ -1473,7 +1473,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         """Warn when Cellpose data is present but its cell count differs from the
         model's neuron count (the two must agree for neuron-to-cell mapping,
         e.g. holographic stimulation export)."""
-        if self.project is None or self.project.slice_state().cellpose_data is None:
+        if self.project is None or self.project.slice_state().cell_segmentation is None:
             return
         cellpose_count = self.project.cellpose_neuron_count()
         # The models (networks that simulate) map their neurons to the cells.
@@ -1516,9 +1516,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
     def _apply_cellpose_import_result(
         self,
-        imported: CellposeImportResult,
+        imported: Segmentation,
     ) -> list[str]:
-        imported_copy = clone_cellpose_result(imported)
+        imported_copy = clone_segmentation(imported)
         if imported_copy is None:
             return []
         self.last_cellpose_import = imported_copy
@@ -1569,7 +1569,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.update_limits()
         if hasattr(self, "spatial_footprint_widget"):
             self.spatial_footprint_widget.set_data(
-                self.project.slice_state().cellpose_data
+                self.project.slice_state().cell_segmentation
             )
         return resized_names
 
@@ -2188,8 +2188,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         dialog = Suite2pImportDialog(
             self,
-            stimulus_to_cellpose_mapping=resolve_stimulus_to_cellpose_mapping(
-                self.project.slice_state().cellpose_data
+            stimulus_to_roi=resolve_stimulus_to_roi(
+                self.project.slice_state().cell_segmentation
             ),
             import_folders=self.import_folders,
         )
@@ -2519,20 +2519,18 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         only once there's an actual mapping to trim to - it lives in
         stim_editor.py's toolbar, not the Spatial Footprints panel itself,
         so it can't gate its own enabled state off the panel's own data."""
-        cellpose_data = self._spatial_footprint_state.cellpose_data
+        cell_segmentation = self._spatial_footprint_state.cell_segmentation
         self.stim_editor.action_trim_to_mapped_neurons.setEnabled(
-            bool(
-                cellpose_data is not None and cellpose_data.stimulus_to_cellpose_mapping
-            )
+            bool(cell_segmentation is not None and cell_segmentation.stimulus_to_roi)
         )
 
     def btn_trim_to_mapped_neurons_clicked(self) -> None:
         """Permanently keep only Cellpose-mapped neurons across the whole
         project, then require the result to be saved under a new file (never
         silently overwriting the currently-open one)."""
-        if self.project is None or self.project.slice_state().cellpose_data is None:
+        if self.project is None or self.project.slice_state().cell_segmentation is None:
             return
-        mapping = self.project.slice_state().cellpose_data.stimulus_to_cellpose_mapping
+        mapping = self.project.slice_state().cell_segmentation.stimulus_to_roi
         if not mapping:
             QtWidgets.QMessageBox.information(
                 self,

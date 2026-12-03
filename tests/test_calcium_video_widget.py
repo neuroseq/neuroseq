@@ -28,18 +28,18 @@ def test_hover_picks_the_cell_under_the_nearest_pixel(
     world: tuple[float, float],
     expected: int | None,
 ) -> None:
-    from neuroseq.importers.importer_cellpose import CellposeImportResult
+    from neuroseq.segmentation import Segmentation
 
     segmentation = -np.ones((2, 2), dtype=np.int32)
     segmentation[:, 0] = 0
     segmentation[:, 1] = 1
-    cellpose = CellposeImportResult(
+    cellpose = Segmentation(
         image_path=tmp_path / "cells.png",
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1], dtype=np.int32),
+        roi_ids=np.array([0, 1], dtype=np.int32),
     )
     path = tmp_path / "movie.tif"
     tifffile.imwrite(path, np.zeros((2, 2, 2), dtype=np.uint16))

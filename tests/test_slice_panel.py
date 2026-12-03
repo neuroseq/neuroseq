@@ -12,20 +12,20 @@ from pytestqt.qtbot import QtBot
 
 import neuroseq.project_workspace
 import neuroseq.slice_views_controller
-from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.importers.slice_target import NEW_SLICE
 from neuroseq.importers.slice_target import SliceTargetCombo
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
+from neuroseq.segmentation import Segmentation
 from neuroseq.substrates.brian2.adapter import add_brian2_network
 from neuroseq.substrates.slice.adapter import SliceNetwork
 
 
-def _cellpose(n_cells: int) -> CellposeImportResult:
+def _cellpose(n_cells: int) -> Segmentation:
     segmentation = np.zeros((32, 32), np.int32)
     for k in range(n_cells):
         segmentation[2 + 5 * k : 5 + 5 * k, 2:5] = k + 1
-    return CellposeImportResult(
+    return Segmentation(
         Path("fov.png"),
         segmentation,
         np.zeros((32, 32, 3), np.uint8),
@@ -50,8 +50,8 @@ def _two_slices(gui: ProjectWorkspace) -> tuple[SliceNetwork, SliceNetwork]:
     second = SliceNetwork(name="Slice B")
     project.add_network(first)
     project.add_network(second)
-    first.slice_state.cellpose_data = _cellpose(2)
-    second.slice_state.cellpose_data = _cellpose(4)
+    first.slice_state.cell_segmentation = _cellpose(2)
+    second.slice_state.cell_segmentation = _cellpose(4)
     first.slice_state.calcium_videos.append(
         {"id": "va", "name": "rec A", "paths": ["/a.tif"], "fps": 30}
     )
@@ -60,8 +60,8 @@ def _two_slices(gui: ProjectWorkspace) -> tuple[SliceNetwork, SliceNetwork]:
 
 
 def _shown_cells(gui: ProjectWorkspace) -> int:
-    data = gui.spatial_footprint_widget._state.cellpose_data
-    return 0 if data is None else len(np.unique(data.segmentation_array)) - 1
+    data = gui.spatial_footprint_widget._state.cell_segmentation
+    return 0 if data is None else len(np.unique(data.label_image)) - 1
 
 
 def test_the_slice_views_follow_the_selected_slice(gui: ProjectWorkspace) -> None:
@@ -93,11 +93,11 @@ def test_a_segmentation_goes_to_the_selected_slice_only(gui: ProjectWorkspace) -
     first, second = _two_slices(gui)
     gui.selection.set_network_id(second.id)
     gui._apply_cellpose_import_result(_cellpose(3))
-    cells = second.slice_state.cellpose_data
-    assert cells is not None and len(np.unique(cells.segmentation_array)) == 4
-    first_cells = first.slice_state.cellpose_data
+    cells = second.slice_state.cell_segmentation
+    assert cells is not None and len(np.unique(cells.label_image)) == 4
+    first_cells = first.slice_state.cell_segmentation
     assert first_cells is not None
-    assert len(np.unique(first_cells.segmentation_array)) == 3  # 2 cells + 0
+    assert len(np.unique(first_cells.label_image)) == 3  # 2 cells + 0
 
 
 def test_an_ambiguous_slice_import_asks_which_slice(

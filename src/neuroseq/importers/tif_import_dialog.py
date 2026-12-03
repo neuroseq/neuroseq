@@ -37,9 +37,7 @@ from neuroseq.importers.import_folders import ImportFolders
 from neuroseq.importers.import_folders import remember_folder
 from neuroseq.importers.import_folders import start_directory
 from neuroseq.importers.importer_cellpose import CellPoseImporter
-from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.importers.importer_cellpose import read_segmentation_file
-from neuroseq.importers.importer_cellpose import resolve_stimulus_to_cellpose_mapping
 from neuroseq.importers.importer_scanimage_traces import DEFAULT_SPIKE_THRESHOLD
 from neuroseq.importers.importer_suite2p import prepare_suite2p_spikes
 from neuroseq.importers.importer_suite2p import prepare_suite2p_traces
@@ -53,6 +51,8 @@ from neuroseq.importers.importer_tif import cellpose_result_to_masks
 from neuroseq.importers.importer_tif import suits_artefact_suppression
 from neuroseq.importers.roi_traces import NEUROPIL_INNER_RADIUS_PX
 from neuroseq.importers.roi_traces import NEUROPIL_MIN_PIXELS
+from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.stimulation.stim import StimArray
 
 
@@ -111,7 +111,7 @@ def _build_cellpose_result_from_pipeline(
     *,
     segmentation_path: Path | None = None,
     background_image: npt.NDArray[Any] | None = None,
-) -> CellposeImportResult:
+) -> Segmentation:
     """Wrap pipeline masks and a background image as a Cellpose-style import
     result.
 
@@ -345,7 +345,7 @@ class TifImportDialog(QtWidgets.QDialog):
         self,
         parent: QtWidgets.QWidget | None = None,
         *,
-        cellpose_import: CellposeImportResult | None = None,
+        cellpose_import: Segmentation | None = None,
         stim_arrays: Mapping[str, StimArray] | None = None,
         import_folders: ImportFolders | None = None,
     ) -> None:
@@ -363,7 +363,7 @@ class TifImportDialog(QtWidgets.QDialog):
         self._cellpose_import = cellpose_import
         self._stim_arrays = dict(stim_arrays or {})
         self._pipeline_result: TifPipelineResult | None = None
-        self.new_cellpose_result: CellposeImportResult | None = None
+        self.new_cellpose_result: Segmentation | None = None
         self.imported_tif_paths: list[Path] = []
         self.imported_fps: float = DEFAULT_FS
         self.imported_channels = 1
@@ -1014,7 +1014,7 @@ class TifImportDialog(QtWidgets.QDialog):
         """Return the experiment mapping only for its stored Cellpose masks."""
         if not self._use_loaded_radio.isChecked() or self._cellpose_import is None:
             return None
-        return resolve_stimulus_to_cellpose_mapping(self._cellpose_import)
+        return resolve_stimulus_to_roi(self._cellpose_import)
 
     # -- Pipeline launch ----------------------------------------------------
     def _start_pipeline(self) -> None:
@@ -1306,13 +1306,13 @@ class TifImportDialog(QtWidgets.QDialog):
         fs = self._fs_spin.value()
         dt = 1.0 / fs
         n_neurons = result.F.shape[0]
-        raw_cellpose_ids = pipeline_row_cellpose_ids(result)
+        raw_roi_ids = pipeline_row_cellpose_ids(result)
         if result.extra.get("pipeline") == "roi_average":
-            indices = remap_raw_cellpose_ids(raw_cellpose_ids, self._selected_mapping())
+            indices = remap_raw_cellpose_ids(raw_roi_ids, self._selected_mapping())
             return roi_average_import_data(
                 result,
                 indices,
-                raw_cellpose_ids,
+                raw_roi_ids,
                 fs=fs,
                 params=self._pipeline_params(),
                 dff=self._dff_checkbox.isChecked(),
@@ -1323,9 +1323,9 @@ class TifImportDialog(QtWidgets.QDialog):
             result.Fneu,
             max_neurons=n_neurons,
             sampling_rate=fs,
-            stimulus_to_cellpose_mapping=self._selected_mapping(),
+            stimulus_to_roi=self._selected_mapping(),
             neuropil_coefficient=self._pipeline_params().neuropil_coefficient,
-            raw_cellpose_ids=raw_cellpose_ids,
+            raw_roi_ids=raw_roi_ids,
         )
 
         spike_data = prepare_suite2p_spikes(
@@ -1333,8 +1333,8 @@ class TifImportDialog(QtWidgets.QDialog):
             dt=dt,
             threshold=self._spike_threshold_spin.value(),
             max_neurons=n_neurons,
-            stimulus_to_cellpose_mapping=self._selected_mapping(),
-            raw_cellpose_ids=raw_cellpose_ids,
+            stimulus_to_roi=self._selected_mapping(),
+            raw_roi_ids=raw_roi_ids,
         )
 
         return [traces, spike_data]
@@ -1414,7 +1414,7 @@ def pipeline_row_cellpose_ids(result: TifPipelineResult) -> npt.NDArray[Any]:
 def roi_average_import_data(
     result: TifPipelineResult,
     indices: npt.NDArray[Any],
-    raw_cellpose_ids: npt.NDArray[Any],
+    raw_roi_ids: npt.NDArray[Any],
     *,
     fs: float,
     params: TifPipelineParams,
@@ -1444,9 +1444,7 @@ def roi_average_import_data(
             sig_baseline_frames=params.sig_baseline,
             prctile_baseline=params.prctile_baseline,
         )
-        trace = TraceData(
-            DFF_TRACE_NAME, values, indices, DFF_UNITS, dt, raw_cellpose_ids
-        )
+        trace = TraceData(DFF_TRACE_NAME, values, indices, DFF_UNITS, dt, raw_roi_ids)
         if importlib.util.find_spec("suite2p") is None:
             return [trace]
         return [
@@ -1460,4 +1458,4 @@ def roi_average_import_data(
         name = "Neuropil-corrected ROI traces"
     else:
         values, name = result.F, "Simply averaged ROI traces"
-    return [TraceData(name, values, indices, "fluorescence", dt, raw_cellpose_ids)]
+    return [TraceData(name, values, indices, "fluorescence", dt, raw_roi_ids)]

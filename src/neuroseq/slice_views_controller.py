@@ -14,10 +14,10 @@ from qtpy import QtCore
 from qtpy import QtWidgets
 
 from neuroseq.core.substrates import imaging_substrate
-from neuroseq.importers.importer_cellpose import clone_cellpose_result
 from neuroseq.importers.slice_target import NEW_SLICE
 from neuroseq.importers.slice_target import ask_slice_target
 from neuroseq.network_gui_registry import substrate_guis
+from neuroseq.segmentation import clone_segmentation
 from neuroseq.visualization.calcium_video_widget import CalciumVideoWidget
 
 if TYPE_CHECKING:
@@ -34,11 +34,11 @@ class SliceViewsController(QtCore.QObject):
         if not hasattr(self.ws, "spatial_footprint_widget"):
             return
         state = self.ws.project.slice_state()
-        if state.cellpose_data is not self.ws.last_cellpose_import:
-            self.ws.last_cellpose_import = clone_cellpose_result(state.cellpose_data)
-            state.cellpose_data = self.ws.last_cellpose_import
+        if state.cell_segmentation is not self.ws.last_cellpose_import:
+            self.ws.last_cellpose_import = clone_segmentation(state.cell_segmentation)
+            state.cell_segmentation = self.ws.last_cellpose_import
         self.ws.spatial_footprint_widget.set_data(
-            self.ws.project.slice_state().cellpose_data
+            self.ws.project.slice_state().cell_segmentation
         )
         self.refresh_videos()
         self.show_source()
@@ -148,7 +148,7 @@ class SliceViewsController(QtCore.QObject):
     def refresh_videos(self) -> None:
         self.ws._calcium_videos_shown = self.videos_state()
         for widget in self.ws.findChildren(CalciumVideoWidget):
-            widget.set_cellpose_data(self.ws.project.slice_state().cellpose_data)
+            widget.set_cellpose_data(self.ws.project.slice_state().cell_segmentation)
             widget.set_stim_arrays(self.ws.project.stim_arrays)
             widget.set_video_paths(
                 self.ws.project.calcium_video_paths,

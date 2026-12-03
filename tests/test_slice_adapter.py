@@ -15,9 +15,9 @@ from neuroseq.core.capabilities import InputModality
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.export.power_lut import PowerLut
-from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.substrates.slice.adapter import SliceNetwork
@@ -29,18 +29,18 @@ ARCHIVES = Path(__file__).resolve().parent / "data" / "archives"
 ALL = SaveLoadOptions(True, True, True, True)
 
 
-def _cellpose(mapping: dict[int, int] | None = None) -> CellposeImportResult:
+def _cellpose(mapping: dict[int, int] | None = None) -> Segmentation:
     segmentation = np.zeros((6, 8), dtype=np.int32)
     segmentation[1:3, 1:3] = 1  # centroid (1.5, 1.5)
     segmentation[4, 6] = 2  # centroid (6, 4)
-    return CellposeImportResult(
+    return Segmentation(
         image_path=Path("fov.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=np.zeros((6, 8, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([1, 2], dtype=np.int32),
-        stimulus_to_cellpose_mapping=mapping,
+        roi_ids=np.array([1, 2], dtype=np.int32),
+        stimulus_to_roi=mapping,
         mapping_strategy="Custom" if mapping else None,
     )
 
@@ -49,7 +49,7 @@ def test_an_empty_project_has_no_slice_network() -> None:
     project = Project()
     assert (
         project.slice_state().calcium_videos == []
-        and project.slice_state().cellpose_data is None
+        and project.slice_state().cell_segmentation is None
     )
     assert (
         project.slice_state().device_folders == {}
@@ -82,19 +82,19 @@ def test_in_place_changes_reach_a_slice_network() -> None:
 
 
 def test_neurons_come_from_the_segmentation() -> None:
-    network = SliceNetwork(SliceState(cellpose_data=_cellpose()))
+    network = SliceNetwork(SliceState(cell_segmentation=_cellpose()))
     neurons = list(network.neurons())
     assert [n.locator.data["roi"] for n in neurons] == [1, 2]
     assert neurons[0].locator.kind == "cellpose_roi"
     assert (neurons[0].locator.data["x"], neurons[0].locator.data["y"]) == (1.5, 1.5)
     assert (neurons[1].locator.data["x"], neurons[1].locator.data["y"]) == (6.0, 4.0)
-    mapped = SliceNetwork(SliceState(cellpose_data=_cellpose({0: 2})))
+    mapped = SliceNetwork(SliceState(cell_segmentation=_cellpose({0: 2})))
     assert [n.locator.data["roi"] for n in mapped.neurons()] == [2]
 
 
 def test_project_limits_count_the_slice_neurons() -> None:
     project = Project()
-    project.set_slice_field("cellpose_data", _cellpose())
+    project.set_slice_field("cell_segmentation", _cellpose())
     project.update_limits()
     assert project.max_neurons == 2
 
@@ -117,7 +117,7 @@ def test_capabilities_follow_the_preparation_and_video() -> None:
 
 def test_slice_networks_round_trip(tmp_path) -> None:
     project = Project()
-    project.set_slice_field("cellpose_data", _cellpose({0: 2, 1: 1}))
+    project.set_slice_field("cell_segmentation", _cellpose({0: 2, 1: 1}))
     project.add_calcium_video([Path("movie.tif")], 15.0, name="FOV 1")
     project.set_power_lut(1040, PowerLut.from_serializable(_lut_payload()))
     project.set_device_folder("syscon_export", "/data/seq")
@@ -139,7 +139,7 @@ def test_slice_networks_round_trip(tmp_path) -> None:
     again = slice_network(loaded)
     assert again is not None and again.id == network.id
     assert again.slice_state.preparation == {"slice_id": "S3", "div": 17}
-    assert loaded.slice_state().cellpose_data.stimulus_to_cellpose_mapping == {
+    assert loaded.slice_state().cell_segmentation.stimulus_to_roi == {
         0: 2,
         1: 1,
     }
@@ -227,8 +227,8 @@ def _pulse_project(tmp_path) -> Project:
     segmentation[40:50, 40:50] = 2
     project = Project()
     project.set_slice_field(
-        "cellpose_data",
-        CellposeImportResult(
+        "cell_segmentation",
+        Segmentation(
             Path("fov.png"),
             segmentation,
             np.zeros((64, 64, 3), np.uint8),

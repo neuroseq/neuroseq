@@ -2,17 +2,17 @@ from pathlib import Path
 
 import numpy as np
 
-from neuroseq.importers.importer_cellpose import CellposeImportResult
+from neuroseq.segmentation import Segmentation
 from neuroseq.utils import neuron_indices_to_colors
 from neuroseq.visualization_support.footprint_colors import compose_footprint_overlay
 from neuroseq.visualization_support.footprint_colors import footprint_legend
 from neuroseq.visualization_support.footprint_colors import footprint_neuron_ids
 
 
-def _result(**kwargs) -> CellposeImportResult:
-    return CellposeImportResult(
+def _result(**kwargs) -> Segmentation:
+    return Segmentation(
         image_path=Path("cellpose.png"),
-        segmentation_array=np.zeros((1, 1), dtype=np.int32),
+        label_image=np.zeros((1, 1), dtype=np.int32),
         overlay_image=np.zeros((1, 1, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
@@ -27,7 +27,7 @@ def test_footprint_neuron_ids_without_data_are_the_cellpose_ids() -> None:
 
 def test_footprint_neuron_ids_follow_linear_offset_and_gaps() -> None:
     result = _result(
-        original_cellpose_ids=np.array([0, 3, 7]),
+        roi_ids=np.array([0, 3, 7]),
         mapping_strategy="Linear",
         linear_offset=3,
     )
@@ -36,13 +36,13 @@ def test_footprint_neuron_ids_follow_linear_offset_and_gaps() -> None:
 
 
 def test_footprint_neuron_ids_fall_back_when_mapping_collides() -> None:
-    result = _result(stimulus_to_cellpose_mapping={0: 1, 1: 1})
+    result = _result(stimulus_to_roi={0: 1, 1: 1})
     assert footprint_neuron_ids(np.array([0, 1]), result).tolist() == [0, 1]
 
 
 def test_footprint_legend_skips_background_and_uses_neuron_colours() -> None:
     segmentation = np.array([[-1, 2], [5, 5]])
-    result = _result(stimulus_to_cellpose_mapping={0: 5, 1: 2})
+    result = _result(stimulus_to_roi={0: 5, 1: 2})
     legend = dict(footprint_legend(segmentation, result))
     assert sorted(legend) == [2, 5]
     expected = neuron_indices_to_colors(np.array([1, 0]))

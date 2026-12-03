@@ -6,13 +6,13 @@ import brian2.numpy_ as np
 from neuroseq.example_projects._registry import register_example_project
 from neuroseq.example_projects.networks.default_project import default_project
 from neuroseq.importers.importer_cellpose import CellPoseImporter
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_cellpose import generate_linear_stimulus_mapping
 from neuroseq.project import Project
+from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import generate_linear_stimulus_mapping
 from neuroseq.substrates.brian2.adapter import brian2_network
 
 
-def _getting_started_cellpose_data(n_neurons: int) -> CellposeImportResult:
+def _getting_started_cellpose_data(n_neurons: int) -> Segmentation:
     """Load the bundled 2-photon FOV + Cellpose segmentation and map the
     first ``n_neurons`` detected cells to the model's neurons, so the
     Getting Started project has real spatial footprints to show off rather
@@ -46,7 +46,7 @@ def getting_started_project() -> Project:
     network = brian2_network(project)
     assert network is not None
     project.set_slice_field(
-        "cellpose_data",
+        "cell_segmentation",
         _getting_started_cellpose_data(network.model.get_defined_neuron_count()),
     )
     return project

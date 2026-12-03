@@ -50,8 +50,8 @@ from neuroseq.export.syscon2_export_service import validate_export_name
 from neuroseq.icon_manager import icons
 
 if TYPE_CHECKING:
-    from neuroseq.importers.importer_cellpose import CellposeImportResult
     from neuroseq.project import Project
+    from neuroseq.segmentation import Segmentation
     from neuroseq.stimulation.stim import StimArray
 
 
@@ -588,7 +588,7 @@ class StimulationGeneratorDialog(QtWidgets.QDialog):
         force_binary_intensity = self.binary_mode_checkbox.isChecked()
         return check_syscon2_input_sanity(
             stim_array,
-            self.project.slice_state().cellpose_data,
+            self.project.slice_state().cell_segmentation,
             template_text=self.config_data_edit.toPlainText(),
             tick_resolution_us=500,
             active_threshold=0.0,
@@ -1217,25 +1217,25 @@ class StimulationGeneratorDialog(QtWidgets.QDialog):
         stim_array: StimArray,
         stim_name: str,
         hardware_type: str,
-        cellpose_data: CellposeImportResult | None,
+        cell_segmentation: Segmentation | None,
     ) -> tuple[str, SysconExportReport]:
         """Generate the script content based on hardware type."""
         if hardware_type != "HOLO4D":
             raise ValueError(f"Unsupported hardware type: {hardware_type}")
-        return self._generate_holo4d_script(stim_array, stim_name, cellpose_data)
+        return self._generate_holo4d_script(stim_array, stim_name, cell_segmentation)
 
     def _generate_holo4d_script(
         self,
         stim_array: StimArray,
         stim_name: str,
-        cellpose_data: CellposeImportResult | None,
+        cell_segmentation: Segmentation | None,
     ) -> tuple[str, SysconExportReport]:
         """Generate HOLO4D SysCon2 sequence from stim-array/cellpose data."""
         del (
             stim_name
         )  # currently used only for UI; exporter works on selected StimArray
         return generate_sequence_text(
-            self.project, stim_array, self.export_settings(), cellpose_data
+            self.project, stim_array, self.export_settings(), cell_segmentation
         )
 
     def export_settings(self) -> SysconExportSettings:

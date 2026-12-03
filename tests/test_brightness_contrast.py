@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from pytestqt.qtbot import QtBot
 
-from neuroseq.importers.importer_cellpose import CellposeImportResult
+from neuroseq.segmentation import Segmentation
 from neuroseq.visualization.spatial_footprint_widget import SpatialFootprintWidget
 from neuroseq.visualization_support.brightness_contrast import BrightnessContrastDialog
 from neuroseq.visualization_support.brightness_contrast import DisplayRange
@@ -80,21 +80,21 @@ def test_dialog_auto_uses_loaded_image(qtbot: QtBot) -> None:
     assert dialog.display_range == DisplayRange(60, 100)
 
 
-def _result() -> CellposeImportResult:
+def _result() -> Segmentation:
     background = np.full((4, 4, 3), 100, dtype=np.uint8)
     # CellposeImportResult convention: background -1, cells 0..N-1.
     segmentation = np.full((4, 4), -1, dtype=np.int32)
     segmentation[0, 0] = 0
     overlay = background.copy()
     overlay[0, 0] = (0.5 * 100 + 0.5 * np.array([255, 0, 0])).astype(np.uint8)
-    return CellposeImportResult(
+    return Segmentation(
         image_path=Path("fov.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=overlay,
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1], dtype=np.int32),
-        stimulus_to_cellpose_mapping=None,
+        roi_ids=np.array([0, 1], dtype=np.int32),
+        stimulus_to_roi=None,
         background_image=background,
     )
 

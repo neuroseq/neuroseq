@@ -275,7 +275,7 @@ def test_spatial_import_masks_extract_same_traces_as_direct_cellpose_masks(tmp_p
 
     direct = run_roi_average_pipeline([path], raw_masks, params)
     spatial_result = MagicMock()
-    spatial_result.segmentation_array = raw_masks - 1
+    spatial_result.label_image = raw_masks - 1
     via_spatial_import = run_roi_average_pipeline(
         [path], cellpose_result_to_masks(spatial_result), params
     )
@@ -329,7 +329,7 @@ def test_cellpose_result_to_masks_round_trips_background_and_labels():
         dtype=np.int32,
     )
     result = MagicMock()
-    result.segmentation_array = seg
+    result.label_image = seg
 
     masks = cellpose_result_to_masks(result)
     # Map 0-based -> 1-based and -1 -> background zero; orientation is kept.
@@ -1122,7 +1122,7 @@ def test_cellpose_result_to_masks_round_trip(seg, expected):
     from neuroseq.importers.importer_tif import cellpose_result_to_masks
 
     fake_result = MagicMock()
-    fake_result.segmentation_array = seg
+    fake_result.label_image = seg
     np.testing.assert_array_equal(cellpose_result_to_masks(fake_result), expected)
 
 

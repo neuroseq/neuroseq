@@ -672,7 +672,7 @@ def bin_average_trace(trace: TraceData, dt: float) -> TraceData:
         trace.indices.copy(),
         trace.units,
         float(dt),
-        trace.raw_cellpose_ids,
+        trace.raw_roi_ids,
     )
 
 

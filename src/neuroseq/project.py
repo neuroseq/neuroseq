@@ -58,8 +58,6 @@ from neuroseq.data_names import unique_group_name
 from neuroseq.data_names import unique_name
 from neuroseq.export.power_lut import PowerLut
 from neuroseq.export.syscon2_export_service import SysconExportSettings
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_cellpose import resolve_stimulus_to_cellpose_mapping
 from neuroseq.importers.importer_scanimage import compact_index
 from neuroseq.importers.importer_suite2p import remap_raw_cellpose_ids
 from neuroseq.io import _to_seconds
@@ -69,6 +67,8 @@ from neuroseq.project_history import ProjectCommand
 from neuroseq.project_history import ProjectHistory
 from neuroseq.project_history import StaleCommandError
 from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.stimulation.stim_timing import ensure_2d_stim_values
@@ -145,7 +145,7 @@ class ImportedComponents:
     #: Networks read from the file (their substrates' read_v2_archive).
     networks: list[NeuralNetwork] = field(default_factory=list)
     experiments: dict[str, Experiment] | None = None
-    cellpose_data: CellposeImportResult | None = None
+    cell_segmentation: Segmentation | None = None
     stim_arrays: dict[str, StimArray] | None = None
 
 
@@ -230,7 +230,7 @@ class Project:
                 # "cellpose_data_v2" holds results in their raw orientation
                 # (#601); older NeuroSeq versions do not read it, so they see no
                 # segmentation instead of a mirrored one. Older archives keep
-                # "cellpose_data", which io.py migrates on load.
+                # "cell_segmentation", which io.py migrates on load.
                 legacy_cellpose = (
                     load_from_zip("cellpose_data_v2", zf)
                     or load_from_zip("cellpose_data", zf)
@@ -263,7 +263,7 @@ class Project:
                 for link in (NetworkLink.from_dict(e) for e in link_entries)
                 if link.source_id in self.networks and link.target_id in self.networks
             ]
-            self._detached_slice.cellpose_data = legacy_cellpose
+            self._detached_slice.cell_segmentation = legacy_cellpose
             self._loading_slice = False
             self._adopt_legacy_slice_state()
             self._migrate_networks()
@@ -970,7 +970,7 @@ class Project:
                 components.experiments = load_from_zip("experimental_data", zf)
                 # The data's Cellpose ids refer to the Cellpose data saved with it
                 # (see __init__ for the two archive names).
-                components.cellpose_data = (
+                components.cell_segmentation = (
                     load_from_zip("cellpose_data_v2", zf)
                     or load_from_zip("cellpose_data", zf)
                 ).get("cellpose_import")
@@ -994,8 +994,8 @@ class Project:
         if components.experiments is not None:
             self.experiments = components.experiments
             # Data saved without Cellpose data has no ids to match; keep ours.
-            if components.cellpose_data is not None:
-                self.set_cellpose_data(components.cellpose_data)
+            if components.cell_segmentation is not None:
+                self.set_cellpose_data(components.cell_segmentation)
         if components.stim_arrays is not None:
             self.stim_arrays = components.stim_arrays
         self.update_limits()
@@ -1093,7 +1093,7 @@ class Project:
                     data.indices,
                     data.units,
                     float(data.dt) * factor,
-                    data.raw_cellpose_ids,
+                    data.raw_roi_ids,
                 )
         elif isinstance(data, SynapseData):
             factor = get_downsample_factor(
@@ -1413,9 +1413,9 @@ class Project:
             self.update_limits()
             self.mark_dirty()
 
-    def set_cellpose_data(self, cellpose_data: CellposeImportResult | None) -> None:
+    def set_cellpose_data(self, cell_segmentation: Segmentation | None) -> None:
         """Replace (or with ``None`` remove) the project's Cellpose data."""
-        self.set_slice_field("cellpose_data", cellpose_data)
+        self.set_slice_field("cell_segmentation", cell_segmentation)
         self.update_limits()
         self.mark_dirty()
 
@@ -1441,16 +1441,16 @@ class Project:
             raising, so the caller can surface a warning.
         """
         self.history.clear()
-        mapping = resolve_stimulus_to_cellpose_mapping(self.slice_state().cellpose_data)
+        mapping = resolve_stimulus_to_roi(self.slice_state().cell_segmentation)
         failed: list[str] = []
         for name, experiment in self.experiments.items():
             for datum in experiment.data:
                 if not isinstance(datum, TraceData | SpikeData):
                     continue
-                if datum.raw_cellpose_ids is None:
+                if datum.raw_roi_ids is None:
                     continue
                 try:
-                    new_ids = remap_raw_cellpose_ids(datum.raw_cellpose_ids, mapping)
+                    new_ids = remap_raw_cellpose_ids(datum.raw_roi_ids, mapping)
                 except ValueError:
                     self.logger.warning(
                         f"Could not remap trace/spike indices for experiment "
@@ -1791,8 +1791,8 @@ class Project:
                         [old_to_new[int(i)] for i in datum.indices[keep_mask]],
                         dtype=np.uint32,
                     )
-                    if datum.raw_cellpose_ids is not None:
-                        datum.raw_cellpose_ids = datum.raw_cellpose_ids[keep_mask]
+                    if datum.raw_roi_ids is not None:
+                        datum.raw_roi_ids = datum.raw_roi_ids[keep_mask]
                 elif isinstance(datum, SpikeData):
                     keep_mask = np.isin(datum.spike_indices, kept_ids)
                     if keep_mask.all():
@@ -1806,8 +1806,8 @@ class Project:
                         [old_to_new[int(i)] for i in datum.spike_indices[keep_mask]],
                         dtype=np.uint32,
                     )
-                    if datum.raw_cellpose_ids is not None:
-                        datum.raw_cellpose_ids = datum.raw_cellpose_ids[keep_mask]
+                    if datum.raw_roi_ids is not None:
+                        datum.raw_roi_ids = datum.raw_roi_ids[keep_mask]
                 elif isinstance(datum, SynapseData):
                     if datum.values.ndim < 2:
                         continue
@@ -1832,13 +1832,13 @@ class Project:
                     ]
 
         if (
-            self.slice_state().cellpose_data is not None
-            and self.slice_state().cellpose_data.stimulus_to_cellpose_mapping
+            self.slice_state().cell_segmentation is not None
+            and self.slice_state().cell_segmentation.stimulus_to_roi
         ):
-            self.slice_state().cellpose_data.stimulus_to_cellpose_mapping = {
+            self.slice_state().cell_segmentation.stimulus_to_roi = {
                 old_to_new[old_stim_id]: cellpose_id
                 for old_stim_id, cellpose_id in (
-                    self.slice_state().cellpose_data.stimulus_to_cellpose_mapping.items()
+                    self.slice_state().cell_segmentation.stimulus_to_roi.items()
                 )
                 if old_stim_id in kept_ids_set
             }
@@ -1863,15 +1863,15 @@ class Project:
             (nothing to trim to).
         """
         if (
-            self.slice_state().cellpose_data is None
-            or not self.slice_state().cellpose_data.stimulus_to_cellpose_mapping
+            self.slice_state().cell_segmentation is None
+            or not self.slice_state().cell_segmentation.stimulus_to_roi
         ):
             raise ValueError(
                 "No Cellpose input mapping to trim to - import Cellpose "
                 "data with a mapping first."
             )
         kept_stim_ids = sorted(
-            self.slice_state().cellpose_data.stimulus_to_cellpose_mapping.keys()
+            self.slice_state().cell_segmentation.stimulus_to_roi.keys()
         )
         self._trim_to_neuron_ids(kept_stim_ids)
         self.update_limits()
@@ -2871,9 +2871,9 @@ class Project:
             # Todo: We could consider another option for cellpose data. I originally leaned towards that, but after merging  #388 and #390 this cellpose data may be in experimental data anyway, and seems inextricably related to it.
             if options.include_experimental_data:
                 append_to_zip(self.experiments, "experimental_data", zf)
-                if slice_state.cellpose_data is not None:
+                if slice_state.cell_segmentation is not None:
                     append_to_zip(
-                        {"cellpose_import": slice_state.cellpose_data},
+                        {"cellpose_import": slice_state.cell_segmentation},
                         "cellpose_data_v2",
                         zf,
                     )
@@ -2890,7 +2890,7 @@ def _place_block_spikes(
     if existing is None:
         experiment.data.append(
             SpikeData(
-                spikes.name, spikes.spike_indices.copy(), times, spikes.raw_cellpose_ids
+                spikes.name, spikes.spike_indices.copy(), times, spikes.raw_roi_ids
             )
         )
         return
@@ -2906,12 +2906,12 @@ def _place_block_spikes(
     existing.spike_indices = indices[order]
     existing.spike_times = all_times[order].astype(np.float32)
     # Raw Cellpose ids follow their spikes; one side without them drops them all.
-    if existing.raw_cellpose_ids is not None and spikes.raw_cellpose_ids is not None:
-        existing.raw_cellpose_ids = np.concatenate(
-            [existing.raw_cellpose_ids[keep], spikes.raw_cellpose_ids]
+    if existing.raw_roi_ids is not None and spikes.raw_roi_ids is not None:
+        existing.raw_roi_ids = np.concatenate(
+            [existing.raw_roi_ids[keep], spikes.raw_roi_ids]
         )[order]
     else:
-        existing.raw_cellpose_ids = None
+        existing.raw_roi_ids = None
 
 
 def _place_block_trace(
@@ -2938,7 +2938,7 @@ def _place_block_trace(
                 trace.indices.copy(),
                 trace.units,
                 dt,
-                trace.raw_cellpose_ids,
+                trace.raw_roi_ids,
             )
         )
         return
@@ -3039,8 +3039,8 @@ def _truncate_group(experiment: Experiment, extent: dict) -> None:
         elif isinstance(datum, SpikeData):
             datum.spike_times = datum.spike_times[:size].copy()
             datum.spike_indices = datum.spike_indices[:size].copy()
-            if datum.raw_cellpose_ids is not None:
-                datum.raw_cellpose_ids = datum.raw_cellpose_ids[:size].copy()
+            if datum.raw_roi_ids is not None:
+                datum.raw_roi_ids = datum.raw_roi_ids[:size].copy()
         elif isinstance(datum, SynapseData):
             datum.values = datum.values[:, :, :size].copy()
             datum.timestamps = datum.timestamps[:size].copy()

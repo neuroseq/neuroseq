@@ -12,32 +12,32 @@ from neuroseq.importers.importer_cellpose import CellPoseImporter
 
 
 def test_generate_cellpose_test_grid_default() -> None:
-    image_array, segmentation_array = generate_cellpose_test_grid()
+    image_array, label_image = generate_cellpose_test_grid()
 
     assert image_array.dtype == np.uint8
-    assert segmentation_array.dtype == np.int32
-    assert image_array.shape == segmentation_array.shape
+    assert label_image.dtype == np.int32
+    assert image_array.shape == label_image.shape
 
-    unique_ids = np.unique(segmentation_array)
+    unique_ids = np.unique(label_image)
     assert unique_ids[0] == 0
     assert unique_ids[-1] == 100
     assert unique_ids.shape[0] == 101
 
-    first_cell_pixels = np.count_nonzero(segmentation_array == 1)
+    first_cell_pixels = np.count_nonzero(label_image == 1)
     assert first_cell_pixels > 0
 
 
 def test_generate_cellpose_test_grid_spacing() -> None:
-    _, segmentation_array = generate_cellpose_test_grid(
+    _, label_image = generate_cellpose_test_grid(
         rows=2,
         cols=2,
         radius=10,
         gap=10,
     )
 
-    y1, x1 = np.where(segmentation_array == 1)
-    y2, x2 = np.where(segmentation_array == 2)
-    y3, x3 = np.where(segmentation_array == 3)
+    y1, x1 = np.where(label_image == 1)
+    y2, x2 = np.where(label_image == 2)
+    y3, x3 = np.where(label_image == 3)
 
     center_1 = (x1.mean(), y1.mean())
     center_2 = (x2.mean(), y2.mean())
@@ -48,7 +48,7 @@ def test_generate_cellpose_test_grid_spacing() -> None:
 
 
 def test_generate_cellpose_test_grid_square_size() -> None:
-    image_array, segmentation_array = generate_cellpose_test_grid(
+    image_array, label_image = generate_cellpose_test_grid(
         rows=10,
         cols=10,
         radius=10,
@@ -57,15 +57,15 @@ def test_generate_cellpose_test_grid_square_size() -> None:
     )
 
     assert image_array.shape == (1300, 1300)
-    assert segmentation_array.shape == (1300, 1300)
-    assert segmentation_array.max() == 100
-    assert np.unique(segmentation_array).shape[0] == 101
+    assert label_image.shape == (1300, 1300)
+    assert label_image.max() == 100
+    assert np.unique(label_image).shape[0] == 101
 
 
 def test_generate_cellpose_test_grid_square_size_preserves_rows_cols() -> None:
     rows = 7
     cols = 13
-    _, segmentation_array = generate_cellpose_test_grid(
+    _, label_image = generate_cellpose_test_grid(
         rows=rows,
         cols=cols,
         radius=10,
@@ -73,9 +73,9 @@ def test_generate_cellpose_test_grid_square_size_preserves_rows_cols() -> None:
         square_size=1300,
     )
 
-    assert segmentation_array.shape == (1300, 1300)
-    assert segmentation_array.max() == rows * cols
-    assert np.unique(segmentation_array).shape[0] == (rows * cols) + 1
+    assert label_image.shape == (1300, 1300)
+    assert label_image.max() == rows * cols
+    assert np.unique(label_image).shape[0] == (rows * cols) + 1
 
 
 def test_generate_cellpose_test_grid_square_size_preserve_radius_gap() -> None:
@@ -84,7 +84,7 @@ def test_generate_cellpose_test_grid_square_size_preserve_radius_gap() -> None:
     rows = 10
     cols = 10
     square_size = 1300
-    _, segmentation_array = generate_cellpose_test_grid(
+    _, label_image = generate_cellpose_test_grid(
         rows=rows,
         cols=cols,
         radius=radius,
@@ -93,22 +93,22 @@ def test_generate_cellpose_test_grid_square_size_preserve_radius_gap() -> None:
         preserve_radius_gap=True,
     )
 
-    y1, x1 = np.where(segmentation_array == 1)
-    y2, x2 = np.where(segmentation_array == 2)
-    y_down, x_down = np.where(segmentation_array == (cols + 1))
+    y1, x1 = np.where(label_image == 1)
+    y2, x2 = np.where(label_image == 2)
+    y_down, x_down = np.where(label_image == (cols + 1))
     center_1 = (x1.mean(), y1.mean())
     center_2 = (x2.mean(), y2.mean())
     center_down = (x_down.mean(), y_down.mean())
 
-    assert segmentation_array.shape == (square_size, square_size)
-    assert segmentation_array.max() == rows * cols
-    assert np.unique(segmentation_array).shape[0] == (rows * cols) + 1
+    assert label_image.shape == (square_size, square_size)
+    assert label_image.max() == rows * cols
+    assert np.unique(label_image).shape[0] == (rows * cols) + 1
     assert np.isclose(center_2[0] - center_1[0], (2 * radius) + gap)
     assert np.isclose(center_down[1] - center_1[1], (2 * radius) + gap)
 
     yy, xx = np.ogrid[-radius : radius + 1, -radius : radius + 1]
     expected_pixels = np.count_nonzero((yy**2) + (xx**2) <= radius**2)
-    assert np.count_nonzero(segmentation_array == 1) == expected_pixels
+    assert np.count_nonzero(label_image == 1) == expected_pixels
 
 
 def test_generate_cellpose_test_grid_square_size_preserve_radius_auto_gap() -> None:
@@ -120,7 +120,7 @@ def test_generate_cellpose_test_grid_square_size_preserve_radius_auto_gap() -> N
         (square_size - (2 * radius * cols)) // (cols - 1),
         (square_size - (2 * radius * rows)) // (rows - 1),
     )
-    _, segmentation_array = generate_cellpose_test_grid(
+    _, label_image = generate_cellpose_test_grid(
         rows=rows,
         cols=cols,
         radius=radius,
@@ -129,22 +129,22 @@ def test_generate_cellpose_test_grid_square_size_preserve_radius_auto_gap() -> N
         preserve_radius_auto_gap=True,
     )
 
-    y1, x1 = np.where(segmentation_array == 1)
-    y2, x2 = np.where(segmentation_array == 2)
-    y_down, x_down = np.where(segmentation_array == (cols + 1))
+    y1, x1 = np.where(label_image == 1)
+    y2, x2 = np.where(label_image == 2)
+    y_down, x_down = np.where(label_image == (cols + 1))
     center_1 = (x1.mean(), y1.mean())
     center_2 = (x2.mean(), y2.mean())
     center_down = (x_down.mean(), y_down.mean())
 
-    assert segmentation_array.shape == (square_size, square_size)
-    assert segmentation_array.max() == rows * cols
-    assert np.unique(segmentation_array).shape[0] == (rows * cols) + 1
+    assert label_image.shape == (square_size, square_size)
+    assert label_image.max() == rows * cols
+    assert np.unique(label_image).shape[0] == (rows * cols) + 1
     assert np.isclose(center_2[0] - center_1[0], (2 * radius) + expected_gap)
     assert np.isclose(center_down[1] - center_1[1], (2 * radius) + expected_gap)
 
     yy, xx = np.ogrid[-radius : radius + 1, -radius : radius + 1]
     expected_pixels = np.count_nonzero((yy**2) + (xx**2) <= radius**2)
-    assert np.count_nonzero(segmentation_array == 1) == expected_pixels
+    assert np.count_nonzero(label_image == 1) == expected_pixels
 
 
 def test_generate_cellpose_test_grid_square_size_too_small() -> None:
@@ -210,10 +210,10 @@ def test_save_cellpose_test_data_roundtrip(tmp_path: Path) -> None:
     assert returned_segmentation_path.exists()
 
     image_array = np.array(Image.open(returned_image_path))
-    segmentation_array = np.load(returned_segmentation_path)
+    label_image = np.load(returned_segmentation_path)
 
-    assert image_array.shape == segmentation_array.shape
-    assert segmentation_array.max() == 12
+    assert image_array.shape == label_image.shape
+    assert label_image.max() == 12
 
 
 def test_saved_cellpose_test_data_imports_with_cellpose_importer(

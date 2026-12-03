@@ -17,19 +17,19 @@ from neuroseq.cellpose_annotation import CELLPOSE_MODEL_NAMES
 from neuroseq.importers.import_folders import ImportFolders
 from neuroseq.importers.import_folders import remember_folder
 from neuroseq.importers.import_folders import start_directory
-from neuroseq.importers.importer_cellpose import AOIRole
-from neuroseq.importers.importer_cellpose import AreasOfInterestConfig
 from neuroseq.importers.importer_cellpose import CellPoseImporter
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_cellpose import CircleAOI
-from neuroseq.importers.importer_cellpose import SquareAOI
-from neuroseq.importers.importer_cellpose import clone_aoi_config
-from neuroseq.importers.importer_cellpose import clone_cellpose_result
-from neuroseq.importers.importer_cellpose import default_aoi_config
-from neuroseq.importers.importer_cellpose import generate_aoi_stimulus_mapping
-from neuroseq.importers.importer_cellpose import generate_linear_stimulus_mapping
-from neuroseq.importers.importer_cellpose import point_in_circle
-from neuroseq.importers.importer_cellpose import point_in_square
+from neuroseq.segmentation import AOIRole
+from neuroseq.segmentation import AreasOfInterestConfig
+from neuroseq.segmentation import CircleAOI
+from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import SquareAOI
+from neuroseq.segmentation import clone_aoi_config
+from neuroseq.segmentation import clone_segmentation
+from neuroseq.segmentation import default_aoi_config
+from neuroseq.segmentation import generate_aoi_stimulus_mapping
+from neuroseq.segmentation import generate_linear_stimulus_mapping
+from neuroseq.segmentation import point_in_circle
+from neuroseq.segmentation import point_in_square
 from neuroseq.utils import get_primary_available_geometry
 from neuroseq.utils import is_vertical_screen
 from neuroseq.visualization.cell_overlay_widget import CellOverlayWidget
@@ -58,7 +58,7 @@ class CellposeImportDialog(QtWidgets.QDialog):
     def __init__(
         self,
         parent: QtWidgets.QWidget | None = None,
-        existing_data: CellposeImportResult | None = None,
+        existing_data: Segmentation | None = None,
         delete_handler: Callable[[], None] | None = None,
         *,
         import_folders: ImportFolders | None = None,
@@ -66,7 +66,7 @@ class CellposeImportDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.logger = logging.getLogger(__name__)
         self._import_folders = import_folders
-        self._imported_data: CellposeImportResult | None = None
+        self._imported_data: Segmentation | None = None
         self.image_path: Path | None = None
         self.segmentation_path: Path | None = None
         self._base_segmentation_data: np.ndarray | None = None
@@ -81,7 +81,7 @@ class CellposeImportDialog(QtWidgets.QDialog):
             QtWidgets.QSizePolicy.Policy.Expanding,
         )
         # Use a defensive copy so the preview can't mutate the stored instance
-        self.existing_data = clone_cellpose_result(existing_data)
+        self.existing_data = clone_segmentation(existing_data)
         self.delete_handler = delete_handler
         self.file_selection_container: QtWidgets.QWidget | None = None
         self.main_content_container: QtWidgets.QWidget | None = None
@@ -1818,9 +1818,9 @@ class CellposeImportDialog(QtWidgets.QDialog):
             )
             self._reset_importer_state()
 
-    def get_imported_data(self) -> CellposeImportResult | None:
+    def get_imported_data(self) -> Segmentation | None:
         """Return the last successfully imported data payload."""
-        return clone_cellpose_result(self._imported_data)
+        return clone_segmentation(self._imported_data)
 
     def _load_existing_data_if_available(self) -> None:
         """Load existing cellpose data if available"""
@@ -1853,7 +1853,7 @@ class CellposeImportDialog(QtWidgets.QDialog):
             self._apply_segmentation_transformations()
             self._ensure_aoi_defaults(force=True)
 
-            mapping = self.existing_data.stimulus_to_cellpose_mapping or {}
+            mapping = self.existing_data.stimulus_to_roi or {}
             mapping_strategy = getattr(self.existing_data, "mapping_strategy", "")
             if not mapping_strategy:
                 mapping_strategy = "Custom" if mapping else "Linear"

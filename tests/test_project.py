@@ -16,9 +16,9 @@ from neuroseq.data import TraceData
 from neuroseq.example_projects import default_project
 from neuroseq.export.power_lut import PowerLut
 from neuroseq.export.syscon2_export_service import SysconExportSettings
-from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.substrates.brian2.adapter import add_brian2_network
@@ -740,7 +740,7 @@ def test_update_stim_array_properties_decrease_trims_whole_project_consistently(
     project consistently - the same behavior as Trim to Mapped Neurons."""
     project = Project()
     project.set_slice_field(
-        "cellpose_data", _cellpose_result_with_mapping({0: 10, 1: 11, 2: 12, 3: 13})
+        "cell_segmentation", _cellpose_result_with_mapping({0: 10, 1: 11, 2: 12, 3: 13})
     )
     project.add_stim_array(
         StimArray(
@@ -795,8 +795,8 @@ def test_update_stim_array_properties_decrease_trims_whole_project_consistently(
     assert isinstance(reloaded_spikes, SpikeData)
     assert np.array_equal(reloaded_spikes.spike_indices, [0, 1])
     # the cellpose mapping drops entries for the now-removed neurons (2, 3)
-    assert project.slice_state().cellpose_data is not None
-    assert project.slice_state().cellpose_data.stimulus_to_cellpose_mapping == {
+    assert project.slice_state().cell_segmentation is not None
+    assert project.slice_state().cell_segmentation.stimulus_to_roi == {
         0: 10,
         1: 11,
     }
@@ -884,15 +884,15 @@ def test_update_limits_include_cellpose_neuron_count() -> None:
         )
     )
     project.set_slice_field(
-        "cellpose_data",
-        CellposeImportResult(
+        "cell_segmentation",
+        Segmentation(
             image_path=Path("dummy.png"),
-            segmentation_array=np.zeros((2, 2), dtype=np.int32),
+            label_image=np.zeros((2, 2), dtype=np.int32),
             overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
             trace_data=None,
             spike_data=None,
-            original_cellpose_ids=np.arange(100, dtype=np.int32),
-            stimulus_to_cellpose_mapping=None,
+            roi_ids=np.arange(100, dtype=np.int32),
+            stimulus_to_roi=None,
         ),
     )
 
@@ -919,15 +919,15 @@ def test_update_limits_uses_mapping_size_once_cellpose_ids_are_mapped() -> None:
         )
     )
     project.set_slice_field(
-        "cellpose_data",
-        CellposeImportResult(
+        "cell_segmentation",
+        Segmentation(
             image_path=Path("dummy.png"),
-            segmentation_array=np.zeros((2, 2), dtype=np.int32),
+            label_image=np.zeros((2, 2), dtype=np.int32),
             overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
             trace_data=None,
             spike_data=None,
-            original_cellpose_ids=np.arange(100, dtype=np.int32),
-            stimulus_to_cellpose_mapping={0: 5, 1: 7, 2: 9},
+            roi_ids=np.arange(100, dtype=np.int32),
+            stimulus_to_roi={0: 5, 1: 7, 2: 9},
         ),
     )
 
@@ -938,20 +938,22 @@ def test_update_limits_uses_mapping_size_once_cellpose_ids_are_mapped() -> None:
 
 def _cellpose_data_with_mapping(
     mapping: dict[int, int] | None,
-) -> CellposeImportResult:
-    return CellposeImportResult(
+) -> Segmentation:
+    return Segmentation(
         image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
+        label_image=np.zeros((2, 2), dtype=np.int32),
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        stimulus_to_cellpose_mapping=mapping,
+        stimulus_to_roi=mapping,
     )
 
 
 def test_remap_cellpose_indices_updates_trace_and_spike_data() -> None:
     project = Project()
-    project.set_slice_field("cellpose_data", _cellpose_data_with_mapping({4: 0, 7: 1}))
+    project.set_slice_field(
+        "cell_segmentation", _cellpose_data_with_mapping({4: 0, 7: 1})
+    )
     experiment = Experiment(
         "exp",
         1.0,
@@ -975,7 +977,9 @@ def test_remap_cellpose_indices_updates_trace_and_spike_data() -> None:
     )
     project.add_experiment(experiment)
 
-    project.set_slice_field("cellpose_data", _cellpose_data_with_mapping({9: 0, 2: 1}))
+    project.set_slice_field(
+        "cell_segmentation", _cellpose_data_with_mapping({9: 0, 2: 1})
+    )
     failed = project.remap_cellpose_indices()
 
     assert failed == []
@@ -992,7 +996,7 @@ def test_remap_cellpose_indices_updates_trace_and_spike_data() -> None:
 
 def test_remap_cellpose_indices_leaves_data_without_raw_ids_untouched() -> None:
     project = Project()
-    project.set_slice_field("cellpose_data", _cellpose_data_with_mapping({4: 0}))
+    project.set_slice_field("cell_segmentation", _cellpose_data_with_mapping({4: 0}))
     patch_clamp_trace = TraceData(
         "patch_clamp",
         np.zeros((1, 10), dtype=np.float32),
@@ -1010,7 +1014,9 @@ def test_remap_cellpose_indices_leaves_data_without_raw_ids_untouched() -> None:
 
 def test_remap_cellpose_indices_reports_experiments_with_invalid_mapping() -> None:
     project = Project()
-    project.set_slice_field("cellpose_data", _cellpose_data_with_mapping({4: 0, 7: 1}))
+    project.set_slice_field(
+        "cell_segmentation", _cellpose_data_with_mapping({4: 0, 7: 1})
+    )
     trace_data = TraceData(
         "traces",
         np.zeros((2, 10), dtype=np.float32),
@@ -1023,7 +1029,9 @@ def test_remap_cellpose_indices_reports_experiments_with_invalid_mapping() -> No
 
     # Two stimulus IDs target Cellpose id 0 - a duplicate that
     # _resolve_suite2p_indices rejects.
-    project.set_slice_field("cellpose_data", _cellpose_data_with_mapping({0: 0, 1: 0}))
+    project.set_slice_field(
+        "cell_segmentation", _cellpose_data_with_mapping({0: 0, 1: 0})
+    )
     failed = project.remap_cellpose_indices()
 
     assert failed == ["exp"]
@@ -1039,15 +1047,15 @@ def test_remap_cellpose_indices_applies_linear_offset() -> None:
     dropping the offset entirely."""
     project = Project()
     project.set_slice_field(
-        "cellpose_data",
-        CellposeImportResult(
+        "cell_segmentation",
+        Segmentation(
             image_path=Path("dummy.png"),
-            segmentation_array=np.zeros((2, 2), dtype=np.int32),
+            label_image=np.zeros((2, 2), dtype=np.int32),
             overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
             trace_data=None,
             spike_data=None,
-            original_cellpose_ids=np.array([0, 1, 2, 3], dtype=np.int32),
-            stimulus_to_cellpose_mapping=None,
+            roi_ids=np.array([0, 1, 2, 3], dtype=np.int32),
+            stimulus_to_roi=None,
             mapping_strategy="Linear",
             linear_offset=2,
         ),
@@ -1282,14 +1290,14 @@ def test_load_project_without_b2_model_json(tmp_path: Path) -> None:
 
 def _cellpose_result_with_mapping(
     mapping: dict[int, int] | None,
-) -> CellposeImportResult:
-    return CellposeImportResult(
+) -> Segmentation:
+    return Segmentation(
         image_path=Path("cellpose.png"),
-        segmentation_array=np.zeros((4, 4), dtype=np.int32),
+        label_image=np.zeros((4, 4), dtype=np.int32),
         overlay_image=np.zeros((4, 4, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        stimulus_to_cellpose_mapping=mapping,
+        stimulus_to_roi=mapping,
     )
 
 
@@ -1298,11 +1306,11 @@ def test_trim_to_mapped_neurons_raises_without_a_mapping() -> None:
     with pytest.raises(ValueError):
         project.trim_to_mapped_neurons()
 
-    project.set_slice_field("cellpose_data", _cellpose_result_with_mapping(None))
+    project.set_slice_field("cell_segmentation", _cellpose_result_with_mapping(None))
     with pytest.raises(ValueError):
         project.trim_to_mapped_neurons()
 
-    project.set_slice_field("cellpose_data", _cellpose_result_with_mapping({}))
+    project.set_slice_field("cell_segmentation", _cellpose_result_with_mapping({}))
     with pytest.raises(ValueError):
         project.trim_to_mapped_neurons()
 
@@ -1311,7 +1319,7 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
     # stim ids 0, 1, 3 are mapped (-> cellpose ids 10, 11, 13); 2, 4, 5 are not
     project = Project()
     project.set_slice_field(
-        "cellpose_data", _cellpose_result_with_mapping({0: 10, 1: 11, 3: 13})
+        "cell_segmentation", _cellpose_result_with_mapping({0: 10, 1: 11, 3: 13})
     )
     project.add_stim_array(
         StimArray(
@@ -1328,7 +1336,7 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
         indices=np.array([0, 2, 3, 5], dtype=np.uint32),
         units="mV",
         dt=0.001,
-        raw_cellpose_ids=np.array([100, 102, 103, 105], dtype=np.uint32),
+        raw_roi_ids=np.array([100, 102, 103, 105], dtype=np.uint32),
     )
     spikes = SpikeData(
         name="spikes",
@@ -1367,7 +1375,7 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
     assert isinstance(reloaded_trace, TraceData)
     assert np.allclose(reloaded_trace.traces, [[0], [2]])
     assert np.array_equal(reloaded_trace.indices, [0, 2])
-    assert np.array_equal(reloaded_trace.raw_cellpose_ids, [100, 103])
+    assert np.array_equal(reloaded_trace.raw_roi_ids, [100, 103])
 
     # spikes: events for indices 0, 3, 1 survive (renumbered 0 -> 0, 3 -> 2, 1 -> 1)
     reloaded_spikes = project.experiments["exp"].data[1]
@@ -1388,8 +1396,8 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
     assert reloaded_non_square.values.shape == (6, 4, 2)
 
     # the cellpose mapping itself is renumbered to the new contiguous ids
-    assert project.slice_state().cellpose_data is not None
-    assert project.slice_state().cellpose_data.stimulus_to_cellpose_mapping == {
+    assert project.slice_state().cell_segmentation is not None
+    assert project.slice_state().cell_segmentation.stimulus_to_roi == {
         0: 10,
         1: 11,
         2: 13,
@@ -1399,7 +1407,7 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
 def test_trim_to_mapped_neurons_is_a_noop_when_already_fully_mapped() -> None:
     project = Project()
     project.set_slice_field(
-        "cellpose_data", _cellpose_result_with_mapping({0: 10, 1: 11})
+        "cell_segmentation", _cellpose_result_with_mapping({0: 10, 1: 11})
     )
     original_values = np.array([[1, 2], [3, 4]], dtype=np.float32)
     project.add_stim_array(
@@ -1523,7 +1531,9 @@ def test_save_keeps_dirty_when_project_changes_during_the_write(
 
 def test_import_experimental_data_brings_its_cellpose_data(tmp_path: Path) -> None:
     source = Project()
-    source.set_slice_field("cellpose_data", _cellpose_data_with_mapping({4: 0, 7: 1}))
+    source.set_slice_field(
+        "cell_segmentation", _cellpose_data_with_mapping({4: 0, 7: 1})
+    )
     source.add_experiment(
         Experiment(
             "exp",
@@ -1536,25 +1546,25 @@ def test_import_experimental_data_brings_its_cellpose_data(tmp_path: Path) -> No
     source.save(path, SaveLoadOptions(True, True, False, True))
 
     project = Project()
-    project.set_slice_field("cellpose_data", _cellpose_data_with_mapping({1: 0}))
+    project.set_slice_field("cell_segmentation", _cellpose_data_with_mapping({1: 0}))
     project.import_project(path, SaveLoadOptions(False, False, False, True))
     assert set(project.experiments) == {"exp"}
-    assert project.slice_state().cellpose_data is not None
-    assert project.slice_state().cellpose_data.stimulus_to_cellpose_mapping == {
+    assert project.slice_state().cell_segmentation is not None
+    assert project.slice_state().cell_segmentation.stimulus_to_roi == {
         4: 0,
         7: 1,
     }
 
     # Importing without experimental data keeps the project's Cellpose data.
-    project.set_slice_field("cellpose_data", _cellpose_data_with_mapping({1: 0}))
+    project.set_slice_field("cell_segmentation", _cellpose_data_with_mapping({1: 0}))
     project.import_project(path, SaveLoadOptions(True, False, False, False))
-    assert project.slice_state().cellpose_data.stimulus_to_cellpose_mapping == {1: 0}
+    assert project.slice_state().cell_segmentation.stimulus_to_roi == {1: 0}
 
     # So does importing data saved without Cellpose data.
-    source.set_slice_field("cellpose_data", None)
+    source.set_slice_field("cell_segmentation", None)
     source.save(path, SaveLoadOptions(True, True, False, True))
     project.import_project(path, SaveLoadOptions(False, False, False, True))
-    assert project.slice_state().cellpose_data.stimulus_to_cellpose_mapping == {1: 0}
+    assert project.slice_state().cell_segmentation.stimulus_to_roi == {1: 0}
 
 
 def test_device_settings_are_saved_with_the_project(tmp_path):
@@ -1653,11 +1663,11 @@ def test_placed_spikes_keep_their_cellpose_ids():
     spikes = project.experiments["Run"].data[0]
     np.testing.assert_allclose(spikes.spike_times, [0.1, 0.15, 0.3])
     np.testing.assert_array_equal(spikes.spike_indices, [1, 2, 0])
-    np.testing.assert_array_equal(spikes.raw_cellpose_ids, [6, 7, 5])
+    np.testing.assert_array_equal(spikes.raw_roi_ids, [6, 7, 5])
     project.place_block_data(
         "Run", [SpikeData("s", np.array([3]), np.array([0.0]))], 2.0, 1.0
     )
-    assert project.experiments["Run"].data[0].raw_cellpose_ids is None
+    assert project.experiments["Run"].data[0].raw_roi_ids is None
 
 
 def test_placed_block_can_replace_spikes_in_its_span():
@@ -1679,7 +1689,7 @@ def test_placed_block_can_replace_spikes_in_its_span():
     spikes = project.experiments["Run"].data[0]
     np.testing.assert_allclose(spikes.spike_times, [0.2, 1.1])
     np.testing.assert_array_equal(spikes.spike_indices, [0, 2])
-    np.testing.assert_array_equal(spikes.raw_cellpose_ids, [5, 7])
+    np.testing.assert_array_equal(spikes.raw_roi_ids, [5, 7])
 
 
 def test_empty_block_trace_is_skipped():
@@ -1872,14 +1882,14 @@ def test_tile_stim_arrays_to_length_clears_stale_history() -> None:
 def test_set_cellpose_data_updates_limits_and_marks_dirty() -> None:
     project = Project()
     project.dirty = False
-    cellpose = CellposeImportResult(
+    cellpose = Segmentation(
         image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
+        label_image=np.zeros((2, 2), dtype=np.int32),
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.arange(30, dtype=np.int32),
-        stimulus_to_cellpose_mapping={i: i for i in range(12)},
+        roi_ids=np.arange(30, dtype=np.int32),
+        stimulus_to_roi={i: i for i in range(12)},
     )
 
     project.set_cellpose_data(cellpose)

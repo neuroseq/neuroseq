@@ -15,7 +15,7 @@ class SliceState:
     network's state (``project.cellpose_data`` and so on).
     """
 
-    cellpose_data: Any = None  # CellposeImportResult | None
+    cell_segmentation: Any = None  # CellposeImportResult | None
     #: Each video: {"id", "name", "paths", "fps"} plus "run_id" for a ScanImage
     #: recording, whose index lives in imaging_acquisitions.
     calcium_videos: list[dict] = field(default_factory=list)
@@ -40,7 +40,7 @@ class SliceState:
 
     def is_empty(self) -> bool:
         return not (
-            self.cellpose_data is not None
+            self.cell_segmentation is not None
             or self.calcium_videos
             or self.imaging_acquisitions
             or self.power_luts
@@ -54,7 +54,7 @@ class SliceState:
 
 #: Names of the SliceState fields Project exposes as properties.
 PROJECT_FIELDS = (
-    "cellpose_data",
+    "cell_segmentation",
     "calcium_videos",
     "selected_calcium_video_id",
     "imaging_acquisitions",

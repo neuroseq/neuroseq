@@ -21,11 +21,11 @@ from neuroseq.aoi_shapes import circle_polyline
 from neuroseq.aoi_shapes import square_corner_points
 from neuroseq.aoi_shapes import square_corners
 from neuroseq.aoi_shapes import square_polyline
-from neuroseq.importers.importer_cellpose import AOIRole
-from neuroseq.importers.importer_cellpose import AreasOfInterestConfig
-from neuroseq.importers.importer_cellpose import CircleAOI
-from neuroseq.importers.importer_cellpose import SquareAOI
-from neuroseq.importers.importer_cellpose import clone_aoi_config
+from neuroseq.segmentation import AOIRole
+from neuroseq.segmentation import AreasOfInterestConfig
+from neuroseq.segmentation import CircleAOI
+from neuroseq.segmentation import SquareAOI
+from neuroseq.segmentation import clone_aoi_config
 from neuroseq.utils import neuron_indices_to_colors
 from neuroseq.visualization.fpl_widget import FullScreenFPLWidget
 from neuroseq.visualization_support.footprint_colors import footprint_legend
@@ -1347,8 +1347,8 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
         self.base_image: np.ndarray | None = None
         self.segmentation: np.ndarray | None = None
         self.legend_data: list[tuple[int, tuple[int, int, int]]] = []
-        self.original_cellpose_ids: np.ndarray | None = None
-        self.stimulus_to_cellpose_mapping: dict[int, int] | None = None
+        self.roi_ids: np.ndarray | None = None
+        self.stimulus_to_roi: dict[int, int] | None = None
         self.show_cellpose_ids = True
         self.show_stimulus_ids = False
         self.show_segmentation = True
@@ -1420,7 +1420,7 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
             image_to_show,
             display_segmentation,
             display_legend,
-            self.stimulus_to_cellpose_mapping,
+            self.stimulus_to_roi,
             show_segmentation=self.show_segmentation,
             show_cellpose_ids=self.show_cellpose_ids,
             show_stimulus_ids=self.show_stimulus_ids,
@@ -1435,13 +1435,11 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
         if self.segmentation is None:
             return None
 
-        if not self.show_stimulus_ids or self.stimulus_to_cellpose_mapping is None:
+        if not self.show_stimulus_ids or self.stimulus_to_roi is None:
             return self.segmentation.copy()
 
         display_seg = np.full_like(self.segmentation, -1)
-        cellpose_to_stimulus = {
-            v: k for k, v in self.stimulus_to_cellpose_mapping.items()
-        }
+        cellpose_to_stimulus = {v: k for k, v in self.stimulus_to_roi.items()}
         for cellpose_id, stimulus_id in cellpose_to_stimulus.items():
             mask = self.segmentation == cellpose_id
             display_seg[mask] = stimulus_id
@@ -1457,10 +1455,8 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
         if not self.legend_data:
             return self._compute_segementation_colors(display_segmentation)
 
-        if self.show_stimulus_ids and self.stimulus_to_cellpose_mapping:
-            cellpose_to_stimulus = {
-                v: k for k, v in self.stimulus_to_cellpose_mapping.items()
-            }
+        if self.show_stimulus_ids and self.stimulus_to_roi:
+            cellpose_to_stimulus = {v: k for k, v in self.stimulus_to_roi.items()}
             remapped: list[tuple[int, tuple[int, int, int]]] = []
             for cellpose_id, rgb in self.legend_data:
                 stim_id = cellpose_to_stimulus.get(cellpose_id)
@@ -1477,12 +1473,10 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
         if not self.striped_cell_ids:
             return set()
 
-        if not self.show_stimulus_ids or self.stimulus_to_cellpose_mapping is None:
+        if not self.show_stimulus_ids or self.stimulus_to_roi is None:
             return set(self.striped_cell_ids)
 
-        cellpose_to_stimulus = {
-            v: k for k, v in self.stimulus_to_cellpose_mapping.items()
-        }
+        cellpose_to_stimulus = {v: k for k, v in self.stimulus_to_roi.items()}
         return {
             int(stimulus_id)
             for cellpose_id in self.striped_cell_ids
@@ -1493,8 +1487,8 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
         self,
         overlay_image: np.ndarray | None,
         segmentation: np.ndarray | None,
-        original_cellpose_ids: np.ndarray | None = None,
-        stimulus_to_cellpose_mapping: dict[int, int] | None = None,
+        roi_ids: np.ndarray | None = None,
+        stimulus_to_roi: dict[int, int] | None = None,
         legend_data: Iterable[tuple[int, tuple[int, int, int]]] | None = None,
         base_image: np.ndarray | None = None,
         highlight_mappings: bool | None = None,
@@ -1513,8 +1507,8 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
         self.overlay_image = overlay_image
         self.segmentation = segmentation
         self.legend_data = list(legend_data or [])
-        self.original_cellpose_ids = original_cellpose_ids
-        self.stimulus_to_cellpose_mapping = stimulus_to_cellpose_mapping
+        self.roi_ids = roi_ids
+        self.stimulus_to_roi = stimulus_to_roi
         self.base_image = base_image
         self.striped_cell_ids = {int(cell_id) for cell_id in (striped_cell_ids or [])}
         if highlight_mappings is not None:
@@ -1562,8 +1556,8 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
         self.base_image = None
         self.segmentation = None
         self.legend_data = []
-        self.original_cellpose_ids = None
-        self.stimulus_to_cellpose_mapping = None
+        self.roi_ids = None
+        self.stimulus_to_roi = None
         self.highlight_mappings = True
         self.striped_cell_ids = set()
         self._aoi_config = None

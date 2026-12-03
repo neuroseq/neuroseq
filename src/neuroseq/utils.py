@@ -219,8 +219,8 @@ def _sort_spikes_by_time(data: SpikeData) -> None:
         order = np.argsort(data.spike_times)
         data.spike_times = data.spike_times[order]
         data.spike_indices = data.spike_indices[order]
-        if data.raw_cellpose_ids is not None:
-            data.raw_cellpose_ids = data.raw_cellpose_ids[order]
+        if data.raw_roi_ids is not None:
+            data.raw_roi_ids = data.raw_roi_ids[order]
 
 
 def append_data(
@@ -274,14 +274,12 @@ def append_data(
                 raise ValueError(
                     "Cannot merge TraceData with non-overlapping neuron IDs unless the timelines fully overlap (offset 0, equal duration)."
                 )
-            existing_data.raw_cellpose_ids = _concat_raw_ids(
+            existing_data.raw_roi_ids = _concat_raw_ids(
                 [
                     _aligned_raw_ids(
-                        existing_data.raw_cellpose_ids, existing_data.traces.shape[0]
+                        existing_data.raw_roi_ids, existing_data.traces.shape[0]
                     ),
-                    _aligned_raw_ids(
-                        new_data.raw_cellpose_ids, new_data.traces.shape[0]
-                    ),
+                    _aligned_raw_ids(new_data.raw_roi_ids, new_data.traces.shape[0]),
                 ]
             )
             existing_data.traces = safe_concat(
@@ -334,12 +332,12 @@ def append_data(
                     new_index_map[neuron_id], :
                 ]
             new_raw_ids = _aligned_raw_ids(
-                new_data.raw_cellpose_ids, new_data.traces.shape[0]
+                new_data.raw_roi_ids, new_data.traces.shape[0]
             )
-            existing_data.raw_cellpose_ids = _concat_raw_ids(
+            existing_data.raw_roi_ids = _concat_raw_ids(
                 [
                     _aligned_raw_ids(
-                        existing_data.raw_cellpose_ids, existing_data.traces.shape[0]
+                        existing_data.raw_roi_ids, existing_data.traces.shape[0]
                     ),
                     None
                     if new_raw_ids is None
@@ -360,10 +358,10 @@ def append_data(
         overlap_spike_ids = existing_spike_ids.intersection(new_spike_ids)
 
         existing_raw_ids = _aligned_raw_ids(
-            existing_data.raw_cellpose_ids, existing_data.spike_indices.size
+            existing_data.raw_roi_ids, existing_data.spike_indices.size
         )
         new_raw_ids = _aligned_raw_ids(
-            new_data.raw_cellpose_ids, new_data.spike_indices.size
+            new_data.raw_roi_ids, new_data.spike_indices.size
         )
 
         if not overlap_spike_ids:
@@ -377,9 +375,7 @@ def append_data(
                 ],
                 axis=0,
             )
-            existing_data.raw_cellpose_ids = _concat_raw_ids(
-                [existing_raw_ids, new_raw_ids]
-            )
+            existing_data.raw_roi_ids = _concat_raw_ids([existing_raw_ids, new_raw_ids])
             _sort_spikes_by_time(existing_data)
             return
 
@@ -405,7 +401,7 @@ def append_data(
             ],
             axis=0,
         )
-        existing_data.raw_cellpose_ids = _concat_raw_ids(
+        existing_data.raw_roi_ids = _concat_raw_ids(
             [
                 None
                 if existing_raw_ids is None

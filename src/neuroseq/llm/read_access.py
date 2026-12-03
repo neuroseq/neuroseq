@@ -26,7 +26,7 @@ PluginWriteConfirm = Callable[[pathlib.Path, str, str | None], bool]
 PRIVATE_PROJECT_SECTIONS = (
     "stim_arrays",
     "experiments",
-    "cellpose_data",
+    "cell_segmentation",
     "calcium_videos",
     "imaging_acquisitions",
 )
@@ -266,7 +266,7 @@ class ReadAccess:
         # The current slice network's state, as before networks existed.
         state = project.slice_state()
         for key in (
-            "cellpose_data",
+            "cell_segmentation",
             "calcium_videos",
             "imaging_acquisitions",
             "syscon2_export_template_text",

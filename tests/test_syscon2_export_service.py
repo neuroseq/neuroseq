@@ -12,7 +12,7 @@ from neuroseq.stimulation.stim import StimType
 def export_input(mocker):
     stim = StimArray("stim", StimType.External, np.ones((64, 2)), "", 0.0005208125)
     settings = service.SysconExportSettings(config_text="template", target_power_mw=0)
-    state = SimpleNamespace(cellpose_data=None, power_luts={})
+    state = SimpleNamespace(cell_segmentation=None, power_luts={})
     project = SimpleNamespace(
         slice_state=lambda: state,
         set_slice_field=lambda name, value: setattr(state, name, value),

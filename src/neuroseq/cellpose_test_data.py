@@ -266,7 +266,7 @@ def save_cellpose_test_data(
     else:
         segmentation_path = Path(segmentation_path)
 
-    image_array, segmentation_array = generate_cellpose_test_grid(
+    image_array, label_image = generate_cellpose_test_grid(
         rows=rows,
         cols=cols,
         radius=radius,
@@ -280,6 +280,6 @@ def save_cellpose_test_data(
     segmentation_path.parent.mkdir(parents=True, exist_ok=True)
 
     Image.fromarray(image_array).save(image_path, format="TIFF")
-    np.save(segmentation_path, segmentation_array)
+    np.save(segmentation_path, label_image)
 
     return image_path, segmentation_path

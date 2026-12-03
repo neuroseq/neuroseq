@@ -19,8 +19,8 @@ from neuroseq.export.exporter_syscon2 import SysconExportReport
 from neuroseq.export.exporter_syscon2 import SysconInputSanityReport
 from neuroseq.export.power_lut import PowerLut
 from neuroseq.export.stimulation_generator_dialog import StimulationGeneratorDialog
-from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.project import Project
+from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from tests.wait_timeout import WAIT_TIMEOUT_MS
@@ -53,7 +53,7 @@ def _auto_accept_question_dialogs(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _cellpose_result(mapping: dict[int, int] | None = None) -> CellposeImportResult:
+def _cellpose_result(mapping: dict[int, int] | None = None) -> Segmentation:
     segmentation = np.array(
         [
             [0, 0, -1],
@@ -63,14 +63,14 @@ def _cellpose_result(mapping: dict[int, int] | None = None) -> CellposeImportRes
     )
     overlay = np.zeros((2, 3, 3), dtype=np.uint8)
     original_ids = np.array([0, 1], dtype=np.int32)
-    return CellposeImportResult(
+    return Segmentation(
         image_path=Path("dummy.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=overlay,
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=original_ids,
-        stimulus_to_cellpose_mapping=mapping,
+        roi_ids=original_ids,
+        stimulus_to_roi=mapping,
     )
 
 
@@ -84,7 +84,7 @@ def _build_project(values: np.ndarray, mapping: dict[int, int] | None) -> Projec
         dt=_SYSCON2_TTL_PULSE_QUANTUM_S,
     )
     project.add_stim_array(stim)
-    project.set_slice_field("cellpose_data", _cellpose_result(mapping=mapping))
+    project.set_slice_field("cell_segmentation", _cellpose_result(mapping=mapping))
     return project
 
 
@@ -289,7 +289,7 @@ def test_stimulation_generator_dialog_generate_passes_spiralling_checkbox(
     dialog._generate_holo4d_script(
         project.stim_arrays["stim"],
         "stim",
-        project.slice_state().cellpose_data,
+        project.slice_state().cell_segmentation,
     )
 
     assert captured["spiralling"] is False
@@ -360,7 +360,7 @@ def test_stimulation_generator_dialog_passes_target_power_and_lut_to_exporter(
     dialog._generate_holo4d_script(
         project.stim_arrays["stim"],
         "stim",
-        project.slice_state().cellpose_data,
+        project.slice_state().cell_segmentation,
     )
 
     assert captured["target_power_mw"] == 10.0
@@ -425,7 +425,7 @@ def test_stimulation_generator_dialog_sanity_check_fails_for_inactive_input(
         name="stim", stim_type=StimType.Excitation, values=values, units="1", dt=_DT_S
     )
     project.add_stim_array(stim)
-    project.set_slice_field("cellpose_data", _cellpose_result(mapping={0: 0, 1: 1}))
+    project.set_slice_field("cell_segmentation", _cellpose_result(mapping={0: 0, 1: 1}))
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
     dialog.show()
@@ -630,7 +630,7 @@ def test_stimulation_generator_dialog_generate_writes_seq_and_overview_png(
         dt=_DT_S,
     )
     project.add_stim_array(stim)
-    project.set_slice_field("cellpose_data", _cellpose_result(mapping={0: 0}))
+    project.set_slice_field("cell_segmentation", _cellpose_result(mapping={0: 0}))
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
     dialog.output_folder = tmp_path
@@ -663,7 +663,7 @@ def test_stimulation_generator_dialog_emits_sequence_generated_on_success(
         dt=_DT_S,
     )
     project.add_stim_array(stim)
-    project.set_slice_field("cellpose_data", _cellpose_result(mapping={0: 0}))
+    project.set_slice_field("cell_segmentation", _cellpose_result(mapping={0: 0}))
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
     dialog.output_folder = tmp_path
@@ -700,7 +700,7 @@ def test_stimulation_generator_dialog_sequence_generated_excludes_unmapped_neuro
     )
     project.add_stim_array(stim)
     project.set_slice_field(
-        "cellpose_data", _cellpose_result(mapping={0: 0, 1: 1, 2: 2})
+        "cell_segmentation", _cellpose_result(mapping={0: 0, 1: 1, 2: 2})
     )
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
@@ -737,7 +737,7 @@ def test_stimulation_generator_dialog_cancels_on_wrong_dt(
         dt=0.001,  # wrong dt
     )
     project.add_stim_array(stim)
-    project.set_slice_field("cellpose_data", _cellpose_result())
+    project.set_slice_field("cell_segmentation", _cellpose_result())
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
 
@@ -770,7 +770,7 @@ def test_stimulation_generator_dialog_clears_array_when_dt_fix_choice_is_clear(
         dt=0.001,  # wrong dt
     )
     project.add_stim_array(stim)
-    project.set_slice_field("cellpose_data", _cellpose_result())
+    project.set_slice_field("cell_segmentation", _cellpose_result())
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
 

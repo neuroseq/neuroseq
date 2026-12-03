@@ -125,11 +125,11 @@ class SliceSetupPanel(QtWidgets.QWidget):
             if isinstance(value, list | tuple):
                 value = ", ".join(str(v) for v in value)
             edit.setText(str(value))
-        cellpose = state.cellpose_data
+        cellpose = state.cell_segmentation
         if cellpose is None:
             self.lbl_segmentation.setText("No segmentation yet.")
         else:
-            mapping = cellpose.stimulus_to_cellpose_mapping or {}
+            mapping = cellpose.stimulus_to_roi or {}
             strategy = getattr(cellpose, "mapping_strategy", "") or "—"
             self.lbl_segmentation.setText(
                 f"{len(self.network.neurons())} ROI(s), {len(mapping)} mapped "

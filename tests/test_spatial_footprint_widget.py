@@ -13,14 +13,14 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 
 from neuroseq.aoi_shapes import square_corners
-from neuroseq.importers.importer_cellpose import AOIRole
-from neuroseq.importers.importer_cellpose import AreasOfInterestConfig
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_cellpose import CircleAOI
-from neuroseq.importers.importer_cellpose import SquareAOI
-from neuroseq.importers.importer_cellpose import clone_aoi_config
-from neuroseq.importers.importer_cellpose import resolve_stimulus_to_cellpose_mapping
 from neuroseq.importers.importer_suite2p import remap_raw_cellpose_ids
+from neuroseq.segmentation import AOIRole
+from neuroseq.segmentation import AreasOfInterestConfig
+from neuroseq.segmentation import CircleAOI
+from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import SquareAOI
+from neuroseq.segmentation import clone_aoi_config
+from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.utils import neuron_indices_to_colors
@@ -72,7 +72,7 @@ def _up_event(time_stamp: float = 0.0) -> SimpleNamespace:
 def _cellpose_result(
     mapping: dict[int, int] | None = None,
     aoi_config: AreasOfInterestConfig | None = None,
-) -> CellposeImportResult:
+) -> Segmentation:
     segmentation = np.array(
         [
             [0, 0, 1],
@@ -81,20 +81,20 @@ def _cellpose_result(
         ],
         dtype=np.int32,
     )
-    return CellposeImportResult(
+    return Segmentation(
         image_path=Path("cellpose.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=np.zeros((3, 3, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1, 2], dtype=np.int32),
-        stimulus_to_cellpose_mapping=mapping,
+        roi_ids=np.array([0, 1, 2], dtype=np.int32),
+        stimulus_to_roi=mapping,
         aoi_config=aoi_config,
     )
 
 
 def _recoloured_overlay(
-    background: np.ndarray, segmentation: np.ndarray, result: CellposeImportResult
+    background: np.ndarray, segmentation: np.ndarray, result: Segmentation
 ) -> np.ndarray:
     return compose_footprint_overlay(
         background,
@@ -104,7 +104,7 @@ def _recoloured_overlay(
     )
 
 
-def _cellpose_result_with_unmapped_cells() -> CellposeImportResult:
+def _cellpose_result_with_unmapped_cells() -> Segmentation:
     """8 segmented cells (ids 0-7): only 5,6,7 are mapped to neurons 0,1,2.
     Ids 0-4 are unmapped stray cells - and crucially, their numbers collide
     with the real neuron indices 0,1,2 (regression for issue: selecting a
@@ -113,14 +113,14 @@ def _cellpose_result_with_unmapped_cells() -> CellposeImportResult:
     segmentation = -1 * np.ones((2, 16), dtype=np.int32)
     for cellpose_id in range(8):
         segmentation[:, cellpose_id * 2 : cellpose_id * 2 + 2] = cellpose_id
-    return CellposeImportResult(
+    return Segmentation(
         image_path=Path("cellpose.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=np.zeros((2, 16, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array(range(8), dtype=np.int32),
-        stimulus_to_cellpose_mapping={0: 5, 1: 6, 2: 7},
+        roi_ids=np.array(range(8), dtype=np.int32),
+        stimulus_to_roi={0: 5, 1: 6, 2: 7},
     )
 
 
@@ -247,15 +247,15 @@ def test_show_segmentation_checkbox_reveals_the_stored_background_image(
     overlay_image[:, :4] = (0, 0, 200)
     overlay_image[:, 4:] = (200, 0, 0)
     background_image = np.full((8, 8, 3), 128, dtype=np.uint8)
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=Path("cellpose.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=overlay_image,
         background_image=background_image,
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1], dtype=np.int32),
-        stimulus_to_cellpose_mapping={0: 0, 1: 1},
+        roi_ids=np.array([0, 1], dtype=np.int32),
+        stimulus_to_roi={0: 0, 1: 1},
     )
     widget.set_data(result)
     image_graphic = widget.overlay_widget.overlay_view._image_graphic
@@ -292,15 +292,15 @@ def test_show_segmentation_checkbox_reloads_background_from_disk_when_missing(
     image_path = tmp_path / "cellpose.png"
     Image.fromarray(background_image).save(image_path)
 
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=image_path,
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=overlay_image,
         background_image=None,  # as an old, pre-existing project would load
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1], dtype=np.int32),
-        stimulus_to_cellpose_mapping={0: 0, 1: 1},
+        roi_ids=np.array([0, 1], dtype=np.int32),
+        stimulus_to_roi={0: 0, 1: 1},
     )
 
     widget = SpatialFootprintWidget()
@@ -375,9 +375,9 @@ def test_cell_overlay_resize_keeps_embedded_view_layout_driven(qtbot: QtBot) -> 
     widget.resize(320, 240)
     widget.set_overlay(
         result.overlay_image,
-        result.segmentation_array,
-        result.original_cellpose_ids,
-        result.stimulus_to_cellpose_mapping,
+        result.label_image,
+        result.roi_ids,
+        result.stimulus_to_roi,
     )
     qtbot.wait(10)
 
@@ -431,9 +431,9 @@ def test_set_overlay_image_swaps_pixels_without_touching_segmentation_or_labels(
     result = _cellpose_result()
     widget.set_overlay(
         result.overlay_image,
-        result.segmentation_array,
-        result.original_cellpose_ids,
-        result.stimulus_to_cellpose_mapping,
+        result.label_image,
+        result.roi_ids,
+        result.stimulus_to_roi,
     )
     segmentation_graphic = widget.overlay_view._segmentation_graphic
     new_image = np.full_like(result.overlay_image, 200)
@@ -460,9 +460,9 @@ def test_set_overlay_image_is_a_noop_with_a_mismatched_shape_or_no_graphic_yet(
     result = _cellpose_result()
     widget.set_overlay(
         result.overlay_image,
-        result.segmentation_array,
-        result.original_cellpose_ids,
-        result.stimulus_to_cellpose_mapping,
+        result.label_image,
+        result.roi_ids,
+        result.stimulus_to_roi,
     )
     image_graphic = widget.overlay_view._image_graphic
     assert image_graphic is not None
@@ -653,14 +653,14 @@ def test_selecting_a_cell_dims_the_other_unselected_cells(qtbot: QtBot) -> None:
     overlay_image = np.zeros((8, 8, 3), dtype=np.uint8)
     overlay_image[:, :4] = (0, 0, 255)
     overlay_image[:, 4:] = (255, 0, 0)
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=Path("cellpose.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=overlay_image,
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1], dtype=np.int32),
-        stimulus_to_cellpose_mapping={0: 0, 1: 1},
+        roi_ids=np.array([0, 1], dtype=np.int32),
+        stimulus_to_roi={0: 0, 1: 1},
     )
     widget.set_data(result)
     image_graphic = widget.overlay_widget.overlay_view._image_graphic
@@ -672,8 +672,8 @@ def test_selecting_a_cell_dims_the_other_unselected_cells(qtbot: QtBot) -> None:
 
     after_image = _image_values(image_graphic)
     np.testing.assert_allclose(
-        after_image[result.segmentation_array == 1].astype(np.float32),
-        before_image[result.segmentation_array == 1].astype(np.float32)
+        after_image[result.label_image == 1].astype(np.float32),
+        before_image[result.label_image == 1].astype(np.float32)
         * UNSELECTED_CELL_BRIGHTNESS,
         atol=1.0,
     )
@@ -724,7 +724,7 @@ def test_unmapped_cells_link_to_their_fallback_trace_ids() -> None:
     assert state._cellpose_to_stim_id(7) == 2
     linked = [state._cellpose_to_stim_id(cell) for cell in range(8)]
     trace_ids = remap_raw_cellpose_ids(
-        np.arange(8), resolve_stimulus_to_cellpose_mapping(result)
+        np.arange(8), resolve_stimulus_to_roi(result)
     ).tolist()
     assert linked == trace_ids == footprint_neuron_ids(np.arange(8), result).tolist()
     # 0..4 are unmapped strays: their ids must not alias onto neuron 0/1/2
@@ -739,8 +739,8 @@ def test_custom_mapping_links_unmapped_cells_like_their_colours() -> None:
     """Custom mapping {0: 5} on cells 0..5: cell 1 is coloured as neuron 1,
     so hovering neuron 1 must find cell 1 (it used to resolve to nothing)."""
     result = _cellpose_result(mapping={0: 5})
-    result.segmentation_array = np.repeat(np.arange(6, dtype=np.int32), 2)[None, :]
-    result.original_cellpose_ids = np.arange(6, dtype=np.int32)
+    result.label_image = np.repeat(np.arange(6, dtype=np.int32), 2)[None, :]
+    result.roi_ids = np.arange(6, dtype=np.int32)
     state = SpatialFootprintState()
     state.set_data(result)
 
@@ -897,14 +897,14 @@ def test_selected_cell_renders_red_black_ring(qtbot: QtBot) -> None:
     segmentation[2:8, 2:8] = 1
     overlay_image = np.zeros((10, 10, 3), dtype=np.uint8)
     overlay_image[:, :] = (0, 0, 255)
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=Path("cellpose.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=overlay_image,
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1], dtype=np.int32),
-        stimulus_to_cellpose_mapping={0: 0, 1: 1},
+        roi_ids=np.array([0, 1], dtype=np.int32),
+        stimulus_to_roi={0: 0, 1: 1},
     )
     widget.set_data(result)
     image_graphic = widget.overlay_widget.overlay_view._image_graphic
@@ -934,14 +934,14 @@ def test_hovering_a_cell_boosts_its_brightness(qtbot: QtBot) -> None:
     overlay_image = np.zeros((8, 8, 3), dtype=np.uint8)
     overlay_image[:, :4] = (0, 0, 100)
     overlay_image[:, 4:] = (100, 0, 0)
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=Path("cellpose.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=overlay_image,
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1], dtype=np.int32),
-        stimulus_to_cellpose_mapping={0: 0, 1: 1},
+        roi_ids=np.array([0, 1], dtype=np.int32),
+        stimulus_to_roi={0: 0, 1: 1},
     )
     widget.set_data(result)
     image_graphic = widget.overlay_widget.overlay_view._image_graphic
@@ -979,14 +979,14 @@ def test_hovering_a_dimmed_unselected_cell_restores_full_brightness(
     overlay_image = np.zeros((8, 8, 3), dtype=np.uint8)
     overlay_image[:, :4] = (0, 0, 100)
     overlay_image[:, 4:] = (100, 0, 0)
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=Path("cellpose.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=overlay_image,
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1], dtype=np.int32),
-        stimulus_to_cellpose_mapping={0: 0, 1: 1},
+        roi_ids=np.array([0, 1], dtype=np.int32),
+        stimulus_to_roi={0: 0, 1: 1},
     )
     widget.set_data(result)
     widget.overlay_widget.neuron_clicked.emit(0)  # selects 0, dims 1
@@ -1010,14 +1010,14 @@ def test_active_stim_id_boosts_the_cell_brightness(qtbot: QtBot) -> None:
     overlay_image = np.zeros((8, 8, 3), dtype=np.uint8)
     overlay_image[:, :4] = (0, 0, 100)
     overlay_image[:, 4:] = (100, 0, 0)
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=Path("cellpose.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=overlay_image,
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1], dtype=np.int32),
-        stimulus_to_cellpose_mapping={0: 0, 1: 1},
+        roi_ids=np.array([0, 1], dtype=np.int32),
+        stimulus_to_roi={0: 0, 1: 1},
     )
     widget.set_data(result)
     image_graphic = widget.overlay_widget.overlay_view._image_graphic
@@ -1052,14 +1052,14 @@ def test_show_targets_checkbox_draws_and_hides_crosses(qtbot: QtBot) -> None:
     qtbot.addWidget(widget)
     segmentation = np.zeros((8, 8), dtype=np.int32)
     segmentation[:, 4:] = 1
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=Path("cellpose.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=np.zeros((8, 8, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1], dtype=np.int32),
-        stimulus_to_cellpose_mapping={0: 0, 1: 1},
+        roi_ids=np.array([0, 1], dtype=np.int32),
+        stimulus_to_roi={0: 0, 1: 1},
     )
     widget.set_data(result)
     overlay_view = widget.overlay_widget.overlay_view
@@ -1970,13 +1970,13 @@ def test_switching_tabs_keeps_zoom_and_pan(qtbot: QtBot) -> None:
     segmentation = -1 * np.ones((8, 12), dtype=np.int32)
     segmentation[1:3, 1:3] = 0
     widget.set_data(
-        CellposeImportResult(
+        Segmentation(
             image_path=Path("cellpose.png"),
-            segmentation_array=segmentation,
+            label_image=segmentation,
             overlay_image=np.zeros((8, 12, 3), dtype=np.uint8),
             trace_data=None,
             spike_data=None,
-            original_cellpose_ids=np.array([0], dtype=np.int32),
+            roi_ids=np.array([0], dtype=np.int32),
         )
     )
     overlay = widget.overlay_widget.overlay_view
@@ -2057,20 +2057,20 @@ def test_footprint_colors_match_trace_colors_when_cellpose_ids_have_gaps(
     segmentation[:, 2:4] = 3
     segmentation[:, 4:6] = 7
     background = np.full((4, 6, 3), 100, dtype=np.uint8)
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=Path("cellpose.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=background.copy(),
         background_image=background,
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 3, 7], dtype=np.int32),
+        roi_ids=np.array([0, 3, 7], dtype=np.int32),
         mapping_strategy="Linear",
         linear_offset=0,
     )
     # What the trace importers give these cells' rows.
     trace_ids = remap_raw_cellpose_ids(
-        np.array([0, 3, 7]), resolve_stimulus_to_cellpose_mapping(result)
+        np.array([0, 3, 7]), resolve_stimulus_to_roi(result)
     )
     assert trace_ids.tolist() == [0, 1, 2]
     trace_colors = neuron_indices_to_colors(trace_ids)[:, :3]

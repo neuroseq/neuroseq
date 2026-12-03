@@ -13,11 +13,11 @@ from pytestqt.qtbot import QtBot
 from neuroseq.export.exporter_syscon2 import generate_syscon2_sequence_text
 from neuroseq.importers.cellpose_import_dialog import CUSTOM_AOI_STRATEGY
 from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
-from neuroseq.importers.importer_cellpose import generate_aoi_stimulus_mapping
 from neuroseq.io import CELLPOSE_ORIENTATION
 from neuroseq.io import load_from_zip
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.segmentation import generate_aoi_stimulus_mapping
 from neuroseq.visualization.calcium_video_widget import CalciumVideoWidget
 from neuroseq.visualization.cell_overlay_widget import OverlayView
 from neuroseq.visualization.cell_overlay_widget import _pixel_at
@@ -35,15 +35,13 @@ def _legacy_project() -> Project:
 
 
 def test_legacy_project_loads_cellpose_data_in_raw_orientation() -> None:
-    result = _legacy_project().slice_state().cellpose_data
+    result = _legacy_project().slice_state().cell_segmentation
     assert result is not None
-    np.testing.assert_array_equal(
-        result.segmentation_array, np.load(LEGACY / "masks.npy") - 1
-    )
+    np.testing.assert_array_equal(result.label_image, np.load(LEGACY / "masks.npy") - 1)
     raw_image = np.asarray(Image.open(LEGACY / "image.png").convert("RGB"))
     np.testing.assert_array_equal(result.background_image, raw_image)
     # The overlay is the image tinted under the masks: background pixels match.
-    background = result.segmentation_array < 0
+    background = result.label_image < 0
     np.testing.assert_array_equal(
         result.overlay_image[background], raw_image[background]
     )
@@ -53,7 +51,7 @@ def test_legacy_project_exports_a_byte_identical_seq() -> None:
     project = _legacy_project()
     seq_text, _ = generate_syscon2_sequence_text(
         project.stim_arrays["stim"],
-        project.slice_state().cellpose_data,
+        project.slice_state().cell_segmentation,
         template_text=_template_header(),
         spiralling=False,
         stimulation_spots_per_roi=3,
@@ -62,17 +60,17 @@ def test_legacy_project_exports_a_byte_identical_seq() -> None:
 
 
 def test_legacy_aoi_mapping_is_reproduced() -> None:
-    result = _legacy_project().slice_state().cellpose_data
+    result = _legacy_project().slice_state().cell_segmentation
     assert result is not None and result.aoi_config is not None
-    ids = np.unique(result.segmentation_array)
+    ids = np.unique(result.label_image)
     mapping = generate_aoi_stimulus_mapping(
         ids[ids >= 0],
-        compute_cell_centroids(result.segmentation_array),
+        compute_cell_centroids(result.label_image),
         result.aoi_config,
     )
     legacy = json.loads((LEGACY / "aoi_mapping.json").read_text())
     assert mapping == {int(k): v for k, v in legacy.items()}
-    assert result.stimulus_to_cellpose_mapping == mapping
+    assert result.stimulus_to_roi == mapping
 
 
 def test_resaving_does_not_flip_again_and_hides_data_from_old_readers(
@@ -84,15 +82,15 @@ def test_resaving_does_not_flip_again_and_hides_data_from_old_readers(
     second = tmp_path / "second.nseq"
     Project(first).save(second, SAVE_ALL)
 
-    reloaded = Project(second).slice_state().cellpose_data
+    reloaded = Project(second).slice_state().cell_segmentation
     assert reloaded is not None
     np.testing.assert_array_equal(
-        reloaded.segmentation_array, np.load(LEGACY / "masks.npy") - 1
+        reloaded.label_image, np.load(LEGACY / "masks.npy") - 1
     )
     with zipfile.ZipFile(second) as zf:
         names = zf.namelist()
         blob = json.loads(zf.read("cellpose_data_v2.json"))
-        # NeuroSeq before #601 reads "cellpose_data": it finds nothing rather
+        # NeuroSeq before #601 reads "cell_segmentation": it finds nothing rather
         # than raw arrays it would treat as flipped (mirrored SysCon targets).
         assert load_from_zip("cellpose_data", zf) == {}
     assert "cellpose_data.json" not in names
@@ -141,12 +139,12 @@ def test_reopened_legacy_aoi_project_keeps_shapes_and_mapping(
     re-saving must not move anything or flip the masks again.
     """
     project = Project(LEGACY / "legacy_aoi_dialog.nseq")
-    saved = project.slice_state().cellpose_data
+    saved = project.slice_state().cell_segmentation
     assert saved is not None and saved.aoi_config is not None
     masks = np.load(LEGACY / "masks.npy") - 1
-    np.testing.assert_array_equal(saved.segmentation_array, masks)
+    np.testing.assert_array_equal(saved.label_image, masks)
     assert saved.mapping_strategy == CUSTOM_AOI_STRATEGY
-    assert saved.stimulus_to_cellpose_mapping == {0: 0, 1: 2, 2: 1}
+    assert saved.stimulus_to_roi == {0: 0, 1: 2, 2: 1}
     square, circle = saved.aoi_config.square, saved.aoi_config.circle
     assert (square.x, square.y, square.side) == (0.0, 0.0, 12.0)
     assert (circle.cx, circle.cy, circle.diameter) == (30.0, 17.0, 12.0)
@@ -165,17 +163,17 @@ def test_reopened_legacy_aoi_project_keeps_shapes_and_mapping(
     )
     # Cell 0 (top left) lies in the preferential square and cell 1 (lower
     # right) in the exclusion circle, exactly as when the shapes were saved.
-    assert dialog._compute_aoi_mapping() == saved.stimulus_to_cellpose_mapping
+    assert dialog._compute_aoi_mapping() == saved.stimulus_to_roi
 
     dialog.import_button.click()
     reimported = dialog.get_imported_data()
     assert reimported is not None
-    project.set_slice_field("cellpose_data", reimported)
+    project.set_slice_field("cell_segmentation", reimported)
     resaved = tmp_path / "resaved.nseq"
     project.save(resaved, SAVE_ALL)
-    again = Project(resaved).slice_state().cellpose_data
+    again = Project(resaved).slice_state().cell_segmentation
     assert again is not None and again.aoi_config is not None
-    np.testing.assert_array_equal(again.segmentation_array, masks)
-    assert again.stimulus_to_cellpose_mapping == saved.stimulus_to_cellpose_mapping
+    np.testing.assert_array_equal(again.label_image, masks)
+    assert again.stimulus_to_roi == saved.stimulus_to_roi
     assert again.aoi_config.square == saved.aoi_config.square
     assert again.aoi_config.circle == saved.aoi_config.circle

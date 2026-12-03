@@ -12,12 +12,12 @@ from neuroseq.core.neurons import NeuronLocator
 from neuroseq.core.neurons import NeuronRegistry
 
 if TYPE_CHECKING:
-    from neuroseq.importers.importer_cellpose import CellposeImportResult
+    from neuroseq.segmentation import Segmentation
 
 LOCATOR_KIND = "cellpose_roi"
 
 
-def cellpose_neuron_count(cellpose_data: CellposeImportResult | None) -> int:
+def cellpose_neuron_count(cell_segmentation: Segmentation | None) -> int:
     """Neuron/stimulus-index-space count implied by ``cellpose_data`` alone.
 
     Before a stimulus-to-Cellpose mapping is chosen, every segmented ROI is
@@ -29,34 +29,32 @@ def cellpose_neuron_count(cellpose_data: CellposeImportResult | None) -> int:
     neuron index, so counting it here would inflate every neuron-indexed
     plot (trace/stim/spike) with empty rows the mapping deliberately dropped.
     """
-    if cellpose_data is None:
+    if cell_segmentation is None:
         return 0
-    if cellpose_data.stimulus_to_cellpose_mapping is not None:
-        return len(cellpose_data.stimulus_to_cellpose_mapping)
-    if cellpose_data.original_cellpose_ids is not None:
-        return int(np.asarray(cellpose_data.original_cellpose_ids).size)
-    if cellpose_data.segmentation_array is None:
+    if cell_segmentation.stimulus_to_roi is not None:
+        return len(cell_segmentation.stimulus_to_roi)
+    if cell_segmentation.roi_ids is not None:
+        return int(np.asarray(cell_segmentation.roi_ids).size)
+    if cell_segmentation.label_image is None:
         return 0
-    unique_ids = np.unique(cellpose_data.segmentation_array)
+    unique_ids = np.unique(cell_segmentation.label_image)
     return int(np.sum(unique_ids >= 0))
 
 
-def _roi_ids(cellpose_data: CellposeImportResult, n: int) -> list[int | None]:
+def _roi_ids(cell_segmentation: Segmentation, n: int) -> list[int | None]:
     """Cellpose id of each neuron index (None where nothing is mapped)."""
-    from neuroseq.importers.importer_cellpose import (
-        resolve_stimulus_to_cellpose_mapping,
-    )
+    from neuroseq.segmentation import resolve_stimulus_to_roi
 
-    mapping = resolve_stimulus_to_cellpose_mapping(cellpose_data)
+    mapping = resolve_stimulus_to_roi(cell_segmentation)
     if mapping:
         return [
             int(mapping[i]) if mapping.get(i) is not None else None for i in range(n)
         ]
-    if cellpose_data.original_cellpose_ids is not None:
-        return [int(i) for i in np.asarray(cellpose_data.original_cellpose_ids)[:n]]
-    if cellpose_data.segmentation_array is None:
+    if cell_segmentation.roi_ids is not None:
+        return [int(i) for i in np.asarray(cell_segmentation.roi_ids)[:n]]
+    if cell_segmentation.label_image is None:
         return [None] * n
-    ids = np.unique(cellpose_data.segmentation_array)
+    ids = np.unique(cell_segmentation.label_image)
     return [int(i) for i in ids[ids >= 0][:n]]
 
 
@@ -84,16 +82,16 @@ def _centroids(segmentation: np.ndarray | None) -> dict[int, tuple[float, float]
 
 
 def registry_from_cellpose(
-    cellpose_data: CellposeImportResult | None,
+    cell_segmentation: Segmentation | None,
 ) -> NeuronRegistry:
     """One neuron per stimulus index; locator ``{"roi", "x", "y"}`` (the
     Cellpose id and its centroid in pixels; missing where not mapped)."""
-    n = cellpose_neuron_count(cellpose_data)
-    if cellpose_data is None or n == 0:
+    n = cellpose_neuron_count(cell_segmentation)
+    if cell_segmentation is None or n == 0:
         return NeuronRegistry()
     try:
-        rois = _roi_ids(cellpose_data, n)
-        centroids = _centroids(cellpose_data.segmentation_array)
+        rois = _roi_ids(cell_segmentation, n)
+        centroids = _centroids(cell_segmentation.label_image)
     except (TypeError, ValueError):
         # Incomplete segmentation (e.g. from an old archive): indices only.
         rois, centroids = [], {}

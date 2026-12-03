@@ -110,7 +110,7 @@ def build_fresh_spatial_footprint_widget(
     widget.calcium_video_widget.locate_requested.connect(ws.slice_views.locate_video)
     widget.calcium_video_widget.channels_changed.connect(ws.slice_views.set_channels)
     widget.calcium_video_widget.set_cellpose_data(
-        ws.project.slice_state().cellpose_data
+        ws.project.slice_state().cell_segmentation
     )
     widget.calcium_video_widget.set_stim_arrays(ws.project.stim_arrays)
     widget.calcium_video_widget.set_video_paths(

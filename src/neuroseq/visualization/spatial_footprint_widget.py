@@ -7,8 +7,8 @@ from qtpy import QtCore
 from qtpy import QtWidgets
 from scipy.ndimage import binary_erosion
 
-from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.qt_helpers import StableSizeTabWidget
+from neuroseq.segmentation import Segmentation
 from neuroseq.visualization.calcium_video_widget import CalciumVideoWidget
 from neuroseq.visualization.cell_overlay_widget import CellOverlayWidget
 from neuroseq.visualization.fpl_widget import FPLWidget
@@ -303,8 +303,8 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         self.calcium_video_widget.apply_theme(theme)
 
     @property
-    def _cellpose_data(self) -> CellposeImportResult | None:
-        return self._state.cellpose_data
+    def _cellpose_data(self) -> Segmentation | None:
+        return self._state.cell_segmentation
 
     @property
     def _greyed_cellpose_ids(self) -> set[int]:
@@ -339,12 +339,12 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         self.source_label.setText(text)
         self.source_label.setToolTip(tooltip)
 
-    def set_data(self, cellpose_data: CellposeImportResult | None) -> None:
-        self._state.set_data(cellpose_data)
+    def set_data(self, cell_segmentation: Segmentation | None) -> None:
+        self._state.set_data(cell_segmentation)
 
     def _on_state_data_changed(self) -> None:
-        cellpose_data = self._state.cellpose_data
-        if cellpose_data is None:
+        cell_segmentation = self._state.cell_segmentation
+        if cell_segmentation is None:
             self._base_legend = []
             self._footprint_overlay = None
             self.overlay_widget.set_empty_message("No cell spatial footprints loaded.")
@@ -357,7 +357,9 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
             return
 
         if self._brightness_contrast_dialog is not None:
-            self._brightness_contrast_dialog.set_image(cellpose_data.background_image)
+            self._brightness_contrast_dialog.set_image(
+                cell_segmentation.background_image
+            )
             self._brightness_contrast_dialog.set_display_range(
                 self._display_range, emit=False
             )
@@ -369,12 +371,12 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         # re-blend the overlay with those colours: the stored overlay has
         # colours keyed by Cellpose id baked in.
         self._base_legend = footprint_legend(
-            cellpose_data.segmentation_array, cellpose_data
+            cell_segmentation.label_image, cell_segmentation
         )
-        self._footprint_overlay = self._compose_footprint_overlay(cellpose_data)
+        self._footprint_overlay = self._compose_footprint_overlay(cell_segmentation)
         self._adjusted_cache = None
         self._refresh_overlay()
-        aoi_config = cellpose_data.aoi_config
+        aoi_config = cell_segmentation.aoi_config
         self.show_shapes_checkbox.setEnabled(aoi_config is not None)
         self.show_shapes_checkbox.setChecked(
             bool(aoi_config is not None and aoi_config.show_shapes)
@@ -409,8 +411,10 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         self._update_aoi_overlay_visibility()
 
     def _update_aoi_overlay_visibility(self) -> None:
-        cellpose_data = self._cellpose_data
-        aoi_config = cellpose_data.aoi_config if cellpose_data is not None else None
+        cell_segmentation = self._cellpose_data
+        aoi_config = (
+            cell_segmentation.aoi_config if cell_segmentation is not None else None
+        )
         self.overlay_widget.set_aoi_overlay(
             aoi_config,
             show=bool(aoi_config is not None and self.show_shapes_checkbox.isChecked()),
@@ -446,9 +450,9 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
             return
         self.overlay_widget.set_overlay(
             self._composed_overlay_image(),
-            self._cellpose_data.segmentation_array,
-            self._cellpose_data.original_cellpose_ids,
-            self._cellpose_data.stimulus_to_cellpose_mapping,
+            self._cellpose_data.label_image,
+            self._cellpose_data.roi_ids,
+            self._cellpose_data.stimulus_to_roi,
             legend_data=self._base_legend,
             # Without this, unchecking "Show segmentation" only hides an
             # additional color graphic - the composed image itself already
@@ -463,9 +467,9 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
             dialog = BrightnessContrastDialog(self)
             dialog.range_changed.connect(self._on_dialog_range_changed)
             self._brightness_contrast_dialog = dialog
-        cellpose_data = self._cellpose_data
+        cell_segmentation = self._cellpose_data
         dialog.set_image(
-            None if cellpose_data is None else cellpose_data.background_image
+            None if cell_segmentation is None else cell_segmentation.background_image
         )
         dialog.set_display_range(self._display_range, emit=False)
         dialog.show()
@@ -507,13 +511,13 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         is added back at the weight it carries there: 1 outside cells,
         1 - OVERLAY_CELL_OPACITY inside.
         """
-        cellpose_data = self._cellpose_data
-        assert cellpose_data is not None
-        background = cellpose_data.background_image
+        cell_segmentation = self._cellpose_data
+        assert cell_segmentation is not None
+        background = cell_segmentation.background_image
         overlay = (
             self._footprint_overlay
             if self._footprint_overlay is not None
-            else cellpose_data.overlay_image
+            else cell_segmentation.overlay_image
         )
         key = (id(background), id(overlay), self._display_range)
         if self._adjusted_cache is not None and self._adjusted_cache[0] == key:
@@ -521,7 +525,7 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         adjusted_background, adjusted_overlay = adjust_fov_and_overlay(
             background,
             overlay,
-            cellpose_data.segmentation_array,
+            cell_segmentation.label_image,
             self._display_range,
             OVERLAY_CELL_OPACITY,
         )
@@ -531,12 +535,12 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         return adjusted_background, adjusted_overlay
 
     def _compose_footprint_overlay(
-        self, cellpose_data: CellposeImportResult
+        self, cell_segmentation: Segmentation
     ) -> np.ndarray | None:
         """The stored overlay recoloured with ``_base_legend``, or None to
         keep the stored one (no raw FOV to blend over, or a different shape)."""
-        background = cellpose_data.background_image
-        overlay = cellpose_data.overlay_image
+        background = cell_segmentation.background_image
+        overlay = cell_segmentation.overlay_image
         if (
             background is None
             or background.dtype != np.uint8
@@ -546,14 +550,14 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
             return None
         return compose_footprint_overlay(
             background,
-            cellpose_data.segmentation_array,
+            cell_segmentation.label_image,
             self._base_legend,
             OVERLAY_CELL_OPACITY,
         )
 
     def _composed_overlay_image(self) -> np.ndarray:
-        cellpose_data = self._cellpose_data
-        assert cellpose_data is not None
+        cell_segmentation = self._cellpose_data
+        assert cell_segmentation is not None
         hovered_cellpose_id = self._state.hovered_cellpose_id
         active_cellpose_ids = self._state.active_cellpose_ids
         base_overlay = self._adjusted_images()[1]
@@ -565,7 +569,7 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
             return base_overlay
 
         image = np.array(base_overlay, copy=True)
-        segmentation = cellpose_data.segmentation_array
+        segmentation = cell_segmentation.label_image
         if self._selected_cellpose_ids:
             self._dim_unselected_cells(image, segmentation, self._selected_cellpose_ids)
         for cellpose_id in active_cellpose_ids:

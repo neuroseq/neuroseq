@@ -75,7 +75,7 @@ def compute_normalized_suite2p_spikes(
 
 
 def cellpose_to_stimulus_permutation(
-    stimulus_to_cellpose_mapping: dict[int, int] | None,
+    stimulus_to_roi: dict[int, int] | None,
 ) -> dict[int, int]:
     """Cellpose id -> stimulus (neuron) id for every Cellpose id the mapping
     moves; every Cellpose id not in the result keeps its own number.
@@ -92,11 +92,11 @@ def cellpose_to_stimulus_permutation(
 
     Raises ``ValueError`` if two stimulus ids map to the same Cellpose id.
     """
-    if not stimulus_to_cellpose_mapping:
+    if not stimulus_to_roi:
         return {}
     cellpose_to_stim: dict[int, int] = {}
     duplicate_cellpose_ids: set[int] = set()
-    for stim_id, cellpose_id in stimulus_to_cellpose_mapping.items():
+    for stim_id, cellpose_id in stimulus_to_roi.items():
         stim = int(stim_id)
         cellpose = int(cellpose_id)
         if cellpose in cellpose_to_stim:
@@ -122,7 +122,7 @@ def cellpose_to_stimulus_permutation(
 
 def _resolve_suite2p_indices(
     n_neurons_to_import: int,
-    stimulus_to_cellpose_mapping: dict[int, int] | None,
+    stimulus_to_roi: dict[int, int] | None,
 ) -> npt.NDArray[Any]:
     """
     Resolve Suite2p row indices (Cellpose IDs) to stimulus IDs. From Branch 417 with improvements.
@@ -133,10 +133,10 @@ def _resolve_suite2p_indices(
     if n_neurons_to_import <= 0:
         raise ValueError("n_neurons_to_import must be positive")
 
-    if not stimulus_to_cellpose_mapping:
+    if not stimulus_to_roi:
         return np.arange(n_neurons_to_import, dtype=np.uint32)
 
-    permutation = cellpose_to_stimulus_permutation(stimulus_to_cellpose_mapping)
+    permutation = cellpose_to_stimulus_permutation(stimulus_to_roi)
     stim_ids = [
         permutation.get(cellpose_id, cellpose_id)
         for cellpose_id in range(n_neurons_to_import)
@@ -149,29 +149,29 @@ def _resolve_suite2p_indices(
 
 
 def remap_raw_cellpose_ids(
-    raw_cellpose_ids: npt.NDArray[Any],
-    stimulus_to_cellpose_mapping: dict[int, int] | None,
+    raw_roi_ids: npt.NDArray[Any],
+    stimulus_to_roi: dict[int, int] | None,
 ) -> npt.NDArray[Any]:
     """
     Resolve stimulus IDs for an array of raw (pre-mapping) Cellpose ROI ids, e.g. to
     re-derive ``TraceData.indices``/``SpikeData.spike_indices`` after
     ``stimulus_to_cellpose_mapping`` changes, without re-importing from disk.
     """
-    raw_cellpose_ids = np.asarray(raw_cellpose_ids, dtype=np.uint32)
-    if raw_cellpose_ids.size == 0:
-        return raw_cellpose_ids.copy()
+    raw_roi_ids = np.asarray(raw_roi_ids, dtype=np.uint32)
+    if raw_roi_ids.size == 0:
+        return raw_roi_ids.copy()
 
-    n = int(raw_cellpose_ids.max()) + 1
-    lookup = _resolve_suite2p_indices(n, stimulus_to_cellpose_mapping)
-    return lookup[raw_cellpose_ids]
+    n = int(raw_roi_ids.max()) + 1
+    lookup = _resolve_suite2p_indices(n, stimulus_to_roi)
+    return lookup[raw_roi_ids]
 
 
 def _row_cellpose_ids(
-    raw_cellpose_ids: npt.NDArray[Any] | None, n_rows: int
+    raw_roi_ids: npt.NDArray[Any] | None, n_rows: int
 ) -> npt.NDArray[Any]:
-    if raw_cellpose_ids is None:
+    if raw_roi_ids is None:
         return np.arange(n_rows, dtype=np.uint32)
-    ids = np.asarray(raw_cellpose_ids, dtype=np.uint32)
+    ids = np.asarray(raw_roi_ids, dtype=np.uint32)
     if ids.shape[0] < n_rows:
         raise ValueError(
             f"raw_cellpose_ids has {ids.shape[0]} entries for {n_rows} rows"
@@ -185,9 +185,9 @@ def prepare_suite2p_traces(
     *,
     max_neurons: int,
     sampling_rate: float = 30.0,
-    stimulus_to_cellpose_mapping: dict[int, int] | None = None,
+    stimulus_to_roi: dict[int, int] | None = None,
     neuropil_coefficient: float = DEFAULT_NEUROPIL_COEFFICIENT,
-    raw_cellpose_ids: npt.NDArray[Any] | None = None,
+    raw_roi_ids: npt.NDArray[Any] | None = None,
 ) -> TraceData:
     """Create TraceData from Suite2p fluorescence data.
 
@@ -204,8 +204,8 @@ def prepare_suite2p_traces(
     normalized_traces, _, _ = compute_normalized_suite2p_traces(
         f_data, fneu_data, neuropil_coefficient
     )
-    raw_cellpose_ids = _row_cellpose_ids(raw_cellpose_ids, n_neurons_to_import)
-    indices = remap_raw_cellpose_ids(raw_cellpose_ids, stimulus_to_cellpose_mapping)
+    raw_roi_ids = _row_cellpose_ids(raw_roi_ids, n_neurons_to_import)
+    indices = remap_raw_cellpose_ids(raw_roi_ids, stimulus_to_roi)
 
     return TraceData(
         "Suite2p contrasting traces",
@@ -213,7 +213,7 @@ def prepare_suite2p_traces(
         indices,
         "units",
         dt,
-        raw_cellpose_ids,
+        raw_roi_ids,
     )
 
 
@@ -223,8 +223,8 @@ def prepare_suite2p_spikes(
     dt: float,
     threshold: float,
     max_neurons: int,
-    stimulus_to_cellpose_mapping: dict[int, int] | None = None,
-    raw_cellpose_ids: npt.NDArray[Any] | None = None,
+    stimulus_to_roi: dict[int, int] | None = None,
+    raw_roi_ids: npt.NDArray[Any] | None = None,
 ) -> SpikeData:
     """
     Create SpikeData from Suite2p spks.npy data using shared spike detection.
@@ -252,8 +252,8 @@ def prepare_suite2p_spikes(
     # Validate/resolve against the full declared neuron count (not just the ids that
     # actually spiked) so a mapping collision among silent neurons is still caught.
     n_neurons = min(max_neurons, spike_data.shape[0])
-    row_ids = _row_cellpose_ids(raw_cellpose_ids, n_neurons)
-    row_stim_ids = remap_raw_cellpose_ids(row_ids, stimulus_to_cellpose_mapping)
+    row_ids = _row_cellpose_ids(raw_roi_ids, n_neurons)
+    row_stim_ids = remap_raw_cellpose_ids(row_ids, stimulus_to_roi)
     rows = result.spike_indices.astype(np.intp, copy=False)
     result = SpikeData(
         result.name, row_stim_ids[rows], result.spike_times, row_ids[rows]

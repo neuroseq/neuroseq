@@ -31,8 +31,8 @@ from neuroseq.stimulation.stim import StimArray
 
 if TYPE_CHECKING:
     from neuroseq.export.power_lut import PowerLut
-    from neuroseq.importers.importer_cellpose import CellposeImportResult
     from neuroseq.project import Project
+    from neuroseq.segmentation import Segmentation
 
 TICK_RESOLUTION_US = 500
 
@@ -150,14 +150,14 @@ def generate_sequence_text(
     project: Project,
     stim_array: StimArray,
     settings: SysconExportSettings,
-    cellpose_data: CellposeImportResult | None = None,
+    cell_segmentation: Segmentation | None = None,
 ) -> tuple[str, SysconExportReport]:
     """Generate the ``.seq`` text for ``stim_array`` (no sanity gate, no files)."""
     return generate_syscon2_sequence_text(
         stim_array,
-        cellpose_data
-        if cellpose_data is not None
-        else _state_of(project).cellpose_data,
+        cell_segmentation
+        if cell_segmentation is not None
+        else _state_of(project).cell_segmentation,
         **_export_kwargs(project, settings),  # type: ignore[arg-type]
     )
 
@@ -243,7 +243,7 @@ def export_stim_array(
 
     sanity = check_syscon2_input_sanity(
         stim_array,
-        _state_of(project).cellpose_data,
+        _state_of(project).cell_segmentation,
         **_export_kwargs(project, settings),  # type: ignore[arg-type]
     )
     if not sanity.is_valid:

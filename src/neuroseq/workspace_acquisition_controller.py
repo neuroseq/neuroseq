@@ -627,7 +627,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
     ) -> None:
         # The project recorded into, even if another one is open when this finishes.
         project = self._project()
-        cellpose = project.slice_state().cellpose_data
+        cellpose = project.slice_state().cell_segmentation
         paths = list(result["paths"])
         fps = float(result["fps"])
         channels = list(result["channels"])
@@ -655,7 +655,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
                 fps=fps,
                 saved_channels=channels,
                 functional_channel=channel,
-                cellpose_data=cellpose,
+                cell_segmentation=cellpose,
                 stim_block=block.stim_block,
                 remove_artefact=block.remove_artefact,
                 method=block.extraction,  # type: ignore[arg-type]
@@ -786,7 +786,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             return "Connect to ScanImage first (Stimulation setup > ScanImage)."
         if self.connection.run_id is not None:
             return "ScanImage is still busy with another recording."
-        if self._project().slice_state().cellpose_data is None:
+        if self._project().slice_state().cell_segmentation is None:
             return (
                 "Load a Cellpose segmentation of the field of view first: it defines "
                 "the neurons whose calcium responses are measured."

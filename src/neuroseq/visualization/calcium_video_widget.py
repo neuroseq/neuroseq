@@ -13,9 +13,9 @@ from PIL import Image
 from qtpy import QtCore
 from qtpy import QtWidgets
 
-from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.importers.importer_scanimage import compact_index
 from neuroseq.save_imaging_dialog import SaveImagingDialog
+from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.visualization.cell_overlay_widget import _pixel_at
 from neuroseq.visualization.fpl_widget import FPLWidget
@@ -58,7 +58,7 @@ class CalciumVideoWidget(FPLWidget):
         self._shown_channel = 1
         # The last "Save imaging data" choice of original or marked frames.
         self._save_original = False
-        self._cellpose_data: CellposeImportResult | None = None
+        self._cellpose_data: Segmentation | None = None
         self._centroids: dict[int, tuple[float, float]] = {}
         self._id_label_graphics: list[fpl.TextGraphic] = []
         self._stim_arrays: dict[str, StimArray] = {}
@@ -420,12 +420,12 @@ class CalciumVideoWidget(FPLWidget):
         self._frame_times = np.asarray([frames["time_s"][i] for i in selected])
         self.set_time_ms(0)
 
-    def set_cellpose_data(self, cellpose_data: CellposeImportResult | None) -> None:
-        self._cellpose_data = cellpose_data
+    def set_cellpose_data(self, cell_segmentation: Segmentation | None) -> None:
+        self._cellpose_data = cell_segmentation
         self._hovered_cellpose_id = None
         self._centroids = (
-            compute_cell_centroids(cellpose_data.segmentation_array)
-            if cellpose_data is not None
+            compute_cell_centroids(cell_segmentation.label_image)
+            if cell_segmentation is not None
             else {}
         )
         self._update_id_labels()
@@ -444,7 +444,7 @@ class CalciumVideoWidget(FPLWidget):
             or self._cellpose_data is None
             # A frame that does not share the masks' pixel grid.
             or self._frame_graphic.data.value.shape[:2]
-            != self._cellpose_data.segmentation_array.shape
+            != self._cellpose_data.label_image.shape
         ):
             return
         neuron_ids = cellpose_to_stim_ids(self._centroids, self._cellpose_data)
@@ -642,7 +642,7 @@ class CalciumVideoWidget(FPLWidget):
         hovered: int | None = None
         if point is not None:
             x, y = _pixel_at(float(point[0]), float(point[1]))
-            segmentation = self._cellpose_data.segmentation_array
+            segmentation = self._cellpose_data.label_image
             if 0 <= y < segmentation.shape[0] and 0 <= x < segmentation.shape[1]:
                 cell_id = int(segmentation[y, x])
                 if cell_id >= 0:
@@ -658,7 +658,7 @@ class CalciumVideoWidget(FPLWidget):
         frame = np.array(self.current_frame, copy=True)
         cell_id = self._hovered_cellpose_id
         if cell_id is not None and self._cellpose_data is not None:
-            segmentation = self._cellpose_data.segmentation_array
+            segmentation = self._cellpose_data.label_image
             if segmentation.shape == frame.shape[:2]:
                 mask = segmentation == cell_id
                 frame[mask] = np.clip(

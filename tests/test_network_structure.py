@@ -17,9 +17,9 @@ from neuroseq.core.structure import groups_from_tags
 from neuroseq.core.structure import network_structure
 from neuroseq.core.structure import positions_from_locators
 from neuroseq.data import SynapseData
-from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
+from neuroseq.segmentation import Segmentation
 from neuroseq.substrates.slice.adapter import SliceNetwork
 from tests.fake_network import FakeNetwork
 from tests.wait_timeout import WAIT_TIMEOUT_MS
@@ -94,11 +94,11 @@ def test_brian2_structure_has_groups_and_connectivity_after_a_run(qtbot: QtBot) 
     assert np.count_nonzero(matrix) > 0
 
 
-def _cellpose() -> CellposeImportResult:
+def _cellpose() -> Segmentation:
     segmentation = np.zeros((20, 20), np.int32)
     segmentation[2:6, 2:6] = 1
     segmentation[10:14, 12:16] = 2
-    return CellposeImportResult(
+    return Segmentation(
         Path("fov.png"),
         segmentation,
         np.zeros((20, 20, 3), np.uint8),
@@ -122,7 +122,7 @@ def test_the_view_shows_a_slice_layout_without_connectivity(
 ) -> None:
     project = Project()
     network = SliceNetwork(name="Slice A")
-    network.slice_state.cellpose_data = _cellpose()
+    network.slice_state.cell_segmentation = _cellpose()
     project.add_network(network)
     gui.update_project(project)
     gui.selection.set_network_id(network.id)
@@ -184,7 +184,7 @@ def test_clicking_a_neuron_in_the_layout_reports_it(qtbot: QtBot) -> None:
     qtbot.addWidget(view)
     project = Project()
     network = SliceNetwork(name="S")
-    network.slice_state.cellpose_data = _cellpose()
+    network.slice_state.cell_segmentation = _cellpose()
     project.add_network(network)
     view.show_network(project, network)
     clicked: list[int] = []

@@ -68,10 +68,10 @@ def _ready_for_blocks(s) -> None:
     s.connection.connected = True
     s.connection._last_status = {"fps": 30.0}
     s.project.set_slice_field(
-        "cellpose_data",
+        "cell_segmentation",
         Mock(
-            stimulus_to_cellpose_mapping=None,
-            segmentation_array=np.array([[-1, 0]]),
+            stimulus_to_roi=None,
+            label_image=np.array([[-1, 0]]),
             mapping_strategy=None,
         ),
     )
@@ -151,7 +151,7 @@ def test_block_recording_needs_connection_rate_and_segmentation(setup):
     assert "Connect to ScanImage" in controller.block_recording_unavailable()
     s.connection.connected = True
     assert "Cellpose" in controller.block_recording_unavailable()
-    s.project.set_slice_field("cellpose_data", Mock())
+    s.project.set_slice_field("cell_segmentation", Mock())
     assert "frame rate" in controller.block_recording_unavailable()
     s.connection._last_status = {"fps": 30.0}
     assert controller.block_recording_unavailable() is None

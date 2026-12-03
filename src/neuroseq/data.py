@@ -29,13 +29,13 @@ class TraceData:
     indices: NDArray[np.integer]
     units: str
     dt: float
-    raw_cellpose_ids: NDArray[np.integer] | None = None
+    raw_roi_ids: NDArray[np.integer] | None = None
 
     def __post_init__(self) -> None:
         self.traces = np.asarray(self.traces, dtype=np.float32)
         self.indices = np.asarray(self.indices, dtype=np.uint32)
-        if self.raw_cellpose_ids is not None:
-            self.raw_cellpose_ids = np.asarray(self.raw_cellpose_ids, dtype=np.uint32)
+        if self.raw_roi_ids is not None:
+            self.raw_roi_ids = np.asarray(self.raw_roi_ids, dtype=np.uint32)
 
     def rows_for_neurons(
         self, neurons: slice | Iterable[int] | None
@@ -83,13 +83,13 @@ class SpikeData:
     # Any integer/float arrays are accepted; __post_init__ stores uint32/float32.
     spike_indices: NDArray[np.integer]
     spike_times: NDArray[np.floating]
-    raw_cellpose_ids: NDArray[np.integer] | None = None
+    raw_roi_ids: NDArray[np.integer] | None = None
 
     def __post_init__(self) -> None:
         self.spike_indices = np.asarray(self.spike_indices, dtype=np.uint32)
         self.spike_times = np.asarray(self.spike_times, dtype=np.float32)
-        if self.raw_cellpose_ids is not None:
-            self.raw_cellpose_ids = np.asarray(self.raw_cellpose_ids, dtype=np.uint32)
+        if self.raw_roi_ids is not None:
+            self.raw_roi_ids = np.asarray(self.raw_roi_ids, dtype=np.uint32)
 
 
 @dataclass

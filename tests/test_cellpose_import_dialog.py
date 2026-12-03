@@ -134,7 +134,7 @@ def test_cellpose_dialog_linear_offset_preview_mapping(tmp_path, qtbot: QtBot):
     _select_mapping_strategy(dialog, "Linear")
     dialog.linear_offset_spin.setValue(3)
 
-    mapping = dialog.overlay_widget.stimulus_to_cellpose_mapping or {}
+    mapping = dialog.overlay_widget.stimulus_to_roi or {}
     original_ids = dialog.importer._original_cellpose_ids
     assert original_ids is not None
     min_original_id = int(np.min(original_ids))
@@ -157,7 +157,7 @@ def test_cellpose_dialog_custom_mapping_restores_on_reopen(tmp_path, qtbot: QtBo
     qtbot.addWidget(reopened)
     assert reopened._get_mapping_strategy() == "Custom"
     assert reopened.custom_mapping_line.text().replace(" ", "") == "1:4,2:1"
-    assert reopened.overlay_widget.stimulus_to_cellpose_mapping == mapping
+    assert reopened.overlay_widget.stimulus_to_roi == mapping
 
     screen = reopened._get_screen_for_window()
     assert screen is not None
@@ -228,7 +228,7 @@ def test_manual_click_assigns_by_order_and_fills_in_the_rest(
     expected.update(
         {stim_id + 1: cellpose_id for stim_id, cellpose_id in enumerate(remaining)}
     )
-    assert dialog.overlay_widget.stimulus_to_cellpose_mapping == expected
+    assert dialog.overlay_widget.stimulus_to_roi == expected
 
 
 def test_manual_click_again_undoes_it(tmp_path, qtbot: QtBot) -> None:
@@ -246,7 +246,7 @@ def test_manual_click_again_undoes_it(tmp_path, qtbot: QtBot) -> None:
     identity_mapping = {
         stim_id: cellpose_id for stim_id, cellpose_id in enumerate(original_ids)
     }
-    assert dialog.overlay_widget.stimulus_to_cellpose_mapping == identity_mapping
+    assert dialog.overlay_widget.stimulus_to_roi == identity_mapping
 
 
 def test_manual_click_clear_button_resets_order(tmp_path, qtbot: QtBot) -> None:
@@ -263,7 +263,7 @@ def test_manual_click_clear_button_resets_order(tmp_path, qtbot: QtBot) -> None:
     identity_mapping = {
         stim_id: cellpose_id for stim_id, cellpose_id in enumerate(original_ids)
     }
-    assert dialog.overlay_widget.stimulus_to_cellpose_mapping == identity_mapping
+    assert dialog.overlay_widget.stimulus_to_roi == identity_mapping
 
 
 def test_manual_click_ignored_while_checkbox_unchecked(tmp_path, qtbot: QtBot) -> None:
@@ -504,7 +504,7 @@ def test_linear_mapping_has_adjustable_shapes_that_leave_it_unchanged(
     imported = dialog.get_imported_data()
     assert imported is not None
     assert imported.mapping_strategy == "Linear"
-    assert imported.stimulus_to_cellpose_mapping is None
+    assert imported.stimulus_to_roi is None
     assert imported.aoi_config is not None
     assert imported.aoi_config.square.x == pytest.approx(1.0, abs=0.01)
 

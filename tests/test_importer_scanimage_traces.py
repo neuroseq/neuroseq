@@ -5,11 +5,11 @@ import numpy as np
 import pytest
 import tifffile
 
-from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.importers.importer_scanimage_traces import DFF_UNITS
 from neuroseq.importers.importer_scanimage_traces import baseline_frame_count
 from neuroseq.importers.importer_scanimage_traces import delta_f_over_f
 from neuroseq.importers.importer_scanimage_traces import extract_recording_dff
+from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
     calcium_rise_fraction,
 )
@@ -19,18 +19,18 @@ from neuroseq.stimulation.stim import StimType
 FPS = 30.0
 
 
-def _cellpose(mapping: dict[int, int] | None = None) -> CellposeImportResult:
+def _cellpose(mapping: dict[int, int] | None = None) -> Segmentation:
     segmentation = np.full((6, 8), -1, dtype=np.int32)
     segmentation[:3, :4] = 0
     segmentation[3:, 4:] = 1
-    return CellposeImportResult(
+    return Segmentation(
         image_path=Path("fov.tif"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=np.zeros((6, 8, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1]),
-        stimulus_to_cellpose_mapping=mapping,
+        roi_ids=np.array([0, 1]),
+        stimulus_to_roi=mapping,
         mapping_strategy="Custom" if mapping else "Linear",
     )
 
@@ -91,13 +91,13 @@ def test_extracts_dff_of_each_mapped_roi_from_a_recording(tmp_path) -> None:
         fps=FPS,
         saved_channels=[1, 2],
         functional_channel=1,
-        cellpose_data=_cellpose({7: 1, 3: 0}),
+        cell_segmentation=_cellpose({7: 1, 3: 0}),
         stim_block=_block(onset, 2.0),
     )
     assert trace.units == DFF_UNITS
     assert trace.dt == pytest.approx(1 / FPS)
     assert trace.traces.shape == (2, 60)
-    np.testing.assert_array_equal(trace.raw_cellpose_ids, [0, 1])
+    np.testing.assert_array_equal(trace.raw_roi_ids, [0, 1])
     np.testing.assert_array_equal(trace.indices, [3, 7])
     # The responding cell's ΔF/F peaks near 0.8; the frame lit by the
     # stimulation laser is interpolated, the other cell stays flat.
@@ -125,7 +125,7 @@ def test_stimulation_artefact_removal_can_be_turned_off(
         fps=FPS,
         saved_channels=[1, 2],
         functional_channel=1,
-        cellpose_data=_cellpose({7: 1, 3: 0}),
+        cell_segmentation=_cellpose({7: 1, 3: 0}),
         stim_block=_block(onset, 2.0),
         remove_artefact=remove_artefact,
     )
@@ -183,7 +183,7 @@ def test_suite2p_extraction_subtracts_neuropil_with_the_same_masks(
         fps=FPS,
         saved_channels=[1, 2],
         functional_channel=1,
-        cellpose_data=_cellpose({7: 1, 3: 0}),
+        cell_segmentation=_cellpose({7: 1, 3: 0}),
         stim_block=_block(onset, 2.0),
         remove_artefact=remove_artefact,
         method="suite2p",
@@ -233,7 +233,7 @@ def test_unknown_extraction_method_is_refused(tmp_path) -> None:
             fps=FPS,
             saved_channels=[1],
             functional_channel=1,
-            cellpose_data=_cellpose(),
+            cell_segmentation=_cellpose(),
             method="fiji",  # type: ignore[arg-type]
         )
 
@@ -247,7 +247,7 @@ def test_extraction_needs_masks_and_the_functional_channel(tmp_path) -> None:
             fps=FPS,
             saved_channels=[1],
             functional_channel=1,
-            cellpose_data=None,
+            cell_segmentation=None,
         )
     with pytest.raises(ValueError, match="Channel 3 was not saved"):
         extract_recording_dff(
@@ -255,7 +255,7 @@ def test_extraction_needs_masks_and_the_functional_channel(tmp_path) -> None:
             fps=FPS,
             saved_channels=[1, 2],
             functional_channel=3,
-            cellpose_data=_cellpose(),
+            cell_segmentation=_cellpose(),
         )
 
 
@@ -288,7 +288,7 @@ def test_deconvolution_finds_the_spikes_of_each_cell() -> None:
     spikes = deconvolve_dff(trace)
     np.testing.assert_array_equal(spikes.spike_indices, [7, 7, 9])
     np.testing.assert_allclose(spikes.spike_times, np.array([30, 75, 100]) / FPS)
-    np.testing.assert_array_equal(spikes.raw_cellpose_ids, [1, 1, 2])
+    np.testing.assert_array_equal(spikes.raw_roi_ids, [1, 1, 2])
     # Noise alone (cell 5) never reaches the threshold; a higher one hides all.
     assert deconvolve_dff(trace, threshold=1.0).spike_indices.size == 0
 
@@ -309,7 +309,7 @@ def test_recorded_probe_is_counted_from_deconvolved_spikes(tmp_path) -> None:
         fps=FPS,
         saved_channels=[1, 2],
         functional_channel=1,
-        cellpose_data=_cellpose({7: 1, 3: 0}),
+        cell_segmentation=_cellpose({7: 1, 3: 0}),
         stim_block=_block(onset, 2.0),
     )
     spikes = deconvolve_dff(trace)

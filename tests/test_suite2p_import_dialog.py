@@ -10,9 +10,9 @@ from qtpy.QtCore import Qt
 
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.importers.importer_suite2p import compute_normalized_suite2p_traces
 from neuroseq.importers.suite2p_import_dialog import Suite2pImportDialog
+from neuroseq.segmentation import Segmentation
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -236,7 +236,7 @@ class TestSuite2pImportDialog:
     ) -> None:
         """Indices are mapped at import, so a later remap keeps them unchanged."""
         mapping = {0: 4, 1: 3, 2: 2, 3: 1, 4: 0}
-        dialog = Suite2pImportDialog(stimulus_to_cellpose_mapping=mapping)
+        dialog = Suite2pImportDialog(stimulus_to_roi=mapping)
         qtbot.addWidget(dialog)
 
         dialog.load_f_file(str(suite2p_import_data_dir / "F.csv"))
@@ -247,11 +247,11 @@ class TestSuite2pImportDialog:
         traces, spikes = dialog.imported_data
         assert isinstance(traces, TraceData)
         assert isinstance(spikes, SpikeData)
-        assert traces.raw_cellpose_ids is not None
-        assert spikes.raw_cellpose_ids is not None
-        assert list(traces.raw_cellpose_ids) == [0, 1, 2, 3, 4]
+        assert traces.raw_roi_ids is not None
+        assert spikes.raw_roi_ids is not None
+        assert list(traces.raw_roi_ids) == [0, 1, 2, 3, 4]
         assert list(traces.indices) == [4, 3, 2, 1, 0]
-        assert np.array_equal(spikes.spike_indices, 4 - spikes.raw_cellpose_ids)
+        assert np.array_equal(spikes.spike_indices, 4 - spikes.raw_roi_ids)
 
 
 def test_workspace_passes_the_project_mapping_to_the_suite2p_dialog(
@@ -274,21 +274,21 @@ def test_workspace_passes_the_project_mapping_to_the_suite2p_dialog(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     gui.project.set_slice_field(
-        "cellpose_data",
-        CellposeImportResult(
+        "cell_segmentation",
+        Segmentation(
             image_path=Path("cellpose.png"),
-            segmentation_array=np.array([[0, 1]], dtype=np.int32),
+            label_image=np.array([[0, 1]], dtype=np.int32),
             overlay_image=np.zeros((1, 2, 3), dtype=np.uint8),
             trace_data=None,
             spike_data=None,
-            original_cellpose_ids=np.array([0, 1], dtype=np.int32),
-            stimulus_to_cellpose_mapping={0: 1, 1: 0},
+            roi_ids=np.array([0, 1], dtype=np.int32),
+            stimulus_to_roi={0: 1, 1: 0},
         ),
     )
 
     gui.btn_import_suite2p_data_clicked()
 
-    assert seen["stimulus_to_cellpose_mapping"] == {0: 1, 1: 0}
+    assert seen["stimulus_to_roi"] == {0: 1, 1: 0}
 
 
 class TestSuite2pDataValidation:

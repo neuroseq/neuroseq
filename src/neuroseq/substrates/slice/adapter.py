@@ -105,11 +105,11 @@ class SliceNetwork(BaseNetwork):
 
     # descriptive API -----------------------------------------------------
     def neurons(self) -> NeuronRegistry:
-        cellpose = self.slice_state.cellpose_data
-        mapping = getattr(cellpose, "stimulus_to_cellpose_mapping", None)
+        cellpose = self.slice_state.cell_segmentation
+        mapping = getattr(cellpose, "stimulus_to_roi", None)
         key = (
             id(cellpose),
-            id(getattr(cellpose, "segmentation_array", None)),
+            id(getattr(cellpose, "label_image", None)),
             tuple(sorted(mapping.items())) if mapping else None,
             getattr(cellpose, "linear_offset", None),
             getattr(cellpose, "mapping_strategy", None),
@@ -414,7 +414,7 @@ def _cellpose_blob(state: SliceState) -> bytes:
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as memory:
-        append_to_zip({"cellpose_import": state.cellpose_data}, "cellpose", memory)
+        append_to_zip({"cellpose_import": state.cell_segmentation}, "cellpose", memory)
     return buffer.getvalue()
 
 
@@ -454,7 +454,7 @@ class SliceAdapter:
     def cell_count(self, state: SliceState) -> int:
         """Neurons implied by the state's segmentation (see
         registry.cellpose_neuron_count)."""
-        return cellpose_neuron_count(state.cellpose_data)
+        return cellpose_neuron_count(state.cell_segmentation)
 
     version = VERSION
     max_per_project: int | None = None
@@ -494,7 +494,7 @@ class SliceAdapter:
         assert isinstance(network, SliceNetwork)
         state = network.slice_state
         blobs: dict[str, bytes] = {}
-        if include_state and state.cellpose_data is not None:
+        if include_state and state.cell_segmentation is not None:
             blobs["cellpose.zip"] = _cellpose_blob(state)
         manifest = {
             "kind": KIND,
@@ -517,7 +517,7 @@ class SliceAdapter:
         )
         blob = payload.blobs.get("cellpose.zip")
         if blob:
-            network.slice_state.cellpose_data = _cellpose_from_blob(blob)
+            network.slice_state.cell_segmentation = _cellpose_from_blob(blob)
         return network
 
 

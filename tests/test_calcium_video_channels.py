@@ -108,20 +108,20 @@ def test_video_labels_cells_with_their_neuron_ids(qtbot: QtBot, tmp_path: Path) 
     """Issue #596: the video labels each cell with the neuron id its traces
     get; a cell the mapping leaves out shows its fallback id (2 here, which
     no mapped cell uses), as its footprint colour does."""
-    from neuroseq.importers.importer_cellpose import CellposeImportResult
+    from neuroseq.segmentation import Segmentation
 
     segmentation = -np.ones((4, 4), dtype=np.int32)
     segmentation[0:2, 0:2] = 0
     segmentation[2:4, 2:4] = 1
     segmentation[0, 3] = 2  # not in the mapping: keeps its own id 2
-    cellpose = CellposeImportResult(
+    cellpose = Segmentation(
         image_path=tmp_path / "cells.png",
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=np.zeros((4, 4, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1, 2], dtype=np.int32),
-        stimulus_to_cellpose_mapping={7: 0, 3: 1},
+        roi_ids=np.array([0, 1, 2], dtype=np.int32),
+        stimulus_to_roi={7: 0, 3: 1},
     )
     path = tmp_path / "movie.tif"
     tifffile.imwrite(path, np.zeros((2, 4, 4), dtype=np.uint16))

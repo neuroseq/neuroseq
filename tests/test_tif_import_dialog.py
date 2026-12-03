@@ -152,7 +152,7 @@ def test_current_experiment_masks_with_mapping_are_default(qtbot):
     from neuroseq.importers.tif_import_dialog import TifImportDialog
 
     cellpose_import = MagicMock()
-    cellpose_import.stimulus_to_cellpose_mapping = {4: 0, 7: 1}
+    cellpose_import.stimulus_to_roi = {4: 0, 7: 1}
     dialog = TifImportDialog(parent=None, cellpose_import=cellpose_import)
     qtbot.addWidget(dialog)
 
@@ -170,10 +170,10 @@ def test_selected_mapping_reconstructs_linear_offset(qtbot):
     from neuroseq.importers.tif_import_dialog import TifImportDialog
 
     cellpose_import = MagicMock()
-    cellpose_import.stimulus_to_cellpose_mapping = None
+    cellpose_import.stimulus_to_roi = None
     cellpose_import.mapping_strategy = "Linear"
     cellpose_import.linear_offset = 2
-    cellpose_import.original_cellpose_ids = np.array([0, 1, 2, 3], dtype=np.int32)
+    cellpose_import.roi_ids = np.array([0, 1, 2, 3], dtype=np.int32)
     dialog = TifImportDialog(parent=None, cellpose_import=cellpose_import)
     qtbot.addWidget(dialog)
 
@@ -416,8 +416,8 @@ def test_dialog_runs_mocked_pipeline_and_produces_imported_data(
 
     # Build a fake cellpose result so the "use loaded" path works.
     cellpose_import = MagicMock()
-    cellpose_import.segmentation_array = np.zeros((16, 16), dtype=np.int32) - 1
-    cellpose_import.stimulus_to_cellpose_mapping = {4: 0, 7: 1}
+    cellpose_import.label_image = np.zeros((16, 16), dtype=np.int32) - 1
+    cellpose_import.stimulus_to_roi = {4: 0, 7: 1}
 
     dialog = TifImportDialog(parent=None, cellpose_import=cellpose_import)
     qtbot.addWidget(dialog)
@@ -476,7 +476,7 @@ def test_finalize_roi_average_imports_raw_trace_only(qtbot, mocker):
     # and silently skips this trace forever once the Cellpose mapping changes.
     n_neurons = result.F.shape[0]
     np.testing.assert_array_equal(
-        traces.raw_cellpose_ids, np.arange(n_neurons, dtype=np.uint32)
+        traces.raw_roi_ids, np.arange(n_neurons, dtype=np.uint32)
     )
     np.testing.assert_array_equal(traces.indices, np.arange(n_neurons, dtype=np.uint32))
     assert dialog.experiment_duration == pytest.approx(
@@ -493,17 +493,17 @@ def test_finalize_roi_average_trace_indices_follow_mapping_after_remap(qtbot, mo
     because it never got a raw_cellpose_ids array for remap_cellpose_indices()
     to work from."""
     from neuroseq.data import Experiment
-    from neuroseq.importers.importer_cellpose import CellposeImportResult
     from neuroseq.importers.tif_import_dialog import TifImportDialog
     from neuroseq.project import Project
+    from neuroseq.segmentation import Segmentation
 
-    cellpose_import = CellposeImportResult(
+    cellpose_import = Segmentation(
         image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
+        label_image=np.zeros((2, 2), dtype=np.int32),
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        stimulus_to_cellpose_mapping={0: 0, 1: 1, 2: 2, 3: 3},
+        stimulus_to_roi={0: 0, 1: 1, 2: 2, 3: 3},
     )
     dialog = TifImportDialog(parent=None, cellpose_import=cellpose_import)
     qtbot.addWidget(dialog)
@@ -521,21 +521,21 @@ def test_finalize_roi_average_trace_indices_follow_mapping_after_remap(qtbot, mo
     )
 
     project = Project()
-    project.set_slice_field("cellpose_data", cellpose_import)
+    project.set_slice_field("cell_segmentation", cellpose_import)
     project.add_experiment(
         Experiment("exp", dialog.experiment_duration, [0.0], [traces])
     )
 
     # Mapping strategy changes - Cellpose id 0 is now stim 3, id 3 is now stim 0.
     project.set_slice_field(
-        "cellpose_data",
-        CellposeImportResult(
+        "cell_segmentation",
+        Segmentation(
             image_path=Path("dummy.png"),
-            segmentation_array=np.zeros((2, 2), dtype=np.int32),
+            label_image=np.zeros((2, 2), dtype=np.int32),
             overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
             trace_data=None,
             spike_data=None,
-            stimulus_to_cellpose_mapping={3: 0, 1: 1, 2: 2, 0: 3},
+            stimulus_to_roi={3: 0, 1: 1, 2: 2, 0: 3},
         ),
     )
     failed = project.remap_cellpose_indices()
@@ -573,7 +573,7 @@ def test_seg_file_source_sets_new_cellpose_result_after_finalize(
     dialog._finalize_import(result)
 
     assert dialog.new_cellpose_result is not None
-    assert dialog.new_cellpose_result.segmentation_array.shape == result.masks.shape
+    assert dialog.new_cellpose_result.label_image.shape == result.masks.shape
     assert dialog.new_cellpose_result.segmentation_path == seg
 
 
@@ -600,7 +600,7 @@ def test_auto_detect_source_sets_new_cellpose_result_with_no_segmentation_path(
     dialog._finalize_import(result)
 
     assert dialog.new_cellpose_result is not None
-    assert dialog.new_cellpose_result.segmentation_array.shape == result.masks.shape
+    assert dialog.new_cellpose_result.label_image.shape == result.masks.shape
     assert dialog.new_cellpose_result.segmentation_path is None
 
 
@@ -608,7 +608,7 @@ def test_use_loaded_radio_does_not_set_new_cellpose_result(qtbot, mocker, tmp_pa
     from neuroseq.importers.tif_import_dialog import TifImportDialog
 
     cellpose_import = MagicMock()
-    cellpose_import.segmentation_array = np.zeros((2, 3), dtype=np.int32) - 1
+    cellpose_import.label_image = np.zeros((2, 3), dtype=np.int32) - 1
     dialog = TifImportDialog(parent=None, cellpose_import=cellpose_import)
     qtbot.addWidget(dialog)
     tif = tmp_path / "fake.tif"
@@ -637,13 +637,13 @@ def test_build_cellpose_result_from_pipeline_matches_masks_and_mean_image():
 
     assert imported.image_path == Path("stack.tif")
     assert imported.segmentation_path is None
-    assert imported.segmentation_array.shape == result.masks.shape
+    assert imported.label_image.shape == result.masks.shape
     np.testing.assert_array_equal(
-        imported.segmentation_array,
+        imported.label_image,
         result.masks.astype(np.int32) - 1,
     )
-    assert -1 in np.unique(imported.segmentation_array)
-    assert imported.overlay_image.shape == imported.segmentation_array.shape + (3,)
+    assert -1 in np.unique(imported.label_image)
+    assert imported.overlay_image.shape == imported.label_image.shape + (3,)
 
 
 def test_build_cellpose_result_from_pipeline_prefers_matching_background_image():
@@ -911,7 +911,7 @@ def test_pipeline_failed_signal_re_enables_run_button(qtbot, mocker, tmp_path):
     from neuroseq.importers.tif_import_dialog import TifImportDialog
 
     cellpose_import = MagicMock()
-    cellpose_import.segmentation_array = np.zeros((16, 16), dtype=np.int32) - 1
+    cellpose_import.label_image = np.zeros((16, 16), dtype=np.int32) - 1
     dialog = TifImportDialog(parent=None, cellpose_import=cellpose_import)
     qtbot.addWidget(dialog)
     dialog._pipeline_combo.setCurrentIndex(0)
@@ -965,7 +965,7 @@ def test_cancelling_running_pipeline_keeps_dialog_alive_until_thread_exits(
     from neuroseq.importers.tif_import_dialog import TifImportDialog
 
     cellpose_import = MagicMock()
-    cellpose_import.segmentation_array = np.zeros((16, 16), dtype=np.int32) - 1
+    cellpose_import.label_image = np.zeros((16, 16), dtype=np.int32) - 1
     dialog = TifImportDialog(parent=None, cellpose_import=cellpose_import)
     qtbot.addWidget(dialog)
     dialog._pipeline_combo.setCurrentIndex(0)
@@ -1024,7 +1024,7 @@ def test_running_pipeline_reports_progress_to_progress_dialog(qtbot, mocker, tmp
     from neuroseq.importers.tif_import_dialog import TifImportDialog
 
     cellpose_import = MagicMock()
-    cellpose_import.segmentation_array = np.zeros((16, 16), dtype=np.int32) - 1
+    cellpose_import.label_image = np.zeros((16, 16), dtype=np.int32) - 1
     dialog = TifImportDialog(parent=None, cellpose_import=cellpose_import)
     qtbot.addWidget(dialog)
     dialog._pipeline_combo.setCurrentIndex(0)
@@ -1167,9 +1167,7 @@ def test_finalize_roi_average_uses_roi_labels_for_cellpose_ids(qtbot, mocker):
 
     dialog._finalize_import(result)
 
-    np.testing.assert_array_equal(
-        dialog.imported_data[0].raw_cellpose_ids, [0, 1, 3, 4]
-    )
+    np.testing.assert_array_equal(dialog.imported_data[0].raw_roi_ids, [0, 1, 3, 4])
 
 
 def test_finalize_suite2p_follows_mask_labels_and_neuropil_coefficient(qtbot, mocker):
@@ -1193,10 +1191,10 @@ def test_finalize_suite2p_follows_mask_labels_and_neuropil_coefficient(qtbot, mo
     dialog._finalize_import(result)
 
     traces, spikes = dialog.imported_data
-    np.testing.assert_array_equal(traces.raw_cellpose_ids, [0, 2, 3, 5])
+    np.testing.assert_array_equal(traces.raw_roi_ids, [0, 2, 3, 5])
     np.testing.assert_array_equal(traces.indices, [0, 2, 3, 5])
     # spks rows 0 and 1 spike -> Cellpose IDs 0 and 2
-    assert set(spikes.raw_cellpose_ids.tolist()) == {0, 2}
+    assert set(spikes.raw_roi_ids.tolist()) == {0, 2}
     expected, _, _ = compute_normalized_suite2p_traces(result.F, result.Fneu, 0.3)
     np.testing.assert_allclose(traces.traces, expected)
 
@@ -1256,8 +1254,8 @@ def _batch_dialog(qtbot, tmp_path, names, **kwargs):
     from neuroseq.importers.tif_import_dialog import TifImportDialog
 
     cellpose_import = MagicMock()
-    cellpose_import.segmentation_array = np.zeros((16, 16), dtype=np.int32) - 1
-    cellpose_import.stimulus_to_cellpose_mapping = {}
+    cellpose_import.label_image = np.zeros((16, 16), dtype=np.int32) - 1
+    cellpose_import.stimulus_to_roi = {}
     dialog = TifImportDialog(parent=None, cellpose_import=cellpose_import, **kwargs)
     qtbot.addWidget(dialog)
     dialog._pipeline_combo.setCurrentIndex(0)

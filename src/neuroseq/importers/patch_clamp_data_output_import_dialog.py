@@ -896,7 +896,7 @@ class PatchClampDataOutputImportDialog(QtWidgets.QDialog):
                 order = np.argsort(times, kind="stable")
                 existing.spike_indices = indices[order]
                 existing.spike_times = times[order]
-                existing.raw_cellpose_ids = None
+                existing.raw_roi_ids = None
                 self.project.update_limits()
                 self.project.mark_dirty()
         return int(len(spike_data.spike_times))

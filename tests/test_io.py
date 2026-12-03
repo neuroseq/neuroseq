@@ -28,19 +28,19 @@ def assert_equal(original: Data, loaded: Data) -> None:
         assert np.allclose(original.indices, loaded.indices)
         assert original.units == loaded.units
         assert original.dt == loaded.dt
-        if original.raw_cellpose_ids is None:
-            assert loaded.raw_cellpose_ids is None
+        if original.raw_roi_ids is None:
+            assert loaded.raw_roi_ids is None
         else:
-            assert np.allclose(original.raw_cellpose_ids, loaded.raw_cellpose_ids)
+            assert np.allclose(original.raw_roi_ids, loaded.raw_roi_ids)
     elif isinstance(original, SpikeData):
         assert isinstance(loaded, SpikeData)
         assert original.name == loaded.name
         assert np.allclose(original.spike_indices, loaded.spike_indices)
         assert np.allclose(original.spike_times, loaded.spike_times)
-        if original.raw_cellpose_ids is None:
-            assert loaded.raw_cellpose_ids is None
+        if original.raw_roi_ids is None:
+            assert loaded.raw_roi_ids is None
         else:
-            assert np.allclose(original.raw_cellpose_ids, loaded.raw_cellpose_ids)
+            assert np.allclose(original.raw_roi_ids, loaded.raw_roi_ids)
     elif isinstance(original, SynapseData):
         assert isinstance(loaded, SynapseData)
         assert original.name == loaded.name
@@ -204,8 +204,8 @@ def test_trace_data_json_round_trips_raw_cellpose_ids(tmp_path: Path) -> None:
 
     read = _save_and_reload_json(d, tmp_path)
 
-    assert read["s"].raw_cellpose_ids is not None
-    assert np.allclose(d["s"].raw_cellpose_ids, read["s"].raw_cellpose_ids)
+    assert read["s"].raw_roi_ids is not None
+    assert np.allclose(d["s"].raw_roi_ids, read["s"].raw_roi_ids)
 
 
 def test_trace_data_json_missing_raw_cellpose_ids_key_defaults_to_none(
@@ -233,7 +233,7 @@ def test_trace_data_json_missing_raw_cellpose_ids_key_defaults_to_none(
     with zipfile.ZipFile(tmp_file, "r", zipfile.ZIP_DEFLATED) as zf:
         loaded = io.load_from_zip("data", zf)
 
-    assert loaded["data"].raw_cellpose_ids is None
+    assert loaded["data"].raw_roi_ids is None
 
 
 def test_spike_data_json_round_trips_raw_cellpose_ids(tmp_path: Path) -> None:
@@ -248,8 +248,8 @@ def test_spike_data_json_round_trips_raw_cellpose_ids(tmp_path: Path) -> None:
 
     read = _save_and_reload_json(d, tmp_path)
 
-    assert read["s"].raw_cellpose_ids is not None
-    assert np.allclose(d["s"].raw_cellpose_ids, read["s"].raw_cellpose_ids)
+    assert read["s"].raw_roi_ids is not None
+    assert np.allclose(d["s"].raw_roi_ids, read["s"].raw_roi_ids)
 
 
 def test_synapse_data_json(tmp_path: Path) -> None:
@@ -332,11 +332,11 @@ def test_experiment_json_normalizes_quantity_times_to_float(tmp_path: Path) -> N
 
 
 def _cellpose_result_for_io(display_range: tuple[int, int] | None):
-    from neuroseq.importers.importer_cellpose import CellposeImportResult
+    from neuroseq.segmentation import Segmentation
 
-    return CellposeImportResult(
+    return Segmentation(
         image_path=Path("fov.png"),
-        segmentation_array=np.zeros((4, 4), dtype=np.int32),
+        label_image=np.zeros((4, 4), dtype=np.int32),
         overlay_image=np.zeros((4, 4, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,

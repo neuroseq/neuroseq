@@ -6,11 +6,11 @@ import numpy as np
 from PIL import Image
 
 from neuroseq.importers.importer_cellpose import CellPoseImporter
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_cellpose import clone_cellpose_result
-from neuroseq.importers.importer_cellpose import generate_linear_stimulus_mapping
 from neuroseq.importers.importer_cellpose import load_background_image
-from neuroseq.importers.importer_cellpose import resolve_stimulus_to_cellpose_mapping
+from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import clone_segmentation
+from neuroseq.segmentation import generate_linear_stimulus_mapping
+from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.utils import neuron_indices_to_colors
 
 """
@@ -216,15 +216,13 @@ def test_cellpose_patchclamp_visual_integration(tmp_path):
 
     # Verify cellpose result has expected data structure for visual display
     assert cellpose_result.overlay_image is not None
-    assert cellpose_result.segmentation_array is not None
+    assert cellpose_result.label_image is not None
     assert cellpose_result.overlay_image.shape == (50, 50, 3)
-    assert cellpose_result.segmentation_array.shape == (50, 50)
+    assert cellpose_result.label_image.shape == (50, 50)
 
     # Verify overlay image is properly generated (should be blend of image and segmentation colors)
     expected_segmentation = segmentation - 1
-    np.testing.assert_array_equal(
-        cellpose_result.segmentation_array, expected_segmentation
-    )
+    np.testing.assert_array_equal(cellpose_result.label_image, expected_segmentation)
 
     # Test that the importer computed neuron colors for visual display
     assert importer._neuron_ids is not None
@@ -286,10 +284,10 @@ def test_custom_stim_cellpose_mapping(tmp_path):
         image_path, stim_to_cellpose_mapping, mapping_strategy="Custom"
     )
 
-    assert cellpose_result.stimulus_to_cellpose_mapping == stim_to_cellpose_mapping
+    assert cellpose_result.stimulus_to_roi == stim_to_cellpose_mapping
     expected_cellpose_ids = [2, 6, 11]
     for cellpose_id in expected_cellpose_ids:
-        assert cellpose_id in cellpose_result.original_cellpose_ids
+        assert cellpose_id in cellpose_result.roi_ids
 
     # Test mapping parsing logic (simulates dialog parsing)
     mapping_str = "1:2,5:6,9:11"
@@ -311,19 +309,19 @@ def test_linear_mapping_offset_starts_at_zero():
 
 def _cellpose_result(
     *,
-    original_cellpose_ids: np.ndarray | None = None,
-    stimulus_to_cellpose_mapping: dict[int, int] | None = None,
+    roi_ids: np.ndarray | None = None,
+    stimulus_to_roi: dict[int, int] | None = None,
     mapping_strategy: str | None = None,
     linear_offset: int | None = None,
-) -> CellposeImportResult:
-    return CellposeImportResult(
+) -> Segmentation:
+    return Segmentation(
         image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
+        label_image=np.zeros((2, 2), dtype=np.int32),
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=original_cellpose_ids,
-        stimulus_to_cellpose_mapping=stimulus_to_cellpose_mapping,
+        roi_ids=roi_ids,
+        stimulus_to_roi=stimulus_to_roi,
         mapping_strategy=mapping_strategy,
         linear_offset=linear_offset,
     )
@@ -335,13 +333,13 @@ def test_resolve_stimulus_to_cellpose_mapping_reconstructs_linear_offset():
     stimulus_to_cellpose_mapping), so reading the mapping field directly
     looks like "no mapping" and silently drops the offset."""
     result = _cellpose_result(
-        original_cellpose_ids=np.array([1, 3, 4, 7], dtype=np.int32),
-        stimulus_to_cellpose_mapping=None,
+        roi_ids=np.array([1, 3, 4, 7], dtype=np.int32),
+        stimulus_to_roi=None,
         mapping_strategy="Linear",
         linear_offset=3,
     )
 
-    assert resolve_stimulus_to_cellpose_mapping(result) == {
+    assert resolve_stimulus_to_roi(result) == {
         0: 3,
         1: 4,
         2: 7,
@@ -351,11 +349,11 @@ def test_resolve_stimulus_to_cellpose_mapping_reconstructs_linear_offset():
 
 def test_resolve_stimulus_to_cellpose_mapping_passes_through_custom_mapping():
     result = _cellpose_result(
-        stimulus_to_cellpose_mapping={4: 0, 7: 1},
+        stimulus_to_roi={4: 0, 7: 1},
         mapping_strategy="Custom",
     )
 
-    assert resolve_stimulus_to_cellpose_mapping(result) == {4: 0, 7: 1}
+    assert resolve_stimulus_to_roi(result) == {4: 0, 7: 1}
 
 
 def test_resolve_stimulus_to_cellpose_mapping_defaults_missing_strategy_to_linear():
@@ -363,17 +361,17 @@ def test_resolve_stimulus_to_cellpose_mapping_defaults_missing_strategy_to_linea
     inferred as Linear, matching the same inference already used elsewhere
     (e.g. CellposeImportDialog._apply_existing_mapping)."""
     result = _cellpose_result(
-        original_cellpose_ids=np.array([0, 1, 2], dtype=np.int32),
-        stimulus_to_cellpose_mapping=None,
+        roi_ids=np.array([0, 1, 2], dtype=np.int32),
+        stimulus_to_roi=None,
         mapping_strategy=None,
         linear_offset=None,
     )
 
-    assert resolve_stimulus_to_cellpose_mapping(result) == {0: 0, 1: 1, 2: 2}
+    assert resolve_stimulus_to_roi(result) == {0: 0, 1: 1, 2: 2}
 
 
 def test_resolve_stimulus_to_cellpose_mapping_handles_none():
-    assert resolve_stimulus_to_cellpose_mapping(None) is None
+    assert resolve_stimulus_to_roi(None) is None
 
 
 def test_custom_mapping_parsing_edge_cases():
@@ -620,13 +618,13 @@ def test_restore_from_result_preserves_custom_mapping(tmp_path):
         custom_mapping,
         mapping_strategy="Custom",
     )
-    cloned_result = clone_cellpose_result(original_result)
+    cloned_result = clone_segmentation(original_result)
 
     restored = CellPoseImporter()
     restored.restore_from_result(cloned_result)
 
     assert cloned_result.mapping_strategy == "Custom"
-    assert cloned_result.stimulus_to_cellpose_mapping == custom_mapping
+    assert cloned_result.stimulus_to_roi == custom_mapping
     expected_segmentation = segmentation - 1
     np.testing.assert_array_equal(restored.segmentation_data, expected_segmentation)
     # background_image is a defensive copy, not the same array object
