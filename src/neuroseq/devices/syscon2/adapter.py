@@ -71,6 +71,30 @@ class SysCon2Adapter:
         settings = settings_of(state).export_settings
         return "mW", float(getattr(settings, "target_power_mw", 1.0) or 1.0)
 
+    def slice_summary(self, state: Any) -> list[tuple[str, str]]:
+        """(title, text) rows a slice's Setup section shows about SysCon2."""
+        from neuroseq.devices.syscon2.slice_settings import settings_of
+        from neuroseq.devices.syscon2.stimulator import EXPORT_FOLDER
+
+        settings = settings_of(state)
+        export = settings.export_settings
+        luts = [
+            f"{wavelength} nm" + (f" ({lut.description})" if lut.description else "")
+            for wavelength, lut in sorted(settings.power_luts.items())
+        ]
+        return [
+            (
+                "Target power",
+                f"{export.target_power_mw:g} mW" if export is not None else "defaults",
+            ),
+            ("Power LUTs", ", ".join(luts) or "none"),
+            ("Template", "imported" if settings.template_text else "default"),
+            (
+                "Export folder",
+                state.device_folders.get(EXPORT_FOLDER, "") or "not chosen yet",
+            ),
+        ]
+
     def handoff_file(self, result: Any) -> Any:
         """The file a person runs for a handed-off block."""
         return result.seq_path

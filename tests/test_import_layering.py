@@ -219,12 +219,10 @@ SOFTWARE_NAMES = ("syscon", "scanimage", "cellpose", "suite2p", "holo4d")
 #: Shared modules that still name a lab software (rule R6). Entries only ever
 #: leave this set: a listed file that no longer names one fails the test too.
 R6_ALLOWLIST: set[str] = {
-    "__main__.py",
     "importers/tif_import_dialog.py",
     "stimulation/dynamic_input/hardware_settings_widget.py",
     "stimulation/dynamic_input/rheobase_dialog.py",
     "stimulation/dynamic_input/stdp_window_dialog.py",
-    "substrates/slice/gui/setup_panel.py",
 }
 
 

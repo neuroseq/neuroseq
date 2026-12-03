@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 
 from qtpy import QtWidgets
 
-from neuroseq.devices.syscon2.slice_settings import settings_of
+from neuroseq.substrates.slice.actuator import imager_of
+from neuroseq.substrates.slice.actuator import stimulator_of
 from neuroseq.substrates.slice.adapter import DIRECT
 from neuroseq.substrates.slice.adapter import HANDOFF
 from neuroseq.substrates.slice.gui.preparation_dialog import SlicePreparationDialog
@@ -18,10 +19,17 @@ if TYPE_CHECKING:
     from neuroseq.project import Project
     from neuroseq.substrates.slice.adapter import SliceNetwork
 
-MODE_TEXT = {
-    HANDOFF: "hand-off (write the .seq; run and record it by hand)",
-    DIRECT: "direct (deliver with SysCon2 and record with ScanImage)",
-}
+
+def mode_text(network: SliceNetwork) -> dict[str, str]:
+    """How the run modes read for this slice's devices."""
+    stimulator = stimulator_of(network.slice_state)
+    imager = imager_of(network.slice_state)
+    deliver = getattr(stimulator, "short_name", "the stimulator")
+    record = getattr(imager, "short_name", "the imager")
+    return {
+        HANDOFF: "hand-off (write the stimulator's files; run and record by hand)",
+        DIRECT: f"direct (deliver with {deliver} and record with {record})",
+    }
 
 
 def _group(
@@ -64,9 +72,7 @@ class SliceSetupPanel(QtWidgets.QWidget):
         self.lbl_segmentation.setWordWrap(True)
         form.addRow(self.lbl_segmentation)
         self.btn_segment = QtWidgets.QPushButton("Segment…", group)
-        self.btn_segment.setToolTip(
-            "Import or run a Cellpose segmentation for this slice."
-        )
+        self.btn_segment.setToolTip("Import or run a cell segmentation for this slice.")
         self.btn_segment.clicked.connect(lambda: context.segment())
         form.addRow(self.btn_segment)
         layout.addWidget(group)
@@ -79,36 +85,45 @@ class SliceSetupPanel(QtWidgets.QWidget):
         self.videos.itemClicked.connect(self._video_clicked)
         form.addRow(self.videos)
         self.btn_record = QtWidgets.QPushButton("Record…", group)
-        self.btn_record.setToolTip("Open the ScanImage controls to record this slice.")
-        self.btn_record.clicked.connect(lambda: context.show_device("scanimage"))
+        imager = imager_of(network.slice_state)
+        imager_name = getattr(imager, "short_name", "imager")
+        self.btn_record.setToolTip(
+            f"Open the {imager_name} controls to record this slice."
+        )
+        self.btn_record.clicked.connect(
+            lambda: context.show_device(getattr(imager, "key", ""))
+        )
         form.addRow(self.btn_record)
         layout.addWidget(group)
 
         # Delivery
         group, form = _group("Delivery", self)
         self.cmb_mode = QtWidgets.QComboBox(group)
+        texts = mode_text(network)
         for mode in (HANDOFF, DIRECT):
-            self.cmb_mode.addItem(MODE_TEXT[mode], mode)
+            self.cmb_mode.addItem(texts[mode], mode)
         self.cmb_mode.activated.connect(self._mode_chosen)
         form.addRow("Mode", self.cmb_mode)
-        self.lbl_power = QtWidgets.QLabel(group)
-        form.addRow("Target power", self.lbl_power)
-        self.lbl_luts = QtWidgets.QLabel(group)
-        self.lbl_luts.setWordWrap(True)
-        form.addRow("Power LUTs", self.lbl_luts)
-        self.lbl_template = QtWidgets.QLabel(group)
-        form.addRow("Template", self.lbl_template)
-        self.lbl_folder = QtWidgets.QLabel(group)
-        self.lbl_folder.setWordWrap(True)
-        form.addRow("Export folder", self.lbl_folder)
+        # What the stimulator reports about this slice (its settings, files).
+        self.summary_labels: dict[str, QtWidgets.QLabel] = {}
+        stimulator = stimulator_of(network.slice_state)
+        summary = getattr(stimulator, "slice_summary", None)
+        for title, _text in summary(network.slice_state) if callable(summary) else ():
+            label = QtWidgets.QLabel(group)
+            label.setWordWrap(True)
+            self.summary_labels[title] = label
+            form.addRow(title, label)
         row = QtWidgets.QHBoxLayout()
         self.btn_export_settings = QtWidgets.QPushButton("Export settings…", group)
         self.btn_export_settings.clicked.connect(lambda: context.open_export_settings())
-        self.btn_syscon2 = QtWidgets.QPushButton("SysCon2…", group)
-        self.btn_syscon2.setToolTip("Open the SysCon2 (HOLO4D) controls.")
-        self.btn_syscon2.clicked.connect(lambda: context.show_device("syscon2"))
+        name = getattr(stimulator, "short_name", "Stimulator")
+        self.btn_stimulator = QtWidgets.QPushButton(f"{name}…", group)
+        self.btn_stimulator.setToolTip(f"Open the {name} controls.")
+        self.btn_stimulator.clicked.connect(
+            lambda: context.show_device(getattr(stimulator, "key", ""))
+        )
         row.addWidget(self.btn_export_settings)
-        row.addWidget(self.btn_syscon2)
+        row.addWidget(self.btn_stimulator)
         form.addRow(row)
         self.pending = QtWidgets.QListWidget(group)
         self.pending.setMaximumHeight(80)
@@ -126,12 +141,12 @@ class SliceSetupPanel(QtWidgets.QWidget):
             if isinstance(value, list | tuple):
                 value = ", ".join(str(v) for v in value)
             edit.setText(str(value))
-        cellpose = state.cell_segmentation
-        if cellpose is None:
+        cells = state.cell_segmentation
+        if cells is None:
             self.lbl_segmentation.setText("No segmentation yet.")
         else:
-            mapping = cellpose.stimulus_to_roi or {}
-            strategy = getattr(cellpose, "mapping_strategy", "") or "—"
+            mapping = cells.stimulus_to_roi or {}
+            strategy = getattr(cells, "mapping_strategy", "") or "—"
             self.lbl_segmentation.setText(
                 f"{len(self.network.neurons())} ROI(s), {len(mapping)} mapped "
                 f"neuron(s); mapping: {strategy}"
@@ -148,24 +163,14 @@ class SliceSetupPanel(QtWidgets.QWidget):
         self.cmb_mode.setCurrentIndex(
             max(0, self.cmb_mode.findData(state.execution_mode))
         )
-        settings = settings_of(state).export_settings
-        self.lbl_power.setText(
-            f"{settings.target_power_mw:g} mW" if settings is not None else "defaults"
-        )
-        luts = [
-            f"{wavelength} nm" + (f" ({lut.description})" if lut.description else "")
-            for wavelength, lut in sorted(settings_of(state).power_luts.items())
-        ]
-        self.lbl_luts.setText(", ".join(luts) or "none")
-        self.lbl_template.setText(
-            "imported" if settings_of(state).template_text else "default"
-        )
-        folder = state.device_folders.get("syscon_export", "")
-        self.lbl_folder.setText(folder or "not chosen yet")
+        summary = getattr(stimulator_of(state), "slice_summary", None)
+        for title, text in summary(state) if callable(summary) else ():
+            if title in self.summary_labels:
+                self.summary_labels[title].setText(text)
         self.pending.clear()
         for run in self.network.pending_runs():
-            seq = pathlib.Path(str(run.get("seq_path", ""))).name
-            self.pending.addItem(f"{run.get('label', run['run_id'])} ({seq})")
+            handed = pathlib.Path(str(run.get("seq_path", ""))).name
+            self.pending.addItem(f"{run.get('label', run['run_id'])} ({handed})")
 
     # -------------------------------------------------------------- actions
     def _preparation_edited(self) -> None:
