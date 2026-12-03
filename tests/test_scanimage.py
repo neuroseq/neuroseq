@@ -9,10 +9,10 @@ import pytest
 import tifffile
 
 from neuroseq.data import Experiment
-from neuroseq.device_control.scanimage_connection import ScanImageConnection
-from neuroseq.device_control.scanimage_engine_worker import EngineAdapter
+from neuroseq.devices.scanimage.connection import ScanImageConnection
+from neuroseq.devices.scanimage.engine_worker import EngineAdapter
+from neuroseq.devices.scanimage.recordings import index_recording
 from neuroseq.gui_settings import GuiSettings
-from neuroseq.importers.importer_scanimage import index_recording
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -275,7 +275,7 @@ def test_recording_stays_with_originating_project(qtbot, mocker, recording, tmp_
 def test_controls_trigger_timeout_and_foreign_acquisition(
     qtbot, connection, mocker, tmp_config_dir
 ):
-    from neuroseq.device_control.scanimage_controls import ScanImageControls
+    from neuroseq.devices.scanimage.gui.controls import ScanImageControls
 
     panel = ScanImageControls(connection, GuiSettings())
     qtbot.addWidget(panel)
@@ -285,7 +285,7 @@ def test_controls_trigger_timeout_and_foreign_acquisition(
     assert not panel.record_button.isEnabled()
     connection.run_id = "run"
     mocker.patch(
-        "neuroseq.device_control.scanimage_controls.time.monotonic", return_value=100
+        "neuroseq.devices.scanimage.gui.controls.time.monotonic", return_value=100
     )
     panel._status(
         {
@@ -303,19 +303,19 @@ def test_controls_trigger_timeout_and_foreign_acquisition(
 def test_controls_remember_python_and_folder_across_sessions(
     qtbot, connection, mocker, tmp_config_dir, tmp_path
 ):
-    from neuroseq.device_control.scanimage_controls import ScanImageControls
+    from neuroseq.devices.scanimage.gui.controls import ScanImageControls
 
     python = tmp_path / "python.exe"
     python.write_text("")
     panel = ScanImageControls(connection, GuiSettings())
     qtbot.addWidget(panel)
     mocker.patch(
-        "neuroseq.device_control.scanimage_controls.QtWidgets.QFileDialog.getOpenFileName",
+        "neuroseq.devices.scanimage.gui.controls.QtWidgets.QFileDialog.getOpenFileName",
         return_value=(str(python), ""),
     )
     panel._browse_python()
     mocker.patch(
-        "neuroseq.device_control.scanimage_controls.QtWidgets.QFileDialog.getExistingDirectory",
+        "neuroseq.devices.scanimage.gui.controls.QtWidgets.QFileDialog.getExistingDirectory",
         return_value=str(tmp_path),
     )
     panel._browse_directory()
@@ -338,7 +338,7 @@ def test_controls_remember_python_and_folder_across_sessions(
 def test_controls_start_at_channel_1_and_grab_300_fov_frames(
     qtbot, connection, tmp_config_dir
 ):
-    from neuroseq.device_control.scanimage_controls import ScanImageControls
+    from neuroseq.devices.scanimage.gui.controls import ScanImageControls
 
     panel = ScanImageControls(connection, GuiSettings())
     qtbot.addWidget(panel)
@@ -354,7 +354,7 @@ def test_controls_start_at_channel_1_and_grab_300_fov_frames(
 def test_controls_messages_are_selectable(qtbot, connection, tmp_config_dir):
     from qtpy import QtCore
 
-    from neuroseq.device_control.scanimage_controls import ScanImageControls
+    from neuroseq.devices.scanimage.gui.controls import ScanImageControls
 
     panel = ScanImageControls(connection, GuiSettings())
     qtbot.addWidget(panel)
@@ -443,7 +443,7 @@ def test_completed_count_mismatch_does_not_attach_recording(
     connection._last_status = {"run": {"id": "run", "state": "completed"}}
     connection._finalize_since = 0
     mocker.patch(
-        "neuroseq.device_control.scanimage_connection.time.monotonic", return_value=100
+        "neuroseq.devices.scanimage.connection.time.monotonic", return_value=100
     )
     ready = mocker.Mock()
     connection.recording_ready.connect(ready)
@@ -973,7 +973,7 @@ def test_record_saves_the_channels_ticked_in_the_dialog(
 ):
     """Several channels can be saved in one recording; the checkboxes start
     as ScanImage's own selection."""
-    from neuroseq.device_control.scanimage_controls import ScanImageControls
+    from neuroseq.devices.scanimage.gui.controls import ScanImageControls
 
     panel = ScanImageControls(connection, GuiSettings())
     qtbot.addWidget(panel)
@@ -1007,8 +1007,8 @@ def test_record_saves_the_channels_ticked_in_the_dialog(
 def test_record_request_names_the_file_by_date_and_number(
     qtbot, connection, tmp_path, tmp_config_dir
 ):
-    from neuroseq.device_control.scanimage_controls import ScanImageControls
-    from neuroseq.device_control.scanimage_files import recording_stem
+    from neuroseq.devices.scanimage.files import recording_stem
+    from neuroseq.devices.scanimage.gui.controls import ScanImageControls
 
     panel = ScanImageControls(connection, GuiSettings())
     qtbot.addWidget(panel)

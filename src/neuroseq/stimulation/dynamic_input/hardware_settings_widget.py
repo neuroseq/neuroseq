@@ -13,10 +13,10 @@ from typing import TYPE_CHECKING
 from qtpy import QtWidgets
 
 from neuroseq.device_control.syscon2_stimulation_host import BlockRecording
+from neuroseq.devices.scanimage.traces import DEFAULT_SPIKE_THRESHOLD
+from neuroseq.devices.scanimage.traces import EXTRACTION_METHODS
 from neuroseq.export.exporter_syscon2 import SUPPORTED_LASER_WAVELENGTHS_NM
 from neuroseq.export.syscon2_export_service import slice_stim_array
-from neuroseq.importers.importer_scanimage_traces import DEFAULT_SPIKE_THRESHOLD
-from neuroseq.importers.importer_scanimage_traces import EXTRACTION_METHODS
 
 if TYPE_CHECKING:
     from neuroseq.device_control.syscon2_stimulation_host import SysCon2StimulationHost

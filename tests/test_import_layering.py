@@ -226,9 +226,6 @@ R6_ALLOWLIST: set[str] = {
     "cellpose_test_data.py",
     "detached_panels.py",
     "device_control/device_status.py",
-    "device_control/scanimage_connection.py",
-    "device_control/scanimage_controls.py",
-    "device_control/scanimage_engine_worker.py",
     "device_control/syscon2_client.py",
     "device_control/syscon2_connection_manager.py",
     "device_control/syscon2_panel.py",
@@ -243,8 +240,6 @@ R6_ALLOWLIST: set[str] = {
     "gui_settings.py",
     "importers/cellpose_import_dialog.py",
     "importers/importer_cellpose.py",
-    "importers/importer_scanimage.py",
-    "importers/importer_scanimage_traces.py",
     "importers/importer_suite2p.py",
     "importers/importer_syscon2.py",
     "importers/importer_tif.py",
@@ -331,5 +326,6 @@ def test_shared_modules_name_no_lab_software() -> None:
                 stale.append(relative)
             continue
         violations.extend(f"{relative}:{mention}" for mention in mentions)
+    stale += sorted(f for f in R6_ALLOWLIST if not (SRC / f).exists())
     assert not violations, "\n".join(violations)
     assert not stale, "Remove from R6_ALLOWLIST: " + ", ".join(stale)

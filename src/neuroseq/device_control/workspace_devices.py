@@ -14,9 +14,9 @@ from uuid import uuid4
 
 from qtpy import QtCore
 
-from neuroseq.device_control.scanimage_connection import ScanImageConnection
 from neuroseq.device_control.syscon2_client import SysCon2Client
 from neuroseq.device_control.syscon2_connection_manager import SysCon2ConnectionManager
+from neuroseq.devices.scanimage.connection import ScanImageConnection
 from neuroseq.network_gui_registry import lab_devices
 
 #: Lease kinds of the built-in devices: one rig-wide holder each.

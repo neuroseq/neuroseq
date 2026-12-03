@@ -56,9 +56,9 @@ from neuroseq.data_names import group_name_problem
 from neuroseq.data_names import split_data_name
 from neuroseq.data_names import unique_group_name
 from neuroseq.data_names import unique_name
+from neuroseq.devices.scanimage.recordings import compact_index
 from neuroseq.export.power_lut import PowerLut
 from neuroseq.export.syscon2_export_service import SysconExportSettings
-from neuroseq.importers.importer_scanimage import compact_index
 from neuroseq.importers.importer_suite2p import remap_raw_cellpose_ids
 from neuroseq.io import _to_seconds
 from neuroseq.io import append_to_zip

@@ -17,10 +17,10 @@ from qtpy import QtCore
 from qtpy import QtGui
 from qtpy import QtWidgets
 
-from neuroseq.device_control.scanimage_connection import ScanImageConnection
-from neuroseq.device_control.scanimage_files import next_recording_number
-from neuroseq.device_control.scanimage_files import recording_file_name
-from neuroseq.device_control.scanimage_files import recording_stem
+from neuroseq.devices.scanimage.connection import ScanImageConnection
+from neuroseq.devices.scanimage.files import next_recording_number
+from neuroseq.devices.scanimage.files import recording_file_name
+from neuroseq.devices.scanimage.files import recording_stem
 from neuroseq.gui_settings import GuiSettings
 
 

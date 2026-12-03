@@ -68,7 +68,7 @@ class ScanImageConnection(QtCore.QObject):
         self._last_status = {}
         self.process.setProgram(python)
         self.process.setArguments(
-            ["-u", str(Path(__file__).with_name("scanimage_engine_worker.py"))]
+            ["-u", str(Path(__file__).with_name("engine_worker.py"))]
         )
         self.process.start()
         # QProcess buffers writes while starting; no blocking wait in the GUI.

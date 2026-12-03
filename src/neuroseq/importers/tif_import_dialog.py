@@ -32,13 +32,13 @@ from neuroseq.background_jobs import CancellableWorker
 from neuroseq.background_jobs import returns_to_main_thread
 from neuroseq.data import Data
 from neuroseq.data import TraceData
+from neuroseq.devices.scanimage.traces import DEFAULT_SPIKE_THRESHOLD
 from neuroseq.importers.import_folders import CALCIUM_TIFF_FILES
 from neuroseq.importers.import_folders import ImportFolders
 from neuroseq.importers.import_folders import remember_folder
 from neuroseq.importers.import_folders import start_directory
 from neuroseq.importers.importer_cellpose import CellPoseImporter
 from neuroseq.importers.importer_cellpose import read_segmentation_file
-from neuroseq.importers.importer_scanimage_traces import DEFAULT_SPIKE_THRESHOLD
 from neuroseq.importers.importer_suite2p import prepare_suite2p_spikes
 from neuroseq.importers.importer_suite2p import prepare_suite2p_traces
 from neuroseq.importers.importer_suite2p import remap_raw_cellpose_ids
@@ -1425,9 +1425,9 @@ def roi_average_import_data(
     fluorescence, or with ``dff`` ΔF/F (see
     :func:`neuroseq.importers.roi_traces.roi_delta_f_over_f`) and its OASIS spikes
     (only the ΔF/F when Suite2p, which provides OASIS, is not installed)."""
-    from neuroseq.importers.importer_scanimage_traces import DFF_TRACE_NAME
-    from neuroseq.importers.importer_scanimage_traces import DFF_UNITS
-    from neuroseq.importers.importer_scanimage_traces import deconvolve_dff
+    from neuroseq.devices.scanimage.traces import DFF_TRACE_NAME
+    from neuroseq.devices.scanimage.traces import DFF_UNITS
+    from neuroseq.devices.scanimage.traces import deconvolve_dff
     from neuroseq.importers.roi_traces import roi_delta_f_over_f
 
     dt = 1.0 / fs

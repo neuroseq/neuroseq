@@ -31,20 +31,20 @@ from qtpy import QtWidgets
 from neuroseq.background_jobs import BackgroundIOWorker
 from neuroseq.background_jobs import BackgroundJob
 from neuroseq.data import Experiment
-from neuroseq.device_control.scanimage_controls import ScanImageControls
-from neuroseq.device_control.scanimage_files import STIMULUS_SUFFIX
-from neuroseq.device_control.scanimage_files import stimulus_file_name
 from neuroseq.device_control.syscon2_stimulation_host import REUPLOAD_SETTLE_S
 from neuroseq.device_control.syscon2_stimulation_host import UPLOAD_TIMEOUT_S
-from neuroseq.importers.importer_scanimage_traces import deconvolve_dff
-from neuroseq.importers.importer_scanimage_traces import extract_recording_dff
-from neuroseq.importers.importer_scanimage_traces import functional_channel_mean
+from neuroseq.devices.scanimage.files import STIMULUS_SUFFIX
+from neuroseq.devices.scanimage.files import stimulus_file_name
+from neuroseq.devices.scanimage.gui.controls import ScanImageControls
+from neuroseq.devices.scanimage.traces import deconvolve_dff
+from neuroseq.devices.scanimage.traces import extract_recording_dff
+from neuroseq.devices.scanimage.traces import functional_channel_mean
 
 if TYPE_CHECKING:
     from neuroseq.data import SpikeData
     from neuroseq.data import TraceData
-    from neuroseq.device_control.scanimage_connection import ScanImageConnection
     from neuroseq.device_control.syscon2_stimulation_host import BlockRecording
+    from neuroseq.devices.scanimage.connection import ScanImageConnection
     from neuroseq.export.syscon2_export_service import SysconExportSettings
     from neuroseq.gui_settings import GuiSettings
     from neuroseq.project import Project

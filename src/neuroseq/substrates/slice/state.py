@@ -137,9 +137,9 @@ _UNFINISHED_ACQUISITION = frozenset(
 def state_from_metadata(metadata: dict[str, Any]) -> SliceState:
     """Inverse of :func:`state_to_metadata` (version-2 project metadata too,
     except the pre-multi-video single-video keys, which Project migrates)."""
+    from neuroseq.devices.scanimage.recordings import compact_index
     from neuroseq.export.power_lut import PowerLut
     from neuroseq.export.syscon2_export_service import export_settings_from_dict
-    from neuroseq.importers.importer_scanimage import compact_index
 
     state = SliceState()
     state.power_luts = {

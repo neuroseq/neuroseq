@@ -10,8 +10,8 @@ from qtpy import QtWidgets
 import neuroseq.workspace_acquisition_controller as controller_module
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.device_control.scanimage_connection import ScanImageConnection
 from neuroseq.device_control.syscon2_stimulation_host import BlockRecording
+from neuroseq.devices.scanimage.connection import ScanImageConnection
 from neuroseq.export.syscon2_export_service import SysconExportSettings
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project

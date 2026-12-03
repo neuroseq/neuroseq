@@ -41,3 +41,8 @@ def test_registry_finds_builtins_in_order_and_records_failures(
 def test_device_lookup_handles_unknown_keys() -> None:
     assert core_devices.device(None) is None
     assert core_devices.device("no such device") is None
+
+
+def test_the_bundled_imager_is_registered() -> None:
+    imager = core_devices.default_device(DeviceRole.IMAGER)
+    assert imager is not None and imager.key == "scanimage"

@@ -20,8 +20,8 @@ from typing import Any
 @functools.cache
 def _load_importer():
     """Load the Qt-free indexer without importing the NeuroSeq package (once)."""
-    path = Path(__file__).resolve().parents[1] / "importers" / "importer_scanimage.py"
-    spec = importlib.util.spec_from_file_location("importer_scanimage", path)
+    path = Path(__file__).resolve().with_name("recordings.py")
+    spec = importlib.util.spec_from_file_location("scanimage_recordings", path)
     if spec is None or spec.loader is None:
         raise ImportError(f"Cannot load ScanImage indexer from {path}")
     module = importlib.util.module_from_spec(spec)
@@ -46,7 +46,7 @@ class EngineAdapter:
             self.engine = matlab.engine.connect_matlab(name)
             _load_importer()
             self.engine.addpath(
-                str(Path(__file__).resolve().parents[1] / "resources" / "scanimage"),
+                str(Path(__file__).resolve().parents[2] / "resources" / "scanimage"),
                 nargout=0,
             )
             return self._call("probe", {})

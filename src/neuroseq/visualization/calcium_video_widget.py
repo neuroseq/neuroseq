@@ -13,7 +13,7 @@ from PIL import Image
 from qtpy import QtCore
 from qtpy import QtWidgets
 
-from neuroseq.importers.importer_scanimage import compact_index
+from neuroseq.devices.scanimage.recordings import compact_index
 from neuroseq.save_imaging_dialog import SaveImagingDialog
 from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
