@@ -56,6 +56,7 @@ from neuroseq.core.runs import SynchronousExecutor
 from neuroseq.core.runs import TaskExecutor
 from neuroseq.core.structure import NetworkStructure
 from neuroseq.core.substrates import ArchivePayload
+from neuroseq.core.substrates import LegacyNetwork
 from neuroseq.core.substrates import register_substrate
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
@@ -358,6 +359,38 @@ class PythonModelAdapter:
     version = VERSION
     max_per_project: int | None = None
     SCHEMA = 1
+
+    def read_v2_archive(
+        self,
+        zf: Any,
+        metadata: Mapping[str, Any],
+        entries: list[dict],
+        report: Any = None,
+        **_options: Any,
+    ) -> list[LegacyNetwork]:
+        """A version-2 archive's external simulate function as a network
+        (before the refactor it took precedence over the Brian2 model)."""
+        source = metadata.get("external_simulate_path")
+        if not source:
+            return []
+        network = self.create(
+            {"source": source, "params": metadata.get("external_simulate_params", {})},
+            name=default_name(str(source)),
+        )
+        return [LegacyNetwork(network, activate=True)]
+
+    def write_v2_archive(
+        self,
+        network: PythonModelNetwork,
+        zf: Any,
+        metadata: dict[str, Any],
+        include_state: bool,
+    ) -> None:
+        """The version-2 keys, so an older NeuroSeq still finds the model
+        (remove after one release of schema 3)."""
+        metadata["external_simulate_path"] = network.source
+        if network.params:
+            metadata["external_simulate_params"] = network.params
 
     def default_config(self) -> dict[str, Any]:
         return {"source": "", "params": {}}

@@ -54,6 +54,7 @@ from neuroseq.core.runs import TaskExecutor
 from neuroseq.core.structure import ConnectivitySource
 from neuroseq.core.structure import NetworkStructure
 from neuroseq.core.substrates import ArchivePayload
+from neuroseq.core.substrates import LegacyNetwork
 from neuroseq.core.substrates import register_substrate
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
@@ -73,6 +74,8 @@ logger = logging.getLogger(__name__)
 KIND = "brian2"
 VERSION = "1"
 DEFAULT_NAME = "Brian2 model"
+#: The pickled simulation state of a version-2 archive.
+V2_STATE_FILE = "b2_stored_state.pkl"
 #: Brian2 code generation targets the settings offer.
 CODEGEN_TARGETS = ("numpy", "cython")
 DEFAULT_CODEGEN_TARGET = "numpy"
@@ -147,6 +150,10 @@ class Brian2Network(PortCalibrations, BaseNetwork):
     def title_hint(self) -> str:
         """The model's name, for window and tab titles."""
         return str(getattr(self.model, "name", "") or "")
+
+    def adopt(self, other: Brian2Network) -> None:
+        """Take over ``other``'s model (importing another project's model)."""
+        self.replace_model(other.model)
 
     def replace_model(self, model: B2Model) -> None:
         """Swap in an edited model (model editor); keeps id, name and state."""
@@ -683,6 +690,63 @@ class Brian2Adapter:
         return network
 
     # Version-2 archive layout ("b2_model" + "b2_stored_state.pkl") ------------
+    def read_v2_archive(
+        self,
+        zf: zipfile.ZipFile,
+        metadata: Mapping[str, Any],
+        entries: list[dict],
+        report: Any = None,
+        *,
+        include_state: bool = True,
+        require_model: bool = True,
+    ) -> list[LegacyNetwork]:
+        """The Brian2 network of a version-2 archive (also read from newer
+        archives, which keep a version-2 copy, to import another project's
+        model). ``require_model``: skip the empty model every pre-refactor
+        project carried."""
+        model_data = load_from_zip("b2_model", zf)
+        if not model_data:
+            return []
+        has_state = V2_STATE_FILE in zf.namelist()
+        state = (
+            pickle.loads(zf.read(V2_STATE_FILE)) if has_state and include_state else {}
+        )
+        entry = next((e for e in entries if e.get("kind") == KIND), None)
+        if (
+            require_model
+            and entry is None
+            and not self.v2_defines_model(model_data, has_state)
+        ):
+            return []
+        network = self.load_v2(
+            model_data,
+            state,
+            report,
+            network_id=entry.get("id") if entry else None,
+            name=str(entry.get("name")) if entry else DEFAULT_NAME,
+        )
+        # Pre-refactor archives showed the monitors as a live "Simulation"
+        # view; their data is stored once, as a normal data group.
+        return [
+            LegacyNetwork(
+                network, store_history=entry is None and network.clock_s() > 0
+            )
+        ]
+
+    def write_v2_archive(
+        self,
+        network: Brian2Network,
+        zf: zipfile.ZipFile,
+        metadata: dict[str, Any],
+        include_state: bool,
+    ) -> None:
+        """The version-2 copy of the model, so an older NeuroSeq opening the
+        file still sees it (remove after one release of schema 3)."""
+        model_dict, stored_state = self.save_v2(network, include_state)
+        append_to_zip(model_dict, "b2_model", zf)
+        if stored_state is not None:
+            zf.writestr(V2_STATE_FILE, stored_state)
+
     def load_v2(
         self,
         model_data: dict[str, Any],

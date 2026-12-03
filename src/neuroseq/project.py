@@ -6,7 +6,6 @@ import logging
 import math
 import os
 import pathlib
-import pickle
 import shutil
 import tempfile
 import uuid
@@ -19,6 +18,7 @@ from collections.abc import Sequence
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
+from dataclasses import field
 from typing import Any
 from typing import overload
 
@@ -142,7 +142,8 @@ def _experiment_data_neuron_count(
 class ImportedComponents:
     """Parts read from another project file; ``None`` means not imported."""
 
-    brian2_network: NeuralNetwork | None = None
+    #: Networks read from the file (their substrates' read_v2_archive).
+    networks: list[NeuralNetwork] = field(default_factory=list)
     experiments: dict[str, Experiment] | None = None
     cellpose_data: CellposeImportResult | None = None
     stim_arrays: dict[str, StimArray] | None = None
@@ -215,14 +216,9 @@ class Project:
             self.filepath = pathlib.Path(filepath)
             self.logger.info(f"Loading project from '{filepath}'")
             with zipfile.ZipFile(filepath, "r", zipfile.ZIP_DEFLATED) as zf:
-                b2_model_data = load_from_zip("b2_model", zf)
-                has_b2_state = "b2_stored_state.pkl" in zf.namelist()
-                b2_stored_state = (
-                    pickle.loads(zf.read("b2_stored_state.pkl")) if has_b2_state else {}
-                )
+                _meta: dict = {}
                 network_entries: list[dict] = []
                 link_entries: list[dict] = []
-                legacy_python_model: tuple = (None, {})
                 drive_migrated = False
                 self.experiments = load_from_zip("experimental_data", zf)
                 self.stim_arrays = load_from_zip("stim_arrays", zf)
@@ -241,10 +237,6 @@ class Project:
                 ).get("cellpose_import")
                 if "project_metadata.json" in zf.namelist():
                     _meta = json.loads(zf.read("project_metadata.json"))
-                    legacy_python_model = (
-                        _meta.get("external_simulate_path"),
-                        _meta.get("external_simulate_params", {}),
-                    )
                     self._detached_slice = state_from_metadata(_meta)
                     self.import_file_lists = {
                         str(purpose): [str(path) for path in paths]
@@ -265,14 +257,7 @@ class Project:
                 if any("dir" in entry for entry in network_entries):
                     self._load_networks(zf, network_entries, report)
                 else:
-                    self._load_v2_networks(
-                        b2_model_data,
-                        b2_stored_state,
-                        has_b2_state,
-                        network_entries,
-                        report,
-                    )
-                    self._load_v2_python_model(*legacy_python_model)
+                    self._load_v2_networks(zf, _meta, network_entries, report)
             self.links = [
                 link
                 for link in (NetworkLink.from_dict(e) for e in link_entries)
@@ -952,22 +937,22 @@ class Project:
         )
         components = ImportedComponents()
         with zipfile.ZipFile(filepath, "r", zipfile.ZIP_DEFLATED) as zf:
-            adapter = substrate("brian2")
-            if options.include_model and adapter is not None:
-                self.logger.info("  - importing the Brian2 network")
-                b2_model_data = load_from_zip("b2_model", zf)
-                if (
-                    options.include_simulation_data
-                    and "b2_stored_state.pkl" in zf.namelist()
-                ):
-                    self.logger.info("  - importing simulation data")
-                    b2_stored_state = pickle.loads(zf.read("b2_stored_state.pkl"))
-                else:
-                    b2_stored_state = {}
-                if b2_model_data:
-                    components.brian2_network = adapter.load_v2(  # type: ignore[attr-defined]
-                        b2_model_data, b2_stored_state, report
-                    )
+            if options.include_model:
+                self.logger.info("  - importing the networks' models")
+                for adapter in substrates():
+                    read = getattr(adapter, "read_v2_archive", None)
+                    if callable(read):
+                        components.networks.extend(
+                            legacy.network
+                            for legacy in read(
+                                zf,
+                                {},
+                                [],
+                                report,
+                                include_state=options.include_simulation_data,
+                                require_model=False,
+                            )
+                        )
             if options.include_experimental_data:
                 self.logger.info("  - importing experimental data")
                 components.experiments = load_from_zip("experimental_data", zf)
@@ -986,13 +971,14 @@ class Project:
         """Replace this project's parts with those from :meth:`read_import`."""
         # Replacing model/components is a new baseline, not a data command.
         self.history.clear()
-        if components.brian2_network is not None:
-            # Today's behaviour: the imported model replaces ours.
-            existing = self._network_of_kind("brian2")
-            if existing is not None:
-                existing.replace_model(components.brian2_network.model)  # type: ignore[attr-defined]
+        for network in components.networks:
+            # An imported model replaces ours where the network can adopt it.
+            existing = self._network_of_kind(network.substrate)
+            adopt = getattr(existing, "adopt", None)
+            if existing is not None and callable(adopt):
+                adopt(network)
             else:
-                self.networks[components.brian2_network.id] = components.brian2_network
+                self.networks[network.id] = network
         if components.experiments is not None:
             self.experiments = components.experiments
             # Data saved without Cellpose data has no ids to match; keep ours.
@@ -2139,7 +2125,7 @@ class Project:
         return float(network.clock_s()) if network is not None else 0.0
 
     def network_of_kind(self, kind: str) -> NeuralNetwork | None:
-        """The first network of a substrate kind ("brian2", ...), if any."""
+        """The first network of a substrate kind, if any."""
         return next((n for n in self.networks.values() if n.substrate == kind), None)
 
     _network_of_kind = network_of_kind
@@ -2585,22 +2571,6 @@ class Project:
                 (n.id for n in self.networks.values() if _runnable(n)), None
             )
 
-    def _load_v2_python_model(self, source: str | None, params: dict) -> None:
-        """A version-2 archive's external simulate function as a network."""
-        if not source:
-            return
-        adapter = substrate("python_model")
-        if adapter is None:
-            self.logger.warning(f"Python models are unavailable; {source} not loaded.")
-            return
-        network = adapter.create(
-            {"source": source, "params": params}, name=_python_model_name(source)
-        )
-        self.networks[network.id] = network
-        # Before the refactor an external function took precedence over the
-        # Brian2 model when the user pressed Run.
-        self.active_network_id = network.id
-
     def _drive_consumers(self, stim_name: str) -> list[NeuralNetwork]:
         """Networks with port calibrations that read ``stim_name``."""
         return [
@@ -2722,36 +2692,27 @@ class Project:
 
     def _load_v2_networks(
         self,
-        b2_model_data: dict,
-        b2_stored_state: dict,
-        has_b2_state: bool,
-        network_entries: list[dict],
+        zf: zipfile.ZipFile,
+        metadata: dict,
+        entries: list[dict],
         report: Callable[[int], None] | None,
     ) -> None:
-        """Networks of a version-2 archive: at most the Brian2 model."""
-        entry = next((e for e in network_entries if e.get("kind") == "brian2"), None)
-        if not b2_model_data:
-            return
-        adapter = substrate("brian2")
-        if adapter is None:
-            self.logger.warning(
-                "Brian2 is unavailable; the project's model is not loaded."
-            )
-            return
-        if entry is None and not adapter.v2_defines_model(b2_model_data, has_b2_state):  # type: ignore[attr-defined]
-            return  # the empty model every pre-refactor project carried
-        network = adapter.load_v2(  # type: ignore[attr-defined]
-            b2_model_data,
-            b2_stored_state,
-            report,
-            network_id=entry.get("id") if entry else None,
-            name=str(entry.get("name")) if entry else "Brian2 model",
-        )
-        self.networks[network.id] = network
+        """Networks of a version-2 archive, as each substrate reads them
+        (``read_v2_archive``)."""
+        for adapter in substrates():
+            read = getattr(adapter, "read_v2_archive", None)
+            if not callable(read):
+                continue
+            for legacy in read(zf, metadata, entries, report):
+                self.networks[legacy.network.id] = legacy.network
+                if legacy.activate:
+                    self.active_network_id = legacy.network.id
+                if legacy.store_history:
+                    self._migrate_v2_simulation(legacy.network)
         if self.active_network_id not in self.networks:
-            self.active_network_id = network.id
-        if entry is None and network.clock_s() > 0:
-            self._migrate_v2_simulation(network)
+            self.active_network_id = next(
+                (n.id for n in self.networks.values() if _runnable(n)), None
+            )
 
     def _migrate_v2_simulation(self, network: NeuralNetwork) -> None:
         """Pre-refactor archives showed Brian2's monitors as a live
@@ -2826,13 +2787,17 @@ class Project:
     ) -> None:
         with zipfile.ZipFile(filepath, "w", zipfile.ZIP_DEFLATED) as zf:
             metadata: dict = {"schema_version": 3}
-            # Version-2 keys of the first Python model, so an older NeuroSeq
-            # still finds it (remove after one release of schema 3).
-            python_model = self.network_of_kind("python_model")
-            if python_model is not None and options.include_model:
-                metadata["external_simulate_path"] = python_model.source  # type: ignore[attr-defined]
-                if python_model.params:  # type: ignore[attr-defined]
-                    metadata["external_simulate_params"] = python_model.params  # type: ignore[attr-defined]
+            # The version-2 copy of the first network of each kind, so an
+            # older NeuroSeq still finds it (write_v2_archive).
+            if options.include_model:
+                written: set[str] = set()
+                for network in self.networks.values():
+                    adapter = substrate(network.substrate)
+                    write = getattr(adapter, "write_v2_archive", None)
+                    if network.substrate in written or not callable(write):
+                        continue
+                    write(network, zf, metadata, options.include_simulation_data)
+                    written.add(network.substrate)
             # The current slice network's state also as the version-2 flat
             # keys, so an older NeuroSeq still finds it (remove after one
             # release of slice networks).
@@ -2852,7 +2817,6 @@ class Project:
                 metadata["calcium_video_fps"] = self.calcium_video_fps
             if self.import_file_lists:
                 metadata["import_file_lists"] = self.import_file_lists
-            brian2 = self._network_of_kind("brian2") if options.include_model else None
             entries: list[dict] = []
             for network in self.networks.values():
                 entry = {
@@ -2898,17 +2862,6 @@ class Project:
             )
             if options.include_stim_arrays:
                 append_to_zip(self.stim_arrays, "stim_arrays", zf)
-            # Also the version-2 Brian2 entries, so an older NeuroSeq opening
-            # this file still sees the model instead of silently dropping it.
-            # Remove after one release of schema 3.
-            adapter = substrate("brian2")
-            if brian2 is not None and adapter is not None:
-                model_dict, stored_state = adapter.save_v2(  # type: ignore[attr-defined]
-                    brian2, options.include_simulation_data
-                )
-                append_to_zip(model_dict, "b2_model", zf)
-                if stored_state is not None:
-                    zf.writestr("b2_stored_state.pkl", stored_state)
             # Todo: We could consider another option for cellpose data. I originally leaned towards that, but after merging  #388 and #390 this cellpose data may be in experimental data anyway, and seems inextricably related to it.
             if options.include_experimental_data:
                 append_to_zip(self.experiments, "experimental_data", zf)
@@ -3121,8 +3074,3 @@ def _place_block_synapse(
     existing.timestamps = np.concatenate(
         [np.asarray(existing.timestamps, dtype=np.float64)[keep], timestamps]
     ).astype(np.float32)
-
-
-def _python_model_name(source: str) -> str:
-    module = source.split(":", 1)[1] if source.startswith("neuroseq:") else source
-    return f"Python model ({module.rsplit('/', 1)[-1]})"

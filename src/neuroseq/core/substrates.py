@@ -51,6 +51,18 @@ class ArchivePayload:
     blobs: dict[str, bytes] = field(default_factory=dict)
 
 
+@dataclass
+class LegacyNetwork:
+    """A network an adapter read from a version-2 archive
+    (``read_v2_archive``)."""
+
+    network: NeuralNetwork
+    #: Make it the active network (else the first runnable one becomes so).
+    activate: bool = False
+    #: Store its run history once, as a data group (``history_readout()``).
+    store_history: bool = False
+
+
 class SubstrateAdapter(Protocol):
     kind: str
     display_name: str
