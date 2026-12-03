@@ -4456,7 +4456,7 @@ def test_gui_brian2_backend(
     assert b2.prefs.codegen.target == "numpy"
     dialog.accept()
     # it also opens if the stored value is somehow invalid
-    gui.settings.brian2_backend = "invalid"
+    gui.settings.substrate_settings = {"brian2": {"codegen_target": "invalid"}}
     dialog, page = _settings_page(gui, "Brian2 model")
     page.cmb_backend.activated.emit(page.cmb_backend.findText("numpy"))
     assert b2.prefs.codegen.target == "numpy"

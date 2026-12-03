@@ -71,6 +71,10 @@ def fetch_text(url: str) -> str:
         return reply.read(1_000_000).decode("utf-8", errors="replace")
 
 
+#: Where GuiSettings keeps this panel's settings (the bss2 substrate's).
+SETTINGS_KIND = "bss2"
+
+
 class Bss2Panel(QtWidgets.QWidget):
     #: Emitted with the experiment name after a readback was added to the project.
     experiment_added = QtCore.Signal(str)
@@ -440,7 +444,11 @@ class Bss2Panel(QtWidgets.QWidget):
         )
 
     def _load_settings(self) -> None:
-        stored = self._gui_settings.bss2_settings if self._gui_settings else {}
+        stored = (
+            self._gui_settings.substrate_settings_of(SETTINGS_KIND)
+            if self._gui_settings
+            else {}
+        )
         settings = bp.Bss2Settings.from_dict(stored)
         self._loading = True
         try:
@@ -496,8 +504,8 @@ class Bss2Panel(QtWidgets.QWidget):
         if self._loading or self._gui_settings is None:
             return
         values = self.current_settings().to_dict()
-        if values != self._gui_settings.bss2_settings:
-            self._gui_settings.bss2_settings = values
+        if values != self._gui_settings.substrate_settings_of(SETTINGS_KIND):
+            self._gui_settings.set_substrate_settings(SETTINGS_KIND, values)
 
     def _on_browse_image(self) -> None:
         path, _ = getopenfilename(

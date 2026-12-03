@@ -17,6 +17,7 @@ def _add(project: Project, parent: QtWidgets.QWidget) -> NeuralNetwork | None:
     from neuroseq.data_names import unique_name
     from neuroseq.gui_settings import GuiSettings
     from neuroseq.substrates.slice.adapter import DEFAULT_NAME
+    from neuroseq.substrates.slice.adapter import HANDOFF
     from neuroseq.substrates.slice.adapter import KIND
     from neuroseq.substrates.slice.adapter import SliceNetwork
 
@@ -31,7 +32,8 @@ def _add(project: Project, parent: QtWidgets.QWidget) -> NeuralNetwork | None:
     network = project.new_network(KIND, name=name.strip())
     assert isinstance(network, SliceNetwork)
     # The mode new slice networks start in (Settings ▸ Slice field of view).
-    network.set_execution_mode(GuiSettings().slice_execution_mode)
+    defaults = GuiSettings().substrate_settings_of(KIND)
+    network.set_execution_mode(defaults.get("execution_mode", HANDOFF))
     return network
 
 

@@ -349,6 +349,17 @@ class Bss2Adapter:
     max_per_project: int | None = None
     SCHEMA = 1
 
+    def load_settings(
+        self, stored: Mapping[str, Any] | None, config: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """The connection settings (``Bss2Settings.to_dict()``); config files
+        written before the settings moved per substrate kept them in
+        "bss2_settings"."""
+        if isinstance(stored, Mapping):
+            return dict(stored)
+        legacy = config.get("bss2_settings")
+        return dict(legacy) if isinstance(legacy, Mapping) else {}
+
     def default_config(self) -> dict[str, Any]:
         return bp.Bss2Settings().to_dict()
 

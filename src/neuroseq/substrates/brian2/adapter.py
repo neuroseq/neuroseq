@@ -9,6 +9,7 @@ array of that name, exactly as before the refactor.
 from __future__ import annotations
 
 import io
+import logging
 import pickle
 import re
 import zipfile
@@ -61,13 +62,20 @@ from neuroseq.io import append_to_zip
 from neuroseq.io import load_from_zip
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.substrates.brian2.model import B2Model
+from neuroseq.substrates.brian2.runtime import apply_codegen_target
+from neuroseq.substrates.brian2.runtime import init_brian2_logging
 
 if TYPE_CHECKING:
     from neuroseq.project import Project
 
+logger = logging.getLogger(__name__)
+
 KIND = "brian2"
 VERSION = "1"
 DEFAULT_NAME = "Brian2 model"
+#: Brian2 code generation targets the settings offer.
+CODEGEN_TARGETS = ("numpy", "cython")
+DEFAULT_CODEGEN_TARGET = "numpy"
 #: Prefix B2Model puts on its monitor data names; never part of stored names.
 SIMULATION_PREFIX = "Simulation :: "
 #: Synapse readouts keep the plot RAM cap: they are dense n x n x T matrices.
@@ -566,6 +574,35 @@ class Brian2Adapter:
     in_new_projects = True
     version = VERSION
     max_per_project: int | None = 1
+
+    # App-level settings (GuiSettings.substrate_settings["brian2"]) --------
+    def on_app_start(self) -> None:
+        init_brian2_logging()
+
+    def load_settings(
+        self, stored: Mapping[str, Any] | None, config: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """The stored settings, cleaned; config files written before the
+        settings moved per substrate kept the target in "brian2_backend"."""
+        values = dict(stored) if isinstance(stored, Mapping) else {}
+        if "codegen_target" not in values and "brian2_backend" in config:
+            values["codegen_target"] = config["brian2_backend"]
+        target = values.get("codegen_target", DEFAULT_CODEGEN_TARGET)
+        if target not in CODEGEN_TARGETS:
+            logger.warning(
+                "Invalid Brian2 backend %r in the settings; using %s.",
+                target,
+                DEFAULT_CODEGEN_TARGET,
+            )
+            target = DEFAULT_CODEGEN_TARGET
+        values["codegen_target"] = target
+        return values
+
+    def apply_settings(self, values: Mapping[str, Any]) -> None:
+        target = values.get("codegen_target", DEFAULT_CODEGEN_TARGET)
+        apply_codegen_target(
+            target if target in CODEGEN_TARGETS else DEFAULT_CODEGEN_TARGET
+        )
 
     def default_config(self) -> dict[str, Any]:
         return {}

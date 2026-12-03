@@ -8,11 +8,14 @@ from qtpy import QtWidgets
 
 from neuroseq.background_jobs import SimulationGuard
 from neuroseq.settings_dialog import ram_spin
+from neuroseq.substrates.brian2.adapter import CODEGEN_TARGETS
+from neuroseq.substrates.brian2.adapter import DEFAULT_CODEGEN_TARGET
+from neuroseq.substrates.brian2.adapter import KIND
 
 if TYPE_CHECKING:
     from neuroseq.gui_settings import GuiSettings
 
-BACKENDS = ("numpy", "cython")
+BACKENDS = CODEGEN_TARGETS
 
 
 class Brian2SettingsPage(QtWidgets.QWidget):
@@ -22,7 +25,7 @@ class Brian2SettingsPage(QtWidgets.QWidget):
         form = QtWidgets.QFormLayout(self)
         self.cmb_backend = QtWidgets.QComboBox(self)
         self.cmb_backend.addItems(BACKENDS)
-        self.cmb_backend.setCurrentText(settings.brian2_backend)
+        self.cmb_backend.setCurrentText(self._backend())
         self.cmb_backend.setToolTip("Code generation target of Brian2 simulations")
         self.cmb_backend.activated.connect(self._backend_chosen)
         form.addRow("Simulation backend", self.cmb_backend)
@@ -32,9 +35,13 @@ class Brian2SettingsPage(QtWidgets.QWidget):
         )
         form.addRow("Synapse matrix RAM limit", self.spn_synapse_ram)
 
+    def _backend(self) -> str:
+        values = self.settings.substrate_settings_of(KIND)
+        return str(values.get("codegen_target", DEFAULT_CODEGEN_TARGET))
+
     def _backend_chosen(self, index: int) -> None:
         backend = BACKENDS[index]
-        if backend == self.settings.brian2_backend:
+        if backend == self._backend():
             return
         if SimulationGuard.held_by() is not None:
             QtWidgets.QMessageBox.information(
@@ -42,6 +49,9 @@ class Brian2SettingsPage(QtWidgets.QWidget):
                 "Brian2 backend",
                 "A simulation is running; change the backend once it has finished.",
             )
-            self.cmb_backend.setCurrentText(self.settings.brian2_backend)
+            self.cmb_backend.setCurrentText(self._backend())
             return
-        self.settings.set_brian2_backend(backend)
+        self.settings.set_substrate_settings(
+            KIND,
+            {**self.settings.substrate_settings_of(KIND), "codegen_target": backend},
+        )

@@ -435,6 +435,19 @@ class SliceAdapter:
     #: recorded data (segmentation, videos), not a model definition.
     always_saved = True
 
+    def load_settings(
+        self, stored: Mapping[str, Any] | None, config: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """``execution_mode``: the mode new slice networks start in (config
+        files written before the settings moved per substrate kept it in
+        "slice_execution_mode")."""
+        values = dict(stored) if isinstance(stored, Mapping) else {}
+        if "execution_mode" not in values and "slice_execution_mode" in config:
+            values["execution_mode"] = config["slice_execution_mode"]
+        if values.get("execution_mode") not in (HANDOFF, DIRECT):
+            values["execution_mode"] = HANDOFF
+        return values
+
     def default_config(self) -> dict[str, Any]:
         return {}
 

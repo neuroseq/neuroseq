@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from qtpy import QtWidgets
 
 from neuroseq.device_control.bss2_protocol import Bss2Settings
+from neuroseq.substrates.bss2.adapter import KIND
 
 if TYPE_CHECKING:
     from neuroseq.gui_settings import GuiSettings
@@ -33,7 +34,7 @@ class Bss2SettingsPage(QtWidgets.QWidget):
         )
         note.setWordWrap(True)
         form.addRow(note)
-        current = Bss2Settings.from_dict(settings.bss2_settings).to_dict()
+        current = Bss2Settings.from_dict(settings.substrate_settings_of(KIND)).to_dict()
         self.edits: dict[str, QtWidgets.QLineEdit] = {}
         for key, label in FIELDS:
             edit = QtWidgets.QLineEdit(str(current[key]), self)
@@ -42,10 +43,10 @@ class Bss2SettingsPage(QtWidgets.QWidget):
             form.addRow(label, edit)
 
     def _save(self) -> None:
-        values = dict(self.settings.bss2_settings)
+        values = self.settings.substrate_settings_of(KIND)
         for key, edit in self.edits.items():
             text = edit.text().strip()
             values[key] = int(text) if key == "setup_port" and text.isdigit() else text
         merged = Bss2Settings.from_dict(values).to_dict()
-        if merged != self.settings.bss2_settings:
-            self.settings.bss2_settings = merged
+        if merged != self.settings.substrate_settings_of(KIND):
+            self.settings.set_substrate_settings(KIND, merged)

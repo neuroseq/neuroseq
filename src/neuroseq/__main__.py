@@ -243,9 +243,12 @@ def main(
     app._interrupt_timer = _install_interrupt_handlers(app)
     splash = _show_loading_splash(app)
     try:
-        from neuroseq.substrates.brian2.runtime import init_brian2_logging
+        from neuroseq.core.substrates import substrates
 
-        init_brian2_logging()
+        for adapter in substrates():
+            start = getattr(adapter, "on_app_start", None)
+            if callable(start):
+                start()
         logging.basicConfig(
             level=log_level,
             format="%(asctime)s :: %(levelname)s :: %(name)s :: %(funcName)s :: %(message)s",

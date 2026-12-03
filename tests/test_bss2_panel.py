@@ -49,7 +49,9 @@ def panel(qtbot: QtBot, devices, tmp_config_dir, tmp_path) -> Iterator[Bss2Panel
     image = tmp_path / "fake.sif"
     image.write_bytes(b"")
     settings = GuiSettings()
-    settings.bss2_settings = {"container_image": str(image), "container_app": ""}
+    settings.set_substrate_settings(
+        "bss2", {"container_image": str(image), "container_app": ""}
+    )
     widget = Bss2Panel(devices.bss2_session(devices), settings=settings)
     qtbot.addWidget(widget)
     widget.set_project(Project())
@@ -73,7 +75,7 @@ def test_settings_persist_without_token(qtbot, panel, tmp_config_dir) -> None:
     panel.mode_combo.setCurrentIndex(1)
     panel.app_edit.setText("dls")
     panel.app_edit.editingFinished.emit()
-    stored = panel._gui_settings.bss2_settings
+    stored = panel._gui_settings.substrate_settings_of("bss2")
     assert stored["madc_neuron"] == 2 and stored["speedup"] == 500.0
     assert stored["input_mode"] == bp.INPUT_SPIKES
     assert stored["container_app"] == "dls"
@@ -81,7 +83,7 @@ def test_settings_persist_without_token(qtbot, panel, tmp_config_dir) -> None:
     assert TOKEN not in text and "token" not in text.lower()
 
     reloaded = GuiSettings()
-    assert reloaded.bss2_settings["madc_neuron"] == 2
+    assert reloaded.substrate_settings_of("bss2")["madc_neuron"] == 2
     again = Bss2Panel(panel._session, settings=reloaded)
     qtbot.addWidget(again)
     assert again.madc_spin.value() == 2
@@ -94,9 +96,9 @@ def test_gui_settings_drop_token_keys(tmp_config_dir) -> None:
     config = Path(tmp_config_dir) / "config.json"
     config.write_text(json.dumps({"bss2_settings": {"token": "x", "speedup": 10}}))
     settings = GuiSettings()
-    assert settings.bss2_settings == {"speedup": 10}
+    assert settings.substrate_settings_of("bss2") == {"speedup": 10}
     config.write_text(json.dumps({"bss2_settings": [1, 2]}))
-    assert GuiSettings().bss2_settings == {}
+    assert GuiSettings().substrate_settings_of("bss2") == {}
 
 
 def test_refresh_setups_picks_default_and_fills_fields(
@@ -113,7 +115,7 @@ def test_refresh_setups_picks_default_and_fills_fields(
     assert panel.setup_combo.currentIndex() == index
     expected = ["a.host", "b.host"][index]
     assert panel.host_edit.text() == expected
-    assert panel._gui_settings.bss2_settings["setup_host"] == expected
+    assert panel._gui_settings.substrate_settings_of("bss2")["setup_host"] == expected
     panel._on_setup_chosen(1 - index)
     assert panel.identifier_edit.text() == ["chip_a", "chip_b"][1 - index]
     panel._on_setup_chosen(7)  # out of range: ignored
@@ -371,7 +373,10 @@ def test_browse_image_and_busy_hardware(
     )
     panel.btn_browse_image.menu().actions()[0].trigger()
     assert panel.image_edit.text() == "/images/lab.sif"
-    assert panel._gui_settings.bss2_settings["container_image"] == "/images/lab.sif"
+    assert (
+        panel._gui_settings.substrate_settings_of("bss2")["container_image"]
+        == "/images/lab.sif"
+    )
 
     panel.image_edit.setText(str(tmp_path / "fake.sif"))
     _connect(qtbot, panel)
@@ -448,7 +453,9 @@ def test_browse_sandbox_folder(qtbot, panel, mocker, tmp_path) -> None:
     assert actions == ["Image file (.sif)…", "Sandbox folder…"]
     panel.btn_browse_image.menu().actions()[1].trigger()
     assert panel.image_edit.text() == str(tmp_path)
-    assert panel._gui_settings.bss2_settings["container_image"] == str(tmp_path)
+    assert panel._gui_settings.substrate_settings_of("bss2")["container_image"] == str(
+        tmp_path
+    )
 
 
 def test_connect_drops_an_app_the_image_does_not_define(qtbot, panel, mocker) -> None:
@@ -459,7 +466,7 @@ def test_connect_drops_an_app_the_image_does_not_define(qtbot, panel, mocker) ->
     _connect(qtbot, panel)
     assert panel.app_edit.text() == ""
     assert "defines no app 'dls'" in panel.log_view.toPlainText()
-    assert panel._gui_settings.bss2_settings["container_app"] == ""
+    assert panel._gui_settings.substrate_settings_of("bss2")["container_app"] == ""
 
 
 def test_connect_keeps_a_defined_or_unknown_app(qtbot, panel, mocker) -> None:
@@ -542,7 +549,7 @@ def test_picker_lists_the_kip_instances_and_keeps_a_saved_one(
         "quiggeldy.bioai.eu:11780 (special)",
     ]
     settings = GuiSettings()
-    settings.bss2_settings = {"setup_host": "", "setup_port": 11717}
+    settings.set_substrate_settings("bss2", {"setup_host": "", "setup_port": 11717})
     fresh = Bss2Panel(devices.bss2_session(devices), settings=settings)
     qtbot.addWidget(fresh)
     assert [fresh.setup_combo.itemText(i) for i in range(3)] == labels
@@ -561,21 +568,23 @@ def test_picker_lists_the_kip_instances_and_keeps_a_saved_one(
     )
     fresh.shutdown()
 
-    settings.bss2_settings = {
-        "setup_host": "quiggeldy.bioai.eu",
-        "setup_port": 11750,
-    }
+    settings.set_substrate_settings(
+        "bss2", {"setup_host": "quiggeldy.bioai.eu", "setup_port": 11750}
+    )
     kip = Bss2Panel(devices.bss2_session(devices), settings=settings)
     qtbot.addWidget(kip)
     assert kip.setup_combo.count() == 3
     assert kip.setup_combo.currentText().endswith("(experimental)")
     kip.shutdown()
 
-    settings.bss2_settings = {
-        "setup_host": "other.host",
-        "setup_port": 11717,
-        "setup_identifier": "chip_a",
-    }
+    settings.set_substrate_settings(
+        "bss2",
+        {
+            "setup_host": "other.host",
+            "setup_port": 11717,
+            "setup_identifier": "chip_a",
+        },
+    )
     other = Bss2Panel(devices.bss2_session(devices), settings=settings)
     qtbot.addWidget(other)
     assert other.setup_combo.count() == 4

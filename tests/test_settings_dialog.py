@@ -56,9 +56,12 @@ def test_bss2_defaults_are_saved_without_the_token(gui: ProjectWorkspace) -> Non
     page.edits["setup_host"].setText("quiggeldy.example")
     page.edits["setup_port"].setText("11717")
     page._save()
-    assert gui.settings.bss2_settings["setup_host"] == "quiggeldy.example"
-    assert gui.settings.bss2_settings["setup_port"] == 11717
-    assert not any("token" in key for key in GuiSettings().bss2_settings)
+    stored = gui.settings.substrate_settings_of("bss2")
+    assert stored["setup_host"] == "quiggeldy.example"
+    assert stored["setup_port"] == 11717
+    assert not any(
+        "token" in key for key in GuiSettings().substrate_settings_of("bss2")
+    )
     dialog.accept()
 
 
@@ -69,7 +72,7 @@ def test_slice_defaults(gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch) 
     page.edit_folder.setText("/data/exports")
     page._folder_edited()
     dialog.accept()
-    assert GuiSettings().slice_execution_mode == "direct"
+    assert GuiSettings().substrate_settings_of("slice")["execution_mode"] == "direct"
     assert GuiSettings().syscon_export_directory == "/data/exports"
     monkeypatch.setattr(
         QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Slice A", True)
