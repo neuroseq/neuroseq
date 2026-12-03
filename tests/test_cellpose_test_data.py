@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from neuroseq.cellpose_test_data import generate_cellpose_test_grid
-from neuroseq.cellpose_test_data import save_cellpose_test_data
-from neuroseq.importers.importer_cellpose import CellPoseImporter
+from neuroseq.processing.cellpose.importer import CellPoseImporter
+from neuroseq.processing.cellpose.test_data import generate_cellpose_test_grid
+from neuroseq.processing.cellpose.test_data import save_cellpose_test_data
 
 
 def test_generate_cellpose_test_grid_default() -> None:

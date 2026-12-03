@@ -75,9 +75,12 @@ def test_pipeline_worker_dispatches_and_forwards_progress(
         progress("working", 0.5)
         return result
 
-    run = mocker.patch(
-        f"neuroseq.importers.importer_tif.{function_name}", side_effect=fake_pipeline
+    module = (
+        "neuroseq.processing.suite2p.pipeline"
+        if pipeline == "suite2p"
+        else "neuroseq.importers.importer_tif"
     )
+    run = mocker.patch(f"{module}.{function_name}", side_effect=fake_pipeline)
     worker = _PipelineWorker(
         [], np.ones((2, 2), dtype=np.int32), TifPipelineParams(), pipeline
     )
@@ -105,7 +108,7 @@ def test_pipeline_worker_forwards_log_signal(qtbot, mocker):
         return result
 
     mocker.patch(
-        "neuroseq.importers.importer_tif.run_suite2p_pipeline",
+        "neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline",
         side_effect=fake_pipeline,
     )
     worker = _PipelineWorker(
@@ -346,7 +349,7 @@ def test_start_pipeline_passes_diameter_param(qtbot, mocker, tmp_path):
         return result
 
     mocker.patch(
-        "neuroseq.importers.importer_tif.run_suite2p_pipeline",
+        "neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline",
         side_effect=fake_pipeline,
     )
     mocker.patch(
@@ -382,7 +385,7 @@ def test_auto_detect_pipeline_run_prompts_before_proceeding(qtbot, mocker, tmp_p
         "neuroseq.importers.tif_import_dialog.QtWidgets.QMessageBox.question",
         return_value=QtWidgets.QMessageBox.StandardButton.No,
     )
-    run = mocker.patch("neuroseq.importers.importer_tif.run_suite2p_pipeline")
+    run = mocker.patch("neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline")
 
     dialog._start_pipeline()
 
@@ -430,7 +433,7 @@ def test_dialog_runs_mocked_pipeline_and_produces_imported_data(
 
     result = _make_pipeline_result()
     mock_run = mocker.patch(
-        "neuroseq.importers.importer_tif.run_suite2p_pipeline",
+        "neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline",
         return_value=result,
     )
     # Avoid the success dialog blocking the event loop.
@@ -920,7 +923,7 @@ def test_pipeline_failed_signal_re_enables_run_button(qtbot, mocker, tmp_path):
     dialog.add_tif_paths([tif])
 
     mocker.patch(
-        "neuroseq.importers.importer_tif.run_suite2p_pipeline",
+        "neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline",
         side_effect=RuntimeError("synthetic failure"),
     )
     dialog._start_pipeline()
@@ -984,7 +987,7 @@ def test_cancelling_running_pipeline_keeps_dialog_alive_until_thread_exits(
         raise AssertionError("pipeline kept running after cancel")
 
     mocker.patch(
-        "neuroseq.importers.importer_tif.run_suite2p_pipeline",
+        "neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline",
         side_effect=slow_pipeline,
     )
     rejected = MagicMock()
@@ -1039,7 +1042,7 @@ def test_running_pipeline_reports_progress_to_progress_dialog(qtbot, mocker, tmp
         raise RuntimeError("stop here")
 
     mocker.patch(
-        "neuroseq.importers.importer_tif.run_suite2p_pipeline",
+        "neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline",
         side_effect=slow_pipeline,
     )
 
@@ -1171,8 +1174,8 @@ def test_finalize_roi_average_uses_roi_labels_for_cellpose_ids(qtbot, mocker):
 
 
 def test_finalize_suite2p_follows_mask_labels_and_neuropil_coefficient(qtbot, mocker):
-    from neuroseq.importers.importer_suite2p import compute_normalized_suite2p_traces
     from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.suite2p.importer import compute_normalized_suite2p_traces
 
     dialog = TifImportDialog(parent=None, cellpose_import=None)
     qtbot.addWidget(dialog)
@@ -1293,7 +1296,8 @@ def test_batch_runs_each_file_in_turn_and_keeps_going_after_a_failure(
             running.release()
 
     mocker.patch(
-        "neuroseq.importers.importer_tif.run_suite2p_pipeline", side_effect=pipeline
+        "neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline",
+        side_effect=pipeline,
     )
     accepted = MagicMock()
     mocker.patch.object(QtWidgets.QDialog, "accept", accepted)
@@ -1331,7 +1335,8 @@ def test_batch_progress_names_the_file(qtbot, mocker, tmp_path):
         raise RuntimeError("stop")
 
     mocker.patch(
-        "neuroseq.importers.importer_tif.run_suite2p_pipeline", side_effect=pipeline
+        "neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline",
+        side_effect=pipeline,
     )
     dialog._start_pipeline()
     progress_dialog = dialog._progress_dialog
@@ -1363,7 +1368,8 @@ def test_batch_cancel_stops_after_the_current_file(
         return _make_pipeline_result()
 
     mock_run = mocker.patch(
-        "neuroseq.importers.importer_tif.run_suite2p_pipeline", side_effect=pipeline
+        "neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline",
+        side_effect=pipeline,
     )
     accepted = MagicMock()
     mocker.patch.object(QtWidgets.QDialog, "accept", accepted)
@@ -1400,7 +1406,8 @@ def test_batch_second_cancel_aborts_the_current_file(qtbot, mocker, tmp_path):
         raise AssertionError("pipeline kept running after cancel")
 
     mocker.patch(
-        "neuroseq.importers.importer_tif.run_suite2p_pipeline", side_effect=pipeline
+        "neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline",
+        side_effect=pipeline,
     )
     accepted = MagicMock()
     mocker.patch.object(QtWidgets.QDialog, "accept", accepted)
@@ -1420,7 +1427,7 @@ def test_joined_files_run_once_as_one_recording(qtbot, mocker, tmp_path):
     dialog._join_files_radio.setChecked(True)
     assert not dialog._batch_mode()
     mock_run = mocker.patch(
-        "neuroseq.importers.importer_tif.run_suite2p_pipeline",
+        "neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline",
         return_value=_make_pipeline_result(),
     )
     mocker.patch.object(QtWidgets.QDialog, "accept", lambda self_: None)
@@ -1440,7 +1447,7 @@ def test_only_ticked_files_are_imported(qtbot, mocker, tmp_path):
     assert dialog.checked_tif_paths() == [paths[1]]
     assert dialog._files_mode_widget.isHidden()  # one file: nothing to choose
     mock_run = mocker.patch(
-        "neuroseq.importers.importer_tif.run_suite2p_pipeline",
+        "neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline",
         return_value=_make_pipeline_result(),
     )
     mocker.patch.object(QtWidgets.QDialog, "accept", lambda self_: None)
@@ -1469,7 +1476,7 @@ def test_batch_with_new_segmentation_keeps_the_first_files_masks(
         return_value=QtWidgets.QMessageBox.StandardButton.Yes,
     )
     mocker.patch(
-        "neuroseq.importers.importer_tif.run_suite2p_pipeline",
+        "neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline",
         side_effect=lambda *_a, **_k: _make_pipeline_result_with_masks(),
     )
     accepted = MagicMock()

@@ -11,8 +11,8 @@ machine path. The output is committed; do not regenerate it with newer code.
 from qtpy import QtWidgets
 
 from neuroseq.gui import Gui
-from neuroseq.importers.cellpose_import_dialog import CUSTOM_AOI_STRATEGY
-from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
+from neuroseq.processing.cellpose.gui.import_dialog import CUSTOM_AOI_STRATEGY
+from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.segmentation import AOIRole
 from neuroseq.segmentation import AreasOfInterestConfig

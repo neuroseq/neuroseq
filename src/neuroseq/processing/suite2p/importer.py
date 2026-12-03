@@ -9,6 +9,7 @@ import numpy.typing as npt
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.importers.importer_tif import DEFAULT_NEUROPIL_COEFFICIENT
+from neuroseq.segmentation import remap_raw_roi_ids
 from neuroseq.spike_detection import detect_spikes_threshold
 
 logger = logging.getLogger(__name__)
@@ -74,98 +75,6 @@ def compute_normalized_suite2p_spikes(
     return _normalize_array_per_neuron(spike_data)
 
 
-def cellpose_to_stimulus_permutation(
-    stimulus_to_roi: dict[int, int] | None,
-) -> dict[int, int]:
-    """Cellpose id -> stimulus (neuron) id for every Cellpose id the mapping
-    moves; every Cellpose id not in the result keeps its own number.
-
-    The one resolution shared by the trace importers, the footprint colours
-    and footprint/video linking, so a cell always means the same neuron.
-    Unmapped Cellpose IDs keep their own number as stimulus ID, unless that
-    number is already a mapped stimulus ID (a sparse Custom mapping, or a
-    Linear one over Cellpose IDs with gaps). Those are paired, in sorted
-    order, with the mapped Cellpose IDs that are not themselves stimulus IDs,
-    so the mapping extends to a permutation: every Cellpose ID gets a unique
-    stimulus ID, and the result depends only on the ID and the mapping (not
-    on which other IDs are present), keeping remaps of subsets consistent.
-
-    Raises ``ValueError`` if two stimulus ids map to the same Cellpose id.
-    """
-    if not stimulus_to_roi:
-        return {}
-    cellpose_to_stim: dict[int, int] = {}
-    duplicate_cellpose_ids: set[int] = set()
-    for stim_id, cellpose_id in stimulus_to_roi.items():
-        stim = int(stim_id)
-        cellpose = int(cellpose_id)
-        if cellpose in cellpose_to_stim:
-            duplicate_cellpose_ids.add(cellpose)
-            continue
-        cellpose_to_stim[cellpose] = stim
-
-    if duplicate_cellpose_ids:
-        duplicate_ids = ", ".join(
-            str(cell_id) for cell_id in sorted(duplicate_cellpose_ids)
-        )
-        raise ValueError(
-            f"stimulus_to_cellpose_mapping contains duplicate Cellpose IDs: {duplicate_ids}"
-        )
-
-    stim_ids_in_use = set(cellpose_to_stim.values())
-    displaced_ids = sorted(stim_ids_in_use - cellpose_to_stim.keys())
-    free_ids = sorted(cellpose_to_stim.keys() - stim_ids_in_use)
-    permutation = dict(zip(displaced_ids, free_ids, strict=True))
-    permutation.update(cellpose_to_stim)
-    return permutation
-
-
-def _resolve_suite2p_indices(
-    n_neurons_to_import: int,
-    stimulus_to_roi: dict[int, int] | None,
-) -> npt.NDArray[Any]:
-    """
-    Resolve Suite2p row indices (Cellpose IDs) to stimulus IDs. From Branch 417 with improvements.
-
-    Suite2p rows are expected to be ordered by Cellpose ID 0..N-1; see
-    :func:`cellpose_to_stimulus_permutation` for the resolution.
-    """
-    if n_neurons_to_import <= 0:
-        raise ValueError("n_neurons_to_import must be positive")
-
-    if not stimulus_to_roi:
-        return np.arange(n_neurons_to_import, dtype=np.uint32)
-
-    permutation = cellpose_to_stimulus_permutation(stimulus_to_roi)
-    stim_ids = [
-        permutation.get(cellpose_id, cellpose_id)
-        for cellpose_id in range(n_neurons_to_import)
-    ]
-    if len(set(stim_ids)) != len(stim_ids):
-        raise ValueError(
-            "Resolved input IDs are not unique; check stimulus_to_cellpose_mapping for collisions"
-        )
-    return np.asarray(stim_ids, dtype=np.uint32)
-
-
-def remap_raw_cellpose_ids(
-    raw_roi_ids: npt.NDArray[Any],
-    stimulus_to_roi: dict[int, int] | None,
-) -> npt.NDArray[Any]:
-    """
-    Resolve stimulus IDs for an array of raw (pre-mapping) Cellpose ROI ids, e.g. to
-    re-derive ``TraceData.indices``/``SpikeData.spike_indices`` after
-    ``stimulus_to_cellpose_mapping`` changes, without re-importing from disk.
-    """
-    raw_roi_ids = np.asarray(raw_roi_ids, dtype=np.uint32)
-    if raw_roi_ids.size == 0:
-        return raw_roi_ids.copy()
-
-    n = int(raw_roi_ids.max()) + 1
-    lookup = _resolve_suite2p_indices(n, stimulus_to_roi)
-    return lookup[raw_roi_ids]
-
-
 def _row_cellpose_ids(
     raw_roi_ids: npt.NDArray[Any] | None, n_rows: int
 ) -> npt.NDArray[Any]:
@@ -205,7 +114,7 @@ def prepare_suite2p_traces(
         f_data, fneu_data, neuropil_coefficient
     )
     raw_roi_ids = _row_cellpose_ids(raw_roi_ids, n_neurons_to_import)
-    indices = remap_raw_cellpose_ids(raw_roi_ids, stimulus_to_roi)
+    indices = remap_raw_roi_ids(raw_roi_ids, stimulus_to_roi)
 
     return TraceData(
         "Suite2p contrasting traces",
@@ -253,7 +162,7 @@ def prepare_suite2p_spikes(
     # actually spiked) so a mapping collision among silent neurons is still caught.
     n_neurons = min(max_neurons, spike_data.shape[0])
     row_ids = _row_cellpose_ids(raw_roi_ids, n_neurons)
-    row_stim_ids = remap_raw_cellpose_ids(row_ids, stimulus_to_roi)
+    row_stim_ids = remap_raw_roi_ids(row_ids, stimulus_to_roi)
     rows = result.spike_indices.astype(np.intp, copy=False)
     result = SpikeData(
         result.name, row_stim_ids[rows], result.spike_times, row_ids[rows]

@@ -62,3 +62,11 @@ def test_slices_reach_their_devices_through_the_registry(tmp_path) -> None:
     assert stimulator_of(state).key == "syscon2"
     note = " ".join(network.capabilities().notes)
     assert "SysCon2" in note and "ScanImage" in note
+
+
+def test_the_bundled_processing_tools_are_registered() -> None:
+    from neuroseq.core.processing import ProcessingRole
+    from neuroseq.core.processing import default_tool
+
+    assert default_tool(ProcessingRole.SEGMENTER).key == "cellpose"
+    assert default_tool(ProcessingRole.TRACE_EXTRACTOR).key == "suite2p"

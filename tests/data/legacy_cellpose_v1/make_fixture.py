@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image
 
 from neuroseq.devices.syscon2.exporter import generate_syscon2_sequence_text
-from neuroseq.importers.importer_cellpose import CellPoseImporter
+from neuroseq.processing.cellpose.importer import CellPoseImporter
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.segmentation import AreasOfInterestConfig

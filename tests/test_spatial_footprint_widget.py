@@ -13,13 +13,13 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 
 from neuroseq.aoi_shapes import square_corners
-from neuroseq.importers.importer_suite2p import remap_raw_cellpose_ids
 from neuroseq.segmentation import AOIRole
 from neuroseq.segmentation import AreasOfInterestConfig
 from neuroseq.segmentation import CircleAOI
 from neuroseq.segmentation import Segmentation
 from neuroseq.segmentation import SquareAOI
 from neuroseq.segmentation import clone_aoi_config
+from neuroseq.segmentation import remap_raw_roi_ids
 from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
@@ -723,7 +723,7 @@ def test_unmapped_cells_link_to_their_fallback_trace_ids() -> None:
     assert state._cellpose_to_stim_id(6) == 1
     assert state._cellpose_to_stim_id(7) == 2
     linked = [state._cellpose_to_stim_id(cell) for cell in range(8)]
-    trace_ids = remap_raw_cellpose_ids(
+    trace_ids = remap_raw_roi_ids(
         np.arange(8), resolve_stimulus_to_roi(result)
     ).tolist()
     assert linked == trace_ids == footprint_neuron_ids(np.arange(8), result).tolist()
@@ -2069,9 +2069,7 @@ def test_footprint_colors_match_trace_colors_when_cellpose_ids_have_gaps(
         linear_offset=0,
     )
     # What the trace importers give these cells' rows.
-    trace_ids = remap_raw_cellpose_ids(
-        np.array([0, 3, 7]), resolve_stimulus_to_roi(result)
-    )
+    trace_ids = remap_raw_roi_ids(np.array([0, 3, 7]), resolve_stimulus_to_roi(result))
     assert trace_ids.tolist() == [0, 1, 2]
     trace_colors = neuron_indices_to_colors(trace_ids)[:, :3]
 

@@ -13,11 +13,11 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 from qtpy.compat import getopenfilename
 
-from neuroseq.cellpose_annotation import CELLPOSE_MODEL_NAMES
 from neuroseq.importers.import_folders import ImportFolders
 from neuroseq.importers.import_folders import remember_folder
 from neuroseq.importers.import_folders import start_directory
-from neuroseq.importers.importer_cellpose import CellPoseImporter
+from neuroseq.processing.cellpose.annotation import CELLPOSE_MODEL_NAMES
+from neuroseq.processing.cellpose.importer import CellPoseImporter
 from neuroseq.segmentation import AOIRole
 from neuroseq.segmentation import AreasOfInterestConfig
 from neuroseq.segmentation import CircleAOI
@@ -1421,12 +1421,12 @@ class CellposeImportDialog(QtWidgets.QDialog):
             )
             return
 
-        from neuroseq.cellpose_annotation import TIFF_SUFFIXES
+        from neuroseq.processing.cellpose.annotation import TIFF_SUFFIXES
 
         frame_count = 1
         if Path(filename).suffix.lower() in TIFF_SUFFIXES:
             try:
-                from neuroseq.cellpose_annotation import tiff_frame_count
+                from neuroseq.processing.cellpose.annotation import tiff_frame_count
 
                 frame_count = tiff_frame_count(filename)
             except Exception as exc:
@@ -1462,7 +1462,9 @@ class CellposeImportDialog(QtWidgets.QDialog):
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.WaitCursor)
         self.annotate_tiff_button.setEnabled(False)
         try:
-            from neuroseq.cellpose_annotation import annotate_mean_fluorescence_tiff
+            from neuroseq.processing.cellpose.annotation import (
+                annotate_mean_fluorescence_tiff,
+            )
 
             segmentation_path, mask_path = annotate_mean_fluorescence_tiff(
                 filename,
@@ -1500,7 +1502,7 @@ class CellposeImportDialog(QtWidgets.QDialog):
         """An automatic brightness/contrast window for the image to segment, as
         Fiji's Enhance Contrast (0.35% saturated); None (after saying so) if it
         cannot be read."""
-        from neuroseq.cellpose_annotation import load_annotation_image
+        from neuroseq.processing.cellpose.annotation import load_annotation_image
         from neuroseq.visualization_support.brightness_contrast import (
             enhanced_display_range,
         )
@@ -1523,7 +1525,7 @@ class CellposeImportDialog(QtWidgets.QDialog):
     ) -> DisplayRange | None:
         """Show the image to segment with brightness/contrast controls
         (issue #611), starting from ``initial``; None if the user cancels."""
-        from neuroseq.cellpose_annotation import load_annotation_image
+        from neuroseq.processing.cellpose.annotation import load_annotation_image
         from neuroseq.visualization_support.segmentation_brightness_dialog import (
             SegmentationBrightnessDialog,
         )

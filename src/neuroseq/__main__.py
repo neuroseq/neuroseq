@@ -194,7 +194,7 @@ def main(
         )
 
     if test_cellpose_image_path is not None:
-        from neuroseq.cellpose_test_data import save_cellpose_test_data
+        from neuroseq.processing.cellpose.test_data import save_cellpose_test_data
 
         image_path, segmentation_path = save_cellpose_test_data(
             test_cellpose_image_path,

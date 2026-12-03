@@ -37,11 +37,6 @@ from neuroseq.importers.import_folders import CALCIUM_TIFF_FILES
 from neuroseq.importers.import_folders import ImportFolders
 from neuroseq.importers.import_folders import remember_folder
 from neuroseq.importers.import_folders import start_directory
-from neuroseq.importers.importer_cellpose import CellPoseImporter
-from neuroseq.importers.importer_cellpose import read_segmentation_file
-from neuroseq.importers.importer_suite2p import prepare_suite2p_spikes
-from neuroseq.importers.importer_suite2p import prepare_suite2p_traces
-from neuroseq.importers.importer_suite2p import remap_raw_cellpose_ids
 from neuroseq.importers.importer_tif import DEFAULT_FS
 from neuroseq.importers.importer_tif import DEFAULT_WIN_BASELINE
 from neuroseq.importers.importer_tif import PipelineCancelled
@@ -51,7 +46,12 @@ from neuroseq.importers.importer_tif import cellpose_result_to_masks
 from neuroseq.importers.importer_tif import suits_artefact_suppression
 from neuroseq.importers.roi_traces import NEUROPIL_INNER_RADIUS_PX
 from neuroseq.importers.roi_traces import NEUROPIL_MIN_PIXELS
+from neuroseq.processing.cellpose.importer import CellPoseImporter
+from neuroseq.processing.cellpose.importer import read_segmentation_file
+from neuroseq.processing.suite2p.importer import prepare_suite2p_spikes
+from neuroseq.processing.suite2p.importer import prepare_suite2p_traces
 from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import remap_raw_roi_ids
 from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.stimulation.stim import StimArray
 
@@ -251,7 +251,7 @@ class _PipelineWorker(CancellableWorker):
                     imaging_start_s=self._imaging_start_s,
                 )
             else:
-                from neuroseq.importers.importer_tif import run_suite2p_pipeline
+                from neuroseq.processing.suite2p.pipeline import run_suite2p_pipeline
 
                 result = run_suite2p_pipeline(
                     self._tif_paths, self._masks, self._params, progress=callback
@@ -1308,7 +1308,7 @@ class TifImportDialog(QtWidgets.QDialog):
         n_neurons = result.F.shape[0]
         raw_roi_ids = pipeline_row_cellpose_ids(result)
         if result.extra.get("pipeline") == "roi_average":
-            indices = remap_raw_cellpose_ids(raw_roi_ids, self._selected_mapping())
+            indices = remap_raw_roi_ids(raw_roi_ids, self._selected_mapping())
             return roi_average_import_data(
                 result,
                 indices,

@@ -9,9 +9,9 @@ from PIL import Image
 from pytestqt.qtbot import QtBot
 
 from neuroseq import io
-from neuroseq.importers.cellpose_import_dialog import AOI_PERCENT_MODE
-from neuroseq.importers.cellpose_import_dialog import CUSTOM_AOI_STRATEGY
-from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
+from neuroseq.processing.cellpose.gui.import_dialog import AOI_PERCENT_MODE
+from neuroseq.processing.cellpose.gui.import_dialog import CUSTOM_AOI_STRATEGY
+from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.segmentation import AOIRole

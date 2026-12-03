@@ -11,10 +11,10 @@ from PIL import Image
 from pytestqt.qtbot import QtBot
 
 from neuroseq.devices.syscon2.exporter import generate_syscon2_sequence_text
-from neuroseq.importers.cellpose_import_dialog import CUSTOM_AOI_STRATEGY
-from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
 from neuroseq.io import CELLPOSE_ORIENTATION
 from neuroseq.io import load_from_zip
+from neuroseq.processing.cellpose.gui.import_dialog import CUSTOM_AOI_STRATEGY
+from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.segmentation import generate_aoi_stimulus_mapping

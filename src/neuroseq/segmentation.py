@@ -5,8 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
@@ -279,3 +281,90 @@ def resolve_stimulus_to_roi(
         cell_segmentation.roi_ids,
         int(cell_segmentation.linear_offset or 0),
     )
+
+
+def roi_to_stimulus_permutation(
+    stimulus_to_roi: dict[int, int] | None,
+) -> dict[int, int]:
+    """ROI id -> stimulus (neuron) id for every ROI id the mapping
+    moves; every ROI id not in the result keeps its own number.
+
+    The one resolution shared by the trace importers, the footprint colours
+    and footprint/video linking, so a cell always means the same neuron.
+    Unmapped ROI IDs keep their own number as stimulus ID, unless that
+    number is already a mapped stimulus ID (a sparse Custom mapping, or a
+    Linear one over ROI IDs with gaps). Those are paired, in sorted
+    order, with the mapped ROI IDs that are not themselves stimulus IDs,
+    so the mapping extends to a permutation: every ROI ID gets a unique
+    stimulus ID, and the result depends only on the ID and the mapping (not
+    on which other IDs are present), keeping remaps of subsets consistent.
+
+    Raises ``ValueError`` if two stimulus ids map to the same ROI id.
+    """
+    if not stimulus_to_roi:
+        return {}
+    roi_to_stim: dict[int, int] = {}
+    duplicate_roi_ids: set[int] = set()
+    for stim_id, roi_id in stimulus_to_roi.items():
+        stim = int(stim_id)
+        roi = int(roi_id)
+        if roi in roi_to_stim:
+            duplicate_roi_ids.add(roi)
+            continue
+        roi_to_stim[roi] = stim
+
+    if duplicate_roi_ids:
+        duplicate_ids = ", ".join(str(cell_id) for cell_id in sorted(duplicate_roi_ids))
+        raise ValueError(f"stimulus_to_roi contains duplicate ROI IDs: {duplicate_ids}")
+
+    stim_ids_in_use = set(roi_to_stim.values())
+    displaced_ids = sorted(stim_ids_in_use - roi_to_stim.keys())
+    free_ids = sorted(roi_to_stim.keys() - stim_ids_in_use)
+    permutation = dict(zip(displaced_ids, free_ids, strict=True))
+    permutation.update(roi_to_stim)
+    return permutation
+
+
+def resolve_roi_indices(
+    n_neurons_to_import: int,
+    stimulus_to_roi: dict[int, int] | None,
+) -> npt.NDArray[Any]:
+    """
+    Resolve row indices (ROI IDs) to stimulus IDs.
+
+    Rows are expected to be ordered by ROI ID 0..N-1; see
+    :func:`roi_to_stimulus_permutation` for the resolution.
+    """
+    if n_neurons_to_import <= 0:
+        raise ValueError("n_neurons_to_import must be positive")
+
+    if not stimulus_to_roi:
+        return np.arange(n_neurons_to_import, dtype=np.uint32)
+
+    permutation = roi_to_stimulus_permutation(stimulus_to_roi)
+    stim_ids = [
+        permutation.get(roi_id, roi_id) for roi_id in range(n_neurons_to_import)
+    ]
+    if len(set(stim_ids)) != len(stim_ids):
+        raise ValueError(
+            "Resolved input IDs are not unique; check stimulus_to_roi for collisions"
+        )
+    return np.asarray(stim_ids, dtype=np.uint32)
+
+
+def remap_raw_roi_ids(
+    raw_roi_ids: npt.NDArray[Any],
+    stimulus_to_roi: dict[int, int] | None,
+) -> npt.NDArray[Any]:
+    """
+    Resolve stimulus IDs for an array of raw (pre-mapping) ROI ids, e.g. to
+    re-derive ``TraceData.indices``/``SpikeData.spike_indices`` after
+    ``stimulus_to_roi`` changes, without re-importing from disk.
+    """
+    raw_roi_ids = np.asarray(raw_roi_ids, dtype=np.uint32)
+    if raw_roi_ids.size == 0:
+        return raw_roi_ids.copy()
+
+    n = int(raw_roi_ids.max()) + 1
+    lookup = resolve_roi_indices(n, stimulus_to_roi)
+    return lookup[raw_roi_ids]

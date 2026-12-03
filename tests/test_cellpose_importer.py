@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from neuroseq.importers.importer_cellpose import CellPoseImporter
-from neuroseq.importers.importer_cellpose import load_background_image
+from neuroseq.processing.cellpose.importer import CellPoseImporter
+from neuroseq.processing.cellpose.importer import load_background_image
 from neuroseq.segmentation import Segmentation
 from neuroseq.segmentation import clone_segmentation
 from neuroseq.segmentation import generate_linear_stimulus_mapping
@@ -637,7 +637,7 @@ def test_restore_from_result_preserves_custom_mapping(tmp_path):
 def test_an_8bit_tiff_is_shown_on_its_own_scale_not_stretched(tmp_path) -> None:
     import tifffile
 
-    from neuroseq.importers.importer_cellpose import CellPoseImporter
+    from neuroseq.processing.cellpose.importer import CellPoseImporter
 
     path = tmp_path / "dim8.tif"
     image = np.full((4, 5), 20, dtype=np.uint8)

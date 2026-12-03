@@ -5,7 +5,7 @@ from collections.abc import Iterable
 import numpy as np
 from qtpy import QtCore
 
-from neuroseq.importers.importer_cellpose import load_background_image
+from neuroseq.processing.cellpose.importer import load_background_image
 from neuroseq.segmentation import Segmentation
 from neuroseq.visualization_support.cellpose_ids import cellpose_to_stim_id
 from neuroseq.visualization_support.cellpose_ids import cellpose_to_stim_ids

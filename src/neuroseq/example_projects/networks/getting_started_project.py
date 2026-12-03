@@ -5,7 +5,7 @@ import brian2.numpy_ as np
 
 from neuroseq.example_projects._registry import register_example_project
 from neuroseq.example_projects.networks.default_project import default_project
-from neuroseq.importers.importer_cellpose import CellPoseImporter
+from neuroseq.processing.cellpose.importer import CellPoseImporter
 from neuroseq.project import Project
 from neuroseq.segmentation import Segmentation
 from neuroseq.segmentation import generate_linear_stimulus_mapping

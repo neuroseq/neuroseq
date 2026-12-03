@@ -8,14 +8,14 @@ import pytest
 import tifffile
 from PIL import Image
 
-from neuroseq.cellpose_annotation import annotate_mean_fluorescence_tiff
-from neuroseq.cellpose_annotation import load_annotation_image
-from neuroseq.cellpose_annotation import tiff_frame_count
+from neuroseq.processing.cellpose.annotation import annotate_mean_fluorescence_tiff
+from neuroseq.processing.cellpose.annotation import load_annotation_image
+from neuroseq.processing.cellpose.annotation import tiff_frame_count
 
 
 def test_annotation_requires_gpu(tmp_path: Path, mocker) -> None:
     mocker.patch(
-        "neuroseq.cellpose_annotation.torch_gpu_status",
+        "neuroseq.processing.cellpose.annotation.torch_gpu_status",
         return_value=(False, "No CUDA/MPS backend."),
     )
 
@@ -54,7 +54,7 @@ def test_annotation_constructs_cellpose_with_gpu_enabled(
     )
     monkeypatch.setitem(__import__("sys").modules, "cellpose", fake_cellpose)
     mocker.patch(
-        "neuroseq.cellpose_annotation.torch_gpu_status",
+        "neuroseq.processing.cellpose.annotation.torch_gpu_status",
         return_value=(True, "CUDA available."),
     )
 
@@ -130,7 +130,7 @@ def test_single_annotation_image_is_writable(tmp_path: Path, name: str) -> None:
 def test_adjusted_annotation_image() -> None:
     """Issue #611: the window applies to the image's 8-bit display version;
     without one, Cellpose gets the original image."""
-    from neuroseq.cellpose_annotation import adjusted_annotation_image
+    from neuroseq.processing.cellpose.annotation import adjusted_annotation_image
     from neuroseq.visualization_support.brightness_contrast import DisplayRange
 
     image = np.array([[0.0, 500.0], [1000.0, 2000.0]], dtype=np.float32)

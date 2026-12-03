@@ -4,4 +4,4 @@ trace extraction). Each has ``adapter.py`` with an ``ADAPTER``
 Nothing outside these packages names a tool."""
 
 #: Bundled tools (subpackage names), in menu order.
-BUILTIN: tuple[str, ...] = ()
+BUILTIN: tuple[str, ...] = ("cellpose", "suite2p")

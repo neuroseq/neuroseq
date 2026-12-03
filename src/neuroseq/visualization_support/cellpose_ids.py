@@ -7,9 +7,9 @@ from collections.abc import Iterable
 import numpy as np
 from scipy import ndimage
 
-from neuroseq.importers.importer_suite2p import cellpose_to_stimulus_permutation
 from neuroseq.segmentation import Segmentation
 from neuroseq.segmentation import resolve_stimulus_to_roi
+from neuroseq.segmentation import roi_to_stimulus_permutation
 
 
 def _permutation(cell_segmentation: Segmentation | None) -> dict[int, int]:
@@ -17,9 +17,7 @@ def _permutation(cell_segmentation: Segmentation | None) -> dict[int, int]:
     every other id); identity when the mapping cannot be resolved, which is
     what the importers and footprint colours then fall back to as well."""
     try:
-        return cellpose_to_stimulus_permutation(
-            resolve_stimulus_to_roi(cell_segmentation)
-        )
+        return roi_to_stimulus_permutation(resolve_stimulus_to_roi(cell_segmentation))
     except ValueError:
         return {}
 

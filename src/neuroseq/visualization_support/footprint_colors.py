@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from neuroseq.importers.importer_suite2p import remap_raw_cellpose_ids
 from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import remap_raw_roi_ids
 from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.utils import neuron_indices_to_colors
 
@@ -33,7 +33,7 @@ def footprint_neuron_ids(
         return ids
     mapping = resolve_stimulus_to_roi(cell_segmentation)
     try:
-        return remap_raw_cellpose_ids(ids, mapping).astype(np.int64)
+        return remap_raw_roi_ids(ids, mapping).astype(np.int64)
     except ValueError:
         return ids
 

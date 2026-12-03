@@ -55,13 +55,11 @@ from neuroseq.example_projects import default_project
 from neuroseq.export.stimulus_export_dialog import show_stimulus_export_dialog
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.icon_manager import icons
-from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
 from neuroseq.importers.import_folders import ImportFolders
 from neuroseq.importers.importer_tif import DEFAULT_FS
 from neuroseq.importers.patch_clamp_data_input_import_dialog import (
     PatchClampDataInputImportDialog,
 )
-from neuroseq.importers.suite2p_import_dialog import Suite2pImportDialog
 from neuroseq.llm.chat_widget import ChatWidget
 from neuroseq.llm.chat_widget import notify_llm_settings_changed
 from neuroseq.llm.llm_settings_dialog import LLMSettingsDialog
@@ -73,6 +71,8 @@ from neuroseq.network_gui_registry import NetworkPanelContext
 from neuroseq.network_gui_registry import ToolContext
 from neuroseq.network_gui_registry import substrate_guis
 from neuroseq.network_panel import NetworkPanel
+from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
+from neuroseq.processing.suite2p.gui.import_dialog import Suite2pImportDialog
 from neuroseq.project import CalciumVideoSpec
 from neuroseq.project import ImportedComponents
 from neuroseq.project import Project

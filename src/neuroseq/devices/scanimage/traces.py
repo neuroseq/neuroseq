@@ -17,15 +17,15 @@ import numpy as np
 
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.importers.importer_suite2p import remap_raw_cellpose_ids
 from neuroseq.importers.importer_tif import DEFAULT_TAU
 from neuroseq.importers.importer_tif import ProgressCallback
 from neuroseq.importers.importer_tif import TifPipelineParams
 from neuroseq.importers.importer_tif import cellpose_result_to_masks
 from neuroseq.importers.importer_tif import impute_contaminated_frames
 from neuroseq.importers.importer_tif import run_roi_average_pipeline
-from neuroseq.importers.importer_tif import run_suite2p_pipeline
 from neuroseq.importers.importer_tif import stimulation_contaminated_frames
+from neuroseq.processing.suite2p.pipeline import run_suite2p_pipeline
+from neuroseq.segmentation import remap_raw_roi_ids
 from neuroseq.segmentation import resolve_stimulus_to_roi
 
 if TYPE_CHECKING:
@@ -185,9 +185,7 @@ def extract_recording_dff(
     return TraceData(
         DFF_TRACE_NAME,
         delta_f_over_f(fluorescence, baseline_frame_count(stim_block, fps), divisor),
-        remap_raw_cellpose_ids(
-            cellpose_ids, resolve_stimulus_to_roi(cell_segmentation)
-        ),
+        remap_raw_roi_ids(cellpose_ids, resolve_stimulus_to_roi(cell_segmentation)),
         DFF_UNITS,
         1.0 / fps,
         cellpose_ids,

@@ -11,10 +11,10 @@ from neuroseq.data import Data
 from neuroseq.importers.import_folders import ImportFolders
 from neuroseq.importers.import_folders import remember_folder
 from neuroseq.importers.import_folders import start_directory
-from neuroseq.importers.importer_suite2p import compute_normalized_suite2p_spikes
-from neuroseq.importers.importer_suite2p import compute_normalized_suite2p_traces
-from neuroseq.importers.importer_suite2p import prepare_suite2p_spikes
-from neuroseq.importers.importer_suite2p import prepare_suite2p_traces
+from neuroseq.processing.suite2p.importer import compute_normalized_suite2p_spikes
+from neuroseq.processing.suite2p.importer import compute_normalized_suite2p_traces
+from neuroseq.processing.suite2p.importer import prepare_suite2p_spikes
+from neuroseq.processing.suite2p.importer import prepare_suite2p_traces
 
 
 class Suite2pImportDialog(QtWidgets.QDialog):

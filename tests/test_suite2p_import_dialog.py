@@ -10,8 +10,8 @@ from qtpy.QtCore import Qt
 
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.importers.importer_suite2p import compute_normalized_suite2p_traces
-from neuroseq.importers.suite2p_import_dialog import Suite2pImportDialog
+from neuroseq.processing.suite2p.gui.import_dialog import Suite2pImportDialog
+from neuroseq.processing.suite2p.importer import compute_normalized_suite2p_traces
 from neuroseq.segmentation import Segmentation
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 

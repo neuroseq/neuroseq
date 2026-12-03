@@ -4,12 +4,12 @@ import pytest
 from pytestqt.qtbot import QtBot
 
 from neuroseq.gui_settings import GuiSettings
-from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
 from neuroseq.importers.import_folders import IMPORT_FOLDER
 from neuroseq.importers.import_folders import ImportFolders
 from neuroseq.importers.import_folders import remember_folder
 from neuroseq.importers.import_folders import start_directory
 from neuroseq.importers.tif_import_dialog import TifImportDialog
+from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.save_load_options import SaveLoadOptions
@@ -74,7 +74,7 @@ def test_open_project_tabs_do_not_share_the_import_folder(
         return next(picks), ""
 
     monkeypatch.setattr(
-        "neuroseq.importers.cellpose_import_dialog.getopenfilename",
+        "neuroseq.processing.cellpose.gui.import_dialog.getopenfilename",
         fake_getopenfilename,
     )
     monkeypatch.setattr(

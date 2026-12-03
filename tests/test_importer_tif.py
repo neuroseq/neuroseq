@@ -15,8 +15,8 @@ import numpy as np
 import pytest
 
 from neuroseq.importers.importer_tif import TifPipelineParams
-from neuroseq.importers.importer_tif import _masks_to_stat
-from neuroseq.importers.importer_tif import _stat_to_masks
+from neuroseq.processing.suite2p.pipeline import _masks_to_stat
+from neuroseq.processing.suite2p.pipeline import _stat_to_masks
 
 
 def _make_mask_image(shape=(32, 32)) -> np.ndarray:
@@ -73,7 +73,7 @@ def test_tif_pipeline_params_defaults_target_jgcamp8m():
 
 def test_run_suite2p_pipeline_rejects_empty_tif_list():
     # ValueError check fires before suite2p import — no skip needed.
-    from neuroseq.importers.importer_tif import run_suite2p_pipeline
+    from neuroseq.processing.suite2p.pipeline import run_suite2p_pipeline
 
     with pytest.raises(ValueError, match="at least one TIFF"):
         run_suite2p_pipeline([], _make_mask_image(), TifPipelineParams())
@@ -287,7 +287,7 @@ def test_run_suite2p_pipeline_accepts_none_masks_but_rejects_bad_ndim(monkeypatc
     import sys
     import types
 
-    from neuroseq.importers.importer_tif import run_suite2p_pipeline
+    from neuroseq.processing.suite2p.pipeline import run_suite2p_pipeline
 
     bad_masks = np.zeros((4, 4, 4), dtype=np.int32)
     with pytest.raises(ValueError, match="masks must be 2D"):
@@ -347,7 +347,7 @@ def test_cellpose_result_to_masks_round_trips_background_and_labels():
 
 
 def test_read_segmentation_file_unwraps_cellpose_dict(tmp_path: Path):
-    from neuroseq.importers.importer_cellpose import read_segmentation_file
+    from neuroseq.processing.cellpose.importer import read_segmentation_file
 
     masks = _make_mask_image()
     seg_path = tmp_path / "image_seg.npy"
@@ -358,7 +358,7 @@ def test_read_segmentation_file_unwraps_cellpose_dict(tmp_path: Path):
 
 
 def test_read_segmentation_file_accepts_plain_array(tmp_path: Path):
-    from neuroseq.importers.importer_cellpose import read_segmentation_file
+    from neuroseq.processing.cellpose.importer import read_segmentation_file
 
     masks = _make_mask_image()
     seg_path = tmp_path / "plain.npy"
@@ -385,7 +385,7 @@ def test_run_suite2p_pipeline_orchestration(
     import types
 
     from neuroseq.importers.importer_tif import TifPipelineParams
-    from neuroseq.importers.importer_tif import run_suite2p_pipeline
+    from neuroseq.processing.suite2p.pipeline import run_suite2p_pipeline
 
     Ly, Lx, nframes, n_neurons = 16, 16, 32, 3
     masks = _make_mask_image((Ly, Lx))
@@ -532,7 +532,7 @@ def test_run_suite2p_pipeline_orchestration(
 
     if variant == "gpu_fails":
         monkeypatch.setattr(
-            "neuroseq.importers.importer_tif.select_torch_device",
+            "neuroseq.processing.suite2p.pipeline.select_torch_device",
             lambda: (types.SimpleNamespace(type="cuda"), "CUDA"),
         )
 
@@ -602,7 +602,7 @@ def test_run_suite2p_pipeline_detects_rois_without_masks(monkeypatch, tmp_path: 
     import types
 
     from neuroseq.importers.importer_tif import TifPipelineParams
-    from neuroseq.importers.importer_tif import run_suite2p_pipeline
+    from neuroseq.processing.suite2p.pipeline import run_suite2p_pipeline
 
     Ly, Lx, nframes = 16, 16, 32
     detected_stat = np.array(
@@ -767,7 +767,7 @@ def test_run_suite2p_pipeline_filters_mixed_fov_tiffs(monkeypatch, tmp_path: Pat
     import types
 
     from neuroseq.importers.importer_tif import TifPipelineParams
-    from neuroseq.importers.importer_tif import run_suite2p_pipeline
+    from neuroseq.processing.suite2p.pipeline import run_suite2p_pipeline
 
     Ly, Lx, nframes, n_neurons = 16, 16, 8, 3
     masks = _make_mask_image((Ly, Lx))
@@ -886,7 +886,7 @@ def test_run_suite2p_pipeline_rejects_mismatched_mask_shape(
     import types
 
     from neuroseq.importers.importer_tif import TifPipelineParams
-    from neuroseq.importers.importer_tif import run_suite2p_pipeline
+    from neuroseq.processing.suite2p.pipeline import run_suite2p_pipeline
 
     masks = np.zeros((8, 8), dtype=np.int32)
 
@@ -1013,7 +1013,7 @@ def test_select_torch_device_prefers_available_gpu(
 ) -> None:
     import sys
 
-    from neuroseq.importers.importer_tif import select_torch_device
+    from neuroseq.processing.suite2p.pipeline import select_torch_device
 
     monkeypatch.delenv("NEUROSEQ_FORCE_CPU", raising=False)
     monkeypatch.setitem(sys.modules, "torch", _fake_torch(cuda=cuda, mps=mps))
@@ -1024,7 +1024,7 @@ def test_select_torch_device_prefers_available_gpu(
 def test_select_torch_device_force_cpu_env_overrides_gpu(monkeypatch) -> None:
     import sys
 
-    from neuroseq.importers.importer_tif import select_torch_device
+    from neuroseq.processing.suite2p.pipeline import select_torch_device
 
     monkeypatch.setenv("NEUROSEQ_FORCE_CPU", "1")
     monkeypatch.setitem(sys.modules, "torch", _fake_torch(cuda=True, mps=True))
@@ -1037,7 +1037,7 @@ def test_run_with_cpu_fallback_retries_on_cpu(monkeypatch) -> None:
     import sys
     import types
 
-    from neuroseq.importers.importer_tif import _run_with_cpu_fallback
+    from neuroseq.processing.suite2p.pipeline import _run_with_cpu_fallback
 
     # Fake torch whose device objects carry a ``.type`` (as the real ones do).
     torch_mod = _fake_module(
@@ -1065,7 +1065,7 @@ def test_run_with_cpu_fallback_reraises_on_cpu_failure(monkeypatch) -> None:
     import sys
     import types
 
-    from neuroseq.importers.importer_tif import _run_with_cpu_fallback
+    from neuroseq.processing.suite2p.pipeline import _run_with_cpu_fallback
 
     # Hide torch so the CPU-reraise path must not import it (regression guard:
     # torch is absent in the conda-forge CI env).

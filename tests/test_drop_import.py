@@ -117,7 +117,7 @@ def test_dropped_image_waits_in_the_segmentation_dialog(
 ) -> None:
     """A drop opens the full segmentation dialog with the file prefilled, so
     its model and brightness options apply (issue #658)."""
-    from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
+    from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
 
     opened: list[CellposeImportDialog] = []
 
@@ -237,8 +237,8 @@ def test_menu_imports_still_ask_for_files(
 ) -> None:
     """The menu actions pass Qt's "checked" flag; the new keyword-only file
     parameters must not pick it up."""
-    from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
     from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
 
     opened: list[str] = []
 

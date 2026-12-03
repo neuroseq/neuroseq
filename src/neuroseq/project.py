@@ -60,7 +60,6 @@ from neuroseq.devices.scanimage.recordings import compact_index
 from neuroseq.devices.syscon2.export_service import SysconExportSettings
 from neuroseq.devices.syscon2.power_lut import PowerLut
 from neuroseq.devices.syscon2.slice_settings import settings_of
-from neuroseq.importers.importer_suite2p import remap_raw_cellpose_ids
 from neuroseq.io import _to_seconds
 from neuroseq.io import append_to_zip
 from neuroseq.io import load_from_zip
@@ -69,6 +68,7 @@ from neuroseq.project_history import ProjectHistory
 from neuroseq.project_history import StaleCommandError
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import remap_raw_roi_ids
 from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
@@ -1451,7 +1451,7 @@ class Project:
                 if datum.raw_roi_ids is None:
                     continue
                 try:
-                    new_ids = remap_raw_cellpose_ids(datum.raw_roi_ids, mapping)
+                    new_ids = remap_raw_roi_ids(datum.raw_roi_ids, mapping)
                 except ValueError:
                     self.logger.warning(
                         f"Could not remap trace/spike indices for experiment "
