@@ -92,6 +92,9 @@ class _BrianEditor:
         stim = self.current_stim_modifier.stim_array
         return bool(np.any(stim.values[self._target_samples() :, :]))
 
+    def trim_stim_array_after(self, end_seconds: float) -> None:
+        self.trimmed_after = end_seconds
+
     def focus_time_range(self, start: float, stop: float) -> None:
         self.focused_ranges.append((start, stop))
 
@@ -136,13 +139,6 @@ def test_stdp_window_closed_loop_measures_ltd_and_ltp_on_real_model(
         lambda *args, **kwargs: "clear",
     )
 
-    def run(seconds: float) -> None:
-        # As the workspace does: run on the Brian2 network, store its data.
-        project.run_network(seconds)
-        dialog.simulation_finished()
-
-    dialog.simulation_requested.connect(run)
-
     # Continuous mode: append-and-run-forward, no checkpoints.
     dialog.cmb_sweep_mode.setCurrentText(dialog.CONTINUOUS_MODE)
     dialog.spn_presynaptic.setValue(0)
@@ -163,7 +159,11 @@ def test_stdp_window_closed_loop_measures_ltd_and_ltp_on_real_model(
     result_by_delta = dict(dialog._results)
     assert result_by_delta[-30.0] < 0.0
     assert result_by_delta[30.0] > 0.0
-    assert dialog.cmb_trace.currentText().startswith("Brian2 model :: ")
+    # The readouts came from the model, into the run's own data group.
+    network = require_brian2_network(project)
+    assert any(
+        name.startswith(f"{network.name} STDP window ") for name in project.experiments
+    )
     assert project.stim_arrays["Exc_stimulation"].values.shape[0] > 2000
     assert editor.reset_count >= 1
     assert b2_model.checkpoints == ["Initial state"]
@@ -185,13 +185,6 @@ def test_stdp_window_weight_readout_measures_ltd_and_ltp(qtbot, monkeypatch) -> 
         "neuroseq.stimulation.dynamic_input.stdp_window_dialog.confirm_start_routine",
         lambda *args, **kwargs: "continue",
     )
-
-    def run(seconds: float) -> None:
-        # As the workspace does: run on the Brian2 network, store its data.
-        project.run_network(seconds)
-        dialog.simulation_finished()
-
-    dialog.simulation_requested.connect(run)
 
     # Reset mode (the default): each Δt is measured from the baseline weight via
     # a store/restore checkpoint, giving a clean window on the real synapse.

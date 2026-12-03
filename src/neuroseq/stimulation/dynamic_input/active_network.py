@@ -45,23 +45,27 @@ def rheobase_requires(network: NeuralNetwork) -> str | None:
 
 
 def stdp_requires(network: NeuralNetwork) -> str | None:
-    """STDP pairs pre/post spikes and measures EPSPs across blocks, so the
-    network must keep its state between blocks (episodic networks restart
-    from rest every block: refused)."""
+    """STDP pairs pre/post spikes and measures the postsynaptic response
+    across blocks, so the network must keep its state between blocks
+    (episodic networks restart from rest every block: refused) and report
+    membrane voltage (EPSPs) or a calcium response (ΔF/F)."""
     capabilities: Capabilities = network.capabilities()
+    if not capabilities.controllable:
+        return "The network takes no input blocks."
     if capabilities.state_continuity == StateContinuity.EPISODIC:
         return (
             f"STDP pairs and tests across blocks, but {network.name} restarts "
             "from rest every block (episodic), so its synapses keep no change."
         )
-    if network.substrate in (SIMULATION, SLICE):
-        return None
-    if capabilities.observable(ObservableKind.MEMBRANE_VOLTAGE) is None:
-        return f"STDP measures EPSPs; {network.name} reports no membrane voltage."
-    return (
-        f"STDP runs on Brian2 models and slice networks for now; "
-        f"{network.name} ({network.substrate}) is not supported yet."
-    )
+    if (
+        capabilities.observable(ObservableKind.MEMBRANE_VOLTAGE) is None
+        and capabilities.observable(ObservableKind.DFF) is None
+    ):
+        return (
+            f"STDP measures the postsynaptic response; {network.name} reports "
+            "neither membrane voltage nor a calcium response (ΔF/F)."
+        )
+    return None
 
 
 def tuning_requires(network: NeuralNetwork) -> str | None:
