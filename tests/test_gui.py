@@ -752,14 +752,14 @@ def test_detached_spatial_footprint_copy_shares_state_with_original(
     # clicking a neuron in the detached view selects it in the docked one
     # too, including the downstream trace/stim rows the docked panel drives
     detached_widget.overlay_widget.neuron_clicked.emit(1)
-    assert gui.spatial_footprint_widget._greyed_cellpose_ids == {0, 2}
+    assert gui.spatial_footprint_widget._greyed_cell_ids == {0, 2}
     assert not gui.trace_widget.is_neuron_greyed(1)
     assert gui.trace_widget.is_neuron_greyed(0)
     assert gui.trace_widget.is_neuron_greyed(2)
 
     # clicking it again from the docked view deselects it, un-greying both
     gui.spatial_footprint_widget.overlay_widget.neuron_clicked.emit(1)
-    assert detached_widget._greyed_cellpose_ids == set()
+    assert detached_widget._greyed_cell_ids == set()
     assert not gui.trace_widget.is_neuron_greyed(0)
     assert not gui.trace_widget.is_neuron_greyed(2)
 

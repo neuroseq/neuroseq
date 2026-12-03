@@ -5,8 +5,8 @@ from collections.abc import Iterable
 import numpy as np
 from qtpy import QtCore
 
-from neuroseq.processing.cellpose.importer import load_background_image
 from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import load_background_image
 from neuroseq.visualization_support.cell_ids import cell_to_stim_id
 from neuroseq.visualization_support.cell_ids import cell_to_stim_ids
 from neuroseq.visualization_support.cell_ids import stim_id_to_cell_id
@@ -65,7 +65,7 @@ class SpatialFootprintState(QtCore.QObject):
         # these are the exported mapped targets, not a playback position.
         self.targeted_stim_ids: frozenset[int] = frozenset()
 
-    def _all_cellpose_ids(self) -> set[int]:
+    def _all_cell_ids(self) -> set[int]:
         if self.cell_segmentation is None:
             return set()
         return {
@@ -80,7 +80,7 @@ class SpatialFootprintState(QtCore.QObject):
         or none at all while nothing is selected (no filtering in effect)."""
         if not self.selected_cell_ids:
             return set()
-        return self._all_cellpose_ids() - self.selected_cell_ids
+        return self._all_cell_ids() - self.selected_cell_ids
 
     @property
     def greyed_stim_ids(self) -> set[int]:
@@ -89,7 +89,7 @@ class SpatialFootprintState(QtCore.QObject):
             cell_to_stim_ids(self.greyed_cell_ids, self.cell_segmentation).values()
         )
 
-    def _cellpose_to_stim_id(self, cell_id: int) -> int | None:
+    def _cell_to_stim_id(self, cell_id: int) -> int | None:
         """Resolve a segmented cell to the trace/stim row its traces get
         (`None` only for a negative/background id).
 
@@ -100,7 +100,7 @@ class SpatialFootprintState(QtCore.QObject):
         """
         return cell_to_stim_id(cell_id, self.cell_segmentation)
 
-    def _stim_id_to_cellpose_id(self, stim_id: int | None) -> int | None:
+    def _stim_id_to_cell_id(self, stim_id: int | None) -> int | None:
         """The reverse of `_cellpose_to_stim_id`: resolve a trace/stim row
         to the segmented cell whose traces get it, or `None` if `stim_id` is
         `None` or negative."""
@@ -108,7 +108,7 @@ class SpatialFootprintState(QtCore.QObject):
 
     @property
     def hovered_cell_id(self) -> int | None:
-        return self._stim_id_to_cellpose_id(self.hovered_stim_id)
+        return self._stim_id_to_cell_id(self.hovered_stim_id)
 
     def set_hovered_stim_id(self, stim_id: int | None) -> None:
         if stim_id == self.hovered_stim_id:
@@ -130,7 +130,7 @@ class SpatialFootprintState(QtCore.QObject):
         self.active_stim_ids_changed.emit()
 
     @property
-    def targeted_cellpose_ids(self) -> set[int]:
+    def targeted_cell_ids(self) -> set[int]:
         return set(
             stim_ids_to_cell_ids(
                 self.targeted_stim_ids, self.cell_segmentation

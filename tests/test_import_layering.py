@@ -230,13 +230,8 @@ R6_ALLOWLIST: set[str] = {
     "stimulation/dynamic_input/stdp_window_dialog.py",
     "stimulation/stim_dialog.py",
     "stimulation/stim_editor.py",
-    "substrates/slice/adapter.py",
     "substrates/slice/gui/settings_page.py",
     "substrates/slice/gui/setup_panel.py",
-    "visualization/calcium_video_widget.py",
-    "visualization/cell_overlay_widget.py",
-    "visualization/spatial_footprint_widget.py",
-    "visualization_support/spatial_footprint_state.py",
     "workspace_menus.py",
 }
 
@@ -253,8 +248,20 @@ def _software_mentions(path) -> list[str]:
         in (["neuroseq", "devices"], ["neuroseq", "processing"])
     ]
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    # Historical archive entry names (e.g. the "cellpose" blob of a slice)
+    # are file-format data, kept for compatibility: not a software choice.
+    archive_names = {
+        id(argument)
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call)
+        and getattr(call.func, "id", getattr(call.func, "attr", ""))
+        in ("load_from_zip", "append_to_zip")
+        for argument in call.args
+    }
     for node in ast.walk(tree):
         names: list[str] = []
+        if id(node) in archive_names:
+            continue
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             if node.value.lower() in ("syscon2", "scanimage", "cellpose", "suite2p"):
                 found.append(f"{node.lineno} names {node.value!r}")

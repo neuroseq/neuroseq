@@ -110,7 +110,7 @@ def test_image_views_flip_the_camera_not_the_data(qtbot: QtBot) -> None:
     assert overlay.subplot.camera.local.scale_y < 0
     # World-space labels are mirrored back so they read upright.
     for graphics in overlay._label_graphics.values():
-        for key in ("cellpose", "stim", "stim_dash"):
+        for key in ("cells", "stim", "stim_dash"):
             assert graphics[key].world_object.local.scale_y < 0
     # Pixel centres sit at integers: centre the camera on the image itself.
     position = overlay.subplot.camera.get_state()["position"]

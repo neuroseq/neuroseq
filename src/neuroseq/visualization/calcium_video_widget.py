@@ -13,7 +13,8 @@ from PIL import Image
 from qtpy import QtCore
 from qtpy import QtWidgets
 
-from neuroseq.devices.scanimage.recordings import compact_index
+from neuroseq.core.devices import DeviceRole
+from neuroseq.core.devices import default_device
 from neuroseq.save_imaging_dialog import SaveImagingDialog
 from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
@@ -322,7 +323,7 @@ class CalciumVideoWidget(FPLWidget):
             )
             self._video_warning_shown = True
         if recording_index is not None:
-            self.set_scanimage_index(recording_index, channel)
+            self.set_recording_index(recording_index, channel)
         self.set_time_ms(0)
 
     def _show_missing_files(self) -> None:
@@ -398,8 +399,9 @@ class CalciumVideoWidget(FPLWidget):
         self.set_channels(channels, shown)
         self.channels_changed.emit(self._channels, self._shown_channel)
 
-    def set_scanimage_index(self, index: dict, channel: int | None = None) -> None:
-        self._recording_index = compact_index(index)
+    def set_recording_index(self, index: dict, channel: int | None = None) -> None:
+        compact = getattr(default_device(DeviceRole.IMAGER), "compact_index", None)
+        self._recording_index = compact(index) if callable(compact) else index
         # ScanImage recordings choose their channel from their own metadata.
         self.channel_controls.setVisible(False)
         self.set_recorded_channel(channel or index["channels"][0])

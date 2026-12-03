@@ -368,3 +368,17 @@ def remap_raw_roi_ids(
     n = int(raw_roi_ids.max()) + 1
     lookup = resolve_roi_indices(n, stimulus_to_roi)
     return lookup[raw_roi_ids]
+
+
+def load_background_image(image_path: Path) -> np.ndarray | None:
+    """Best-effort reload of the raw (uncolored) field-of-view image at
+    ``image_path``, read by the segmentation plugin (``load_image``); None
+    when the file is gone, unreadable or no plugin can read it. Backfills
+    ``Segmentation.background_image`` of projects saved before it existed."""
+    from neuroseq.core.processing import ProcessingRole
+    from neuroseq.core.processing import default_tool
+
+    if not Path(image_path).exists():
+        return None
+    load = getattr(default_tool(ProcessingRole.SEGMENTER), "load_image", None)
+    return load(Path(image_path)) if callable(load) else None

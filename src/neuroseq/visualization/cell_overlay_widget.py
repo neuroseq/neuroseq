@@ -84,7 +84,7 @@ class ScatterGraphic(Protocol):
 class LabelGraphics(TypedDict):
     stim: TextGraphic
     stim_dash: TextGraphic
-    cellpose: TextGraphic
+    cells: TextGraphic
     all: list[VisibleGraphic]
 
 
@@ -529,7 +529,7 @@ class OverlayView(FullScreenFPLWidget):
 
         for cell_id, (center_x, center_y) in self._label_centers.items():
             base_offset = (center_x, center_y, 200.0)
-            cellpose = self.subplot.add_text(
+            cells_graphic = self.subplot.add_text(
                 "",
                 font_size=1,
                 offset=base_offset,
@@ -560,13 +560,13 @@ class OverlayView(FullScreenFPLWidget):
                 screen_space=False,
             )
             all_graphics: list[VisibleGraphic] = [
-                cellpose,
+                cells_graphic,
                 stim,
                 stim_dash,
             ]
             for graphic in all_graphics:
                 graphic.visible = False
-            for text in (cellpose, stim, stim_dash):
+            for text in (cells_graphic, stim, stim_dash):
                 # World-space text is mirrored by the top-down camera
                 # (show_images_top_down); mirror it back so glyphs stay upright.
                 text.world_object.local.scale_y = -1
@@ -574,7 +574,7 @@ class OverlayView(FullScreenFPLWidget):
             self._label_graphics[cell_id] = {
                 "stim": stim,
                 "stim_dash": stim_dash,
-                "cellpose": cellpose,
+                "cells": cells_graphic,
                 "all": all_graphics,
             }
 
@@ -686,7 +686,7 @@ class OverlayView(FullScreenFPLWidget):
             base_offset = (center_x, center_y, 200.0)
             secondary_offset = (center_x + 7.25, center_y, 200.0)
             stim_offset = base_offset
-            cellpose_offset = secondary_offset if stim_visible else base_offset
+            cell_label_offset = secondary_offset if stim_visible else base_offset
             stim_font_size = 5.0 if segmentation_visible else 6.0
             cell_font_size = 3.0 if stim_visible else 5.0
             size_scale = 1.35 if highlight else 1.0
@@ -700,7 +700,7 @@ class OverlayView(FullScreenFPLWidget):
                 )
 
             if segmentation_visible:
-                cellpose_text = f"{cell_id}"
+                cell_label_text = f"{cell_id}"
                 cell_face: Color
                 cell_outline: Color
                 if striped_label:
@@ -715,16 +715,16 @@ class OverlayView(FullScreenFPLWidget):
                     cell_face = (0.3, 0.6, 0.95) if highlight else (0.25, 0.25, 0.25)
                     cell_outline = (0.9, 0.9, 0.9)
                     cell_outline_thickness = 5.0 if mismatch else 3.0
-                segmentation_graphic = graphics["cellpose"]
-                segmentation_graphic.text = cellpose_text
+                segmentation_graphic = graphics["cells"]
+                segmentation_graphic.text = cell_label_text
                 segmentation_graphic.font_size = cell_font_size
-                segmentation_graphic.offset = cellpose_offset
+                segmentation_graphic.offset = cell_label_offset
                 segmentation_graphic.face_color = cell_face
                 segmentation_graphic.outline_color = cell_outline
                 segmentation_graphic.outline_thickness = cell_outline_thickness
                 segmentation_graphic.visible = True
             else:
-                graphics["cellpose"].visible = False
+                graphics["cells"].visible = False
 
             if stim_visible:
                 stim_text = f"{stim_display_id}"

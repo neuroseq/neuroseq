@@ -560,7 +560,7 @@ def test_clicking_a_cell_selects_it_and_greys_the_rest(qtbot: QtBot) -> None:
     widget.overlay_widget.neuron_clicked.emit(2)
 
     assert widget._selected_cell_ids == {2}
-    assert widget._greyed_cellpose_ids == {0, 1}
+    assert widget._greyed_cell_ids == {0, 1}
     # cellpose 0 -> stim 2, cellpose 1 -> stim 1 (mapping inverted)
     assert sorted(emitted) == [[1, True], [2, True]]
 
@@ -572,14 +572,14 @@ def test_clicking_same_cell_twice_deselects_and_shows_everyone_again(
     qtbot.addWidget(widget)
     widget.set_data(_cellpose_result())
     widget.overlay_widget.neuron_clicked.emit(1)
-    assert widget._greyed_cellpose_ids == {0, 2}
+    assert widget._greyed_cell_ids == {0, 2}
     emitted: list[list[Any]] = []
     widget.neuron_greyed_out_changed.connect(lambda *args: emitted.append(list(args)))
 
     widget.overlay_widget.neuron_clicked.emit(1)
 
     assert widget._selected_cell_ids == set()
-    assert widget._greyed_cellpose_ids == set()
+    assert widget._greyed_cell_ids == set()
     assert sorted(emitted) == [[0, False], [2, False]]
 
 
@@ -590,14 +590,14 @@ def test_selecting_a_second_cell_only_shows_both_selected_cells(
     qtbot.addWidget(widget)
     widget.set_data(_cellpose_result(mapping={0: 0, 1: 1, 2: 2}))
     widget.overlay_widget.neuron_clicked.emit(0)
-    assert widget._greyed_cellpose_ids == {1, 2}
+    assert widget._greyed_cell_ids == {1, 2}
     emitted: list[list[Any]] = []
     widget.neuron_greyed_out_changed.connect(lambda *args: emitted.append(list(args)))
 
     widget.overlay_widget.neuron_clicked.emit(1)
 
     assert widget._selected_cell_ids == {0, 1}
-    assert widget._greyed_cellpose_ids == {2}
+    assert widget._greyed_cell_ids == {2}
     assert emitted == [[1, False]]
 
 
@@ -608,14 +608,14 @@ def test_clear_selection_shows_all_cells_again(qtbot: QtBot) -> None:
     widget.overlay_widget.neuron_clicked.emit(2)
     widget.overlay_widget.neuron_clicked.emit(1)
     assert widget._selected_cell_ids == {1, 2}
-    assert widget._greyed_cellpose_ids == {0}
+    assert widget._greyed_cell_ids == {0}
     emitted: list[list[Any]] = []
     widget.neuron_greyed_out_changed.connect(lambda *args: emitted.append(list(args)))
 
     widget.clear_selection()
 
     assert widget._selected_cell_ids == set()
-    assert widget._greyed_cellpose_ids == set()
+    assert widget._greyed_cell_ids == set()
     assert emitted == [[2, False]]
 
 
@@ -700,14 +700,14 @@ def test_selecting_a_previously_hidden_cell_shows_it_again(qtbot: QtBot) -> None
     qtbot.addWidget(widget)
     widget.set_data(_cellpose_result(mapping={0: 0, 1: 1, 2: 2}))
     widget.overlay_widget.neuron_clicked.emit(0)  # select 0, hides 1 and 2
-    assert widget._greyed_cellpose_ids == {1, 2}
+    assert widget._greyed_cell_ids == {1, 2}
     emitted: list[list[Any]] = []
     widget.neuron_greyed_out_changed.connect(lambda *args: emitted.append(list(args)))
 
     widget.overlay_widget.neuron_clicked.emit(1)  # also select 1
 
     assert widget._selected_cell_ids == {0, 1}
-    assert widget._greyed_cellpose_ids == {2}
+    assert widget._greyed_cell_ids == {2}
     assert emitted == [[1, False]]
 
 
@@ -719,10 +719,10 @@ def test_unmapped_cells_link_to_their_fallback_trace_ids() -> None:
     state.set_data(result)
 
     # 5, 6, 7 are the real mapped cells (-> neurons 0, 1, 2)
-    assert state._cellpose_to_stim_id(5) == 0
-    assert state._cellpose_to_stim_id(6) == 1
-    assert state._cellpose_to_stim_id(7) == 2
-    linked = [state._cellpose_to_stim_id(cell) for cell in range(8)]
+    assert state._cell_to_stim_id(5) == 0
+    assert state._cell_to_stim_id(6) == 1
+    assert state._cell_to_stim_id(7) == 2
+    linked = [state._cell_to_stim_id(cell) for cell in range(8)]
     trace_ids = remap_raw_roi_ids(
         np.arange(8), resolve_stimulus_to_roi(result)
     ).tolist()
@@ -730,9 +730,9 @@ def test_unmapped_cells_link_to_their_fallback_trace_ids() -> None:
     # 0..4 are unmapped strays: their ids must not alias onto neuron 0/1/2
     assert linked[:5] == [5, 6, 7, 3, 4]
     assert len(set(linked)) == len(linked)
-    assert state._cellpose_to_stim_id(-1) is None
+    assert state._cell_to_stim_id(-1) is None
     for cell, neuron in enumerate(linked):
-        assert state._stim_id_to_cellpose_id(neuron) == cell
+        assert state._stim_id_to_cell_id(neuron) == cell
 
 
 def test_custom_mapping_links_unmapped_cells_like_their_colours() -> None:
@@ -746,7 +746,7 @@ def test_custom_mapping_links_unmapped_cells_like_their_colours() -> None:
 
     colours = footprint_neuron_ids(np.arange(6), result).tolist()
     assert colours == [5, 1, 2, 3, 4, 0]
-    assert [state._cellpose_to_stim_id(cell) for cell in range(6)] == colours
+    assert [state._cell_to_stim_id(cell) for cell in range(6)] == colours
     state.set_hovered_stim_id(0)
     assert state.hovered_cell_id == 5
     state.set_hovered_stim_id(1)
@@ -764,7 +764,7 @@ def test_linking_honours_a_linear_offset_mapping() -> None:
 
     neuron_ids = footprint_neuron_ids(np.arange(3), result).tolist()
     assert neuron_ids == [2, 0, 1]
-    assert [state._cellpose_to_stim_id(cell) for cell in range(3)] == neuron_ids
+    assert [state._cell_to_stim_id(cell) for cell in range(3)] == neuron_ids
     state.set_hovered_stim_id(0)
     assert state.hovered_cell_id == 1
     state.set_active_stim_ids({2})
@@ -841,7 +841,7 @@ def test_targeted_cellpose_ids_resolves_via_mapping() -> None:
 
     state.set_targeted_stim_ids({0, 1})
 
-    assert state.targeted_cellpose_ids == {2, 1}
+    assert state.targeted_cell_ids == {2, 1}
 
 
 def test_targeted_stim_ids_cleared_when_data_changes() -> None:
@@ -885,7 +885,7 @@ def test_selecting_a_cell_does_not_hide_it_when_unmapped_cells_collide_with_its_
     # select only cellpose cell 7 (-> neuron 2)
     widget.overlay_widget.neuron_clicked.emit(7)
 
-    assert widget._greyed_cellpose_ids == {0, 1, 2, 3, 4, 5, 6}
+    assert widget._greyed_cell_ids == {0, 1, 2, 3, 4, 5, 6}
     # neuron 2 (the selected cell) must never be told it's greyed
     assert [2, True] not in emitted
 
@@ -1127,7 +1127,7 @@ def test_lasso_selection_adds_cells_and_hides_the_rest(qtbot: QtBot) -> None:
     widget.overlay_widget.neuron_lasso_selected.emit([1, 2])
 
     assert widget._selected_cell_ids == {1, 2}
-    assert widget._greyed_cellpose_ids == {0}
+    assert widget._greyed_cell_ids == {0}
     assert emitted == [[0, True]]
 
 
@@ -1136,14 +1136,14 @@ def test_lasso_selection_grows_when_enclosing_only_new_cells(qtbot: QtBot) -> No
     qtbot.addWidget(widget)
     widget.set_data(_cellpose_result(mapping={0: 0, 1: 1, 2: 2}))
     widget.overlay_widget.neuron_lasso_selected.emit([1])
-    assert widget._greyed_cellpose_ids == {0, 2}
+    assert widget._greyed_cell_ids == {0, 2}
     emitted: list[list[Any]] = []
     widget.neuron_greyed_out_changed.connect(lambda *args: emitted.append(list(args)))
 
     widget.overlay_widget.neuron_lasso_selected.emit([2])
 
     assert widget._selected_cell_ids == {1, 2}
-    assert widget._greyed_cellpose_ids == {0}
+    assert widget._greyed_cell_ids == {0}
     assert emitted == [[2, False]]
 
 
@@ -1160,7 +1160,7 @@ def test_lasso_selection_toggles_cells_already_selected(qtbot: QtBot) -> None:
     widget.overlay_widget.neuron_lasso_selected.emit([1, 2])
 
     assert widget._selected_cell_ids == {2}
-    assert widget._greyed_cellpose_ids == {0, 1}
+    assert widget._greyed_cell_ids == {0, 1}
 
 
 def test_overlay_view_lasso_selects_only_enclosed_cells(
@@ -1625,14 +1625,14 @@ def test_background_click_clears_the_whole_selection(qtbot: QtBot) -> None:
     qtbot.addWidget(widget)
     widget.set_data(_cellpose_result(mapping={0: 0, 1: 1, 2: 2}))
     widget.overlay_widget.neuron_clicked.emit(1)
-    assert widget._greyed_cellpose_ids == {0, 2}
+    assert widget._greyed_cell_ids == {0, 2}
     emitted: list[list[Any]] = []
     widget.neuron_greyed_out_changed.connect(lambda *args: emitted.append(list(args)))
 
     widget.overlay_widget.background_clicked.emit()
 
     assert widget._selected_cell_ids == set()
-    assert widget._greyed_cellpose_ids == set()
+    assert widget._greyed_cell_ids == set()
     assert sorted(emitted) == [[0, False], [2, False]]
 
 
@@ -1827,12 +1827,12 @@ def test_two_views_sharing_state_stay_in_sync_on_click(qtbot: QtBot) -> None:
 
     view_a.overlay_widget.neuron_clicked.emit(1)
 
-    assert view_a._greyed_cellpose_ids == {0, 2}
-    assert view_b._greyed_cellpose_ids == {0, 2}
+    assert view_a._greyed_cell_ids == {0, 2}
+    assert view_b._greyed_cell_ids == {0, 2}
 
     view_b.clear_selection()
 
-    assert view_a._greyed_cellpose_ids == set()
+    assert view_a._greyed_cell_ids == set()
 
 
 def test_two_views_sharing_state_stay_in_sync_on_lasso(qtbot: QtBot) -> None:
@@ -1847,8 +1847,8 @@ def test_two_views_sharing_state_stay_in_sync_on_lasso(qtbot: QtBot) -> None:
 
     assert view_a._selected_cell_ids == {1}
     assert view_b._selected_cell_ids == {1}
-    assert view_a._greyed_cellpose_ids == {0, 2}
-    assert view_b._greyed_cellpose_ids == {0, 2}
+    assert view_a._greyed_cell_ids == {0, 2}
+    assert view_b._greyed_cell_ids == {0, 2}
 
 
 def test_widget_with_no_state_arg_gets_a_private_state(qtbot: QtBot) -> None:
@@ -1860,8 +1860,8 @@ def test_widget_with_no_state_arg_gets_a_private_state(qtbot: QtBot) -> None:
     view_a.set_data(_cellpose_result())
     view_a.overlay_widget.neuron_clicked.emit(1)
 
-    assert view_a._greyed_cellpose_ids == {0, 2}
-    assert view_b._greyed_cellpose_ids == set()
+    assert view_a._greyed_cell_ids == {0, 2}
+    assert view_b._greyed_cell_ids == set()
     assert view_b._cell_segmentation is None
 
 

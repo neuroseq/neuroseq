@@ -307,7 +307,7 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         return self._state.cell_segmentation
 
     @property
-    def _greyed_cellpose_ids(self) -> set[int]:
+    def _greyed_cell_ids(self) -> set[int]:
         return self._state.greyed_cell_ids
 
     @property
@@ -422,7 +422,7 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
 
     def _update_target_overlay_visibility(self) -> None:
         self.overlay_widget.set_target_overlay(
-            self._state.targeted_cellpose_ids,
+            self._state.targeted_cell_ids,
             show=self.show_targets_checkbox.isChecked(),
         )
 
