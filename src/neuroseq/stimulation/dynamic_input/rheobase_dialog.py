@@ -1348,6 +1348,13 @@ class RheobaseDialog(SelfRaisingDialog):
             self._last_measured_dataset = self._session.group
         self._backend.record_probe_result(response)
 
+    def _driven_groups(self) -> tuple[str, ...]:
+        """The network's groups the routine's input array drives (their
+        readouts are the ones measured)."""
+        if self._session is None or self.editor.current_stim_modifier is None:
+            return ()
+        return self._session.driven_groups(self._require_stim().name)
+
     def _probe_response(self, readout: Readout | None) -> int | None:
         """The probe's response in ``readout``: its spike count after the
         pulse, or 1/0 for a calcium rise above/below the threshold. None (and
@@ -1356,7 +1363,9 @@ class RheobaseDialog(SelfRaisingDialog):
         name = self._hardware_name()
         neuron = self.spn_neuron.value()
         if self._rise_response():
-            trace = readout_dataset(readout, (ObservableKind.DFF,), TraceData, neuron)
+            trace = readout_dataset(
+                readout, (ObservableKind.DFF,), TraceData, neuron, self._driven_groups()
+            )
             if readout is None or trace is None:
                 self._finish(
                     f"The readout of this probe on {name} has no ΔF/F trace; the "
@@ -1383,6 +1392,7 @@ class RheobaseDialog(SelfRaisingDialog):
             self._pulse_onset_seconds,
             window_ms,
             threshold_mv=self.spn_threshold_mv.value(),
+            groups=self._driven_groups(),
         )
         if count is None:
             self._finish(

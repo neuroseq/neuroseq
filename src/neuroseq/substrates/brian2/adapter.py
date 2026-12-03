@@ -111,6 +111,13 @@ def referenced_ports(model: B2Model) -> set[str]:
     return {match.group(1) for text in texts for match in _PORT_CALL.finditer(text)}
 
 
+def _note_group(readout: Readout, stored: str, monitor: Any) -> None:
+    """Record which neuron group a monitor's dataset observes."""
+    group = getattr(getattr(monitor, "source", None), "name", None)
+    if group:
+        readout.groups[stored] = str(group)
+
+
 @dataclass
 class Brian2RunPlan:
     duration_s: float
@@ -326,6 +333,21 @@ class Brian2Network(PortCalibrations, BaseNetwork):
             {port: stim for port, stim in self.ports().items() if stim is not None}
         )
 
+    def groups_driven_by(self, stim_name: str) -> tuple[str, ...]:
+        """The neuron groups whose equations read the input ``stim_name``
+        (``stim_name(t, i)``): its input channel i drives their neuron i."""
+        return tuple(
+            sorted(
+                name
+                for name, spec in self.model.neurongroups.items()
+                if any(
+                    match.group(1) == stim_name
+                    for text in _strings(spec)
+                    for match in _PORT_CALL.finditer(text)
+                )
+            )
+        )
+
     def consumes(self, stim_name: str) -> bool:
         """Whether the model reads the stim array ``stim_name``."""
         return stim_name in referenced_ports(self.model)
@@ -522,6 +544,7 @@ class Brian2Network(PortCalibrations, BaseNetwork):
             if keep.size == 0:
                 continue
             stored = strip_simulation_prefix(name)
+            _note_group(readout, stored, monitor)
             readout.datasets.append(
                 TraceData(
                     stored,
@@ -544,6 +567,7 @@ class Brian2Network(PortCalibrations, BaseNetwork):
             times = np.asarray(monitor.t / b2.second, dtype=np.float64)
             in_window = (times >= t0 - eps) & (times < t1 - eps)
             stored = strip_simulation_prefix(name)
+            _note_group(readout, stored, monitor)
             readout.datasets.append(
                 SpikeData(
                     stored,

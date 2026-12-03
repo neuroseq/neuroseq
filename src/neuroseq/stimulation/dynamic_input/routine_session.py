@@ -130,6 +130,12 @@ class RoutineSession:
         clock_sample = int(np.ceil(float(self.network.clock_s()) / dt - 1e-9))
         return max(int(sample), clock_sample)
 
+    def driven_groups(self, stim_name: str) -> tuple[str, ...]:
+        """The network's neuron groups the input ``stim_name`` drives (empty
+        when the network has no groups or does not say)."""
+        driven = getattr(self.network, "groups_driven_by", None)
+        return tuple(driven(stim_name)) if callable(driven) else ()
+
     def run_next(self, stim_name: str, seconds: float, *, label: str = "") -> RunHandle:
         """Run the next ``seconds`` of ``stim_name`` from the network's clock
         (continuous networks: a routine appends a block, then runs it)."""
@@ -176,14 +182,23 @@ def _of_kind(
     kinds: Sequence[ObservableKind],
     cls: type,
     neuron: int | None = None,
+    groups: Sequence[str] = (),
 ) -> Any:
-    """The dataset of one of ``kinds``: the one holding ``neuron`` when
-    several do (models monitor several groups), else the first."""
+    """The dataset of one of ``kinds``. When several qualify (a model
+    monitoring several groups): those observing the ``groups`` the probe
+    drives come first, and among them the one holding ``neuron``."""
     found = [
         datum
         for datum in readout.datasets
         if isinstance(datum, cls) and observable_kind(readout, datum) in kinds
     ]
+    if groups:
+        driven = [
+            datum
+            for datum in found
+            if readout.groups.get(str(getattr(datum, "name", ""))) in groups
+        ]
+        found = driven or found
     if neuron is not None:
         for datum in found:
             if _holds(datum, neuron):
@@ -196,10 +211,11 @@ def readout_dataset(
     kinds: Sequence[ObservableKind],
     cls: type,
     neuron: int | None = None,
+    groups: Sequence[str] = (),
 ) -> Any:
-    """The dataset of ``readout`` of one of ``kinds``, preferring the one
-    holding ``neuron`` (None if there is none)."""
-    return None if readout is None else _of_kind(readout, kinds, cls, neuron)
+    """The dataset of ``readout`` of one of ``kinds``, preferring those of
+    the driven ``groups`` and the one holding ``neuron`` (None if none)."""
+    return None if readout is None else _of_kind(readout, kinds, cls, neuron, groups)
 
 
 def readout_observes(readout: Readout | None, kind: ObservableKind) -> bool:
@@ -215,6 +231,7 @@ def readout_spike_count(
     window_ms: float,
     *,
     threshold_mv: float = 0.0,
+    groups: Sequence[str] = (),
 ) -> int | None:
     """Spikes of ``neuron`` within ``window_ms`` after ``onset_s`` (protocol
     time). From spike datasets when the readout has them, else counted as
@@ -223,10 +240,12 @@ def readout_spike_count(
     if readout is None:
         return None
     onset = float(onset_s) - float(readout.t0_s)
-    spikes = _of_kind(readout, SPIKE_KINDS, SpikeData, neuron)
+    spikes = _of_kind(readout, SPIKE_KINDS, SpikeData, neuron, groups)
     if spikes is not None:
         return measure_calcium_spike_count(spikes, int(neuron), onset, window_ms)
-    trace = _of_kind(readout, (ObservableKind.MEMBRANE_VOLTAGE,), TraceData, neuron)
+    trace = _of_kind(
+        readout, (ObservableKind.MEMBRANE_VOLTAGE,), TraceData, neuron, groups
+    )
     if trace is None:
         return None
     rows = np.flatnonzero(np.asarray(trace.indices) == int(neuron))

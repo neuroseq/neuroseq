@@ -1142,6 +1142,13 @@ class StdpWindowDialog(SelfRaisingDialog):
                 )
                 return
             self._weight_baseline = self._read_synapse_weight(readout)
+            # The baseline run moved the clock: the sweep's first block goes
+            # after it.
+            if self._session is not None:
+                self._append_start_sample = self._session.start_sample(
+                    self._require_stim().name, self._append_start_sample
+                )
+                self._delivered_end_sample = self._append_start_sample
             self._append_log("Baseline weight read; starting the STDP window sweep.")
             self._begin_sweep(clear_log=False)
             return
@@ -1182,6 +1189,13 @@ class StdpWindowDialog(SelfRaisingDialog):
         if self._phase == "probe":
             self._backend.handle_probe_measurement(measurement)
 
+    def _driven_groups(self) -> tuple[str, ...]:
+        """The network's groups the routine's input array drives (their
+        readouts are the ones measured)."""
+        if self._session is None or self.editor.current_stim_modifier is None:
+            return ()
+        return self._session.driven_groups(self._require_stim().name)
+
     def _measure_readout(
         self, readout: Readout | None
     ) -> tuple[EPSPMeasurement | None] | None:
@@ -1190,7 +1204,11 @@ class StdpWindowDialog(SelfRaisingDialog):
         ``None`` (routine finished with the reason) when it lacks them."""
         kind = self._readout_kind()
         trace = readout_dataset(
-            readout, (kind,), TraceData, self.spn_postsynaptic.value()
+            readout,
+            (kind,),
+            TraceData,
+            self.spn_postsynaptic.value(),
+            self._driven_groups(),
         )
         if readout is None or trace is None:
             what = (

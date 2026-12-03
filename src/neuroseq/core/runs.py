@@ -41,6 +41,9 @@ class Readout:
     #: The data group already holding these datasets (e.g. an imported
     #: recording of a handed-off block): not stored again.
     stored_group: str | None = None
+    #: Dataset name -> the network's neuron group it observes, when the
+    #: network has groups (see NeuralNetwork groups_driven_by).
+    groups: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

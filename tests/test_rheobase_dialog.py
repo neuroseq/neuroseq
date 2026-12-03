@@ -1145,3 +1145,22 @@ def test_the_readout_dataset_holding_the_neuron_is_measured() -> None:
     )
     assert readout_spike_count(readout, 1, 0.0, 50.0) == 1
     assert readout_spike_count(readout, 0, 0.0, 50.0) == 2
+
+
+def test_the_driven_groups_readouts_are_measured() -> None:
+    """Group-local monitor indices: neuron 0 exists in every group, so the
+    group the probe drives decides which dataset counts."""
+    from neuroseq.data import SpikeData
+    from neuroseq.stimulation.dynamic_input.routine_session import readout_spike_count
+
+    inputs = SpikeData(
+        "A / spikes", np.array([0, 0], np.uint32), np.array([0.01, 0.02])
+    )
+    target = SpikeData("B / spikes", np.array([1], np.uint32), np.array([0.01]))
+    readout = Readout(
+        [inputs, target],
+        {"A / spikes": ObservableKind.SPIKES, "B / spikes": ObservableKind.SPIKES},
+        groups={"A / spikes": "A", "B / spikes": "B"},
+    )
+    assert readout_spike_count(readout, 0, 0.0, 50.0, groups=("B",)) == 0
+    assert readout_spike_count(readout, 0, 0.0, 50.0) == 2

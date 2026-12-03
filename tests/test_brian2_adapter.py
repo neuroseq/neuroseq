@@ -222,3 +222,21 @@ def test_cancelled_run_keeps_what_was_simulated() -> None:
     assert handle.readout is not None
     assert any("Cancelled" in note for note in handle.readout.notes)
     assert project.experiments[_group(project)].data
+
+
+def test_a_model_says_which_groups_an_input_drives(test_project) -> None:
+    """Routines measure the group a probe drives: the readout says which
+    group each dataset observes, the network which groups read an input."""
+    network = brian2_network(test_project)
+    assert network is not None
+    driven = network.groups_driven_by("stimulus")
+    assert driven and driven == network.groups_driven_by("stimulus_inh")
+    assert network.groups_driven_by("not_an_input") == ()
+    test_project.run_network(0.01)
+    readout = network.harvest(0.0, 0.01)
+    assert readout.groups
+    assert set(readout.groups.values()) <= set(network.model.neurongroups)
+    assert all(
+        name in readout.groups
+        for name in (d.name for d in readout.datasets if not isinstance(d, SynapseData))
+    )

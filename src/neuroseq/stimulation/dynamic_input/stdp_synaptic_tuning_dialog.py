@@ -835,6 +835,13 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         if self._running and self._session is not None:
             self._finish(f"{self._session.network.name} failed: {message}")
 
+    def _driven_groups(self) -> tuple[str, ...]:
+        """The network's groups the routine's input array drives (their
+        readouts are the ones measured)."""
+        if self._session is None or self.editor.current_stim_modifier is None:
+            return ()
+        return self._session.driven_groups(self._require_stim().name)
+
     def _advance_domain(self) -> None:
         assert self.project is not None
         readout, self._block_readout = self._block_readout, None
@@ -846,6 +853,7 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
             (ObservableKind.MEMBRANE_VOLTAGE,),
             TraceData,
             self.spn_postsynaptic.value(),
+            self._driven_groups(),
         )
         if readout is None or trace is None:
             self._finish(

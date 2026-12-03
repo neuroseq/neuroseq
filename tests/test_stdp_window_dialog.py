@@ -788,3 +788,19 @@ def test_the_calcium_readout_measures_the_dff_response(qtbot) -> None:
     assert dialog._phase == "pair"
     assert 0.0 < dialog._baseline_epsp <= 0.5
     assert "dF/F" in dialog.log.toPlainText()
+
+
+def test_weight_mode_places_the_first_pairing_after_the_baseline_run(
+    qtbot, monkeypatch
+) -> None:
+    """The 1 ms run reading the baseline weight moves the clock: the first
+    pairing goes after it (a network keeping its state cannot run back)."""
+    network, _editor, dialog = _make_dialog(qtbot, _ModelNetwork(checkpointable=False))
+    _use_weight_readout(dialog)
+    monkeypatch.setattr(dialog, "_read_synapse_weight", lambda readout: 6.0)
+    dialog.start()
+    _complete(dialog)  # the baseline run
+    clock = network.clock_s()
+    assert clock > 0.0
+    pairing = network.submitted[-1]
+    assert pairing.request.window_s[0] >= clock - 1e-9
