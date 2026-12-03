@@ -201,9 +201,16 @@ def _of_kind(
         found = driven or found
     if neuron is not None:
         for datum in found:
-            if _holds(datum, neuron):
+            if _holds(datum, readout_neuron(readout, datum, neuron)):
                 return datum
     return found[0] if found else None
+
+
+def readout_neuron(readout: Readout, datum: Any, neuron: int) -> int:
+    """``neuron`` (an index within its group) as an index of ``datum``,
+    which may record only part of the group (see Readout.group_offsets)."""
+    offset = readout.group_offsets.get(str(getattr(datum, "name", "")), 0)
+    return int(neuron) - int(offset)
 
 
 def readout_dataset(
@@ -242,13 +249,16 @@ def readout_spike_count(
     onset = float(onset_s) - float(readout.t0_s)
     spikes = _of_kind(readout, SPIKE_KINDS, SpikeData, neuron, groups)
     if spikes is not None:
-        return measure_calcium_spike_count(spikes, int(neuron), onset, window_ms)
+        local = readout_neuron(readout, spikes, neuron)
+        return measure_calcium_spike_count(spikes, local, onset, window_ms)
     trace = _of_kind(
         readout, (ObservableKind.MEMBRANE_VOLTAGE,), TraceData, neuron, groups
     )
     if trace is None:
         return None
-    rows = np.flatnonzero(np.asarray(trace.indices) == int(neuron))
+    rows = np.flatnonzero(
+        np.asarray(trace.indices) == readout_neuron(readout, trace, neuron)
+    )
     if rows.size == 0:
         return None
     values = np.asarray(trace.traces[rows[0]], dtype=np.float64)

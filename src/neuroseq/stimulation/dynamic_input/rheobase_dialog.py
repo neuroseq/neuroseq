@@ -43,6 +43,7 @@ from neuroseq.stimulation.dynamic_input.rheobase import bisection_converged
 from neuroseq.stimulation.dynamic_input.rheobase import next_bracket
 from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
 from neuroseq.stimulation.dynamic_input.routine_session import readout_dataset
+from neuroseq.stimulation.dynamic_input.routine_session import readout_neuron
 from neuroseq.stimulation.dynamic_input.routine_session import readout_spike_count
 from neuroseq.stimulation.dynamic_input.routine_session import unit_hint
 from neuroseq.stimulation.stim_timing import format_milliseconds
@@ -1375,7 +1376,7 @@ class RheobaseDialog(SelfRaisingDialog):
             try:
                 rise = calcium_rise_fraction(
                     trace,
-                    neuron,
+                    readout_neuron(readout, trace, neuron),
                     self._pulse_onset_seconds - float(readout.t0_s),
                     self.CALCIUM_BASELINE_MS,
                     window_ms,

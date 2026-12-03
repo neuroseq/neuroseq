@@ -111,11 +111,29 @@ def referenced_ports(model: B2Model) -> set[str]:
     return {match.group(1) for text in texts for match in _PORT_CALL.finditer(text)}
 
 
-def _note_group(readout: Readout, stored: str, monitor: Any) -> None:
-    """Record which neuron group a monitor's dataset observes."""
+def _note_group(readout: Readout, stored: str, monitor: Any, model: B2Model) -> None:
+    """Record which neuron group a monitor's dataset observes. A monitor on
+    a subgroup observes part of its target group: that group, with the
+    subgroup's first index as offset (the monitor's indices are local)."""
     group = getattr(getattr(monitor, "source", None), "name", None)
-    if group:
-        readout.groups[stored] = str(group)
+    if not group:
+        return
+    group, offset = str(group), 0
+    seen: set[str] = set()
+    while group not in seen:
+        seen.add(group)
+        spec = model.neurongroups.get(group) or {}
+        target = spec.get("target") if isinstance(spec, Mapping) else None
+        if not target:
+            break
+        try:
+            start, _stop = model._parse_subgroup_idxs(spec.get("idxs"))
+        except Exception:
+            break
+        group, offset = str(target), offset + int(start)
+    readout.groups[stored] = group
+    if offset:
+        readout.group_offsets[stored] = offset
 
 
 @dataclass
@@ -544,7 +562,7 @@ class Brian2Network(PortCalibrations, BaseNetwork):
             if keep.size == 0:
                 continue
             stored = strip_simulation_prefix(name)
-            _note_group(readout, stored, monitor)
+            _note_group(readout, stored, monitor, model)
             readout.datasets.append(
                 TraceData(
                     stored,
@@ -567,7 +585,7 @@ class Brian2Network(PortCalibrations, BaseNetwork):
             times = np.asarray(monitor.t / b2.second, dtype=np.float64)
             in_window = (times >= t0 - eps) & (times < t1 - eps)
             stored = strip_simulation_prefix(name)
-            _note_group(readout, stored, monitor)
+            _note_group(readout, stored, monitor, model)
             readout.datasets.append(
                 SpikeData(
                     stored,

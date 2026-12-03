@@ -37,6 +37,7 @@ from neuroseq.stimulation.dynamic_input.dynamic_input_routine import SimulationH
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import backend_property
 from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
 from neuroseq.stimulation.dynamic_input.routine_session import readout_dataset
+from neuroseq.stimulation.dynamic_input.routine_session import readout_neuron
 from neuroseq.stimulation.stim_timing import snap_milliseconds_to_dt
 
 if TYPE_CHECKING:
@@ -306,8 +307,10 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         self._session: RoutineSession | None = None
         self._block_handle: RunHandle | None = None
         self._block_readout: Readout | None = None
-        #: Protocol time at which the measured readout starts.
+        #: Protocol time at which the measured readout starts, and the
+        #: postsynaptic neuron as an index of the measured dataset.
         self._readout_t0_s = 0.0
+        self._trace_neuron: int | None = None
         self.setWindowTitle("STDP synaptic tuning")
         self.resize(640, 620)
 
@@ -862,6 +865,9 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
             )
             return
         self._readout_t0_s = float(readout.t0_s)
+        self._trace_neuron = readout_neuron(
+            readout, trace, self.spn_postsynaptic.value()
+        )
         try:
             measurement = self._measure_epsps(trace)
         except ValueError as exc:
@@ -874,7 +880,9 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         (``trace`` starts at the readout's protocol time)."""
         return measure_epsp(
             trace,
-            self.spn_postsynaptic.value(),
+            self.spn_postsynaptic.value()
+            if self._trace_neuron is None
+            else self._trace_neuron,
             [t - self._readout_t0_s for t in self._probe_pulse_times],
             baseline_ms=12.0,
             response_ms=40.0,

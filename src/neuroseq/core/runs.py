@@ -44,6 +44,9 @@ class Readout:
     #: Dataset name -> the network's neuron group it observes, when the
     #: network has groups (see NeuralNetwork groups_driven_by).
     groups: dict[str, str] = field(default_factory=dict)
+    #: Dataset name -> index of its first row within that group, for a
+    #: dataset recording part of the group (its indices are local to it).
+    group_offsets: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

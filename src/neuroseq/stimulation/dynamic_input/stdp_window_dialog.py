@@ -45,6 +45,7 @@ from neuroseq.stimulation.dynamic_input.dynamic_input_routine import SimulationH
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import backend_property
 from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
 from neuroseq.stimulation.dynamic_input.routine_session import readout_dataset
+from neuroseq.stimulation.dynamic_input.routine_session import readout_neuron
 from neuroseq.stimulation.dynamic_input.stdp_window import classify_window
 from neuroseq.stimulation.dynamic_input.stdp_window import delta_t_sweep
 from neuroseq.stimulation.dynamic_input.stdp_window import interleave_by_magnitude
@@ -1224,11 +1225,14 @@ class StdpWindowDialog(SelfRaisingDialog):
         relative_pulse_times = [
             t - float(readout.t0_s) for t in self._probe_pulse_times
         ]
+        # The postsynaptic neuron as an index of the dataset (which may
+        # record only part of its group).
+        post = readout_neuron(readout, trace, self.spn_postsynaptic.value())
         try:
             if kind == ObservableKind.MEMBRANE_VOLTAGE:
                 measurement = measure_epsp(
                     trace,
-                    self.spn_postsynaptic.value(),
+                    post,
                     relative_pulse_times,
                     baseline_ms=12.0,
                     response_ms=self.spn_response_ms.value(),
@@ -1236,7 +1240,7 @@ class StdpWindowDialog(SelfRaisingDialog):
             else:
                 measurement = measure_calcium_response(
                     trace,
-                    self.spn_postsynaptic.value(),
+                    post,
                     relative_pulse_times,
                     baseline_ms=self.CALCIUM_BASELINE_MS,
                     response_ms=self.spn_response_ms.value(),

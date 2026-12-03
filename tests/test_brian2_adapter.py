@@ -240,3 +240,28 @@ def test_a_model_says_which_groups_an_input_drives(test_project) -> None:
         name in readout.groups
         for name in (d.name for d in readout.datasets if not isinstance(d, SynapseData))
     )
+
+
+def test_monitors_on_subgroups_report_their_group_and_offset() -> None:
+    """A monitor on P[80:100] observes part of P: its readout names P, with
+    the subgroup's first index as offset (its indices are local)."""
+    from types import SimpleNamespace
+
+    from neuroseq.core.runs import Readout
+    from neuroseq.substrates.brian2.adapter import _note_group
+    from neuroseq.substrates.brian2.model import B2Model
+
+    model = SimpleNamespace(
+        neurongroups={
+            "P": {"equations": "dv/dt = I_ext(t, i)/tau : volt"},
+            "Pi": {"target": "P", "idxs": (80, 100)},
+            "Pi_late": {"target": "Pi", "idxs": (10, 20)},
+        },
+        _parse_subgroup_idxs=B2Model._parse_subgroup_idxs,
+    )
+    readout = Readout()
+    for stored, source in (("whole", "P"), ("part", "Pi"), ("nested", "Pi_late")):
+        monitor = SimpleNamespace(source=SimpleNamespace(name=source))
+        _note_group(readout, stored, monitor, model)  # type: ignore[arg-type]
+    assert readout.groups == {"whole": "P", "part": "P", "nested": "P"}
+    assert readout.group_offsets == {"part": 80, "nested": 90}

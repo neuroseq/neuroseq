@@ -1164,3 +1164,25 @@ def test_the_driven_groups_readouts_are_measured() -> None:
     )
     assert readout_spike_count(readout, 0, 0.0, 50.0, groups=("B",)) == 0
     assert readout_spike_count(readout, 0, 0.0, 50.0) == 2
+
+
+def test_a_subgroup_dataset_is_read_at_its_local_index() -> None:
+    """Input channel 85 of group P is index 5 of a monitor on P[80:100]."""
+    from neuroseq.data import SpikeData
+    from neuroseq.stimulation.dynamic_input.routine_session import readout_spike_count
+
+    excitatory = SpikeData("Pe / spikes", np.array([5], np.uint32), np.array([0.01]))
+    inhibitory = SpikeData(
+        "Pi / spikes", np.array([5, 5], np.uint32), np.array([0.01, 0.02])
+    )
+    readout = Readout(
+        [excitatory, inhibitory],
+        {
+            "Pe / spikes": ObservableKind.SPIKES,
+            "Pi / spikes": ObservableKind.SPIKES,
+        },
+        groups={"Pe / spikes": "P", "Pi / spikes": "P"},
+        group_offsets={"Pi / spikes": 80},
+    )
+    assert readout_spike_count(readout, 85, 0.0, 50.0, groups=("P",)) == 2
+    assert readout_spike_count(readout, 5, 0.0, 50.0, groups=("P",)) == 1
