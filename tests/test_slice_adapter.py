@@ -324,10 +324,20 @@ def test_pending_runs_survive_a_restart_and_attach_to_an_import(tmp_path) -> Non
     assert group.network_id == again.id
     assert group.runs[-1]["execution_mode"] == "handoff"
     assert again.pending_runs() == []
-    # Within one session the live handle finishes too.
+    # Within one session the live handle finishes too, with the import as
+    # its readout (a routine measures it), timed from the block's start and
+    # not stored a second time.
+    readouts: list = []
+    handle.on_done(readouts.append)
     project.add_experiment(Experiment("recording", 1.0, [], [trace]))
+    groups_before = set(project.experiments)
     project.attach_import_to_pending_run(network.id, handle.run_id, "recording")
     assert handle.finished
+    (readout,) = readouts
+    assert readout.datasets == project.experiments["recording"].data
+    assert readout.stored_group == "recording"
+    assert readout.t0_s == pytest.approx(_block.request.window_s[0])
+    assert set(project.experiments) == groups_before
 
 
 def test_sanity_problems_are_compile_issues(tmp_path) -> None:

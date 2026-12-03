@@ -119,8 +119,13 @@ def _gui_with_actions(state: dict) -> SubstrateGui:
 def test_substrates_add_toolbar_actions(registries: None, qtbot: QtBot) -> None:
     state = {"visible": False, "enabled": False}
     register_substrate(AdoptingAdapter())
-    register_substrate_gui(_gui_with_actions(state))
-    assert [a.label for a in plugin_actions("toolbar")] == ["Model protocol", "Flaky"]
+    gui = _gui_with_actions(state)
+    register_substrate_gui(gui)
+    # Other installed plugins may add theirs too.
+    assert [a.label for a in plugin_actions("toolbar") if a in gui.actions] == [
+        "Model protocol",
+        "Flaky",
+    ]
     ws = ProjectWorkspace()
     qtbot.addWidget(ws)
     try:

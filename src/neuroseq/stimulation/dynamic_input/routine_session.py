@@ -25,7 +25,9 @@ from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.data import SpikeData
+from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
+from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import DFF_UNITS
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
     measure_calcium_spike_count,
 )
@@ -95,7 +97,17 @@ class RoutineSession:
         network = self.network
         self.project.pad_stim_arrays_to_neuron_count(len(network.neurons()))
         window = self.window(stim_name, start, stop)
-        block = self.project.compile_block(self.network_id, window, [stim_name], label)
+        # Networks reading several input arrays (ports of a model) get all
+        # they read; the routine's array comes first.
+        consumes = getattr(network, "consumes", None)
+        others = [
+            name
+            for name in self.project.stim_arrays
+            if name != stim_name and callable(consumes) and consumes(name)
+        ]
+        block = self.project.compile_block(
+            self.network_id, window, [stim_name, *others], label
+        )
         new = [i for i in block.report.warnings if i.code not in self._warned]
         self._warned.update(i.code for i in new)
         self.warnings = new
@@ -109,18 +121,57 @@ class RoutineSession:
         )
         return self.handle
 
+    def run_next(self, stim_name: str, seconds: float, *, label: str = "") -> RunHandle:
+        """Run the next ``seconds`` of ``stim_name`` from the network's clock
+        (continuous networks: a routine appends a block, then runs it)."""
+        dt = float(self.project.stim_arrays[stim_name].dt)
+        start = int(round(float(self.network.clock_s()) / dt))
+        stop = start + max(1, int(round(float(seconds) / dt)))
+        return self.submit(stim_name, start, stop, label=label)
+
     def cancel(self) -> None:
         if self.handle is not None and not self.handle.finished:
             self.handle.cancel()
 
 
+def observable_kind(readout: Readout, datum: Any) -> ObservableKind | None:
+    """What ``datum`` of ``readout`` observes: as the readout says, else
+    inferred from the data (imported recordings may not say)."""
+    name = str(getattr(datum, "name", ""))
+    kind = readout.kinds.get(name)
+    if kind is not None:
+        return ObservableKind(kind)
+    if isinstance(datum, SpikeData):
+        return ObservableKind.SPIKES
+    if isinstance(datum, SynapseData):
+        return ObservableKind.SYNAPTIC_WEIGHT
+    if isinstance(datum, TraceData):
+        units = (datum.units or "").strip().lower()
+        if units in ("mv", "v", "volt"):
+            return ObservableKind.MEMBRANE_VOLTAGE
+        if units in DFF_UNITS:
+            return ObservableKind.DFF
+    return None
+
+
 def _of_kind(readout: Readout, kinds: Sequence[ObservableKind], cls: type) -> Any:
     for datum in readout.datasets:
-        if isinstance(datum, cls):
-            kind = readout.kinds.get(getattr(datum, "name", ""))
-            if kind is not None and kind in kinds:
-                return datum
+        if isinstance(datum, cls) and observable_kind(readout, datum) in kinds:
+            return datum
     return None
+
+
+def readout_dataset(
+    readout: Readout | None, kinds: Sequence[ObservableKind], cls: type
+) -> Any:
+    """The first dataset of ``readout`` of one of ``kinds`` (None if none)."""
+    return None if readout is None else _of_kind(readout, kinds, cls)
+
+
+def readout_observes(readout: Readout | None, kind: ObservableKind) -> bool:
+    return readout is not None and any(
+        observable_kind(readout, datum) == kind for datum in readout.datasets
+    )
 
 
 def readout_spike_count(

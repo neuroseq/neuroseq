@@ -27,6 +27,7 @@ import numpy as np
 from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.calibration import ChannelCalibration
 from neuroseq.core.capabilities import ExecutionMode
+from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.capabilities import modality_for_stim_type
 from neuroseq.core.compile import BlockRequest
@@ -1648,7 +1649,7 @@ class Project:
         """The furthest any network has run (0 without networks)."""
         return max((float(n.clock_s()) for n in self.networks.values()), default=0.0)
 
-    def _sync_network_inputs(self, network: NeuralNetwork) -> None:
+    def sync_network_inputs(self, network: NeuralNetwork) -> None:
         """Networks that read port information from the stim arrays get them."""
         if hasattr(network, "stim_arrays"):
             network.stim_arrays = self.stim_arrays  # type: ignore[attr-defined]
@@ -1682,7 +1683,7 @@ class Project:
         block window (clock, clock + seconds).
         """
         network = self.networks[network_id]
-        self._sync_network_inputs(network)
+        self.sync_network_inputs(network)
         clock = float(network.clock_s())
         lengths_before = self._stim_array_lengths()
         extension = getattr(network, "input_extension", None)
@@ -1715,7 +1716,7 @@ class Project:
         label: str = "",
     ) -> CompiledBlock:
         network = self.networks[network_id]
-        self._sync_network_inputs(network)
+        self.sync_network_inputs(network)
         if network.state().value == "defined":
             network.prepare()
         names = list(self.stim_arrays) if stim_names is None else list(stim_names)
@@ -1744,8 +1745,8 @@ class Project:
         handle = network.submit(block)
 
         def on_done(readout: Readout | None) -> None:
-            if readout is None:
-                return
+            if readout is None or readout.stored_group is not None:
+                return  # nothing recorded, or already in its data group
             if block.network_id not in self.networks:
                 return  # removed meanwhile; nothing to attach the data to
             provenance = RunProvenance(
@@ -1776,7 +1777,23 @@ class Project:
         network ``network_id`` handed off: record the run's provenance on it
         and finish the run (one undoable step for the group)."""
         network = self.networks[network_id]
-        record = network.complete_pending(run_id)  # type: ignore[attr-defined]
+        experiment = self.experiments[group]
+        pending = network.pending_run(run_id)  # type: ignore[attr-defined]
+        # The import is the block's readout (a routine measures it), timed from
+        # the block's start like the recording.
+        record = network.complete_pending(  # type: ignore[attr-defined]
+            run_id,
+            Readout(
+                list(experiment.data),
+                {
+                    str(name): ObservableKind(kind)
+                    for name, kind in dict(getattr(experiment, "kinds", {})).items()
+                    if kind in ObservableKind._value2member_map_
+                },
+                float((pending or {}).get("window_s", (0.0,))[0]),
+                stored_group=group,
+            ),
+        )
         provenance = RunProvenance(
             run_id=run_id,
             network_id=network.id,

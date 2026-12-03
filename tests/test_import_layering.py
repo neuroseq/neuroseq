@@ -163,7 +163,6 @@ SUBSTRATE_SPECIFIC = (
 #: leave this set: a listed file that no longer names one fails the test too.
 R5_ALLOWLIST: set[str] = {
     "stimulation/dynamic_input/active_network.py",
-    "stimulation/dynamic_input/rheobase_dialog.py",
     "stimulation/dynamic_input/stdp_synaptic_tuning_dialog.py",
     "stimulation/dynamic_input/stdp_window_dialog.py",
 }
@@ -220,7 +219,6 @@ R6_ALLOWLIST: set[str] = {
     # The routines' SysCon2 fallback path (UI phase 07): kept until direct
     # delivery through the slice network is verified on the rig.
     "stimulation/dynamic_input/hardware_settings_widget.py",
-    "stimulation/dynamic_input/rheobase_dialog.py",
     "stimulation/dynamic_input/stdp_window_dialog.py",
 }
 

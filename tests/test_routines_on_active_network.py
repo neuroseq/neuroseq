@@ -60,30 +60,28 @@ def _open(gui: ProjectWorkspace, routine: str) -> Any:
 
 
 def test_dialogs_follow_the_active_network(gui: ProjectWorkspace) -> None:
+    """One path for every network: the dialog says where it runs and whether
+    it can, from the network's capabilities."""
     controller = gui.dynamic_input_controller
     dialog = _open(gui, controller.RHEOBASE_ROUTINE)
     brian2 = gui.project.network_of_kind("brian2")
     assert brian2 is not None
-    assert dialog.cmb_target.currentText() == dialog.SIMULATION_TARGET
     assert dialog.runs_on.label.text() == f"{brian2.name} (brian2)"
-    assert not dialog.cmb_target.isVisible()
+    assert dialog.btn_start.isEnabled()
 
     slice_network = SliceNetwork(name="Slice A")
     gui.project.add_network(slice_network)
-    gui.project.set_execution_mode(slice_network.id, "direct")
-    gui.run_controller.set_active_network(slice_network.id)
-    assert dialog.cmb_target.currentText() == dialog.SYSCON2_TARGET
-    assert dialog.hardware.chk_automatic.isChecked()  # direct = automatic
-    assert not dialog.hardware.chk_automatic.isEnabled()  # follows the network
     gui.project.set_execution_mode(slice_network.id, "handoff")
-    gui.update_project(gui.project, preserve_dynamic_input=True)
-    assert not dialog.hardware.chk_automatic.isChecked()  # hand-off = manual
+    gui.run_controller.set_active_network(slice_network.id)
     assert dialog.runs_on.label.text() == "Slice A (slice, hand-off)"
+    gui.project.set_execution_mode(slice_network.id, "direct")
+    gui.update_project(gui.project, preserve_dynamic_input=True)
+    assert dialog.runs_on.label.text() == "Slice A (slice, direct)"
 
     chip = FakeNetwork(n_neurons=2, name="Chip", capabilities=spiking_capabilities())
     gui.project.add_network(chip)
     gui.run_controller.set_active_network(chip.id)
-    assert dialog.cmb_target.currentData() == chip.id
+    assert dialog.runs_on.label.text() == "Chip (fake)"
     assert dialog.btn_start.isEnabled()
 
 

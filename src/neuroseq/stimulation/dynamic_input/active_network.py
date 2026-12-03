@@ -39,9 +39,8 @@ SLICE = "slice"
 
 
 def rheobase_requires(network: NeuralNetwork) -> str | None:
-    """Rheobase needs a network that takes inputs and reports a response."""
-    if network.substrate in (SIMULATION, SLICE):
-        return None
+    """Rheobase needs a network that takes inputs and reports a response
+    (spikes, deconvolved spikes or membrane voltage)."""
     return spike_response_requirement(network.capabilities())
 
 
@@ -97,6 +96,11 @@ def routine_target(project: Project | None, requires) -> RoutineTarget:
     network = active()
     if network is None:
         return RoutineTarget(None, "The project has no network to run the routine on.")
+    # Networks that learn their inputs from the input arrays (e.g. ports of a
+    # model) report them only once synced.
+    sync = getattr(project, "sync_network_inputs", None)
+    if callable(sync):
+        sync(network)
     return RoutineTarget(network, requires(network))
 
 

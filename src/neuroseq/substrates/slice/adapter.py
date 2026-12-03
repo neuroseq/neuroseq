@@ -316,9 +316,10 @@ class SliceNetwork(BaseNetwork):
         handle._report_progress(stimulator.handoff_instructions(result))
         return handle
 
-    def complete_pending(self, run_id: str) -> dict:
+    def complete_pending(self, run_id: str, readout: Readout | None = None) -> dict:
         """The handed-off run ``run_id`` got its recording: forget it and
-        finish its handle (when it is still alive). Returns its record."""
+        finish its handle (when it is still alive) with ``readout`` (the
+        imported data). Returns its record."""
         record = self.pending_run(run_id)
         if record is None:
             raise KeyError(run_id)
@@ -327,7 +328,7 @@ class SliceNetwork(BaseNetwork):
         ]
         handle = self._handles.pop(run_id, None)
         if handle is not None and not handle.finished:
-            handle._finish(None)  # the imported data group holds the data
+            handle._finish(readout)
         return record
 
     def _deliver(self, payload: Any, result: Any) -> RunHandle:

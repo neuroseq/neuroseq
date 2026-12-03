@@ -1,6 +1,6 @@
 """End-to-end closed-loop test of the rheobase routine on a real Brian2 model.
 
-The dialog's unit tests fake ``_measure_spikes`` and the editor, so the risky
+The dialog's unit tests fake the network and the editor, so the risky
 new behaviour — appending probe blocks, having Brian2 rebuild its ``TimedArray``
 from the grown stim array on every run, and detecting spikes in the real
 recorded trace — is never exercised there. This drives the whole chain against
@@ -52,13 +52,6 @@ def test_rheobase_closed_loop_finds_threshold_on_real_model(
         lambda *args, **kwargs: "continue",
     )
 
-    def run(seconds: float) -> None:
-        # As the workspace does: run on the Brian2 network, store its data.
-        project.run_network(seconds)
-        dialog.simulation_finished()
-
-    dialog.simulation_requested.connect(run)
-
     dialog.cmb_sweeping_strategy.setCurrentText(
         dialog.FIXED_DURATION_VARYING_AMPLITUDE_STRATEGY
     )
@@ -67,22 +60,31 @@ def test_rheobase_closed_loop_finds_threshold_on_real_model(
     dialog.spn_pulse_ms.setValue(40.0)
     dialog.spn_response_ms.setValue(15.0)
     dialog.spn_threshold_mv.setValue(-20.0)
-    dialog.spn_min_amplitude.setValue(0.0)
+    dialog.spn_min_amplitude.setValue(1.0)
     # The threshold is ~20 nS: this range and bracket need only a few (slow)
     # probe simulations.
     dialog.spn_max_amplitude.setValue(50.0)  # nS
     dialog.spn_tolerance.setValue(2.0)  # nS bracket
     dialog.spn_max_iterations.setValue(30)
 
-    # start() drives the whole search synchronously through the connected slot.
+    # Each probe runs as a block on the active (Brian2) network; without a
+    # workspace its runs complete synchronously, so start() drives the search.
     dialog.start()
 
     assert not dialog._running
-    assert dialog._rheobase is not None
+    assert dialog._rheobase is not None, dialog.log.toPlainText()
     # A genuine interior threshold, not pinned to either amplitude bound.
-    assert 0.0 < dialog._rheobase < 50.0
-    # The trace really came from the model, not a fixture double.
-    assert dialog.cmb_trace.currentText().startswith("Brian2 model :: ")
+    assert 1.0 < dialog._rheobase < 50.0
+    # The readouts really came from the model: one data group for the run,
+    # with a run (provenance) per probe.
+    network = require_brian2_network(project)
+    (group,) = [
+        g
+        for name, g in project.experiments.items()
+        if name.startswith(f"{network.name} rheobase ")
+    ]
+    assert group.network_id == network.id
+    assert len(group.runs) == len(dialog._samples)
     # Spike detection was monotone in amplitude: everything at/above the
     # reported rheobase spiked, and something below it did not.
     spiking = [amp for _dur, amp, count in dialog._samples if count > 0]

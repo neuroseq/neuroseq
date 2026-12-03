@@ -4855,7 +4855,7 @@ def test_gui_export_dialog_opens_on_the_current_input_array(
     assert opened == ["second_stim"]
 
 
-def test_import_keeps_syscon_routine_settings_and_selected_stim(qtbot, monkeypatch):
+def test_import_keeps_a_running_routine_settings_and_selected_stim(qtbot, monkeypatch):
     from neuroseq.devices.syscon2.export_service import SysconExportSettings
     from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
 
@@ -4876,11 +4876,8 @@ def test_import_keeps_syscon_routine_settings_and_selected_stim(qtbot, monkeypat
     gui.stim_editor.set_project(project, stim_to_select=selected.name)
     dialog = RheobaseDialog(gui.stim_editor)
     gui.dynamic_input_controller._rheobase_dialog = dialog
-    dialog.cmb_target.setCurrentText(dialog.SYSCON2_TARGET)
     dialog._running = True
     dialog._awaiting_simulation = True
-    host = gui.device_tools["syscon2"].stimulation_host
-    host.phase = "awaiting_acquisition"
     settings = SysconExportSettings(config_text="config")
     gui.device_tools["syscon2"]._export_settings = settings
     monkeypatch.setattr(
@@ -4895,10 +4892,8 @@ def test_import_keeps_syscon_routine_settings_and_selected_stim(qtbot, monkeypat
     assert "new_recording" in project.experiments
     assert gui.dynamic_input_controller._rheobase_dialog is dialog
     assert dialog._running and dialog._awaiting_simulation
-    assert host.phase == "awaiting_acquisition"
     assert gui.device_tools["syscon2"].export_settings is settings
     assert gui.stim_editor.current_stim_modifier.stim_array is selected
-    assert dialog.cmb_spikes.findText("new_recording :: spikes") >= 0
     gui.update_project(default_project())
     assert gui.dynamic_input_controller._rheobase_dialog is None
     assert gui.device_tools["syscon2"].export_settings is None
@@ -5008,7 +5003,7 @@ def test_hardware_rheobase_keeps_its_delivered_pulses_in_the_stim_array(qtbot):
     dialog = RheobaseDialog(gui.stim_editor)
     qtbot.addWidget(dialog)
     dialog.refresh()
-    assert dialog.cmb_target.currentData() == network.id
+    assert dialog.runs_on.label.text() == "Chip (fake)"
     dialog.cmb_sweeping_strategy.setCurrentText(
         dialog.FIXED_DURATION_VARYING_AMPLITUDE_STRATEGY
     )
@@ -5044,7 +5039,7 @@ def test_hardware_rheobase_drops_a_probe_that_was_never_delivered(qtbot):
     dialog = RheobaseDialog(gui.stim_editor)
     qtbot.addWidget(dialog)
     dialog.refresh()
-    assert dialog.cmb_target.currentData() == network.id
+    assert dialog.runs_on.label.text() == "Chip (fake)"
     dialog.start()
     dialog.stop()  # before the network ran the first probe
     stim = gui.stim_editor.current_stim_modifier.stim_array
@@ -5072,7 +5067,7 @@ def test_refused_hardware_rheobase_keeps_the_existing_input(qtbot, monkeypatch):
     dialog = RheobaseDialog(gui.stim_editor)
     qtbot.addWidget(dialog)
     dialog.refresh()
-    assert dialog.cmb_target.currentData() == network.id
+    assert dialog.runs_on.label.text() == "Chip (fake)"
     dialog.spn_min_amplitude.setValue(0.0)  # refused: a probe needs amplitude > 0
     dialog.start()
     assert not dialog._running

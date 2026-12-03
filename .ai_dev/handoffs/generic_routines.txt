@@ -1,0 +1,53 @@
+GENERIC ROUTINES: every closed-loop routine runs on the active network
+====================================================================
+Branch: substrate_agnostic_refactor (PR #686). Date: 2026-12-03.
+
+USER DECISION (2026-12-03): "do 1" = make the routine dialogs fully generic,
+emptying the R5/R6 allowlists. This retires the SysCon2 fallback that UI
+phase 07 kept "until direct delivery through the slice network is verified
+on the rig" (the user chose to go ahead now).
+
+TODAY
+- Rheobase, STDP window and STDP synaptic tuning each pick an internal path
+  by substrate: Brian2 -> the workspace's simulation of the Brian2 model,
+  measured from the named session traces; slice -> the SysCon2 fallback
+  (hardware_settings_widget: automatic/manual, .seq export, ScanImage
+  recording, ΔF/F extraction); other networks (rheobase only) ->
+  RoutineSession blocks measured from the readout.
+- active_network.py and the three dialogs name "brian2"/"slice" (R5);
+  rheobase/STDP window/hardware_settings_widget name SysCon2/Suite2p (R6).
+
+TARGET
+1. One path: a routine run is a RoutineSession on the project's active
+   network (data group "<network> <routine> <time>"). The dialogs' host call
+   request_simulation(seconds) becomes "run the next `seconds` of the input
+   array on the network" (RoutineSession.run_next); on its readout the
+   backend's simulation_finished() continues as before.
+2. Measurements come from the readout by observable kind, never from a
+   substrate name or a named project dataset:
+   - rheobase: spikes / deconvolved spikes / membrane-voltage crossings
+     (readout_spike_count, exists);
+   - STDP window + tuning: EPSP from the postsynaptic MEMBRANE_VOLTAGE
+     trace; for networks reporting ΔF/F instead (slices), the calcium
+     response (measure_calcium_response); STDP weight mode from a
+     SYNAPTIC_WEIGHT dataset.
+   Pulse times are protocol time; readout data start at readout.t0_s.
+3. Who may run what, by capability (active_network.py names no substrate):
+   - rheobase: spike_response_requirement (controllable + spikes or voltage);
+   - STDP window: CONTINUOUS state and voltage or ΔF/F (weight mode also
+     needs SYNAPTIC_WEIGHT);
+   - synaptic tuning: CONTINUOUS and membrane voltage.
+4. Slices: the network's execution mode (direct / hand-off) decides how a
+   block is delivered; a hand-off block's readout arrives when its recording
+   is imported. The dialogs lose their target combo, the SysCon2 automatic/
+   manual switch, the trace/spike dataset pickers and "Data imported" button.
+5. hardware_settings_widget.py goes; R5 and R6 allowlists become empty.
+
+PHASES (commit + push each; full suite + pre-commit green)
+G1 RoutineSession.run_next + readout helpers; rheobase on the single path.
+G2 STDP window on the single path (voltage, ΔF/F, weight mode).
+G3 Synaptic tuning on the single path; capability-based requires; delete
+   the fallback (hardware_settings_widget) and empty the allowlists.
+
+Then (user's item 2): review pass on PR #686 and mark the handoffs
+[IMPLEMENTED] after a positive review.

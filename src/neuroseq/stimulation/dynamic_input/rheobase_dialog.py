@@ -5,7 +5,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
-from typing import Any
 from typing import cast
 
 import numpy as np
@@ -16,12 +15,10 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 
 from neuroseq import theme as theme_module
+from neuroseq.core.calibration import ARBITRARY_UNIT
+from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.runs import Readout
-from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.data_names import split_data_name
-from neuroseq.devices.syscon2.exporter import SYSCON2_WINDOW_MS
-from neuroseq.devices.syscon2.stimulation_host import routine_run_name
 from neuroseq.qt_helpers import SelfRaisingDialog
 from neuroseq.qt_helpers import WheelToScrollFilter
 from neuroseq.qt_helpers import set_native_minimized_position
@@ -33,36 +30,23 @@ from neuroseq.stimulation.dynamic_input.active_network import routine_target
 from neuroseq.stimulation.dynamic_input.dialog_helpers import confirm_start_routine
 from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_blocked
 from neuroseq.stimulation.dynamic_input.dynamic_input_blocks import RoutineArrayCursor
-from neuroseq.stimulation.dynamic_input.dynamic_input_blocks import run_to_sample
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
     calcium_rise_fraction,
-)
-from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
-    measure_calcium_spike_count,
-)
-from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
-    measure_spike_count,
 )
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import RoutineBackend
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import SimulationHost
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import backend_property
-from neuroseq.stimulation.dynamic_input.hardware_settings_widget import (
-    HardwareSettingsWidget,
-)
-from neuroseq.stimulation.dynamic_input.hardware_targets import HostConnections
-from neuroseq.stimulation.dynamic_input.hardware_targets import PerTargetValues
-from neuroseq.stimulation.dynamic_input.hardware_targets import delivery_settings_note
 from neuroseq.stimulation.dynamic_input.hardware_targets import hardware_start_sample
 from neuroseq.stimulation.dynamic_input.rheobase import bisection_converged
 from neuroseq.stimulation.dynamic_input.rheobase import next_bracket
 from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
+from neuroseq.stimulation.dynamic_input.routine_session import readout_dataset
 from neuroseq.stimulation.dynamic_input.routine_session import readout_spike_count
 from neuroseq.stimulation.dynamic_input.routine_session import (
     spike_response_requirement,
 )
 from neuroseq.stimulation.dynamic_input.routine_session import unit_hint
 from neuroseq.stimulation.stim_timing import format_milliseconds
-from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
 from neuroseq.stimulation.stim_timing import snap_milliseconds_to_dt
 
 if TYPE_CHECKING:
@@ -569,22 +553,13 @@ class RheobaseDialog(SelfRaisingDialog):
     AMPLITUDE_AND_DURATION_STRATEGY = "Amplitude and duration"
     FIXED_AMPLITUDE_VARYING_DURATION_STRATEGY = "Fixed amplitude, varying duration"
     FIXED_DURATION_VARYING_AMPLITUDE_STRATEGY = "Fixed duration, varying amplitude"
-    SIMULATION_TARGET = "Brian2 simulation"
-    SYSCON2_TARGET = "SysCon2 (calcium imaging)"
-    DFF_READOUT = "Calcium response (ΔF/F)"
-    SPIKES_READOUT = "Deconvolved spikes"
+    #: How a probe counts as evoking a response: by the spikes in the readout
+    #: (spikes, deconvolved spikes, or membrane-voltage crossings), or by the
+    #: calcium rise of a ΔF/F readout.
+    SPIKES_RESPONSE = "Spikes"
+    RISE_RESPONSE = "Calcium rise (ΔF/F)"
     #: Baseline before each probe pulse for the calcium response.
     CALCIUM_BASELINE_MS = 250.0
-    #: Amplitudes (min, max, fixed, tolerance) a hardware target starts with: its
-    #: amplitudes are fractions (0-1) of the target power / i_offset max.
-    HARDWARE_AMPLITUDES = (0.1, 1.0, 0.5, 0.05)
-    #: Trials per probe a hardware target starts with (its responses are noisy).
-    HARDWARE_REPEATS = 3
-    #: Timing (pulse, max pulse, recovery, post-pulse window; ms) SysCon2 starts
-    #: with: a pulse spans at least one spiral (16.7 ms), the recovery leaves a
-    #: calcium baseline of several frames, and the window covers the indicator's
-    #: rise over a few 30 Hz frames.
-    SYSCON2_TIMING_MS = (16.7, 100.0, 1000.0, 300.0)
 
     def __init__(
         self,
@@ -617,24 +592,16 @@ class RheobaseDialog(SelfRaisingDialog):
         self._compact_height: int | None = None
         self._array_cursor: RoutineArrayCursor | None = None
         self._append_start_sample = 0
-        # SysCon2 target state: the stim-array range of the block in flight, and the
-        # spike dataset used for the previous probe (to catch a forgotten re-import).
+        #: The stim-array range of the block in flight, and the data group
+        #: measured for the previous probe.
         self._block_range = (0, 0)
         self._last_measured_dataset: str | None = None
-        self._data_before_block: dict[str, object] = {}
-        #: What the host reported for the block that just completed (see
-        #: SysCon2StimulationHost.block_completed); None for a manual import.
-        self._block_payload: object = None
-        #: End of the last block delivered to hardware (samples): the stim array
-        #: keeps everything up to here when a hardware routine ends.
+        #: End of the last block delivered (samples): the stim array keeps
+        #: everything up to here when the routine ends.
         self._delivered_end_sample = 0
-        #: Names this SysCon2 run's folder and block files (see routine_run_name).
-        self._run_name: str | None = None
-        #: The (signal, slot) pairs this dialog connected, by stimulation host.
-        self._host_connections = HostConnections()
-        #: BrainScaleS-2 settings snapshot of the running routine (fixed scale).
-        #: Data group collecting this run's BrainScaleS-2 readbacks.
-        #: The run on a network target (any substrate), see routine_session.
+        #: The network the routine runs on (the active one when last synced).
+        self._target_id: str | None = None
+        #: The routine run on the network, see routine_session.
         self._session: RoutineSession | None = None
         self._network_readout: Readout | None = None
         self.setWindowTitle("Minimal input for spiking (rheobase)")
@@ -659,9 +626,6 @@ class RheobaseDialog(SelfRaisingDialog):
             info_row.addWidget(QtWidgets.QLabel(title, self))
             info_row.addWidget(value)
             info_row.addSpacing(8)
-        self.btn_syscon_dt = QtWidgets.QPushButton("Use SysCon2 dt", self)
-        self.btn_syscon_dt.clicked.connect(self._fix_syscon_dt)
-        info_row.addWidget(self.btn_syscon_dt)
         info_row.addStretch()
         layout.addLayout(info_row)
 
@@ -683,7 +647,6 @@ class RheobaseDialog(SelfRaisingDialog):
         parameters_layout.setContentsMargins(0, 0, 0, 0)
         parameters_layout.setSpacing(6)
         form = QtWidgets.QFormLayout()
-        self.cmb_trace = QtWidgets.QComboBox(self)
         self.cmb_sweeping_strategy = QtWidgets.QComboBox(self)
         self.cmb_sweeping_strategy.addItems(
             [
@@ -767,61 +730,28 @@ class RheobaseDialog(SelfRaisingDialog):
             "most of its trials spike, which makes the search robust to the "
             "trial-to-trial noise of hardware (odd numbers avoid ties)."
         )
-        self.cmb_target = QtWidgets.QComboBox(self)
-        self.cmb_target.addItems([self.SIMULATION_TARGET, self.SYSCON2_TARGET])
-        self.cmb_target.setToolTip(
-            "Brian2: simulate the probes. SysCon2: deliver each probe to the cells "
-            "through SysCon2 and measure their calcium response. A network of the "
-            "project (e.g. BrainScaleS-2): run each probe as a block on it and count "
-            "the spikes it reports; amplitudes are in a.u. (the network's "
-            "calibration turns them into its native units)."
+        self.cmb_response = QtWidgets.QComboBox(self)
+        self.cmb_response.addItems([self.SPIKES_RESPONSE, self.RISE_RESPONSE])
+        self.cmb_response.setToolTip(
+            "How a probe counts as evoking a response: the spikes in the network's "
+            "readout after the pulse (spikes, spikes deconvolved from calcium, or "
+            "crossings of the spike threshold by the membrane voltage), or a "
+            "calcium rise of at least the threshold (networks reporting ΔF/F)."
         )
-        #: Amplitude settings (min, max, fixed, tolerance) per target, so switching
-        #: between Brian2 (stim units) and hardware (fractions) keeps both.
-        self._target_values = PerTargetValues(
-            (*self._amplitude_spins(), self.spn_repeats),
-            self._target_defaults,
-            self.cmb_target.currentText(),
-        )
-        #: Timing settings per target: slice cultures need longer pulses and
-        #: recoveries than a model.
-        self._target_timing = PerTargetValues(
-            (
-                self.spn_pulse_ms,
-                self.spn_max_pulse_ms,
-                self.spn_recovery_ms,
-                self.spn_response_ms,
-            ),
-            self._target_timing_defaults,
-            self.cmb_target.currentText(),
-        )
-        self.cmb_target.currentTextChanged.connect(self._on_target_changed)
-        self.cmb_spikes = QtWidgets.QComboBox(self)
-        self.cmb_spikes.setToolTip(
-            "Imported spike dataset (deconvolved calcium) holding the latest probe's "
-            "recording. Its time axis must start when the sent block starts."
-        )
-        self.cmb_calcium_readout = QtWidgets.QComboBox(self)
-        self.cmb_calcium_readout.addItems([self.DFF_READOUT, self.SPIKES_READOUT])
-        self.cmb_calcium_readout.setToolTip(
-            "How a probe delivered through SysCon2 counts as evoking a response: a "
-            "calcium rise of at least the response threshold, or spikes deconvolved "
-            "from the calcium signal (OASIS) after the pulse. Automatic blocks provide "
-            "both; manual imports need the matching dataset."
-        )
-        self.cmb_calcium_readout.currentTextChanged.connect(
-            self._update_target_controls
-        )
-        # The routine runs on the active network (UI phase 07): the target
-        # combo stays as internal state, set from it (sync_active_target).
-        self.cmb_target.setVisible(False)
+        self.cmb_response.currentTextChanged.connect(self._update_target_controls)
+        self.spn_rise = QtWidgets.QDoubleSpinBox(self)
+        self.spn_rise.setRange(0.001, 100.0)
+        self.spn_rise.setDecimals(3)
+        self.spn_rise.setSingleStep(0.05)
+        self.spn_rise.setValue(0.2)
+        self.spn_rise.setSuffix(" ΔF/F")
+        self.lbl_rise = QtWidgets.QLabel("Calcium rise threshold:", self)
+        # The routine runs on the active network (UI phase 07).
         self.runs_on = RunsOnRow(self)
         self.runs_on.change_requested.connect(self.change_network_requested)
         form.addRow("Runs on:", self.runs_on)
-        # BrainScaleS-2 connection, so a run need not start in the setup pane.
-        form.addRow("Calcium readout:", self.cmb_calcium_readout)
-        form.addRow("Trace to analyze:", self.cmb_trace)
-        form.addRow("Spike data (calcium):", self.cmb_spikes)
+        form.addRow("Response:", self.cmb_response)
+        form.addRow(self.lbl_rise, self.spn_rise)
         form.addRow("Sweeping strategy:", self.cmb_sweeping_strategy)
         form.addRow("Neuron ID:", self.spn_neuron)
         self.lbl_amplitude_range = QtWidgets.QLabel(
@@ -844,15 +774,6 @@ class RheobaseDialog(SelfRaisingDialog):
         form.addRow("Maximum iterations:", self.spn_max_iterations)
         form.addRow("Repeats per probe:", self.spn_repeats)
         parameters_layout.addLayout(form)
-        self.hardware = HardwareSettingsWidget(self, response_threshold=True)
-        self.hardware.chk_automatic.toggled.connect(self._update_target_controls)
-        # Automatic = the slice network's direct mode, manual = hand-off.
-        self.hardware.chk_automatic.setEnabled(False)
-        self.hardware.chk_automatic.setToolTip(
-            "Follows the slice network's mode (direct: automatic; hand-off: "
-            "manual). Change it in the run bar or the slice network's panel."
-        )
-        parameters_layout.addWidget(self.hardware)
         parameters_layout.addStretch(1)
 
         self.parameters_scroll = QtWidgets.QScrollArea(self)
@@ -965,19 +886,6 @@ class RheobaseDialog(SelfRaisingDialog):
             "Trim the input array back to the simulation head so the routine does "
             "not run a long empty tail."
         )
-        self.btn_data_imported = cast(
-            QtWidgets.QPushButton,
-            buttons.addButton(
-                "Calcium data imported",
-                QtWidgets.QDialogButtonBox.ButtonRole.ActionRole,
-            ),
-        )
-        self.btn_data_imported.setToolTip(
-            "SysCon2 target: click after you ran the sent block, acquired, imported the "
-            "calcium data and selected the new spike dataset."
-        )
-        self.btn_data_imported.setEnabled(False)
-        self.btn_data_imported.clicked.connect(self._on_data_imported_clicked)
         self.btn_stop.setEnabled(False)
         self.btn_pause.setEnabled(False)
         self.btn_start.clicked.connect(self.start)
@@ -987,6 +895,8 @@ class RheobaseDialog(SelfRaisingDialog):
         self.btn_reset.clicked.connect(self.editor.reset_stim_array)
         buttons.rejected.connect(self.close)
         layout.addWidget(buttons)
+        # The network a routine runs on is fixed while it runs.
+        self.running_changed.connect(lambda _running: self.sync_active_target())
         self.apply_theme(self._theme)
         self._update_sweeping_strategy_controls()
         self.refresh()
@@ -1083,24 +993,6 @@ class RheobaseDialog(SelfRaisingDialog):
 
     def refresh(self) -> None:
         self.project = self.editor.project
-        selected = self.cmb_trace.currentText()
-        self.cmb_trace.clear()
-        if self.project is not None:
-            self.cmb_trace.addItems(self.project.get_data_names(TraceData))
-            self.cmb_trace.setCurrentText(selected)
-            selected_spikes = self.cmb_spikes.currentText()
-            self.cmb_spikes.clear()
-            self.cmb_spikes.addItems(self.project.get_data_names(SpikeData))
-            self.cmb_spikes.setCurrentText(selected_spikes)
-        syscon2_available = self.editor.stimulation_host is not None
-        self.hardware.set_host(self.editor.stimulation_host)
-        self._list_network_targets()
-        model = cast(QtGui.QStandardItemModel, self.cmb_target.model())
-        item = model.item(1)
-        if item is not None:
-            item.setEnabled(syscon2_available)
-        if not syscon2_available and self._target_is_syscon2():
-            self.cmb_target.setCurrentIndex(0)
         modifier = self.editor.current_stim_modifier
         if modifier is not None:
             stim = modifier.stim_array
@@ -1122,40 +1014,18 @@ class RheobaseDialog(SelfRaisingDialog):
             self.lbl_stim_dt.setText("-")
             self.lbl_stim_neurons.setText("-")
         self._update_plot()
-
         self.sync_active_target()
 
     def sync_active_target(self) -> RoutineTarget:
-        """Follow the project's active network (UI phase 07): select the
-        matching internal target and say whether the routine can run on it."""
+        """Follow the project's active network (UI phase 07) and say whether
+        the routine can run on it."""
         target = routine_target(self.project, rheobase_requires)
-        network = target.network
-        if network is not None and not self._running and not self._syncing:
-            self._syncing = True
-            try:
-                if network.substrate == "brian2":
-                    index = self.cmb_target.findText(self.SIMULATION_TARGET)
-                elif network.substrate == "slice":
-                    index = self.cmb_target.findText(self.SYSCON2_TARGET)
-                    self.hardware.chk_automatic.setChecked(
-                        getattr(network, "execution_mode", "") == "direct"
-                    )
-                else:
-                    index = self.cmb_target.findData(network.id)
-                if index >= 0 and index != self.cmb_target.currentIndex():
-                    self.cmb_target.setCurrentIndex(index)
-            finally:
-                self._syncing = False
-        if (
-            target.why_not is None
-            and network is not None
-            and network.substrate == "slice"
-            and self.editor.stimulation_host is None
-        ):
-            target = RoutineTarget(network, "SysCon2 is not available here.")
+        if target.network is not None and not self._running:
+            self._target_id = target.network.id
         self.runs_on.set_target(target, self._running)
         if not self._running:
             self.btn_start.setEnabled(target.why_not is None)
+        self._update_target_controls()
         return target
 
     _syncing = False
@@ -1179,143 +1049,37 @@ class RheobaseDialog(SelfRaisingDialog):
         if problem is not None:
             self._append_log(problem)
             return
-        hardware = self._target_is_syscon2() or self._target_is_network()
-        choice = confirm_start_routine(self, self.editor, offer_new=hardware)
+        choice = confirm_start_routine(self, self.editor, offer_new=True)
         if choice == "cancel":
             self._append_log("Routine cancelled.")
             return
-        stim = self._require_stim()
-        project = self._require_project()
-        if self._target_is_syscon2():
-            self._start_syscon2(choice)
-            return
-        if self._target_is_network():
-            self._start_network(choice)
-            return
-        prepare_seconds = 0.0
-        if choice == "clear":
-            self.editor.zero_current_stim_array()
-            # Trim the (now all-zero) tail back to the simulation head, same
-            # as reset_stim_array() always did - there is nothing real left
-            # to lose, so "start from the beginning" means right after
-            # whatever has actually been simulated so far (0 for a fresh
-            # project), not literally sample 0 if some has already run.
-            self.editor.reset_stim_array()
-            target_secs = max(project.network_clock_s("brian2"), float(stim.dt))
-            self._append_start_sample = seconds_to_samples_nearest(
-                target_secs, float(stim.dt)
-            )
-        else:
-            # Continue after the last existing stimulus - not the
-            # simulation head, which can be well behind it (e.g. an example
-            # project's pre-authored stim array that has never been
-            # simulated in this session). Using the simulation head here
-            # would make reset_stim_array() silently discard that
-            # pre-existing content instead of preserving it.
-            self._append_start_sample = (
-                self.editor.current_stim_array_last_stimulus_sample()
-            )
-            last_stimulus_secs = self._append_start_sample * float(stim.dt)
-            current_sim_secs = project.network_clock_s("brian2")
-            if last_stimulus_secs > current_sim_secs + float(stim.dt) * 0.5:
-                # The network has to actually run through that pre-existing
-                # content before the routine starts appending and measuring
-                # after it.
-                prepare_seconds = run_to_sample(
-                    current_sim_secs, stim, self._append_start_sample
-                )
-        # Get this dialog out of the way so the user can watch the stim
-        # array and traces fill up as the routine runs. Z-order hints
-        # (lower()/raise()) are not reliably honored by every window manager
-        # - especially for a window that still has focus from the Start
-        # click - so minimizing is used instead, since window state is
-        # enforced by the OS/WM rather than merely requested. Restored
-        # automatically when the routine finishes (_on_backend_finished).
-        # The plot window is left alone: minimizing/restoring it churns its
-        # live matplotlib canvas's Qt window state, which on macOS can fire
-        # a deferred redraw after the canvas is gone - a real crash seen in
-        # CI, not just a maybe.
-        self.showMinimized()
-        main_window = self.editor.window()
-        if main_window is not None:
-            main_window.raise_()
-            main_window.activateWindow()
-        needs_trace_init = not self.cmb_trace.currentText()
-        if needs_trace_init or prepare_seconds > 0.0:
-            duration = max(prepare_seconds, 0.001)
-            self._running = True
-            self._update_target_controls()
-            self._phase = "initialize_trace"
-            self.btn_start.setEnabled(False)
-            self.btn_stop.setEnabled(True)
-            self.btn_pause.setEnabled(True)
-            if prepare_seconds > 0.0:
-                self._append_log(
-                    f"Simulating {duration:.3f} s to catch up to the "
-                    "existing input before the search starts."
-                )
-            else:
-                self._append_log(
-                    f"Running an initial {duration:.3f} s simulation to "
-                    "create trace monitors."
-                )
-            self._request_simulation(duration)
-            return
-        self._begin_search(clear_log=True)
-
-    def _target_is_syscon2(self) -> bool:
-        return self.cmb_target.currentText() == self.SYSCON2_TARGET
+        self._start_network(choice)
 
     def _target_network_id(self) -> str | None:
-        """The project network the routine runs on, for a network target."""
-        data = self.cmb_target.currentData()
-        return str(data) if data else None
-
-    def _target_is_network(self) -> bool:
-        return self._target_network_id() is not None
-
-    def _list_network_targets(self) -> None:
-        """One target per project network a spike-counting routine can use
-        (besides Brian2 and the slice, which have their own targets); others
-        are listed disabled, with the reason as tooltip."""
-        current = self.cmb_target.currentData()
-        model = cast(QtGui.QStandardItemModel, self.cmb_target.model())
-        # Signals stay blocked while the list is rebuilt: removing the current
-        # item must not count as choosing another target (sync_active_target
-        # picks the target afterwards).
-        self.cmb_target.blockSignals(True)
-        while self.cmb_target.count() > 2:
-            self.cmb_target.removeItem(2)
-        networks = list(getattr(self.project, "networks", {}).values())
-        for network in networks:
-            if network.substrate in ("brian2", "slice"):
-                continue
-            self.cmb_target.addItem(f"{network.name} ({network.substrate})", network.id)
-            reason = spike_response_requirement(network.capabilities())
-            if reason is not None:
-                item = model.item(self.cmb_target.count() - 1)
-                assert item is not None
-                item.setEnabled(False)
-                item.setToolTip(reason)
-        if current:
-            index = self.cmb_target.findData(current)
-            self.cmb_target.setCurrentIndex(index if index >= 0 else 0)
-        self.cmb_target.blockSignals(False)
+        """The network the routine runs on: the active one (fixed while a
+        routine runs)."""
+        if self._running and self._session is not None:
+            return self._session.network_id
+        return self._target_id if self.project is not None else None
 
     def _amplitude_units(self, stim_units: str) -> str:
-        """What amplitudes mean for the current target."""
+        """What amplitudes mean on the network the routine runs on: the input
+        array's units, and for a.u. what 1 a.u. is there."""
         network_id = self._target_network_id()
-        if network_id is not None and self.project is not None:
-            hint = unit_hint(
-                self.project.network(network_id),
-                int(self._require_stim().stim_type)
-                if self.editor.current_stim_modifier is not None
-                else 1,
-            )
-            return f"a.u. ({hint})" if hint else "a.u."
-        if self._target_is_syscon2():
-            return "× target power"
-        return stim_units
+        if (
+            stim_units != ARBITRARY_UNIT
+            or network_id is None
+            or self.project is None
+            or network_id not in getattr(self.project, "networks", {})
+        ):
+            return stim_units
+        hint = unit_hint(
+            self.project.network(network_id),
+            int(self._require_stim().stim_type)
+            if self.editor.current_stim_modifier is not None
+            else 1,
+        )
+        return f"a.u. ({hint})" if hint else "a.u."
 
     def _amplitude_spins(self) -> tuple[QtWidgets.QDoubleSpinBox, ...]:
         return (
@@ -1325,107 +1089,30 @@ class RheobaseDialog(SelfRaisingDialog):
             self.spn_tolerance,
         )
 
-    def _target_defaults(self, target: str) -> tuple[float, ...] | None:
-        """Amplitudes and repeats a target starts with: fractions (0-1) and three
-        trials on hardware; Brian2 keeps the values it was built with."""
-        if target == self.SIMULATION_TARGET:
-            return None
-        return (*self.HARDWARE_AMPLITUDES, self.HARDWARE_REPEATS)
-
-    def _target_timing_defaults(self, target: str) -> tuple[float, ...] | None:
-        """Timing a target starts with: SysCon2 its own (cells in a slice), the
-        others keep the values shown."""
-        return self.SYSCON2_TIMING_MS if target == self.SYSCON2_TARGET else None
-
-    def _on_target_changed(self, target: str) -> None:
-        """Keep each target's amplitudes and repeats: Brian2 uses stim units, the
-        hardware targets fractions (0-1), so one set never fits both."""
-        if target == self.SYSCON2_TARGET and not self._target_timing.visited(target):
-            # One amplitude search, not one per duration (each probe is a recording).
-            self.cmb_sweeping_strategy.setCurrentText(
-                self.FIXED_DURATION_VARYING_AMPLITUDE_STRATEGY
-            )
-        self._target_values.switch(target)
-        self._target_timing.switch(target)
-        self.refresh()
-        self._update_target_controls()
-
     def _hardware_name(self) -> str:
         network_id = self._target_network_id()
         if network_id is not None and self.project is not None:
             return self.project.network(network_id).name
-        return "SysCon2"
-
-    def _automatic(self) -> bool:
-        """SysCon2 blocks are run and recorded without the user (issue #651)."""
-        return self._target_is_syscon2() and self.hardware.automatic
-
-    def _dff_readout(self) -> bool:
-        return self.cmb_calcium_readout.currentText() == self.DFF_READOUT
+        return "the network"
 
     def _update_target_controls(self, *_args: object) -> None:
-        syscon2 = self._target_is_syscon2()
-        network = self._target_is_network()
-        automatic = self._automatic()
-        self.btn_syscon_dt.setVisible(syscon2)
-        self.btn_syscon_dt.setEnabled(not self._running)
-        self.hardware.setVisible(syscon2)
-        self.hardware.setEnabled(not self._running)
-        # Requests and measurements both depend on the readout: fixed while running.
-        self.cmb_calcium_readout.setEnabled(syscon2 and not self._running)
-        dff = self._dff_readout()
-        self.hardware.show_readout(dff)
-        # Automatic blocks bring their own datasets; manual ones are picked here.
-        # BrainScaleS-2 blocks bring their own spikes, so no dataset is picked.
-        # A network target brings its own readout, so no dataset is picked.
-        self.cmb_trace.setEnabled(
-            not network and (not syscon2 or (dff and not automatic))
-        )
-        # Used when a network reports membrane voltage rather than spikes.
-        self.spn_threshold_mv.setEnabled(not syscon2)
-        self.cmb_spikes.setEnabled(syscon2 and not dff and not automatic)
-        self.btn_data_imported.setVisible(syscon2 and not automatic)
-        # The routine dispatches on the target; it must not change mid-run.
-        self.cmb_target.setEnabled(not self._running)
-        if syscon2:
-            self._connect_hosts()
-
-    def _hosts(self) -> list[Any]:
-        """The hardware hosts available to this dialog (SysCon2, BrainScaleS-2)."""
-        return [host for host in (self.editor.stimulation_host,) if host is not None]
-
-    def _host_slots(self, host: Any) -> list[tuple[Any, Callable]]:
-        slots: list[tuple[Any, Callable]] = [
-            (host.block_failed, self._on_block_failed),
-            (host.block_completed, self._on_block_completed),
-        ]
-        syscon2 = self.editor.stimulation_host
-        if syscon2 is not None and host is syscon2:
-            # Only SysCon2 reports imported (not yet run) blocks.
-            slots.append((syscon2.block_sent, self._on_block_sent))
-            slots.append((syscon2.block_note, self._on_block_note))
-        return slots
-
-    def _connect_hosts(self) -> None:
-        for host in self._hosts():
-            self._host_connections.connect(host, self._host_slots(host))
-
-    def _disconnect_hosts(self) -> None:
-        self._host_connections.disconnect_all()
+        """The response measure is fixed while a routine runs; the calcium
+        rise threshold only matters for that measure."""
+        self.cmb_response.setEnabled(not self._running)
+        rise = self._rise_response()
+        self.spn_rise.setVisible(rise)
+        self.lbl_rise.setVisible(rise)
+        self.spn_threshold_mv.setEnabled(not rise)
 
     def dispose(self) -> None:
-        """Stop a running routine and stop following the stimulation hosts."""
+        """Stop a running routine."""
         if self._running:
             self._finish("Routine closed.")
-        self._disconnect_hosts()
 
-    def _fix_syscon_dt(self) -> bool:
-        if self._running:
-            return False
-        if not self.editor.prepare_stimulator_timestep(self):
-            return False
-        self.refresh()
-        return True
+    def _rise_response(self) -> bool:
+        """Whether a probe counts by the calcium rise (ΔF/F) it evokes rather
+        than by spikes."""
+        return self.cmb_response.currentText() == self.RISE_RESPONSE
 
     def _hardware_start_sample(self, choice: str, run_label: str) -> int:
         """Where a hardware run places its first block. With ``choice == "new"``
@@ -1439,68 +1126,18 @@ class RheobaseDialog(SelfRaisingDialog):
         name = self.editor.add_empty_stim_array_like_current(f"{base} {run_label}")
         self.editor.followed_run_groups.add(run_label)
         self.refresh()
-        recorded = self._target_is_network() or self._automatic()
         self._append_log(
             f"'{old_name}' is kept; this run uses the new input array '{name}'"
-            + (f" and the new data group '{run_label}'." if recorded else ".")
+            f" and the new data group '{run_label}'."
         )
         return 0
-
-    def _start_syscon2(self, choice: str) -> None:
-        """Begin a routine whose probes are delivered through SysCon2."""
-        if not self._fix_syscon_dt():
-            return
-        host = self.editor.stimulation_host
-        if host is None or host.phase != "idle":
-            self._append_log("SysCon2 is not ready (a block is still in flight).")
-            return
-        if self._automatic():
-            reason = host.recording_unavailable()
-            if reason is not None:
-                self._append_log(reason)
-                return
-        self._run_name = routine_run_name("rheobase")
-        self._append_start_sample = self._hardware_start_sample(choice, self._run_name)
-        # Nothing delivered yet: ending now keeps the array up to here.
-        self._delivered_end_sample = self._append_start_sample
-        self._last_measured_dataset = None
-        self._append_log(
-            f"Block scripts are kept in {host.run_directory(self._run_name)}."
-        )
-        self._append_log(delivery_settings_note(host))
-        settings = host.export_settings()
-        if (
-            settings is not None
-            and settings.spiralling
-            and self.spn_pulse_ms.value() < SYSCON2_WINDOW_MS
-        ):
-            self._append_log(
-                f"Warning: pulses shorter than one spiral ({SYSCON2_WINDOW_MS:.1f} ms) "
-                "deliver only part of it."
-            )
-        if self._automatic():
-            self._append_log(
-                "SysCon2 target: amplitudes are fractions (0-1) of the export target "
-                "power. Each probe is uploaded and run as its own block while ScanImage "
-                "records it, triggered by the sequence; its ΔF/F traces are extracted "
-                "with the project's Cellpose masks. The post-pulse window should span a "
-                "few imaging frames."
-            )
-        else:
-            self._append_log(
-                "SysCon2 target: amplitudes are fractions (0-1) of the export target "
-                "power. Each probe is sent as its own block; the imported data's time "
-                "axis must start when that block starts, and the post-pulse window "
-                "should span a few imaging frames."
-            )
-        self._begin_search(clear_log=False)
 
     def _start_network(self, choice: str) -> None:
         """Begin a routine whose probes run as blocks on a project network."""
         network_id = self._target_network_id()
         project = self._require_project()
         if network_id is None or network_id not in project.networks:
-            self._append_log("The selected network is no longer in the project.")
+            self._append_log("The network is no longer in the project.")
             return
         network = project.network(network_id)
         reason = spike_response_requirement(network.capabilities())
@@ -1514,9 +1151,9 @@ class RheobaseDialog(SelfRaisingDialog):
         self._delivered_end_sample = self._append_start_sample
         hint = self._amplitude_units(self._require_stim().units)
         self._append_log(
-            f"Network target '{network.name}' ({network.substrate}): amplitudes are "
+            f"Runs on '{network.name}' ({network.substrate}): amplitudes are "
             f"{hint}. Each probe runs as its own block; input channel i drives the "
-            "network's neuron i, and its spikes after the pulse are counted."
+            "network's neuron i, and its response after the pulse is measured."
         )
         self._begin_search(clear_log=False)
 
@@ -1534,23 +1171,14 @@ class RheobaseDialog(SelfRaisingDialog):
             and self.spn_max_pulse_ms.value() < self.spn_pulse_ms.value()
         ):
             return "Maximum pulse duration must be at least the minimum."
-        if self._target_is_syscon2() or self._target_is_network():
-            amplitudes = (
-                [self.spn_fixed_amplitude.value()]
-                if fixed_amplitude
-                else [min_amplitude, max_amplitude]
-            )
-            # Above 0: a zero-amplitude probe is an empty block, which SysCon2
-            # cannot export.
-            if self._target_is_syscon2() and (
-                min(amplitudes) <= 0.0 or max(amplitudes) > 1.0
-            ):
-                return (
-                    "For SysCon2 the amplitudes must be above 0 and at most 1 "
-                    "(fraction of the export target power)."
-                )
-            if min(amplitudes) <= 0.0:
-                return "For a network target the amplitudes (a.u.) must be above 0."
+        amplitudes = (
+            [self.spn_fixed_amplitude.value()]
+            if fixed_amplitude
+            else [min_amplitude, max_amplitude]
+        )
+        # A zero-amplitude probe is an empty block: nothing to deliver.
+        if min(amplitudes) <= 0.0:
+            return "The probe amplitudes must be above 0."
         return None
 
     def _begin_search(self, *, clear_log: bool) -> None:
@@ -1621,12 +1249,6 @@ class RheobaseDialog(SelfRaisingDialog):
         if self._array_cursor is None:
             raise RuntimeError("No routine is running.")
         stim = self._require_stim()
-        # Simulation amplitudes are in the model's units; an a.u. array
-        # gets them through the model's calibration.
-        if self.project is not None and not (
-            self._target_is_syscon2() or self._target_is_network()
-        ):
-            block = self.project.native_to_arbitrary(stim.name, block)
         start = self._array_cursor.place_block(self.editor, stim, block)
         self._block_range = (start, start + block.shape[0])
         return start
@@ -1635,59 +1257,8 @@ class RheobaseDialog(SelfRaisingDialog):
         self._backend.request_simulation(seconds)
 
     def request_simulation(self, seconds: float) -> None:
-        if self._target_is_network():
-            self._request_network_block()
-            return
-        if not self._target_is_syscon2():
-            self.simulation_requested.emit(seconds)
-            return
-        host = self.editor.stimulation_host
-        if host is None or self.project is None:
-            self._finish("SysCon2 is not available.")
-            return
-        data_type = TraceData if self._dff_readout() else SpikeData
-        self._data_before_block = {
-            name: self.project.get_data(name, data_type)
-            for name in self.project.get_data_names(data_type)
-        }
-        start, stop = self._block_range
-        stim = self._require_stim()
-        automatic = self._automatic()
-        self._append_log(
-            "Exporting the probe; SysCon2 runs it while ScanImage records..."
-            if automatic
-            else "Exporting probe and sending it to SysCon2..."
-        )
-        # A failure is reported through host.block_failed -> _on_block_failed.
-        host.send_block(
-            self.project,
-            stim,
-            start,
-            stop,
-            "rheobase",
-            preserve_amplitude=True,
-            owner=self,
-            automatic=automatic,
-            run_name=self._run_name,
-            recording=(
-                # One data group for the whole run, not one per probe.
-                self.hardware.block_recording(
-                    stim, start, stop, "rheobase", group=self._run_name
-                )
-                if automatic
-                else None
-            ),
-        )
-
-    def _on_block_sent(self, owner: object, _result: object) -> None:
-        if owner is not self or not self._running or self._automatic():
-            return
-        self.refresh()
-        self._append_log(
-            "Probe sent to SysCon2. Run it and acquire, import the calcium data, select "
-            "the new dataset, then click 'Calcium data imported'."
-        )
-        self.btn_data_imported.setEnabled(True)
+        """The backend's next probe: run its block on the network."""
+        self._request_network_block()
 
     def _request_network_block(self) -> None:
         session = self._session
@@ -1716,230 +1287,67 @@ class RheobaseDialog(SelfRaisingDialog):
         if self._running and self._session is not None:
             self._finish(f"{self._hardware_name()} failed: {message}")
 
-    def _on_block_note(self, owner: object, message: str) -> None:
-        if owner is self and self._running:
-            self._append_log(message)
-
-    def _on_block_failed(self, owner: object, message: str) -> None:
-        if owner is self and self._running:
-            self._finish(f"{self._hardware_name()} failed: {message}")
-
-    def _on_block_completed(self, owner: object, payload: object) -> None:
-        if owner is self and self._running:
-            # Kept in the array when the routine ends (see _on_backend_finished).
-            self._delivered_end_sample = self._block_range[1]
-            self._block_payload = payload
-            self._backend.simulation_finished()
-
-    def _on_data_imported_clicked(self) -> None:
-        host = self.editor.stimulation_host
-        if host is None:
-            return
-        self.btn_data_imported.setEnabled(False)
-        host.acquisition_imported()
-
-    def simulation_finished(self) -> None:
-        # Hardware blocks complete through their host; a simulation run meanwhile
-        # is not this routine's.
-        if (
-            not self._running
-            or self.project is None
-            or self.cmb_target.currentText() != self.SIMULATION_TARGET
-        ):
-            return
-        if not self._awaiting_simulation:
-            return
-        self._backend.simulation_finished()
-
     def _advance_domain(self) -> None:
         assert self.project is not None
-        if self._phase == "initialize_trace":
-            self.refresh()
-            if not self.cmb_trace.currentText():
-                self._finish(
-                    "The initial simulation completed, but no simulation "
-                    "trace monitor became available. Add a StateMonitor to "
-                    "the model and try again."
-                )
-                return
-            self._append_log("Trace monitor created; starting the rheobase search.")
-            self._begin_search(clear_log=False)
-            return
-        if self._target_is_syscon2():
-            self._advance_syscon2()
-            return
-        if self._target_is_network():
-            self._advance_network()
-            return
-        trace = self.project.get_data(self.cmb_trace.currentText(), TraceData)
-        if trace is None:
-            self._finish("The selected trace is unavailable after simulation.")
-            return
-        try:
-            spike_count = self._measure_spikes(trace)
-        except ValueError as exc:
-            self._finish(f"Spike measurement failed: {exc}")
-            return
-        self._backend.record_probe_result(spike_count)
+        self._advance_network()
 
     def _advance_network(self) -> None:
-        """Count the probed neuron's spikes in the readout of the block just run."""
+        """Measure the probed neuron's response in the readout of the block
+        just run and let the search go on."""
         readout = self._network_readout
         self._network_readout = None
-        window_ms = self._current_duration_ms + self.spn_response_ms.value()
-        count = readout_spike_count(
-            readout,
-            self.spn_neuron.value(),
-            self._pulse_onset_seconds,
-            window_ms,
-            threshold_mv=self.spn_threshold_mv.value(),
-        )
-        name = self._hardware_name()
-        if count is None:
-            self._finish(
-                f"The readout of this probe on {name} has no spikes or membrane "
-                "voltage; the routine was stopped."
-            )
-            return
-        self.refresh()
-        self._append_log(f"Spikes after the probe on {name}: {count}.")
+        response = self._probe_response(readout)
+        if response is None:
+            return  # _probe_response finished the routine with the reason
         if self._session is not None:
             self._last_measured_dataset = self._session.group
-        self._backend.record_probe_result(count)
+        self._backend.record_probe_result(response)
 
-    def _advance_syscon2(self) -> None:
-        assert self.project is not None
-        self.refresh()
-        payload = self._block_payload
-        self._block_payload = None
-        dff = self._dff_readout()
-        combo = self.cmb_trace if dff else self.cmb_spikes
-        key = "trace" if dff else "spikes"
-        # An automatic block also hands over its own data, timed from its start;
-        # the named dataset is the whole run's, updated in place.
-        block_data = payload.get(f"block_{key}") if isinstance(payload, dict) else None
-        if isinstance(payload, dict) and payload.get(key):
-            # An automatic block names the datasets extracted from its recording.
-            combo.setCurrentText(str(payload[key]))
-        elif self._automatic():
-            self._finish(
-                "The recorded probe produced no calcium trace."
-                if dff
-                else "The recorded probe produced no deconvolved spikes."
-            )
-            return
-        else:
-            self._select_newest_if_stale(combo)
-        name = combo.currentText()
-        if not name:
-            self.btn_data_imported.setEnabled(True)
-            self._append_log(
-                "Select the imported calcium trace first."
-                if dff
-                else "Select the imported spike dataset first."
-            )
-            self._reawait_acquisition()
-            return
-        if block_data is None and not self._is_fresh_dataset(name):
-            self._append_log(
-                f"'{name}' predates this probe or was already used; import the new "
-                "recording, select it, and click again."
-            )
-            self._reawait_acquisition()
-            return
-        block_start_seconds = self._block_range[0] * float(self._require_stim().dt)
-        onset = self._pulse_onset_seconds - block_start_seconds
+    def _probe_response(self, readout: Readout | None) -> int | None:
+        """The probe's response in ``readout``: its spike count after the
+        pulse, or 1/0 for a calcium rise above/below the threshold. None (and
+        the routine finished with the reason) when the readout lacks it."""
         window_ms = self._current_duration_ms + self.spn_response_ms.value()
-        if dff:
-            trace = (
-                block_data
-                if isinstance(block_data, TraceData)
-                else self.project.get_data(name, TraceData)
-            )
-            if trace is None:
-                self._finish(f"Trace '{name}' is unavailable.")
-                return
+        name = self._hardware_name()
+        neuron = self.spn_neuron.value()
+        if self._rise_response():
+            trace = readout_dataset(readout, (ObservableKind.DFF,), TraceData)
+            if readout is None or trace is None:
+                self._finish(
+                    f"The readout of this probe on {name} has no ΔF/F trace; the "
+                    "routine was stopped."
+                )
+                return None
             try:
                 rise = calcium_rise_fraction(
                     trace,
-                    self.spn_neuron.value(),
-                    onset,
+                    neuron,
+                    self._pulse_onset_seconds - float(readout.t0_s),
                     self.CALCIUM_BASELINE_MS,
                     window_ms,
                 )
             except ValueError as exc:
                 self._finish(f"Calcium measurement failed: {exc}")
-                return
+                return None
+            self.refresh()
             self._append_log(f"Calcium rise after the probe: {100 * rise:.1f} % ΔF/F.")
-            response = int(rise >= self.hardware.response_threshold)
-        else:
-            spikes = (
-                block_data
-                if isinstance(block_data, SpikeData)
-                else self.project.get_data(name, SpikeData)
-            )
-            if spikes is None:
-                self._finish(f"Spike dataset '{name}' is unavailable.")
-                return
-            frame_seconds = self._frame_period(
-                str(payload["trace"])
-                if isinstance(payload, dict) and payload.get("trace")
-                else None,
-                name,
-            )
-            response = measure_calcium_spike_count(
-                spikes, self.spn_neuron.value(), onset, window_ms, frame_seconds
-            )
-            self._append_log(f"Deconvolved spikes after the probe: {response}.")
-        self._last_measured_dataset = name
-        self._backend.record_probe_result(response)
-
-    def _frame_period(self, trace_name: str | None, spikes_name: str) -> float:
-        """Imaging frame period of deconvolved spikes (they are timed at the start of
-        their frame): from the block's trace, else from a trace in the spikes' data
-        group (as the TIFF/Suite2p import adds both); 0 when unknown."""
-        assert self.project is not None
-        if trace_name:
-            trace = self.project.get_data(trace_name, TraceData)
-            if trace is not None:
-                return float(trace.dt)
-        experiment_name = split_data_name(spikes_name)[0]
-        experiment = getattr(self.project, "experiments", {}).get(experiment_name)
-        for datum in experiment.data if experiment is not None else ():
-            if isinstance(datum, TraceData):
-                return float(datum.dt)
-        return 0.0
-
-    def _is_fresh_dataset(self, name: str) -> bool:
-        if self.project is None or not name or self.project.is_simulated_data(name):
-            return False
-        data_type = TraceData if self._dff_readout() else SpikeData
-        data = self.project.get_data(name, data_type)
-        return data is not None and data is not self._data_before_block.get(name)
-
-    def _select_newest_if_stale(self, combo: QtWidgets.QComboBox) -> None:
-        """Offer a recording imported after this block, including same-name replacements."""
-        if self._is_fresh_dataset(combo.currentText()):
-            return
-        for index in reversed(range(combo.count())):
-            if self._is_fresh_dataset(combo.itemText(index)):
-                combo.setCurrentIndex(index)
-                return
-
-    def _reawait_acquisition(self) -> None:
-        """Stay on the current probe: ask the user to fix the import and click again."""
-        if self._automatic():
-            # Nobody imports automatic blocks by hand, so waiting would never end.
+            return int(rise >= self.spn_rise.value())
+        count = readout_spike_count(
+            readout,
+            neuron,
+            self._pulse_onset_seconds,
+            window_ms,
+            threshold_mv=self.spn_threshold_mv.value(),
+        )
+        if count is None:
             self._finish(
-                "The data recorded for this block is missing from the project; "
-                "the routine was stopped."
+                f"The readout of this probe on {name} has no spikes or membrane "
+                "voltage; the routine was stopped."
             )
-            return
-        host = self.editor.stimulation_host
-        if host is not None:
-            host.reawait(self)
-        self._backend.awaiting_simulation = True
-        self.btn_data_imported.setEnabled(True)
+            return None
+        self.refresh()
+        self._append_log(f"Spikes after the probe on {name}: {count}.")
+        return count
 
     def _final_summary(self) -> str:
         if self._rheobase is None:
@@ -1986,19 +1394,6 @@ class RheobaseDialog(SelfRaisingDialog):
             "Fixed-amplitude duration sweep finished; first spiking duration "
             f"at {amplitude:.6g} {units} is "
             f"{self._fixed_spiking_duration_ms:.6g} ms."
-        )
-
-    def _measure_spikes(self, trace: TraceData) -> int:
-        # Count spikes over the pulse plus a fixed post-pulse margin, so the
-        # window tracks the pulse instead of trailing a long fixed tail after a
-        # short pulse (which could catch unrelated rebound activity).
-        window_ms = self._current_duration_ms + self.spn_response_ms.value()
-        return measure_spike_count(
-            trace,
-            self.spn_neuron.value(),
-            self._pulse_onset_seconds,
-            window_ms,
-            self.spn_threshold_mv.value(),
         )
 
     def _update_plot(self) -> None:
@@ -2196,21 +1591,10 @@ class RheobaseDialog(SelfRaisingDialog):
         self._style_plot_axes()
         self._plot_draw_timer.start()
 
-    def simulation_failed(self, message: str) -> None:
-        if (
-            self._running
-            and self._awaiting_simulation
-            and self.cmb_target.currentText() == self.SIMULATION_TARGET
-        ):
-            self._finish(f"Simulation failed: {message}")
-
     def _finish(self, message: str) -> None:
-        for host in self._hosts():
-            host.cancel(owner=self)
         if self._session is not None:
             session, self._session = self._session, None
             session.cancel()
-        self.btn_data_imported.setEnabled(False)
         self._backend.finish(message)
         self.btn_start.setEnabled(True)
         self.btn_stop.setEnabled(False)
@@ -2292,15 +1676,12 @@ class RheobaseDialog(SelfRaisingDialog):
         # tail. It is also what restores the dialog after start() minimized
         # it out of the way of the stim array/traces.
         self.showNormal()
-        if self._target_is_syscon2() or self._target_is_network():
-            # Delivered blocks are not simulated: keep them, drop only the
-            # padding (and a block placed but never delivered) after them.
+        # Keep the delivered blocks; drop only the padding (and a block placed
+        # but never delivered) after them.
+        if self.editor.current_stim_modifier is not None:
             dt = float(self._require_stim().dt)
             self.editor.trim_stim_array_after(self._delivered_end_sample * dt)
-        else:
-            self.editor.reset_stim_array()
         self._array_cursor = None
-        self.btn_data_imported.setEnabled(False)
         self.btn_start.setEnabled(True)
         self.btn_stop.setEnabled(False)
         self.btn_pause.setEnabled(False)

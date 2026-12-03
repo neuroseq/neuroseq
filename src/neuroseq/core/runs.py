@@ -38,6 +38,9 @@ class Readout:
     t0_s: float = 0.0
     time_scale: float = 1.0
     notes: list[str] = field(default_factory=list)
+    #: The data group already holding these datasets (e.g. an imported
+    #: recording of a handed-off block): not stored again.
+    stored_group: str | None = None
 
 
 @dataclass(frozen=True)
