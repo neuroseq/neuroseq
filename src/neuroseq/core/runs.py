@@ -124,6 +124,8 @@ class RunHandle:
         self._canceller = canceller
         self._cancel_requested = False
         self._progress: list[Callable[[str], None]] = []
+        #: The latest progress message (late subscribers get it at once).
+        self.progress_message: str | None = None
         self._done: list[Callable[[Readout | None], None]] = []
         self._failed: list[Callable[[str], None]] = []
         self._cancelled_cbs: list[Callable[[], None]] = []
@@ -135,7 +137,11 @@ class RunHandle:
 
     # subscriptions ------------------------------------------------------
     def on_progress(self, callback: Callable[[str], None]) -> None:
+        """Called with each progress message; a message reported before
+        subscribing (e.g. during submit) is passed on at once."""
         self._progress.append(callback)
+        if self.progress_message is not None:
+            _call(callback, self.progress_message)
 
     def on_done(self, callback: Callable[[Readout | None], None]) -> None:
         if self.status == RunStatus.DONE:
@@ -181,6 +187,7 @@ class RunHandle:
         self._set_status(RunStatus.AWAITING_IMPORT)
 
     def _report_progress(self, message: str) -> None:
+        self.progress_message = message
         for callback in list(self._progress):
             _call(callback, message)
 

@@ -16,6 +16,7 @@ from qtpy import QtWidgets
 from neuroseq import theme as theme_module
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.runs import Readout
+from neuroseq.core.runs import RunHandle
 from neuroseq.data import TraceData
 from neuroseq.qt_helpers import SelfRaisingDialog
 from neuroseq.qt_helpers import WheelToScrollFilter
@@ -303,6 +304,7 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         #: the routine run on it and the readout of the block just completed.
         self._target_id: str | None = None
         self._session: RoutineSession | None = None
+        self._block_handle: RunHandle | None = None
         self._block_readout: Readout | None = None
         #: Protocol time at which the measured readout starts.
         self._readout_t0_s = 0.0
@@ -698,11 +700,13 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         if network is None:
             self._append_log("The network is no longer in the project.")
             return
-        self._append_start_sample = routine_start_sample(self.editor, choice)
-        # Nothing delivered yet: ending now keeps the array up to here.
-        self._delivered_end_sample = self._append_start_sample
         group = f"{network.name} synaptic tuning {datetime.now():%Y-%m-%d %H-%M-%S}"
         self._session = RoutineSession(project, network.id, group=group)
+        self._append_start_sample = self._session.start_sample(
+            self._require_stim().name, routine_start_sample(self.editor, choice)
+        )
+        # Nothing delivered yet: ending now keeps the array up to here.
+        self._delivered_end_sample = self._append_start_sample
         # Get this dialog out of the way so the user can watch the stim
         # array and traces fill up as the routine runs (minimizing, since
         # window managers do not reliably honour raise/lower hints).
@@ -791,13 +795,34 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         if session is None or self.project is None:
             self._finish("The network is not available.")
             return
-        handle = session.run_next(
-            self._require_stim().name, seconds, label="synaptic_tuning"
+        # The block as written (a network keeping its state runs from its
+        # clock, so any gap before the block is delivered too).
+        start, stop = self._block_range
+        handle = session.submit(
+            self._require_stim().name, start, stop, label="synaptic_tuning"
         )
+        self._block_handle = handle
         for issue in session.warnings:
             self._append_log(f"{session.network.name}: {issue.message}")
-        handle.on_done(self._on_block_done)
-        handle.on_failed(self._on_block_failed)
+
+        def current() -> bool:
+            # Only the block in flight counts: a stopped run's late completion
+            # must not reach a routine started since.
+            return self._block_handle is handle
+
+        handle.on_done(
+            lambda readout: self._on_block_done(readout) if current() else None
+        )
+        handle.on_failed(
+            lambda message: self._on_block_failed(message) if current() else None
+        )
+        handle.on_cancelled(
+            lambda: (
+                self._finish("The block was cancelled; the routine stopped.")
+                if current() and self._running
+                else None
+            )
+        )
 
     def _on_block_done(self, readout: Readout | None) -> None:
         if not self._running or self._session is None or not self._awaiting_simulation:
@@ -816,7 +841,12 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         if self._phase == "pairing":
             self._backend.probe()
             return
-        trace = readout_dataset(readout, (ObservableKind.MEMBRANE_VOLTAGE,), TraceData)
+        trace = readout_dataset(
+            readout,
+            (ObservableKind.MEMBRANE_VOLTAGE,),
+            TraceData,
+            self.spn_postsynaptic.value(),
+        )
         if readout is None or trace is None:
             self._finish(
                 "The block's readout has no membrane voltage for the postsynaptic "
@@ -924,6 +954,7 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         self.epsp_plot.draw()
 
     def _finish(self, message: str) -> None:
+        self._block_handle = None
         if self._session is not None:
             session, self._session = self._session, None
             session.cancel()

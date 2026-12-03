@@ -1,0 +1,33 @@
+REVIEW: generic routines (G1-G3) on PR #686 — fixes needed
+==========================================================
+Date: 2026-12-03. Reviewer: /code-review high 686 (scope: the three routine
+commits b6fe465a, 83b6000f, 86defd7b plus runner/slice spot checks; the
+earlier UI and plugin handoff phases were not reviewed).
+
+1. Rheobase first block may start before a continuous network's clock
+   (routine_start_sample ignores the clock; RoutineSession.window then starts
+   at min(start, clock) < clock -> Brian2 window_not_at_clock).
+   FIX: blocks on continuous networks never start before the clock
+   (RoutineSession.start_sample); all three routines use it.
+2. STDP window / tuning run [clock, clock+seconds) instead of the block they
+   wrote. FIX: submit the block's own sample range (RoutineSession.submit),
+   which also catches up a gap from the clock.
+3. "Start in new arrays" offered for networks that read arrays by port name
+   (Brian2): the new array never reaches the model. FIX: offered only to
+   networks that do not choose their inputs by name.
+4. Readouts measured on the first dataset of a kind; models with several
+   monitors may be measured on the wrong group. FIX: prefer the dataset that
+   holds the probed neuron.
+5. Cancelled blocks never end the routine (no on_cancelled). FIX: subscribe.
+6. Rheobase capability check ignores the ΔF/F-rise response mode. FIX:
+   requirement follows the chosen response.
+7. Stale completion of a stopped run can reach a restarted routine. FIX:
+   callbacks only count for the block in flight.
+8. Hand-off instructions reported before anyone subscribes are lost;
+   run_controller hard-codes "written for SysCon2". FIX: RunHandle replays
+   its latest progress message to late subscribers; the hand-off notice
+   shows the stimulator's own instructions.
+9. Reset mode baseline ceil(clock/dt) vs run_next round(clock/dt): one-sample
+   offset. FIX: by 2 (block ranges are submitted as written).
+10. CLAUDE.md still lists moved modules. NOT FIXED HERE: the user asked not to
+    edit docs/CLAUDE.md for now; owed with the docs pass.

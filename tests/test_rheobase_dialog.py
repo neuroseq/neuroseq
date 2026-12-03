@@ -11,6 +11,7 @@ from neuroseq import theme
 from neuroseq.core.capabilities import ObservableCapability
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.capabilities import StateContinuity
+from neuroseq.core.network import NetworkState
 from neuroseq.core.runs import Readout
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
@@ -1024,16 +1025,20 @@ def test_a_calcium_rise_counts_as_a_response(qtbot, rise, response) -> None:
     assert "Calcium rise after the probe" in dialog.log.toPlainText()
 
 
-def test_a_rise_response_needs_a_dff_readout(qtbot) -> None:
+def test_a_rise_response_needs_a_network_reporting_dff(qtbot) -> None:
+    """The requirement follows the chosen response: spikes for counting,
+    ΔF/F for a calcium rise."""
     _project, _editor, dialog = _make_dialog(
         qtbot, readout_factory=threshold_readout(0.5)
     )
     _use_fixed_duration_strategy(dialog)
+    dialog.refresh()
+    assert dialog.btn_start.isEnabled()
     dialog.cmb_response.setCurrentText(dialog.RISE_RESPONSE)
+    assert not dialog.btn_start.isEnabled()
+    assert "needs ΔF/F" in dialog.runs_on.reason.text()
     dialog.start()
-    _complete(dialog)
     assert not dialog._running
-    assert "has no ΔF/F trace" in dialog.log.toPlainText()
 
 
 def test_the_routine_needs_a_network_reporting_a_response(qtbot) -> None:
@@ -1046,3 +1051,97 @@ def test_the_routine_needs_a_network_reporting_a_response(qtbot) -> None:
     dialog.refresh()
     assert not dialog.btn_start.isEnabled()
     assert "neither spikes nor membrane voltage" in dialog.runs_on.reason.text()
+
+
+def test_the_first_probe_never_starts_before_the_networks_clock(
+    qtbot, monkeypatch
+) -> None:
+    """A network that keeps its state has run up to its clock: "clear and
+    start over" places the first probe there, not at the array's start."""
+    project, editor, dialog = _make_dialog(qtbot)
+    _use_fixed_duration_strategy(dialog)
+    network = _network(project)
+    network._clock = 0.25
+    editor.current_stim_modifier.stim_array.values[5, 0] = 1.0
+    monkeypatch.setattr(
+        "neuroseq.stimulation.dynamic_input.rheobase_dialog.confirm_start_routine",
+        lambda *args, **kwargs: "clear",
+    )
+    monkeypatch.setattr(dialog, "_probe_response", lambda readout: 1)
+    dialog.start()
+    assert editor.time_slices[0].start == 250
+    assert network.submitted[0].request.window_s[0] == pytest.approx(0.25)
+
+
+def test_new_arrays_are_offered_only_to_networks_reading_any_array(
+    qtbot, monkeypatch
+) -> None:
+    offers: list[bool] = []
+
+    def confirm(*args, **kwargs):
+        offers.append(kwargs.get("offer_new", False))
+        return "cancel"
+
+    monkeypatch.setattr(
+        "neuroseq.stimulation.dynamic_input.rheobase_dialog.confirm_start_routine",
+        confirm,
+    )
+    project, _editor, dialog = _make_dialog(qtbot)
+    dialog.start()
+    # A model reading named input arrays would never read a new one.
+    _network(project).consumes = (  # type: ignore[attr-defined]
+        lambda name: name == "Exc_stimulation"
+    )
+    dialog.start()
+    assert offers == [True, False]
+
+
+def test_a_cancelled_probe_stops_the_routine(qtbot, monkeypatch) -> None:
+    project, _editor, dialog = _make_dialog(qtbot)
+    _use_fixed_duration_strategy(dialog)
+    dialog.start()
+    assert dialog._running
+    assert dialog._block_handle is not None
+    dialog._block_handle._cancelled()
+    assert not dialog._running
+    assert "cancelled" in dialog.log.toPlainText()
+
+
+def test_a_stopped_runs_late_result_does_not_reach_the_next_routine(
+    qtbot, monkeypatch
+) -> None:
+    project, _editor, dialog = _make_dialog(qtbot)
+    _use_fixed_duration_strategy(dialog)
+    measured: list[object] = []
+    monkeypatch.setattr(dialog, "_probe_response", lambda readout: measured.append(1))
+    # Like a simulation that cannot be interrupted: it completes after all.
+    monkeypatch.setattr(_network(project), "_cancel", lambda: None)
+    monkeypatch.setattr(
+        "neuroseq.stimulation.dynamic_input.rheobase_dialog.confirm_start_routine",
+        lambda *args, **kwargs: "continue",
+    )
+    dialog.start()
+    stale = dialog._block_handle
+    dialog.stop()
+    network = _network(project)
+    network.pending = None
+    network._set_state(NetworkState.READY)  # free for the next routine
+    dialog.start()
+    assert stale is not None
+    stale._finish(Readout())  # the stopped run completes after all
+    assert measured == []
+    assert dialog._running
+
+
+def test_the_readout_dataset_holding_the_neuron_is_measured() -> None:
+    from neuroseq.data import SpikeData
+    from neuroseq.stimulation.dynamic_input.routine_session import readout_spike_count
+
+    other = SpikeData("input", np.array([0, 0], np.uint32), np.array([0.01, 0.02]))
+    probed = SpikeData("cells", np.array([3, 1], np.uint32), np.array([0.01, 0.015]))
+    readout = Readout(
+        [other, probed],
+        {"input": ObservableKind.SPIKES, "cells": ObservableKind.SPIKES},
+    )
+    assert readout_spike_count(readout, 1, 0.0, 50.0) == 1
+    assert readout_spike_count(readout, 0, 0.0, 50.0) == 2

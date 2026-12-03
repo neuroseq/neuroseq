@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import cast
 
 import numpy as np
@@ -18,6 +19,7 @@ from neuroseq import theme as theme_module
 from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.runs import Readout
+from neuroseq.core.runs import RunHandle
 from neuroseq.data import TraceData
 from neuroseq.qt_helpers import SelfRaisingDialog
 from neuroseq.qt_helpers import WheelToScrollFilter
@@ -42,9 +44,6 @@ from neuroseq.stimulation.dynamic_input.rheobase import next_bracket
 from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
 from neuroseq.stimulation.dynamic_input.routine_session import readout_dataset
 from neuroseq.stimulation.dynamic_input.routine_session import readout_spike_count
-from neuroseq.stimulation.dynamic_input.routine_session import (
-    spike_response_requirement,
-)
 from neuroseq.stimulation.dynamic_input.routine_session import unit_hint
 from neuroseq.stimulation.stim_timing import format_milliseconds
 from neuroseq.stimulation.stim_timing import snap_milliseconds_to_dt
@@ -600,8 +599,10 @@ class RheobaseDialog(SelfRaisingDialog):
         self._delivered_end_sample = 0
         #: The network the routine runs on (the active one when last synced).
         self._target_id: str | None = None
-        #: The routine run on the network, see routine_session.
+        #: The routine run on the network, see routine_session, and the run
+        #: of the block in flight.
         self._session: RoutineSession | None = None
+        self._block_handle: RunHandle | None = None
         self._network_readout: Readout | None = None
         self.setWindowTitle("Minimal input for spiking (rheobase)")
         self.resize(640, 620)
@@ -737,7 +738,9 @@ class RheobaseDialog(SelfRaisingDialog):
             "crossings of the spike threshold by the membrane voltage), or a "
             "calcium rise of at least the threshold (networks reporting ΔF/F)."
         )
-        self.cmb_response.currentTextChanged.connect(self._update_target_controls)
+        self.cmb_response.currentTextChanged.connect(
+            lambda _text: self.sync_active_target()
+        )
         self.spn_rise = QtWidgets.QDoubleSpinBox(self)
         self.spn_rise.setRange(0.001, 100.0)
         self.spn_rise.setDecimals(3)
@@ -1018,7 +1021,7 @@ class RheobaseDialog(SelfRaisingDialog):
     def sync_active_target(self) -> RoutineTarget:
         """Follow the project's active network (UI phase 07) and say whether
         the routine can run on it."""
-        target = routine_target(self.project, rheobase_requires)
+        target = routine_target(self.project, self._requires)
         if target.network is not None and not self._running:
             self._target_id = target.network.id
         self.runs_on.set_target(target, self._running)
@@ -1048,7 +1051,14 @@ class RheobaseDialog(SelfRaisingDialog):
         if problem is not None:
             self._append_log(problem)
             return
-        choice = confirm_start_routine(self, self.editor, offer_new=True)
+        # A run of its own input array only reaches networks that do not
+        # choose their inputs by name (a model reading named ports would not
+        # read the new array).
+        network = target.network
+        offer_new = network is not None and not callable(
+            getattr(network, "consumes", None)
+        )
+        choice = confirm_start_routine(self, self.editor, offer_new=offer_new)
         if choice == "cancel":
             self._append_log("Routine cancelled.")
             return
@@ -1108,6 +1118,18 @@ class RheobaseDialog(SelfRaisingDialog):
         if self._running:
             self._finish("Routine closed.")
 
+    def _requires(self, network: Any) -> str | None:
+        """Why rheobase cannot run on ``network`` with the chosen response:
+        spikes need spikes or membrane voltage, a calcium rise needs ΔF/F."""
+        if not self._rise_response():
+            return rheobase_requires(network)
+        capabilities = network.capabilities()
+        if not capabilities.controllable:
+            return "The network takes no input blocks."
+        if capabilities.observable(ObservableKind.DFF) is None:
+            return "A calcium-rise response needs ΔF/F; the network reports none."
+        return None
+
     def _rise_response(self) -> bool:
         """Whether a probe counts by the calcium rise (ΔF/F) it evokes rather
         than by spikes."""
@@ -1139,13 +1161,15 @@ class RheobaseDialog(SelfRaisingDialog):
             self._append_log("The network is no longer in the project.")
             return
         network = project.network(network_id)
-        reason = spike_response_requirement(network.capabilities())
+        reason = self._requires(network)
         if reason is not None:
             self._append_log(f"{network.name}: {reason}")
             return
         group = f"{network.name} rheobase {datetime.now():%Y-%m-%d %H-%M-%S}"
         self._session = RoutineSession(project, network_id, group=group)
-        self._append_start_sample = self._routine_start_sample(choice, group)
+        self._append_start_sample = self._session.start_sample(
+            self._require_stim().name, self._routine_start_sample(choice, group)
+        )
         # Nothing delivered yet: ending now keeps the array up to here.
         self._delivered_end_sample = self._append_start_sample
         hint = self._amplitude_units(self._require_stim().units)
@@ -1269,10 +1293,32 @@ class RheobaseDialog(SelfRaisingDialog):
         handle = session.submit(
             self._require_stim().name, start, stop, label="rheobase"
         )
+        self._block_handle = handle
         for issue in session.warnings:
             self._append_log(f"{session.network.name}: {issue.message}")
-        handle.on_done(self._on_network_block_done)
-        handle.on_failed(self._on_network_block_failed)
+        # Only the block in flight counts: a stopped run's late completion
+        # must not reach a routine started since.
+        handle.on_done(
+            lambda readout: (
+                self._on_network_block_done(readout)
+                if self._block_handle is handle
+                else None
+            )
+        )
+        handle.on_failed(
+            lambda message: (
+                self._on_network_block_failed(message)
+                if self._block_handle is handle
+                else None
+            )
+        )
+        handle.on_cancelled(
+            lambda: (
+                self._finish("The probe was cancelled; the routine stopped.")
+                if self._block_handle is handle and self._running
+                else None
+            )
+        )
 
     def _on_network_block_done(self, readout: Readout | None) -> None:
         if not self._running or self._session is None:
@@ -1310,7 +1356,7 @@ class RheobaseDialog(SelfRaisingDialog):
         name = self._hardware_name()
         neuron = self.spn_neuron.value()
         if self._rise_response():
-            trace = readout_dataset(readout, (ObservableKind.DFF,), TraceData)
+            trace = readout_dataset(readout, (ObservableKind.DFF,), TraceData, neuron)
             if readout is None or trace is None:
                 self._finish(
                     f"The readout of this probe on {name} has no ΔF/F trace; the "
@@ -1591,6 +1637,7 @@ class RheobaseDialog(SelfRaisingDialog):
         self._plot_draw_timer.start()
 
     def _finish(self, message: str) -> None:
+        self._block_handle = None
         if self._session is not None:
             session, self._session = self._session, None
             session.cancel()

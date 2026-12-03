@@ -121,6 +121,15 @@ class RoutineSession:
         )
         return self.handle
 
+    def start_sample(self, stim_name: str, sample: int) -> int:
+        """Where the routine's first block may go: a network that keeps its
+        state cannot run before its clock, so not before it."""
+        if self.network.capabilities().state_continuity != StateContinuity.CONTINUOUS:
+            return int(sample)
+        dt = float(self.project.stim_arrays[stim_name].dt)
+        clock_sample = int(np.ceil(float(self.network.clock_s()) / dt - 1e-9))
+        return max(int(sample), clock_sample)
+
     def run_next(self, stim_name: str, seconds: float, *, label: str = "") -> RunHandle:
         """Run the next ``seconds`` of ``stim_name`` from the network's clock
         (continuous networks: a routine appends a block, then runs it)."""
@@ -154,18 +163,43 @@ def observable_kind(readout: Readout, datum: Any) -> ObservableKind | None:
     return None
 
 
-def _of_kind(readout: Readout, kinds: Sequence[ObservableKind], cls: type) -> Any:
-    for datum in readout.datasets:
-        if isinstance(datum, cls) and observable_kind(readout, datum) in kinds:
-            return datum
-    return None
+def _holds(datum: Any, neuron: int) -> bool:
+    """Whether a dataset has data of ``neuron`` (a trace row, or spikes)."""
+    indices = getattr(datum, "indices", None)
+    if indices is None:
+        indices = getattr(datum, "spike_indices", None)
+    return indices is not None and bool(np.any(np.asarray(indices) == int(neuron)))
+
+
+def _of_kind(
+    readout: Readout,
+    kinds: Sequence[ObservableKind],
+    cls: type,
+    neuron: int | None = None,
+) -> Any:
+    """The dataset of one of ``kinds``: the one holding ``neuron`` when
+    several do (models monitor several groups), else the first."""
+    found = [
+        datum
+        for datum in readout.datasets
+        if isinstance(datum, cls) and observable_kind(readout, datum) in kinds
+    ]
+    if neuron is not None:
+        for datum in found:
+            if _holds(datum, neuron):
+                return datum
+    return found[0] if found else None
 
 
 def readout_dataset(
-    readout: Readout | None, kinds: Sequence[ObservableKind], cls: type
+    readout: Readout | None,
+    kinds: Sequence[ObservableKind],
+    cls: type,
+    neuron: int | None = None,
 ) -> Any:
-    """The first dataset of ``readout`` of one of ``kinds`` (None if none)."""
-    return None if readout is None else _of_kind(readout, kinds, cls)
+    """The dataset of ``readout`` of one of ``kinds``, preferring the one
+    holding ``neuron`` (None if there is none)."""
+    return None if readout is None else _of_kind(readout, kinds, cls, neuron)
 
 
 def readout_observes(readout: Readout | None, kind: ObservableKind) -> bool:
@@ -189,10 +223,10 @@ def readout_spike_count(
     if readout is None:
         return None
     onset = float(onset_s) - float(readout.t0_s)
-    spikes = _of_kind(readout, SPIKE_KINDS, SpikeData)
+    spikes = _of_kind(readout, SPIKE_KINDS, SpikeData, neuron)
     if spikes is not None:
         return measure_calcium_spike_count(spikes, int(neuron), onset, window_ms)
-    trace = _of_kind(readout, (ObservableKind.MEMBRANE_VOLTAGE,), TraceData)
+    trace = _of_kind(readout, (ObservableKind.MEMBRANE_VOLTAGE,), TraceData, neuron)
     if trace is None:
         return None
     rows = np.flatnonzero(np.asarray(trace.indices) == int(neuron))

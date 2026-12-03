@@ -336,14 +336,14 @@ class RunController(QtCore.QObject):
         handle.on_cancelled(self._on_run_cancelled)
         self.last_run_handle = handle
         if handle.status == RunStatus.AWAITING_IMPORT:
-            run = getattr(network, "pending_run", lambda _id: None)(handle.run_id)
-            where = f"\n\n{run['seq_path']}" if run else ""
+            # What to do with the handed-off block is the network's (its
+            # device's) to say; it reports it as the run's progress.
             QtWidgets.QMessageBox.information(
                 self.ws,
                 "Block handed off",
-                "The block was written for SysCon2. Run it there, record it, then "
-                "import the recording: NeuroSeq offers to attach it to this run."
-                + where,
+                handle.progress_message
+                or "The block was handed off. Import its recording: NeuroSeq "
+                "offers to attach it to this run.",
             )
 
     def _accept_compile_warnings(

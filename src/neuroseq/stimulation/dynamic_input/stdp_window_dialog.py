@@ -18,6 +18,7 @@ from qtpy import QtWidgets
 from neuroseq import theme as theme_module
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.runs import Readout
+from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunStatus
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -370,6 +371,7 @@ class StdpWindowDialog(SelfRaisingDialog):
         self._target_id: str | None = None
         self._checkpointable = True
         self._session: RoutineSession | None = None
+        self._block_handle: RunHandle | None = None
         #: Weight mode: the pre→post weight before the sweep.
         self._weight_baseline: float | None = None
 
@@ -848,11 +850,13 @@ class StdpWindowDialog(SelfRaisingDialog):
         if network is None:
             self._append_log("The network is no longer in the project.")
             return
-        self._append_start_sample = routine_start_sample(self.editor, choice)
-        # Nothing delivered yet: ending now keeps the array up to here.
-        self._delivered_end_sample = self._append_start_sample
         group = f"{network.name} STDP window {datetime.now():%Y-%m-%d %H-%M-%S}"
         self._session = RoutineSession(project, network.id, group=group)
+        self._append_start_sample = self._session.start_sample(
+            self._require_stim().name, routine_start_sample(self.editor, choice)
+        )
+        # Nothing delivered yet: ending now keeps the array up to here.
+        self._delivered_end_sample = self._append_start_sample
         # Get this dialog out of the way so the user can watch the stim
         # array and traces fill up as the routine runs. Z-order hints
         # (lower()/raise()) are not reliably honored by every window manager
@@ -1072,23 +1076,47 @@ class StdpWindowDialog(SelfRaisingDialog):
             self._finish("The network is not available.")
             return
         self._append_log(f"Running the block on {session.network.name}...")
-        handle = session.run_next(
-            self._require_stim().name, seconds, label="stdp_window"
-        )
+        stim_name = self._require_stim().name
+        if self._phase == "initialize_weight":
+            # No block written yet: a short run from the clock reads the weight.
+            handle = session.run_next(stim_name, seconds, label="stdp_window")
+        else:
+            # The block as written (a network keeping its state runs from its
+            # clock, so any gap before the block is delivered too).
+            start, stop = self._block_range
+            handle = session.submit(stim_name, start, stop, label="stdp_window")
+        self._block_handle = handle
         for issue in session.warnings:
             self._append_log(f"{session.network.name}: {issue.message}")
+
+        def current() -> bool:
+            # Only the block in flight counts: a stopped run's late completion
+            # must not reach a sweep started since.
+            return self._block_handle is handle
+
         if self._phase == "pair":
 
             def on_status(status: RunStatus) -> None:
-                if status == RunStatus.AWAITING_IMPORT:
+                if status == RunStatus.AWAITING_IMPORT and current():
                     self._on_block_done(None)
 
             handle.on_status(on_status)
             if handle.status == RunStatus.AWAITING_IMPORT:
                 self._on_block_done(None)
                 return
-        handle.on_done(self._on_block_done)
-        handle.on_failed(self._on_block_failed)
+        handle.on_done(
+            lambda readout: self._on_block_done(readout) if current() else None
+        )
+        handle.on_failed(
+            lambda message: self._on_block_failed(message) if current() else None
+        )
+        handle.on_cancelled(
+            lambda: (
+                self._finish("The block was cancelled; the sweep stopped.")
+                if current() and self._running
+                else None
+            )
+        )
 
     def _on_block_done(self, readout: Readout | None) -> None:
         if not self._running or self._session is None or not self._awaiting_simulation:
@@ -1161,7 +1189,9 @@ class StdpWindowDialog(SelfRaisingDialog):
         postsynaptic membrane voltage, or its calcium response (ΔF/F).
         ``None`` (routine finished with the reason) when it lacks them."""
         kind = self._readout_kind()
-        trace = readout_dataset(readout, (kind,), TraceData)
+        trace = readout_dataset(
+            readout, (kind,), TraceData, self.spn_postsynaptic.value()
+        )
         if readout is None or trace is None:
             what = (
                 "membrane voltage"
@@ -1376,6 +1406,7 @@ class StdpWindowDialog(SelfRaisingDialog):
         self.window_plot.draw()
 
     def _finish(self, message: str) -> None:
+        self._block_handle = None
         if self._session is not None:
             session, self._session = self._session, None
             session.cancel()

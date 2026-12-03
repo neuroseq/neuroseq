@@ -117,3 +117,14 @@ def test_synchronous_executor() -> None:
         lambda p: 1 / 0, on_done=results.append, on_failed=results.append
     )
     assert results[0] == 42 and "division" in str(results[1]) and progress == [0.5]
+
+
+def test_late_progress_subscribers_get_the_latest_message() -> None:
+    """A network may report while submitting (e.g. hand-off instructions),
+    before anyone could subscribe."""
+    handle = RunHandle()
+    handle._report_progress("written: run it on the rig")
+    seen: list[str] = []
+    handle.on_progress(seen.append)
+    assert seen == ["written: run it on the rig"]
+    assert handle.progress_message == "written: run it on the rig"
