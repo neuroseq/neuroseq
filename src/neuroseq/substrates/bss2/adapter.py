@@ -52,8 +52,8 @@ from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.substrates import register_substrate
-from neuroseq.device_control import bss2_protocol as bp
-from neuroseq.device_control.bss2_connection import STATE_CONNECTED
+from neuroseq.substrates.bss2 import protocol as bp
+from neuroseq.substrates.bss2.connection import STATE_CONNECTED
 
 if TYPE_CHECKING:
     from neuroseq.project import Project

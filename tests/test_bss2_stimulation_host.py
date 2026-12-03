@@ -9,13 +9,13 @@ import pytest
 
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.device_control import bss2_protocol as bp
 from neuroseq.project import Project
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
     measure_calcium_spike_count,
 )
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.bss2 import protocol as bp
 from tests.test_bss2_panel import _connect
 from tests.test_bss2_panel import devices  # noqa: F401 - fixture
 from tests.test_bss2_panel import panel  # noqa: F401 - fixture
@@ -135,7 +135,7 @@ def test_any_readback_error_fails_the_block(qtbot, panel, mocker):  # noqa: F811
     _connect(qtbot, panel)
     host = panel.stimulation_host
     mocker.patch(
-        "neuroseq.device_control.bss2_protocol.decode_run_result",
+        "neuroseq.substrates.bss2.protocol.decode_run_result",
         side_effect=RuntimeError("unexpected"),
     )
     with qtbot.waitSignal(host.block_failed, timeout=WAIT_TIMEOUT_MS) as failed:

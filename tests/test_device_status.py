@@ -6,18 +6,28 @@ from pytestqt.qtbot import QtBot
 
 from neuroseq.device_control.device_status import DeviceStatus
 from neuroseq.device_control.device_status import device_status
-from neuroseq.device_control.workspace_devices import BSS2
 from neuroseq.device_control.workspace_devices import SCANIMAGE
 from neuroseq.device_control.workspace_devices import SYSCON2
 from neuroseq.device_control.workspace_devices import WorkspaceDevices
 from neuroseq.project_workspace import ProjectWorkspace
 
+BSS2 = "bss2"
+
 
 def test_status_texts() -> None:
     assert DeviceStatus(SYSCON2, True, "this tab").text == "● SysCon2 · this tab"
     assert DeviceStatus(SCANIMAGE, False, None).text == "○ ScanImage"
-    tooltip = DeviceStatus(BSS2, False, "project B").tooltip
+    tooltip = DeviceStatus(BSS2, False, "project B", "BrainScaleS-2", "BSS-2").tooltip
     assert "BrainScaleS-2: not connected." in tooltip and "project B" in tooltip
+
+
+def test_substrates_contribute_their_devices(qtbot: QtBot) -> None:
+    devices = WorkspaceDevices()
+    assert BSS2 in devices.connections
+    status = device_status(devices, BSS2, "me")
+    assert status.text == "○ BSS-2" and "BrainScaleS-2" in status.tooltip
+    assert devices.device_name(BSS2) == "BrainScaleS-2"
+    devices.shutdown()
 
 
 def test_lease_holder_is_this_tab_or_the_other_one(qtbot: QtBot) -> None:

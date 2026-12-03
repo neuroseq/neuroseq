@@ -5,7 +5,7 @@ Runs INSIDE the EBRAINS container (started by NeuroSeq with
 It may only import the standard library, numpy and the BSS-2 stack
 (``pynn_brainscales``, ``dlens_vx_v3``, ``pyNN``) - never NeuroSeq, which is
 not installed in the container. The protocol is documented in
-``neuroseq/device_control/bss2_protocol.py``.
+``neuroseq/substrates/bss2/protocol.py``.
 
 stdout carries protocol messages only: at start-up the original stdout is
 duplicated for the protocol and file descriptor 1 is pointed at stderr, so

@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 from qtpy import QtWidgets
 
-from neuroseq.device_control.bss2_protocol import Bss2Settings
 from neuroseq.substrates.bss2.adapter import KIND
+from neuroseq.substrates.bss2.protocol import Bss2Settings
 
 if TYPE_CHECKING:
     from neuroseq.gui_settings import GuiSettings

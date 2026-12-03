@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from neuroseq.device_control import bss2_protocol as bp
+from neuroseq.substrates.bss2 import protocol as bp
 
 
 @pytest.fixture()

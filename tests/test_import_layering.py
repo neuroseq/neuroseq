@@ -167,9 +167,6 @@ SUBSTRATE_SPECIFIC = (
 #: Shared modules that still name a substrate (rule R5). Entries only ever
 #: leave this set: a listed file that no longer names one fails the test too.
 R5_ALLOWLIST: set[str] = {
-    "device_control/bss2_panel.py",
-    "device_control/bss2_protocol.py",
-    "device_control/workspace_devices.py",
     "project.py",
     "slice_views_controller.py",
     "stimulation/dynamic_input/active_network.py",

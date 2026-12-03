@@ -26,7 +26,8 @@ class Bss2SetupPanel(QtWidgets.QWidget):
     ) -> None:
         super().__init__(parent)
         self.network = network
-        self.delivery = context.bss2_delivery
+        tool = context.tools.get(network.substrate)
+        self.delivery = getattr(tool, "delivery_widget", None)
         #: Where the shared controls go back to when this panel is dropped.
         self._home = self.delivery.parentWidget() if self.delivery else None
         self._layout = QtWidgets.QVBoxLayout(self)

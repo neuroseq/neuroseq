@@ -1,6 +1,6 @@
 """Lab devices in the status bar: one indicator per app-level connection.
 
-    ● SysCon2 · this tab   ○ ScanImage   ● BrainScaleS-2 · project B
+    ● SysCon2 · this tab   ○ ScanImage   ● BSS-2 · project B
 
 An indicator shows whether its device is connected and which project tab
 holds its lease; clicking it opens a popover with that device's controls
@@ -15,18 +15,22 @@ from dataclasses import dataclass
 from qtpy import QtCore
 from qtpy import QtWidgets
 
-from neuroseq.device_control.workspace_devices import BSS2
 from neuroseq.device_control.workspace_devices import SCANIMAGE
 from neuroseq.device_control.workspace_devices import SYSCON2
 from neuroseq.device_control.workspace_devices import WorkspaceDevices
 
-#: Device kinds in status-bar order, with their names.
-DEVICE_NAMES = {
-    SYSCON2: "SysCon2 (HOLO4D)",
-    SCANIMAGE: "ScanImage (imaging)",
-    BSS2: "BrainScaleS-2",
-}
-SHORT_NAMES = {SYSCON2: "SysCon2", SCANIMAGE: "ScanImage", BSS2: "BSS-2"}
+#: The built-in devices in status-bar order, with their names; the devices
+#: substrates contribute (WorkspaceDevices.contributed) follow.
+BUILTIN_NAMES = {SYSCON2: "SysCon2 (HOLO4D)", SCANIMAGE: "ScanImage (imaging)"}
+BUILTIN_SHORT_NAMES = {SYSCON2: "SysCon2", SCANIMAGE: "ScanImage"}
+
+
+def device_names(devices: WorkspaceDevices) -> dict[str, tuple[str, str]]:
+    """Device kind -> (name, short name), in status-bar order."""
+    names = {k: (BUILTIN_NAMES[k], BUILTIN_SHORT_NAMES[k]) for k in BUILTIN_NAMES}
+    for key, device in devices.contributed.items():
+        names[key] = (device.name, device.short_name)
+    return names
 
 
 @dataclass(frozen=True)
@@ -35,17 +39,21 @@ class DeviceStatus:
     connected: bool
     #: Who holds the device's lease: "this tab", another tab's label, or None.
     holder: str | None
+    name: str = ""
+    short_name: str = ""
 
     @property
     def text(self) -> str:
         mark = "●" if self.connected else "○"
-        text = f"{mark} {SHORT_NAMES[self.kind]}"
+        short = self.short_name or BUILTIN_SHORT_NAMES.get(self.kind, self.kind)
+        text = f"{mark} {short}"
         return f"{text} · {self.holder}" if self.holder else text
 
     @property
     def tooltip(self) -> str:
         state = "connected" if self.connected else "not connected"
-        lines = [f"{DEVICE_NAMES[self.kind]}: {state}."]
+        name = self.name or BUILTIN_NAMES.get(self.kind, self.kind)
+        lines = [f"{name}: {state}."]
         if self.holder == "this tab":
             lines.append("This project tab is delivering a block on it.")
         elif self.holder:
@@ -59,10 +67,10 @@ def device_connected(devices: WorkspaceDevices, kind: str) -> bool:
         return bool(devices.syscon_connected)
     if kind == SCANIMAGE:
         return bool(getattr(devices.scanimage, "connected", False))
-    if kind == BSS2:
-        is_connected = getattr(devices.bss2, "is_connected", None)
-        return bool(is_connected() if callable(is_connected) else is_connected)
-    raise KeyError(kind)
+    device = devices.contributed.get(kind)
+    if device is None:
+        raise KeyError(kind)
+    return bool(device.is_connected(devices.connection(kind)))
 
 
 def device_status(devices: WorkspaceDevices, kind: str, holder_id: str) -> DeviceStatus:
@@ -70,18 +78,23 @@ def device_status(devices: WorkspaceDevices, kind: str, holder_id: str) -> Devic
     label = None
     if holder is not None:
         label = "this tab" if holder == holder_id else devices.lease_label(kind)
-    return DeviceStatus(kind, device_connected(devices, kind), label)
+    name, short_name = device_names(devices).get(kind, (kind, kind))
+    return DeviceStatus(kind, device_connected(devices, kind), label, name, short_name)
 
 
 class DevicePopover(QtWidgets.QDialog):
     """A device's controls in a small window of their own (non-modal)."""
 
     def __init__(
-        self, kind: str, content: QtWidgets.QWidget, parent: QtWidgets.QWidget
+        self,
+        kind: str,
+        content: QtWidgets.QWidget,
+        parent: QtWidgets.QWidget,
+        title: str = "",
     ) -> None:
         super().__init__(parent)
         self.kind = kind
-        self.setWindowTitle(DEVICE_NAMES[kind])
+        self.setWindowTitle(title or kind)
         self.setWindowFlag(QtCore.Qt.WindowType.Tool, True)
         self.setModal(False)
         layout = QtWidgets.QVBoxLayout(self)
@@ -107,10 +120,10 @@ class DeviceStatusBar(QtCore.QObject):
         self.holder_id = holder_id
         self.indicators: dict[str, QtWidgets.QToolButton] = {}
         self.popovers: dict[str, DevicePopover] = {}
-        for kind in DEVICE_NAMES:
+        for kind, (name, _short) in device_names(devices).items():
             if kind not in contents:
                 continue
-            self.popovers[kind] = DevicePopover(kind, contents[kind], parent)
+            self.popovers[kind] = DevicePopover(kind, contents[kind], parent, name)
             button = QtWidgets.QToolButton(status_bar)
             button.setAutoRaise(True)
             button.setObjectName(f"device_{kind}")
@@ -119,14 +132,15 @@ class DeviceStatusBar(QtCore.QObject):
             self.indicators[kind] = button
         # Bound slots, not lambdas: the devices outlive this tab, and Qt drops
         # a bound slot's connection when its QObject is destroyed.
-        for signal in (
+        signals = [
             devices.lease_changed,
             devices.syscon.connected,
             devices.syscon.disconnected,
             devices.scanimage.connected_changed,
-            devices.bss2.connected,
-            devices.bss2.disconnected,
-        ):
+        ]
+        for key, device in devices.contributed.items():
+            signals.extend(device.changed(devices.connection(key)))
+        for signal in signals:
             signal.connect(self._on_device_changed)
         self.refresh()
 

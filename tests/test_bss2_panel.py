@@ -12,27 +12,28 @@ from qtpy import QtWidgets
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.device_control import bss2_protocol as bp
-from neuroseq.device_control.bss2_connection import STATE_DISCONNECTED
-from neuroseq.device_control.bss2_panel import Bss2Panel
 from neuroseq.device_control.workspace_devices import WorkspaceDevices
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.bss2 import protocol as bp
+from neuroseq.substrates.bss2.connection import STATE_DISCONNECTED
+from neuroseq.substrates.bss2.connection import Bss2Session
+from neuroseq.substrates.bss2.gui.panel import Bss2Panel
 from tests.test_bss2_connection import TOKEN
 from tests.test_bss2_connection import fake_launcher
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 CSV = 'Host,Port,Identifier\n"a.host",11717,"chip_a"\n"b.host",11718,"chip_b"\n'
-QUESTION = "neuroseq.device_control.bss2_panel.QtWidgets.QMessageBox.question"
+QUESTION = "neuroseq.substrates.bss2.gui.panel.QtWidgets.QMessageBox.question"
 
 
 @pytest.fixture()
 def devices():
     devices = WorkspaceDevices()
-    devices.bss2.launcher = fake_launcher()
+    devices.connection("bss2").launcher = fake_launcher()
     yield devices
     devices.shutdown()
 
@@ -52,7 +53,9 @@ def panel(qtbot: QtBot, devices, tmp_config_dir, tmp_path) -> Iterator[Bss2Panel
     settings.set_substrate_settings(
         "bss2", {"container_image": str(image), "container_app": ""}
     )
-    widget = Bss2Panel(devices.bss2_session(devices), settings=settings)
+    widget = Bss2Panel(
+        Bss2Session(devices.connection("bss2"), devices), settings=settings
+    )
     qtbot.addWidget(widget)
     widget.set_project(Project())
     widget.set_current_stim_provider(_stim)
@@ -201,7 +204,7 @@ def test_connect_deliver_adds_undoable_experiment(qtbot, panel, mocker) -> None:
         },
     }
     mocker.patch(
-        "neuroseq.device_control.bss2_protocol.readback_experiment",
+        "neuroseq.substrates.bss2.protocol.readback_experiment",
         return_value=Experiment(name, 1.0, [], []),
     )
     panel._on_run_finished("again", result)
@@ -302,7 +305,7 @@ def test_bad_readback_is_reported(qtbot, panel, qmessagebox_calls) -> None:
 
 
 def test_stop_aborts_run_and_disconnect(qtbot, panel, devices, mocker) -> None:
-    devices.bss2.launcher = fake_launcher("slow_run")
+    devices.connection("bss2").launcher = fake_launcher("slow_run")
     _connect(qtbot, panel)
     mocker.patch(QUESTION, return_value=QtWidgets.QMessageBox.StandardButton.Yes)
     panel.deliver()
@@ -314,7 +317,7 @@ def test_stop_aborts_run_and_disconnect(qtbot, panel, devices, mocker) -> None:
     assert panel.btn_connect.isEnabled()
     assert "Stopped by the user" in panel.log_view.toPlainText()
 
-    devices.bss2.launcher = fake_launcher()
+    devices.connection("bss2").launcher = fake_launcher()
     _connect(qtbot, panel)
     with qtbot.waitSignal(panel._session.disconnected, timeout=WAIT_TIMEOUT_MS):
         panel.btn_disconnect.click()
@@ -324,14 +327,14 @@ def test_stop_aborts_run_and_disconnect(qtbot, panel, devices, mocker) -> None:
 def test_workspace_places_bss2_controls_and_blocks_close_during_run(
     qtbot: QtBot, monkeypatch
 ) -> None:
-    from neuroseq.device_control.workspace_devices import BSS2
+    BSS2 = "bss2"
     from neuroseq.substrates.bss2.adapter import Bss2Network
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     # The connection is device level (status-bar popover) ...
     popover = gui.device_status.show_device(BSS2)
-    assert popover.isAncestorOf(gui.bss2_panel.connection_widget)
+    assert popover.isAncestorOf(gui.substrate_tools["bss2"].connection_widget)
     popover.close()
     # ... the input/readback/Deliver controls belong to a BSS-2 network.
     network = Bss2Network(name="Chip")
@@ -339,16 +342,20 @@ def test_workspace_places_bss2_controls_and_blocks_close_during_run(
     gui.update_project(gui.project)
     gui.selection.set_network_id(network.id)
     panel = gui.network_panel.setup_panels[network.id]
-    assert panel is not None and panel.isAncestorOf(gui.bss2_panel.delivery_widget)
+    assert panel is not None and panel.isAncestorOf(
+        gui.substrate_tools["bss2"].delivery_widget
+    )
     gui.project.remove_network(network.id)
     gui.update_project(gui.project)
     # Dropping the network's panel hands the shared controls back.
-    assert gui.bss2_panel.isAncestorOf(gui.bss2_panel.delivery_widget)
+    assert gui.substrate_tools["bss2"].isAncestorOf(
+        gui.substrate_tools["bss2"].delivery_widget
+    )
     assert gui.close_blockers() == []
-    gui.bss2_panel._run = ("rid", "opsin", 1000.0)
+    gui.substrate_tools["bss2"]._run = ("rid", "opsin", 1000.0)
     blockers = gui.close_blockers()
     assert any("BrainScaleS-2" in b for b in blockers)
-    gui.bss2_panel._run = None
+    gui.substrate_tools["bss2"]._run = None
 
     gui.project.add_experiment(
         Experiment(
@@ -358,17 +365,17 @@ def test_workspace_places_bss2_controls_and_blocks_close_during_run(
             [SpikeData("BSS-2 spikes", np.array([0]), np.array([0.5]))],
         )
     )
-    gui.bss2_panel.experiment_added.emit("BSS-2 x")
+    gui.substrate_tools["bss2"].experiment_added.emit("BSS-2 x")
     assert (gui.selection.spike or "").startswith("BSS-2 x ::")
     gui.dispose()
-    assert gui.bss2_panel._closed
+    assert gui.substrate_tools["bss2"]._closed
 
 
 def test_browse_image_and_busy_hardware(
     qtbot, panel, mocker, qmessagebox_calls, tmp_path
 ) -> None:
     mocker.patch(
-        "neuroseq.device_control.bss2_panel.getopenfilename",
+        "neuroseq.substrates.bss2.gui.panel.getopenfilename",
         return_value=("/images/lab.sif", ""),
     )
     panel.btn_browse_image.menu().actions()[0].trigger()
@@ -412,7 +419,7 @@ def test_debug_log_can_hide_protocol_traffic(qtbot, panel) -> None:
 
 
 def test_singularity_version_reports_missing_program(monkeypatch) -> None:
-    from neuroseq.device_control import bss2_panel
+    from neuroseq.substrates.bss2.gui import panel as bss2_panel
 
     monkeypatch.setattr(bss2_panel.shutil, "which", lambda _name: None)
     assert bss2_panel._singularity_version() == "not found on PATH"
@@ -429,7 +436,7 @@ def test_connect_refuses_a_missing_image(qtbot, panel, qmessagebox_calls) -> Non
 def test_activation_cache_dir_is_created(monkeypatch, tmp_path) -> None:
     from qtpy import QtCore as _QtCore
 
-    from neuroseq.device_control import bss2_panel
+    from neuroseq.substrates.bss2.gui import panel as bss2_panel
 
     monkeypatch.setattr(
         _QtCore.QStandardPaths, "writableLocation", lambda _location: str(tmp_path)
@@ -446,7 +453,7 @@ def test_activation_cache_dir_is_created(monkeypatch, tmp_path) -> None:
 
 def test_browse_sandbox_folder(qtbot, panel, mocker, tmp_path) -> None:
     mocker.patch(
-        "neuroseq.device_control.bss2_panel.getexistingdirectory",
+        "neuroseq.substrates.bss2.gui.panel.getexistingdirectory",
         return_value=str(tmp_path),
     )
     actions = [a.text() for a in panel.btn_browse_image.menu().actions()]
@@ -459,7 +466,7 @@ def test_browse_sandbox_folder(qtbot, panel, mocker, tmp_path) -> None:
 
 
 def test_connect_drops_an_app_the_image_does_not_define(qtbot, panel, mocker) -> None:
-    from neuroseq.device_control import bss2_panel
+    from neuroseq.substrates.bss2.gui import panel as bss2_panel
 
     mocker.patch.object(bss2_panel, "_container_apps", return_value=set())
     panel.app_edit.setText("dls")
@@ -470,7 +477,7 @@ def test_connect_drops_an_app_the_image_does_not_define(qtbot, panel, mocker) ->
 
 
 def test_connect_keeps_a_defined_or_unknown_app(qtbot, panel, mocker) -> None:
-    from neuroseq.device_control import bss2_panel
+    from neuroseq.substrates.bss2.gui import panel as bss2_panel
 
     mocker.patch.object(bss2_panel, "_container_apps", return_value={"dls"})
     panel.app_edit.setText("dls")
@@ -481,7 +488,7 @@ def test_connect_keeps_a_defined_or_unknown_app(qtbot, panel, mocker) -> None:
 def test_container_apps_parses_singularity_output(mocker) -> None:
     import subprocess
 
-    from neuroseq.device_control import bss2_panel
+    from neuroseq.substrates.bss2.gui import panel as bss2_panel
 
     mocker.patch.object(bss2_panel.shutil, "which", return_value="/usr/bin/singularity")
     run = mocker.patch.object(
@@ -550,7 +557,9 @@ def test_picker_lists_the_kip_instances_and_keeps_a_saved_one(
     ]
     settings = GuiSettings()
     settings.set_substrate_settings("bss2", {"setup_host": "", "setup_port": 11717})
-    fresh = Bss2Panel(devices.bss2_session(devices), settings=settings)
+    fresh = Bss2Panel(
+        Bss2Session(devices.connection("bss2"), devices), settings=settings
+    )
     qtbot.addWidget(fresh)
     assert [fresh.setup_combo.itemText(i) for i in range(3)] == labels
     # Nothing saved: the experimental instance is preselected and filled in.
@@ -571,7 +580,7 @@ def test_picker_lists_the_kip_instances_and_keeps_a_saved_one(
     settings.set_substrate_settings(
         "bss2", {"setup_host": "quiggeldy.bioai.eu", "setup_port": 11750}
     )
-    kip = Bss2Panel(devices.bss2_session(devices), settings=settings)
+    kip = Bss2Panel(Bss2Session(devices.connection("bss2"), devices), settings=settings)
     qtbot.addWidget(kip)
     assert kip.setup_combo.count() == 3
     assert kip.setup_combo.currentText().endswith("(experimental)")
@@ -585,7 +594,9 @@ def test_picker_lists_the_kip_instances_and_keeps_a_saved_one(
             "setup_identifier": "chip_a",
         },
     )
-    other = Bss2Panel(devices.bss2_session(devices), settings=settings)
+    other = Bss2Panel(
+        Bss2Session(devices.connection("bss2"), devices), settings=settings
+    )
     qtbot.addWidget(other)
     assert other.setup_combo.count() == 4
     assert other.setup_combo.currentText() == "chip_a (other.host:11717)"

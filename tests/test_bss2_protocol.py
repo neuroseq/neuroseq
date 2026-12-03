@@ -10,8 +10,8 @@ import pytest
 
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.device_control import bss2_protocol as bp
-from neuroseq.device_control.bss2_protocol import Bss2Settings
+from neuroseq.substrates.bss2 import protocol as bp
+from neuroseq.substrates.bss2.protocol import Bss2Settings
 
 
 def _settings(**kwargs) -> Bss2Settings:

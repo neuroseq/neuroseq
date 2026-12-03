@@ -3,7 +3,7 @@
 One helper process (``resources/bss2/neuroseq_bss2_helper.py`` inside the
 EBRAINS container) is shared by all workspaces; :class:`Bss2Connection` starts
 it with :class:`QtCore.QProcess`, speaks the JSON-lines protocol documented in
-:mod:`neuroseq.device_control.bss2_protocol`, and reports through signals.
+:mod:`neuroseq.substrates.bss2.protocol`, and reports through signals.
 Per-workspace routing of run results lives in
 :class:`neuroseq.device_control.workspace_devices.Bss2Session`.
 
@@ -16,15 +16,16 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from typing import Any
+from uuid import uuid4
 
 from qtpy import QtCore
 
-from neuroseq.device_control.bss2_protocol import LaunchCommand
-from neuroseq.device_control.bss2_protocol import LaunchConfig
-from neuroseq.device_control.bss2_protocol import describe_launch
-from neuroseq.device_control.bss2_protocol import helper_launch_command
-from neuroseq.device_control.bss2_protocol import scrub_secrets
-from neuroseq.device_control.bss2_protocol import summarize_message
+from neuroseq.substrates.bss2.protocol import LaunchCommand
+from neuroseq.substrates.bss2.protocol import LaunchConfig
+from neuroseq.substrates.bss2.protocol import describe_launch
+from neuroseq.substrates.bss2.protocol import helper_launch_command
+from neuroseq.substrates.bss2.protocol import scrub_secrets
+from neuroseq.substrates.bss2.protocol import summarize_message
 
 STATE_DISCONNECTED = "disconnected"
 STATE_STARTING = "starting"
@@ -373,3 +374,107 @@ class Bss2Connection(QtCore.QObject):
     def _set_status(self, text: str) -> None:
         self.status = text
         self.status_changed.emit(text)
+
+
+class Bss2Session(QtCore.QObject):
+    """One workspace's view of the shared BrainScaleS-2 helper.
+
+    Connection state is broadcast to every workspace; run progress and
+    results only reach the workspace whose request id prefix they carry.
+    """
+
+    status_changed = QtCore.Signal(str)
+    connected = QtCore.Signal(str)
+    disconnected = QtCore.Signal(str)
+    log_message = QtCore.Signal(str)
+    debug_message = QtCore.Signal(str)
+    run_progress = QtCore.Signal(str)
+    run_finished = QtCore.Signal(str, object)
+    run_failed = QtCore.Signal(str, str)
+
+    def __init__(self, connection: Bss2Connection, parent: QtCore.QObject) -> None:
+        super().__init__(parent)
+        self.connection = connection
+        self._prefix = f"{uuid4().hex}:"
+        self._closed = False
+        self._connections = [
+            (connection.status_changed, self.status_changed.emit),
+            (connection.connected, self.connected.emit),
+            (connection.disconnected, self.disconnected.emit),
+            (connection.log_message, self.log_message.emit),
+            (connection.debug_message, self.debug_message.emit),
+            (connection.run_progress, self._progress),
+            (connection.run_finished, self._finished),
+            (connection.run_failed, self._failed),
+        ]
+        for signal, slot in self._connections:
+            signal.connect(slot)
+        # The panel connects its slots after construction.
+        QtCore.QTimer.singleShot(0, self._replay_connection_state)
+
+    def _replay_connection_state(self) -> None:
+        if self._closed:
+            return
+        if self.connection.state != STATE_DISCONNECTED:
+            self.status_changed.emit(self.connection.status)
+        if self.connection.is_connected:
+            self.connected.emit(self.connection.identifier or "")
+
+    @property
+    def state(self) -> str:
+        return self.connection.state
+
+    @property
+    def identifier(self) -> str | None:
+        return self.connection.identifier
+
+    @property
+    def busy(self) -> bool:
+        """Whether any workspace's run is executing."""
+        return self.connection.busy
+
+    @property
+    def owns_run(self) -> bool:
+        run_id = self.connection.run_id
+        return run_id is not None and run_id.startswith(self._prefix)
+
+    def connect_helper(
+        self, config: LaunchConfig, token: str, expected_identifier: str = ""
+    ) -> bool:
+        return not self._closed and self.connection.connect_helper(
+            config, token, expected_identifier
+        )
+
+    def disconnect_helper(self) -> None:
+        if not self._closed:
+            self.connection.disconnect_helper()
+
+    def run(self, request_id: str, arguments: dict) -> bool:
+        return not self._closed and self.connection.run(
+            self._prefix + request_id, arguments
+        )
+
+    def stop(self) -> None:
+        if not self._closed:
+            self.connection.stop()
+
+    def _progress(self, run_id: str, message: str) -> None:
+        if not self._closed and run_id.startswith(self._prefix):
+            self.run_progress.emit(message)
+
+    def _finished(self, run_id: str, result: object) -> None:
+        if not self._closed and run_id.startswith(self._prefix):
+            self.run_finished.emit(run_id.removeprefix(self._prefix), result)
+
+    def _failed(self, run_id: str, message: str) -> None:
+        if not self._closed and run_id.startswith(self._prefix):
+            self.run_failed.emit(run_id.removeprefix(self._prefix), message)
+
+    def shutdown(self) -> None:
+        """Detach this workspace; the helper keeps serving the others."""
+        if self._closed:
+            return
+        self._closed = True
+        for signal, slot in self._connections:
+            signal.disconnect(slot)
+        self._connections.clear()

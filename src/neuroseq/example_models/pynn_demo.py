@@ -41,8 +41,8 @@ from neuroseq.data import Data
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.device_control.bss2_protocol import BSS2_NEURON_PARAMETERS
-from neuroseq.device_control.bss2_protocol import stim_to_spike_times
+from neuroseq.substrates.bss2.protocol import BSS2_NEURON_PARAMETERS
+from neuroseq.substrates.bss2.protocol import stim_to_spike_times
 from neuroseq.example_models.NN import NN
 from neuroseq.example_models.NN import ParamValue
 from neuroseq.example_models.NN import ProgressCallback
@@ -213,7 +213,7 @@ class PynnDemo(NN):
     ) -> list[np.ndarray]:
         """Convert stim arrays into one evoked-spike train per neuron (ms).
 
-        See :func:`neuroseq.device_control.bss2_protocol.stim_to_spike_times`,
+        See :func:`neuroseq.substrates.bss2.protocol.stim_to_spike_times`,
         shared with BrainScaleS-2 stimulus delivery.
         """
         return stim_to_spike_times(

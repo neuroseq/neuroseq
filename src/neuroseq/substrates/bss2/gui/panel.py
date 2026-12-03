@@ -1,7 +1,7 @@
 """The "BrainScaleS-2" tab of the Stimulation setup pane.
 
 Delivers the current stim array to BrainScaleS-2 neuromorphic hardware through
-the container helper (see :mod:`neuroseq.device_control.bss2_connection`) and
+the container helper (see :mod:`neuroseq.substrates.bss2.connection`) and
 adds the readback - spikes of all driven neurons and the membrane voltage of
 one neuron - to the project as an undoable experiment.
 
@@ -35,20 +35,20 @@ from neuroseq.core.compile import BlockRequest
 from neuroseq.core.runs import RunHandle
 from neuroseq.data import SpikeData
 from neuroseq.data_names import unique_group_name
-from neuroseq.device_control import bss2_protocol as bp
-from neuroseq.device_control.bss2_connection import STATE_CONNECTED
-from neuroseq.device_control.bss2_connection import STATE_CONNECTING
-from neuroseq.device_control.bss2_connection import STATE_DISCONNECTED
-from neuroseq.device_control.bss2_connection import STATE_STARTING
 from neuroseq.qt_helpers import WheelToScrollFilter
 from neuroseq.stimulation.stim import StimArray
+from neuroseq.substrates.bss2 import protocol as bp
 from neuroseq.substrates.bss2.adapter import ensure_bss2_network
+from neuroseq.substrates.bss2.connection import STATE_CONNECTED
+from neuroseq.substrates.bss2.connection import STATE_CONNECTING
+from neuroseq.substrates.bss2.connection import STATE_DISCONNECTED
+from neuroseq.substrates.bss2.connection import STATE_STARTING
 from neuroseq.substrates.bss2.host import Bss2StimulationHost
 
 if TYPE_CHECKING:
-    from neuroseq.device_control.workspace_devices import Bss2Session
     from neuroseq.gui_settings import GuiSettings
     from neuroseq.project import Project
+    from neuroseq.substrates.bss2.connection import Bss2Session
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +78,8 @@ SETTINGS_KIND = "bss2"
 class Bss2Panel(QtWidgets.QWidget):
     #: Emitted with the experiment name after a readback was added to the project.
     experiment_added = QtCore.Signal(str)
+    #: The device whose status-bar popover shows ``connection_widget``.
+    device_key = "bss2"
 
     def __init__(
         self,
@@ -129,6 +131,16 @@ class Bss2Panel(QtWidgets.QWidget):
     ) -> None:
         """Tell the panel how to look up the stim array currently shown in the editor."""
         self._current_stim_provider = provider
+
+    @property
+    def busy_reason(self) -> str | None:
+        """Why the tab cannot close now (a run of this workspace), or None."""
+        if not self.run_in_progress:
+            return None
+        return (
+            "A BrainScaleS-2 run is in progress. Wait for it to finish or "
+            "press Stop in the stimulation setup."
+        )
 
     @property
     def run_in_progress(self) -> bool:

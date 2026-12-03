@@ -16,8 +16,8 @@ import pytest
 
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.device_control.bss2_protocol import channels_to_neurons
 from neuroseq.example_models import pynn_demo
+from neuroseq.substrates.bss2.protocol import channels_to_neurons
 from neuroseq.substrates.python_model.adapter import require_python_model_network
 
 

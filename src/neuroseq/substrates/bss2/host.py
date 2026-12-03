@@ -33,15 +33,15 @@ from neuroseq.core.runs import RunHandle
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.data_names import unique_group_name
-from neuroseq.device_control import bss2_protocol as bp
-from neuroseq.device_control.bss2_connection import STATE_CONNECTED
-from neuroseq.device_control.bss2_connection import STATE_DISCONNECTED
 from neuroseq.stimulation.stim import StimArray
+from neuroseq.substrates.bss2 import protocol as bp
 from neuroseq.substrates.bss2.adapter import ensure_bss2_network
+from neuroseq.substrates.bss2.connection import STATE_CONNECTED
+from neuroseq.substrates.bss2.connection import STATE_DISCONNECTED
 
 if TYPE_CHECKING:
-    from neuroseq.device_control.workspace_devices import Bss2Session
     from neuroseq.project import Project
+    from neuroseq.substrates.bss2.connection import Bss2Session
 
 logger = logging.getLogger(__name__)
 

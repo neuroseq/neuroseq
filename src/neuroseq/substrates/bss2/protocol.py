@@ -107,7 +107,7 @@ CONTAINER_ENV_SETUP = (
     "spack env activate esd"
 )
 HELPER_PATH = (
-    Path(__file__).resolve().parents[1]
+    Path(__file__).resolve().parents[2]
     / "resources"
     / "bss2"
     / "neuroseq_bss2_helper.py"

@@ -15,6 +15,7 @@ import importlib
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from dataclasses import field
 from typing import TYPE_CHECKING
 from typing import Any
 
@@ -49,8 +50,10 @@ class NetworkPanelContext:
     #: Store / restore a checkpoint of the network (asks for the name).
     store_checkpoint: Callable[[], None] = lambda: None
     restore_checkpoint: Callable[[], None] = lambda: None
-    #: The BrainScaleS-2 input/readback/Deliver controls (one per tab).
-    bss2_delivery: QtWidgets.QWidget | None = None
+    #: The substrates' workspace tools of this tab, by substrate kind (see
+    #: SubstrateGui.workspace_tool), e.g. the BrainScaleS-2 panel whose
+    #: delivery controls a BSS-2 network's Setup section shows.
+    tools: dict[str, Any] = field(default_factory=dict)
     #: The workspace's acquisition controller (slice networks, UI phase 04).
     acquisition: Any = None
     #: Slice networks: segment (Cellpose import into the selected slice),
@@ -60,6 +63,36 @@ class NetworkPanelContext:
     select_video: Callable[[str], None] = lambda _video_id: None
     show_device: Callable[[str], Any] = lambda _kind: None
     open_export_settings: Callable[[], None] = lambda: None
+
+
+@dataclass(frozen=True)
+class LabDevice:
+    """A lab device a substrate brings: one app-level connection shared by
+    all project tabs (WorkspaceDevices.connections[key]), shown in the
+    status bar."""
+
+    key: str
+    #: "BrainScaleS-2" (tooltips, "… is busy" messages).
+    name: str
+    #: "BSS-2" (the status-bar indicator).
+    short_name: str
+    #: Creates the connection (its parent: the WorkspaceDevices).
+    create: Callable[[Any], Any]
+    #: Whether the connection is connected.
+    is_connected: Callable[[Any], bool]
+    #: The connection's signals after which the indicator is refreshed.
+    changed: Callable[[Any], tuple[Any, ...]]
+
+
+@dataclass
+class ToolContext:
+    """What a substrate's workspace tool gets from the tab that hosts it."""
+
+    devices: Any
+    settings: Any
+    parent: QtWidgets.QWidget
+    #: The input array shown in the editor (None: none).
+    current_stim: Callable[[], Any] = lambda: None
 
 
 SetupPanelFactory = Callable[
@@ -87,6 +120,15 @@ class SubstrateGui:
     #: Entry of "New project with…" ("a slice field of view"); empty: not
     #: offered there.
     start_label: str = ""
+    #: Lab devices this substrate brings (app-level connections).
+    devices: tuple[LabDevice, ...] = ()
+    #: Builds the substrate's tool of one project tab (e.g. the BrainScaleS-2
+    #: panel). The workspace keeps it hidden and uses what it offers:
+    #: ``device_key`` + ``connection_widget`` (the device's status-bar
+    #: popover), ``experiment_added`` (signal: data was added),
+    #: ``set_project(project)``, ``busy_reason`` (why the tab cannot close
+    #: now, or None) and ``shutdown()``.
+    workspace_tool: Callable[[ToolContext], Any] | None = None
     #: The substrate's page of the Settings dialog (None: no settings).
     settings_page: Callable[[Any, QtWidgets.QWidget], QtWidgets.QWidget] | None = None
 
@@ -105,6 +147,11 @@ def substrate_guis() -> dict[str, SubstrateGui]:
     _discover()
     order = {adapter.kind: k for k, adapter in enumerate(substrates())}
     return dict(sorted(_registry.items(), key=lambda kv: order.get(kv[0], len(order))))
+
+
+def lab_devices() -> list[LabDevice]:
+    """The lab devices the substrates bring, in substrate order."""
+    return [device for gui in substrate_guis().values() for device in gui.devices]
 
 
 def addable_substrate_guis() -> dict[str, SubstrateGui]:

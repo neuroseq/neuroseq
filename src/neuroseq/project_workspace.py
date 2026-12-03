@@ -44,10 +44,8 @@ from neuroseq.data import TraceData
 from neuroseq.data_kinds import infer_kind
 from neuroseq.data_views_controller import DataViewsController
 from neuroseq.detached_panels import build_detached_widget
-from neuroseq.device_control.bss2_panel import Bss2Panel
 from neuroseq.device_control.device_status import DeviceStatusBar
 from neuroseq.device_control.syscon2_panel import SysCon2Panel
-from neuroseq.device_control.workspace_devices import BSS2
 from neuroseq.device_control.workspace_devices import SCANIMAGE
 from neuroseq.device_control.workspace_devices import SYSCON2
 from neuroseq.device_control.workspace_devices import WorkspaceDevices
@@ -75,6 +73,7 @@ from neuroseq.main_scroll import ZoomControl
 from neuroseq.main_scroll import make_main_scroll_area
 from neuroseq.network_calibration_dialog import NetworkCalibrationDialog
 from neuroseq.network_gui_registry import NetworkPanelContext
+from neuroseq.network_gui_registry import ToolContext
 from neuroseq.network_gui_registry import substrate_guis
 from neuroseq.network_panel import NetworkPanel
 from neuroseq.project import CalciumVideoSpec
@@ -562,17 +561,27 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self._spatial_footprint_state.set_targeted_stim_ids
         )
         self.syscon2_panel.set_current_stim_provider(self._current_stim_array)
-        self.bss2_panel = Bss2Panel(
-            self.devices.bss2_session(self), parent=self, settings=self.settings
+        #: The substrates' tools of this tab (e.g. the BrainScaleS-2 panel),
+        #: by substrate kind (SubstrateGui.workspace_tool).
+        self.substrate_tools: dict[str, Any] = {}
+        tool_context = ToolContext(
+            self.devices, self.settings, self, self._current_stim_array
         )
-        self.bss2_panel.set_current_stim_provider(self._current_stim_array)
-        self.bss2_panel.experiment_added.connect(self._on_bss2_experiment_added)
-        self.bss2_panel.hide()
+        for kind, gui in substrate_guis().items():
+            if gui.workspace_tool is None:
+                continue
+            tool = gui.workspace_tool(tool_context)
+            added = getattr(tool, "experiment_added", None)
+            if added is not None:
+                added.connect(self._on_tool_experiment_added)
+            if isinstance(tool, QtWidgets.QWidget):
+                tool.hide()
+            self.substrate_tools[kind] = tool
         # Dynamic input routines record their SysCon2 blocks with ScanImage.
         self.syscon2_panel.stimulation_host.set_acquisition(self.acquisition_controller)
         # Lab devices are app-level: indicators in the status bar open their
-        # controls (the BrainScaleS-2 delivery controls go to BSS-2 networks'
-        # setup panels).
+        # controls (a tool's other controls, e.g. BrainScaleS-2 delivery, go
+        # to its networks' setup panels).
         self.device_status = DeviceStatusBar(
             self.devices,
             self.statusBar(),
@@ -580,7 +589,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             contents={
                 SYSCON2: self.syscon2_panel,
                 SCANIMAGE: self.acquisition_controller.controls,
-                BSS2: self.bss2_panel.connection_widget,
+                **{
+                    tool.device_key: tool.connection_widget
+                    for tool in self.substrate_tools.values()
+                    if getattr(tool, "device_key", None)
+                },
             },
             parent=self,
         )
@@ -1427,7 +1440,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.console_widget.set_project(self.project)
         self.chat_widget.set_project(self.project)
         self.syscon2_panel.set_project(self.project)
-        self.bss2_panel.set_project(self.project)
+        for tool in self.substrate_tools.values():
+            tool.set_project(self.project)
         self.network_panel.set_project(self.project)
         self.acquisition_controller.project_changed()
         self._update_data_selection()
@@ -2345,7 +2359,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             if self._shows_extraction():
                 self.progress_dialog.reset()
 
-    def _on_bss2_experiment_added(self, name: str) -> None:
+    def _on_tool_experiment_added(self, name: str) -> None:
         self._update_data_selection()
         self.update_limits()
         self._select_experiment_data(name)
@@ -2756,7 +2770,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             edit_network=self.edit_network,
             store_checkpoint=self.run_controller.store_checkpoint,
             restore_checkpoint=self.run_controller.restore_checkpoint,
-            bss2_delivery=self.bss2_panel.delivery_widget,
+            tools=self.substrate_tools,
             acquisition=self.acquisition_controller,
             segment=self.btn_import_cellpose_data_clicked,
             select_video=self.slice_views.select_video,
@@ -3239,11 +3253,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 "A HOLO4D sequence upload or run is in progress. Wait for it to "
                 "finish or press Stop in the stimulation setup."
             )
-        if self.bss2_panel.run_in_progress:
-            blockers.append(
-                "A BrainScaleS-2 run is in progress. Wait for it to finish or "
-                "press Stop in the stimulation setup."
-            )
+        for tool in self.substrate_tools.values():
+            reason = getattr(tool, "busy_reason", None)
+            if reason:
+                blockers.append(reason)
         if self._background_job.busy and not self._background_job.cancellable:
             label = self._background_job_label.rstrip(".…") or "A background task"
             blockers.append(
@@ -3292,7 +3305,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.stim_editor.disconnect_history()
         self.set_active(False)
         self.syscon2_panel.shutdown()
-        self.bss2_panel.shutdown()
+        for tool in self.substrate_tools.values():
+            tool.shutdown()
         self.acquisition_controller.dispose()
         if self._owns_devices:
             self.devices.shutdown()

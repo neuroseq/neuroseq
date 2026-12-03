@@ -13,11 +13,11 @@ from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.runs import RunStatus
 from neuroseq.core.substrates import substrate
 from neuroseq.data import SpikeData
-from neuroseq.device_control import bss2_protocol as bp
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.bss2 import protocol as bp
 from neuroseq.substrates.bss2.adapter import Bss2Network
 from neuroseq.substrates.bss2.adapter import bss2_network
 from neuroseq.substrates.bss2.adapter import ensure_bss2_network

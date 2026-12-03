@@ -8,11 +8,12 @@ import pytest
 from pytestqt.qtbot import QtBot
 from qtpy import QtCore
 
-from neuroseq.device_control import bss2_protocol as bp
-from neuroseq.device_control.bss2_connection import STATE_CONNECTED
-from neuroseq.device_control.bss2_connection import STATE_DISCONNECTED
-from neuroseq.device_control.bss2_connection import Bss2Connection
 from neuroseq.device_control.workspace_devices import WorkspaceDevices
+from neuroseq.substrates.bss2 import protocol as bp
+from neuroseq.substrates.bss2.connection import STATE_CONNECTED
+from neuroseq.substrates.bss2.connection import STATE_DISCONNECTED
+from neuroseq.substrates.bss2.connection import Bss2Connection
+from neuroseq.substrates.bss2.connection import Bss2Session
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 FAKE_HELPER = Path(__file__).with_name("bss2_fake_helper.py")
@@ -244,10 +245,10 @@ def test_unknown_and_malformed_messages_are_ignored(make_connection) -> None:
 
 def test_sessions_route_results_to_their_workspace(qtbot: QtBot) -> None:
     devices = WorkspaceDevices()
-    devices.bss2.launcher = fake_launcher()
+    devices.connection("bss2").launcher = fake_launcher()
     owner = QtCore.QObject()
-    first = devices.bss2_session(owner)
-    second = devices.bss2_session(owner)
+    first = Bss2Session(devices.connection("bss2"), owner)
+    second = Bss2Session(devices.connection("bss2"), owner)
     finished: dict[str, list] = {"first": [], "second": []}
     progress: list[str] = []
     first.run_finished.connect(lambda *a: finished["first"].append(a))
@@ -267,7 +268,7 @@ def test_sessions_route_results_to_their_workspace(qtbot: QtBot) -> None:
         assert progress
 
         # A session created later learns the current state.
-        late = devices.bss2_session(owner)
+        late = Bss2Session(devices.connection("bss2"), owner)
         with qtbot.waitSignal(late.connected, timeout=WAIT_TIMEOUT_MS) as blocker:
             pass
         assert blocker.args[0] == first.identifier
@@ -280,11 +281,11 @@ def test_sessions_route_results_to_their_workspace(qtbot: QtBot) -> None:
         assert not second.connect_helper(config(), TOKEN)
         second.stop()
         second.disconnect_helper()
-        assert devices.bss2.is_connected
+        assert devices.connection("bss2").is_connected
         with qtbot.waitSignal(first.run_failed, timeout=WAIT_TIMEOUT_MS):
             first.run("other", _run_arguments())
             first.stop()
         assert failures == []
     finally:
         devices.shutdown()
-    assert devices.bss2.state == STATE_DISCONNECTED
+    assert devices.connection("bss2").state == STATE_DISCONNECTED
