@@ -2049,3 +2049,45 @@ def test_append_with_a_movie_is_one_undo_step(tmp_path: Path) -> None:
     project.history.undo()
     assert project.slice_state().calcium_videos == []
     assert project.experiments["a"].duration == pytest.approx(3.7)
+
+
+def test_new_network_creates_any_substrate_with_unique_default_names() -> None:
+    project = Project()
+    brian2 = project.new_network("brian2")
+    assert brian2.substrate == "brian2" and brian2.name == "Brian2 model"
+    # The first runnable network becomes active; later ones only on request.
+    assert project.active_network_id == brian2.id
+    first = project.new_network("slice")
+    second = project.new_network("slice")
+    assert (first.name, second.name) == ("Slice", "Slice (2)")
+    assert project.active_network_id == brian2.id
+    recorded = project.new_network("recorded", {"n_neurons": 3}, name="Patch")
+    assert recorded.name == "Patch" and len(recorded.neurons()) == 3
+    chip = project.new_network("bss2", activate=True)
+    assert project.active_network_id == chip.id
+    assert list(project.networks) == [
+        brian2.id,
+        first.id,
+        second.id,
+        recorded.id,
+        chip.id,
+    ]
+
+
+def test_new_network_refuses_unknown_and_full_substrates() -> None:
+    project = Project()
+    with pytest.raises(ValueError, match="Unknown substrate"):
+        project.new_network("no_such_substrate")
+    project.new_network("brian2")
+    with pytest.raises(ValueError, match="at most"):
+        project.new_network("brian2")
+
+
+def test_substrate_helpers_activate_only_when_asked() -> None:
+    project = Project()
+    brian2 = add_brian2_network(project)
+    python = add_python_model_network(project, "neuroseq:sinus_offset")
+    assert project.active_network_id == brian2.id
+    assert python.name == "Python model (sinus_offset)"
+    other = add_python_model_network(project, "neuroseq:sinus_offset", activate=True)
+    assert project.active_network_id == other.id

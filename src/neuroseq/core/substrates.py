@@ -1,7 +1,8 @@
 """Substrate adapters and the process-wide registry that finds them.
 
-Built-in adapters are imported lazily by module path (so core never imports
-a substrate statically); third-party adapters register through the
+Built-in adapters are the ``adapter`` modules of the subpackages that
+``neuroseq.substrates.BUILTIN`` lists, imported lazily (core never names a
+substrate); third-party adapters register through the
 ``neuroseq.substrates`` entry-point group. An adapter that fails to import
 is recorded in :func:`unavailable_substrates` instead of raising.
 """
@@ -24,15 +25,18 @@ logger = logging.getLogger(__name__)
 
 ENTRY_POINT_GROUP = "neuroseq.substrates"
 
-#: Modules that register a built-in adapter when imported. Later phases add
-#: to this tuple.
-BUILTIN_SUBSTRATE_MODULES: tuple[str, ...] = (
-    "neuroseq.substrates.brian2.adapter",
-    "neuroseq.substrates.python_model.adapter",
-    "neuroseq.substrates.bss2.adapter",
-    "neuroseq.substrates.slice.adapter",
-    "neuroseq.substrates.recorded.adapter",
-)
+#: Package of the bundled substrates; its ``BUILTIN`` names their
+#: subpackages, in menu order.
+BUILTIN_PACKAGE = "neuroseq.substrates"
+
+
+def _builtin_names() -> tuple[str, ...]:
+    return tuple(getattr(importlib.import_module(BUILTIN_PACKAGE), "BUILTIN", ()))
+
+
+def builtin_substrate_modules() -> tuple[str, ...]:
+    """The adapter modules of the bundled substrates."""
+    return tuple(f"{BUILTIN_PACKAGE}.{name}.adapter" for name in _builtin_names())
 
 
 @dataclass
@@ -95,7 +99,7 @@ def _discover() -> None:
     if _discovered:
         return
     _discovered = True
-    for module in BUILTIN_SUBSTRATE_MODULES:
+    for module in builtin_substrate_modules():
         try:
             # Modules register on first import; ADAPTER re-registers after a
             # registry reset (the import is cached then).
@@ -126,8 +130,21 @@ def substrate(kind: str) -> SubstrateAdapter | None:
 
 
 def substrates() -> tuple[SubstrateAdapter, ...]:
+    """The registered adapters: the bundled ones in ``BUILTIN`` order (the
+    menu order), then plugins in registration order."""
     _discover()
-    return tuple(_registry.values())
+    order = {kind: k for k, kind in enumerate(_builtin_names())}
+    return tuple(
+        sorted(_registry.values(), key=lambda a: order.get(a.kind, len(order)))
+    )
+
+
+def imported_data_substrate() -> SubstrateAdapter | None:
+    """The substrate whose networks stand for imported recordings (an
+    adapter with ``holds_imported_data``), if one is available."""
+    return next(
+        (a for a in substrates() if getattr(a, "holds_imported_data", False)), None
+    )
 
 
 def unavailable_substrates() -> dict[str, str]:

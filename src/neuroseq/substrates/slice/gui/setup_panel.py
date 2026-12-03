@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING
 
 from qtpy import QtWidgets
 
-from neuroseq.network_gui_registry import SlicePreparationDialog
 from neuroseq.substrates.slice.adapter import DIRECT
 from neuroseq.substrates.slice.adapter import HANDOFF
+from neuroseq.substrates.slice.gui.preparation_dialog import SlicePreparationDialog
 
 if TYPE_CHECKING:
     from neuroseq.network_gui_registry import NetworkPanelContext

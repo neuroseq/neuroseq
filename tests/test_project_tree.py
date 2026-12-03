@@ -374,7 +374,7 @@ def test_double_click_makes_a_network_active(
 def test_slice_preparation_is_edited_from_the_tree(
     gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from neuroseq.network_gui_registry import SlicePreparationDialog
+    from neuroseq.substrates.slice.gui.preparation_dialog import SlicePreparationDialog
 
     gui.update_project(Project())
     network = SliceNetwork()

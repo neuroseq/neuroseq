@@ -43,7 +43,9 @@ def _experiment(name: str, seconds: float) -> Experiment:
 
 
 def _wire(gui: ProjectWorkspace, simulate) -> PythonModelNetwork:
-    network = add_python_model_network(gui.project, "neuroseq:sinus_offset")
+    network = add_python_model_network(
+        gui.project, "neuroseq:sinus_offset", activate=True
+    )
     network.simulator, network.simulate_function = None, simulate
     return network
 

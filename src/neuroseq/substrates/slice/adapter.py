@@ -426,6 +426,8 @@ def _cellpose_from_blob(data: bytes) -> Any:
 class SliceAdapter:
     kind = KIND
     display_name = "Slice (holography + imaging)"
+    #: Name of a new slice network (Project.new_network).
+    default_network_name = DEFAULT_NAME
     version = VERSION
     max_per_project: int | None = None
     SCHEMA = 1

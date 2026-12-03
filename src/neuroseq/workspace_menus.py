@@ -24,7 +24,7 @@ from neuroseq.network_gui_registry import add_unavailable_reason
 from neuroseq.network_gui_registry import addable_substrate_guis
 from neuroseq.project_tree_model import Action
 from neuroseq.run_bar import RunBar
-from neuroseq.startup_dialog import START_WITH
+from neuroseq.startup_dialog import start_with
 from neuroseq.utils import add_action
 
 if TYPE_CHECKING:
@@ -107,7 +107,7 @@ def _file(ws: ProjectWorkspace, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolB
     _examples_by_kind(ws, examples)
     new_with = menu.addMenu("New project &with")
     assert new_with is not None
-    for kind, label in START_WITH:
+    for kind, label in start_with():
         add_action(
             label.lstrip("…"),
             lambda _c=False, k=kind: ws.new_project_with(k),

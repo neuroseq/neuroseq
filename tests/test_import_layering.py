@@ -155,3 +155,75 @@ def test_shell_modules_do_not_import_substrates(module_file: str) -> None:
         if module == "neuroseq.substrates" or module.startswith("neuroseq.substrates.")
     ]
     assert not violations, "\n".join(violations)
+
+
+#: Code that may name a substrate: the substrate packages themselves and
+#: content written for one substrate (example projects and models, the
+#: BrainScaleS-2 helper that runs inside its container).
+SUBSTRATE_SPECIFIC = (
+    "substrates/",
+    "example_projects/",
+    "example_models/",
+    "resources/",
+)
+#: Shared modules that still name a substrate (rule R5). Entries only ever
+#: leave this set: a listed file that no longer names one fails the test too.
+R5_ALLOWLIST: set[str] = {
+    "__main__.py",
+    "data_badges.py",
+    "device_control/bss2_panel.py",
+    "device_control/bss2_protocol.py",
+    "device_control/workspace_devices.py",
+    "elise_support/workflows.py",
+    "gui_settings.py",
+    "project.py",
+    "project_workspace.py",
+    "run_controller.py",
+    "slice_views_controller.py",
+    "stimulation/dynamic_input/active_network.py",
+    "stimulation/dynamic_input/dynamic_input_blocks.py",
+    "stimulation/dynamic_input/rheobase_dialog.py",
+    "stimulation/dynamic_input/stdp_synaptic_tuning_dialog.py",
+    "stimulation/dynamic_input/stdp_window_dialog.py",
+    "workspace_menus.py",
+}
+
+
+def _substrate_mentions(path) -> list[str]:
+    """Imports of a substrate package and substrate kinds written as strings
+    ("brian2", ...) in the Python file at ``path``."""
+    import ast
+
+    from neuroseq.substrates import BUILTIN
+
+    found = [
+        f"{line} imports {module}"
+        for line, module in module_runtime_imports(path)
+        if module == "neuroseq.substrates" or module.startswith("neuroseq.substrates.")
+    ]
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    found.extend(
+        f"{node.lineno} names {node.value!r}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and node.value in BUILTIN
+    )
+    return found
+
+
+def test_shared_modules_name_no_substrate() -> None:
+    """Rule R5: only substrate packages know substrates. Shared code finds
+    them through the registries and asks networks what they can do."""
+    violations: list[str] = []
+    stale: list[str] = []
+    for path in sorted(SRC.rglob("*.py")):
+        relative = path.relative_to(SRC).as_posix()
+        if relative.startswith(SUBSTRATE_SPECIFIC):
+            continue
+        mentions = _substrate_mentions(path)
+        if relative in R5_ALLOWLIST:
+            if not mentions:
+                stale.append(relative)
+            continue
+        violations.extend(f"{relative}:{mention}" for mention in mentions)
+    assert not violations, "\n".join(violations)
+    assert not stale, "Remove from R5_ALLOWLIST: " + ", ".join(stale)

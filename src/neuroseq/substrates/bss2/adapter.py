@@ -402,8 +402,11 @@ def ensure_bss2_network(
     """The project's BrainScaleS-2 network, added on first use."""
     network = bss2_network(project)
     if network is None:
-        network = Bss2Network(settings)
-        project.add_network(network)
+        added = project.new_network(
+            KIND, settings.to_dict() if settings is not None else None
+        )
+        assert isinstance(added, Bss2Network)
+        network = added
     elif settings is not None:
         network.settings = settings
     return network

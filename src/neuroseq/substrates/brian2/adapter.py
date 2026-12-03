@@ -562,6 +562,8 @@ class Brian2Network(PortCalibrations, BaseNetwork):
 class Brian2Adapter:
     kind = KIND
     display_name = "Brian2 model"
+    #: A blank "New project" starts with an empty Brian2 model.
+    in_new_projects = True
     version = VERSION
     max_per_project: int | None = 1
 
@@ -678,11 +680,22 @@ register_substrate(ADAPTER)
 
 
 def add_brian2_network(
-    project: Project, name: str = DEFAULT_NAME, model: B2Model | None = None
+    project: Project,
+    name: str = DEFAULT_NAME,
+    model: B2Model | None = None,
+    *,
+    activate: bool = False,
 ) -> Brian2Network:
-    """Give ``project`` its Brian2 network (at most one per project)."""
+    """Give ``project`` its Brian2 network (at most one per project), typed.
+
+    Same as ``project.new_network("brian2", ...)``, but also takes an already
+    built ``model`` (the model editor's), which a config dict cannot carry."""
+    if model is None:
+        network = project.new_network(KIND, name=name, activate=activate)
+        assert isinstance(network, Brian2Network)
+        return network
     network = Brian2Network(model, name=name)
-    project.add_network(network)
+    project.add_network(network, activate=activate)
     return network
 
 

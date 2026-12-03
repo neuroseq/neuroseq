@@ -38,8 +38,8 @@ def test_failing_builtin_is_recorded_not_raised(
     monkeypatch.setitem(sys.modules, "neuroseq_test_good_substrate", good)
     monkeypatch.setattr(
         substrates,
-        "BUILTIN_SUBSTRATE_MODULES",
-        ("neuroseq_test_missing_substrate", "neuroseq_test_good_substrate"),
+        "builtin_substrate_modules",
+        lambda: ("neuroseq_test_missing_substrate", "neuroseq_test_good_substrate"),
     )
     assert substrate("fake") is None
     unavailable = substrates.unavailable_substrates()
@@ -75,3 +75,11 @@ def test_adapter_archive_round_trip() -> None:
     payload = adapter.to_archive(network)
     restored = adapter.from_archive(payload, network_id=network.id, name="N")
     assert len(restored.neurons()) == 6 and restored.id == network.id
+
+
+def test_builtin_substrates_come_from_the_substrates_package() -> None:
+    from neuroseq import substrates as package
+
+    modules = substrates.builtin_substrate_modules()
+    assert modules == tuple(f"neuroseq.substrates.{n}.adapter" for n in package.BUILTIN)
+    assert [a.kind for a in substrates.substrates()] == list(package.BUILTIN)

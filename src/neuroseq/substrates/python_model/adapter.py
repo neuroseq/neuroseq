@@ -405,11 +405,18 @@ def add_python_model_network(
     source: str,
     params: Mapping[str, Mapping[str, Any]] | None = None,
     name: str | None = None,
+    *,
+    activate: bool = False,
 ) -> PythonModelNetwork:
-    """Add a Python-model network and make it the active network."""
-    network = PythonModelNetwork(source, params, name=name)
-    project.add_network(network)
-    project.set_active_network(network.id)
+    """``project.new_network("python_model", ...)``, typed; named after its
+    source by default."""
+    network = project.new_network(
+        KIND,
+        {"source": source, "params": params or {}},
+        name=name or default_name(source),
+        activate=activate,
+    )
+    assert isinstance(network, PythonModelNetwork)
     return network
 
 

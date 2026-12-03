@@ -1959,10 +1959,38 @@ class Project:
                 return True
         return False
 
-    def add_network(self, network: NeuralNetwork) -> None:
+    def new_network(
+        self,
+        kind: str,
+        config: Mapping[str, Any] | None = None,
+        *,
+        name: str | None = None,
+        activate: bool = False,
+    ) -> NeuralNetwork:
+        """Create a network of substrate ``kind`` and add it (see add_network).
+
+        ``config`` overrides the adapter's ``default_config()``; ``name``
+        defaults to the substrate's name, made unique in the project.
+        ``activate`` makes it the active network; otherwise it becomes active
+        only when the project has none yet. ``ValueError`` when the substrate
+        is unavailable or the project holds its maximum number."""
+        adapter = substrate(kind)
+        if adapter is None:
+            reason = unavailable_substrates().get(kind)
+            raise ValueError(reason or f"Unknown substrate '{kind}'.")
+        if name is None:
+            base = getattr(adapter, "default_network_name", adapter.display_name)
+            name = unique_name(base, (n.name for n in self.networks.values()))
+        network = adapter.create(
+            {**adapter.default_config(), **(config or {})}, name=name
+        )
+        self.add_network(network, activate=activate)
+        return network
+
+    def add_network(self, network: NeuralNetwork, *, activate: bool = False) -> None:
         """Add a network (of any substrate). Not undoable: clears the history.
-        It becomes the active network when there is none and blocks can run
-        on it."""
+        It becomes the active network when ``activate`` is set, or when there
+        is none yet and blocks can run on it."""
         adapter = substrate(network.substrate)
         limit = getattr(adapter, "max_per_project", None) if adapter else None
         same_kind = [
@@ -1975,7 +2003,7 @@ class Project:
         if network.id in self.networks:
             raise ValueError(f"Network id {network.id} is already in the project.")
         self.networks[network.id] = network
-        if self.active_network_id is None and _runnable(network):
+        if activate or (self.active_network_id is None and _runnable(network)):
             self.active_network_id = network.id
         self.history.clear()
         self.update_limits()

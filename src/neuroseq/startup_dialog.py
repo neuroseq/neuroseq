@@ -20,13 +20,16 @@ BLANK_STIM_DURATION_SECONDS = 5.0
 BLANK_STIM_NEURONS = 10
 
 
-#: "New project with…": kinds of network a project can start with. A static
-#: table, so the welcome screen imports no substrate until one is chosen.
-START_WITH = (
-    ("python_model", "…a Python model (.py)"),
-    ("bss2", "…a BrainScaleS-2 chip"),
-    ("slice", "…a slice field of view"),
-)
+def start_with() -> list[tuple[str, str]]:
+    """ "New project with…": (kind, "…a slice field of view") for each
+    substrate whose GUI offers it (``SubstrateGui.start_label``)."""
+    from neuroseq.network_gui_registry import substrate_guis
+
+    return [
+        (kind, f"…{gui.start_label}")
+        for kind, gui in substrate_guis().items()
+        if gui.start_label and gui.add is not None
+    ]
 
 
 def new_project_with(kind: str, parent: QtWidgets.QWidget) -> Project | None:
@@ -34,35 +37,35 @@ def new_project_with(kind: str, parent: QtWidgets.QWidget) -> Project | None:
     needs); None when the user cancelled."""
     from neuroseq.network_gui_registry import substrate_guis
 
-    project = new_blank_project(with_brian2=kind == "brian2")
-    if kind != "brian2":
-        add = substrate_guis()[kind].add
-        if add is None or add(project, parent) is None:
-            return None
+    project = new_blank_project(with_default_networks=False)
+    add = substrate_guis()[kind].add
+    if add is None or add(project, parent) is None:
+        return None
     project.dirty = False
     return project
 
 
-def new_blank_project(with_brian2: bool = True) -> Project:
+def new_blank_project(with_default_networks: bool = True) -> Project:
     """An empty project holding a blank (all-zero) 5 s input array, so
     there is something to draw on right away instead of an empty plot that
     first needs "Design static/dynamic input" followed by "Clear" (#584).
-    Without ``with_brian2`` it has no network (one of another kind is
-    added next)."""
+    It starts with the networks of substrates that ask for it
+    (``in_new_projects``: an empty Brian2 model); without
+    ``with_default_networks`` it has none (one of another kind is added
+    next)."""
     import numpy as np
 
+    from neuroseq.core.substrates import substrates
     from neuroseq.project import Project
     from neuroseq.stimulation.stim import StimArray
     from neuroseq.stimulation.stim import StimType
     from neuroseq.stimulation.stim_timing import DEFAULT_STIM_DT_SECONDS
     from neuroseq.stimulation.stim_timing import seconds_to_samples_ceil
-    from neuroseq.substrates.brian2.adapter import add_brian2_network
 
     project = Project()
-    # Same as before the substrate refactor: a blank project has an (empty)
-    # Brian2 model to build on.
-    if with_brian2:
-        add_brian2_network(project)
+    for adapter in substrates() if with_default_networks else ():
+        if getattr(adapter, "in_new_projects", False):
+            project.new_network(adapter.kind)
     project.add_stim_array(
         StimArray(
             "stimulus",
@@ -130,7 +133,7 @@ class StartupDialog(QtWidgets.QDialog):
         self.btn_new.clicked.connect(self._choose_new)
         # "New project with…" a network of another kind.
         self.new_with_menu = QtWidgets.QMenu(self)
-        for kind, label in START_WITH:
+        for kind, label in start_with():
             action = self.new_with_menu.addAction(label)
             assert action is not None
             action.triggered.connect(lambda _c=False, k=kind: self._choose_new_with(k))

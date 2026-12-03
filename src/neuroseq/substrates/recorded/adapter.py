@@ -71,6 +71,9 @@ class RecordedNetwork(BaseNetwork):
 class RecordedAdapter:
     kind = KIND
     display_name = "Recorded data"
+    #: Imported data groups get a network of this kind when the user asks
+    #: for a new one (core.substrates.imported_data_substrate).
+    holds_imported_data = True
     version = VERSION
     max_per_project: int | None = None
     #: Saved even without network definitions (it describes recorded data).

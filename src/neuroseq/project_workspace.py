@@ -33,7 +33,7 @@ from neuroseq.background_jobs import SimulationGuard
 from neuroseq.background_jobs import wait_for_jobs
 from neuroseq.console_widget import ConsoleWidget
 from neuroseq.core.capabilities import ObservableKind
-from neuroseq.core.substrates import substrate
+from neuroseq.core.substrates import imported_data_substrate
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
@@ -1894,12 +1894,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if choice is None or group not in self.project.experiments:
             return
         if choice == NEW_RECORDED_NETWORK:
-            adapter = substrate("recorded")
+            adapter = imported_data_substrate()
             if adapter is None:
                 return
-            network = adapter.create({}, name=group)
-            self.project.add_network(network)
-            choice = network.id
+            choice = self.project.new_network(adapter.kind, name=group).id
         self.project.attach_group(group, choice)
         self.project_tree.refresh()
 
