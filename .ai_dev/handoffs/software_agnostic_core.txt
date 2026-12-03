@@ -220,6 +220,42 @@ P4 dc28bb30  devices/syscon2 (client, protocol, connection_manager,
 P5 242a9dea  processing/cellpose (importer, gui/import_dialog, annotation,
              test_data, adapter SEGMENTER), processing/suite2p (importer,
              gui/import_dialog, pipeline, adapter TRACE_EXTRACTOR).
-Known cross-plugin import to remove in P7: devices/scanimage/traces.py
-imports processing/suite2p/pipeline (block extraction) -> go through the
-TRACE_EXTRACTOR role.
+P6 0d39f8ef  slice methods off Project: substrates/slice/project_ops.py
+             (adapter.ops; shared code: core.substrates.imaging_ops()).
+             Project hooks: begin/finish_project_load, save_project_state,
+             read/apply_import_state, neuron_count_hint, neurons_trimmed;
+             substrate_state; add_experiments/append_experimental_data take
+             alongside + tracker (calcium videos: *_with_videos in ops).
+P7a 5d14d290 generic names in visualization/io (cell_id, recording_index,
+             imaging_controls, visualization_support/cell_ids.py).
+P7b e7e3851e calcium_traces.py (was devices/scanimage/traces.py): methods =
+             ROI average + TRACE_EXTRACTOR.extract_block; deconvolution =
+             TRACE_EXTRACTOR.deconvolve.
+    5bc96ecc devices come from plugins: LabDevice (DEVICE_GUI) with
+             workspace_tool; WorkspaceDevices.connections from lab_devices();
+             SysCon2Link/SysCon2Session in devices/syscon2/session.py;
+             acquisition controller -> devices/scanimage/gui/acquisition.py;
+             block_recording.py (BlockRecording.stimulator_record,
+             start_allowance_s) shared.
+    b8ff8d11 visualization via plugins (load_background_image -> SEGMENTER
+             load_image; recording index -> IMAGER compact_index); R6 exempts
+             archive entry names passed to load_from_zip/append_to_zip.
+    b26de69b PluginAction (ACTIONS: import menus, tools, dropped file
+             suffixes); SEGMENTER gui import_segmentation.
+    867b6f08 GuiSettings.plugin_settings (was substrate_settings) for
+             substrates and devices; device adapters migrate old keys;
+             LabDevice.settings_page (SysCon2 export folder).
+    c8e33f87 stimulator sample_dt_s (stim dialog preset,
+             prepare_stimulator_timestep); open_stimulator_export.
+    e77fb2d0 plugin cli modules (CLI_OPTIONS, handle_cli): Cellpose test data;
+             slice Setup asks stimulator.slice_summary.
+    d420a94b raw-TIFF dialog -> processing/suite2p/gui/tif_dialog.py
+             (raw_movie_dialog); Cellpose parts via segmenter adapter.
+P8           R7 (plugins never import each other); offscreen smoke test:
+             status bar SysCon2/ScanImage/BSS-2 from plugins, plugin menu
+             entries, SysCon2 settings page, generic slice Setup.
+
+Left on R5/R6 allowlists (by decision, phase 07): rheobase_dialog.py,
+stdp_window_dialog.py, hardware_settings_widget.py (+ active_network.py,
+stdp_synaptic_tuning_dialog.py on R5) -- the routines' SysCon2/Brian2
+fallback paths, removed after the rig test of direct slice delivery.

@@ -295,3 +295,31 @@ def test_shared_modules_name_no_lab_software() -> None:
     stale += sorted(f for f in R6_ALLOWLIST if not (SRC / f).exists())
     assert not violations, "\n".join(violations)
     assert not stale, "Remove from R6_ALLOWLIST: " + ", ".join(stale)
+
+
+def test_plugins_do_not_import_each_other() -> None:
+    """Rule R7: a substrate, device or processing plugin never imports another
+    plugin (a slice reaches its stimulator and imager, and the TIFF pipeline
+    its segmenter, through the registries)."""
+    families = ("substrates", "devices", "processing")
+    violations: list[str] = []
+    for family in families:
+        for package in sorted(
+            p
+            for p in (SRC / family).iterdir()
+            if p.is_dir() and p.name != "__pycache__"
+        ):
+            own = f"neuroseq.{family}.{package.name}"
+            for path in sorted(package.rglob("*.py")):
+                for line, module in module_runtime_imports(path):
+                    parts = module.split(".")
+                    if (
+                        len(parts) >= 3
+                        and parts[0] == "neuroseq"
+                        and parts[1] in families
+                        and not (module == own or module.startswith(own + "."))
+                    ):
+                        violations.append(
+                            f"{path.relative_to(SRC).as_posix()}:{line} imports {module}"
+                        )
+    assert not violations, "\n".join(violations)
