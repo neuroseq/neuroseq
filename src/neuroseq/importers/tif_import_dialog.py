@@ -30,9 +30,9 @@ from qtpy.compat import getopenfilename
 from neuroseq.background_jobs import BackgroundJob
 from neuroseq.background_jobs import CancellableWorker
 from neuroseq.background_jobs import returns_to_main_thread
+from neuroseq.calcium_traces import DEFAULT_SPIKE_THRESHOLD
 from neuroseq.data import Data
 from neuroseq.data import TraceData
-from neuroseq.devices.scanimage.traces import DEFAULT_SPIKE_THRESHOLD
 from neuroseq.importers.import_folders import CALCIUM_TIFF_FILES
 from neuroseq.importers.import_folders import ImportFolders
 from neuroseq.importers.import_folders import remember_folder
@@ -1425,9 +1425,9 @@ def roi_average_import_data(
     fluorescence, or with ``dff`` ΔF/F (see
     :func:`neuroseq.importers.roi_traces.roi_delta_f_over_f`) and its OASIS spikes
     (only the ΔF/F when Suite2p, which provides OASIS, is not installed)."""
-    from neuroseq.devices.scanimage.traces import DFF_TRACE_NAME
-    from neuroseq.devices.scanimage.traces import DFF_UNITS
-    from neuroseq.devices.scanimage.traces import deconvolve_dff
+    from neuroseq.calcium_traces import DFF_TRACE_NAME
+    from neuroseq.calcium_traces import DFF_UNITS
+    from neuroseq.calcium_traces import deconvolve_dff
     from neuroseq.importers.roi_traces import roi_delta_f_over_f
 
     dt = 1.0 / fs

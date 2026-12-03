@@ -5,10 +5,10 @@ import numpy as np
 import pytest
 import tifffile
 
-from neuroseq.devices.scanimage.traces import DFF_UNITS
-from neuroseq.devices.scanimage.traces import baseline_frame_count
-from neuroseq.devices.scanimage.traces import delta_f_over_f
-from neuroseq.devices.scanimage.traces import extract_recording_dff
+from neuroseq.calcium_traces import DFF_UNITS
+from neuroseq.calcium_traces import baseline_frame_count
+from neuroseq.calcium_traces import delta_f_over_f
+from neuroseq.calcium_traces import extract_recording_dff
 from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
     calcium_rise_fraction,
@@ -141,7 +141,6 @@ def test_stimulation_artefact_removal_can_be_turned_off(
 def test_suite2p_extraction_subtracts_neuropil_with_the_same_masks(
     tmp_path, monkeypatch, remove_artefact: bool
 ) -> None:
-    from neuroseq.devices.scanimage import traces as module
     from neuroseq.importers.importer_tif import TifPipelineResult
 
     onset = 0.5
@@ -175,7 +174,9 @@ def test_suite2p_extraction_subtracts_neuropil_with_the_same_masks(
             extra={"registration": {"reference": "movie", "max_shift_px": 1.5}},
         )
 
-    monkeypatch.setattr(module, "run_suite2p_pipeline", fake_suite2p)
+    monkeypatch.setattr(
+        "neuroseq.processing.suite2p.pipeline.run_suite2p_pipeline", fake_suite2p
+    )
     registered: list[dict] = []
     progress = lambda _message, _fraction: None  # noqa: E731
     trace = extract_recording_dff(
@@ -209,7 +210,7 @@ def test_suite2p_extraction_subtracts_neuropil_with_the_same_masks(
 def test_fov_reference_image_is_the_segmented_tiff(tmp_path) -> None:
     import dataclasses
 
-    from neuroseq.devices.scanimage.traces import fov_reference_image
+    from neuroseq.calcium_traces import fov_reference_image
 
     path = tmp_path / "fov_mean.tif"
     tifffile.imwrite(path, np.stack([np.full((6, 8), 10), np.full((6, 8), 20)]))
@@ -241,7 +242,7 @@ def test_unknown_extraction_method_is_refused(tmp_path) -> None:
 def test_extraction_needs_masks_and_the_functional_channel(tmp_path) -> None:
     path = tmp_path / "rec.tif"
     _synthetic_recording(path, 0.5, frames=4)
-    with pytest.raises(ValueError, match="Cellpose"):
+    with pytest.raises(ValueError, match="segmentation"):
         extract_recording_dff(
             [path],
             fps=FPS,
@@ -274,8 +275,8 @@ def _transients(spike_frames: dict[int, list[int]], n_frames: int = 150) -> np.n
 def test_deconvolution_finds_the_spikes_of_each_cell() -> None:
     pytest.importorskip("suite2p.extraction")
 
+    from neuroseq.calcium_traces import deconvolve_dff
     from neuroseq.data import TraceData
-    from neuroseq.devices.scanimage.traces import deconvolve_dff
 
     trace = TraceData(
         "dF/F",
@@ -296,7 +297,7 @@ def test_deconvolution_finds_the_spikes_of_each_cell() -> None:
 def test_recorded_probe_is_counted_from_deconvolved_spikes(tmp_path) -> None:
     pytest.importorskip("suite2p.extraction")
 
-    from neuroseq.devices.scanimage.traces import deconvolve_dff
+    from neuroseq.calcium_traces import deconvolve_dff
     from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
         measure_calcium_spike_count,
     )
@@ -319,7 +320,7 @@ def test_recorded_probe_is_counted_from_deconvolved_spikes(tmp_path) -> None:
 
 
 def test_fov_mean_averages_only_the_functional_channel(tmp_path) -> None:
-    from neuroseq.devices.scanimage.traces import functional_channel_mean
+    from neuroseq.calcium_traces import functional_channel_mean
 
     path = tmp_path / "fov.tif"
     _synthetic_recording(path, onset_s=10.0, frames=30)  # no transient in range

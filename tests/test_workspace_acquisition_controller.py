@@ -971,8 +971,8 @@ def test_slow_suite2p_extraction_is_noted_and_the_block_carries_on(
     logged = notes()
     assert logged[0].startswith("Recording complete: ")
     assert logged[1] == (
-        "Extracting ΔF/F traces with Suite2p (motion correction, neuropil "
-        "subtraction); stimulation artefact removed."
+        "Extracting ΔF/F traces with Suite2p (motion-corrected, neuropil-"
+        "corrected); stimulation artefact removed."
     )
     assert logged[-2].startswith("Traces extracted in ")
     # The motion correction is reported before the block completes.

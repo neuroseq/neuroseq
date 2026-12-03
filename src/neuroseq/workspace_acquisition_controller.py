@@ -30,14 +30,15 @@ from qtpy import QtWidgets
 
 from neuroseq.background_jobs import BackgroundIOWorker
 from neuroseq.background_jobs import BackgroundJob
+from neuroseq.calcium_traces import deconvolve_dff
+from neuroseq.calcium_traces import extract_recording_dff
+from neuroseq.calcium_traces import functional_channel_mean
+from neuroseq.core.processing import tool as processing_tool
 from neuroseq.core.substrates import imaging_ops
 from neuroseq.data import Experiment
 from neuroseq.devices.scanimage.files import STIMULUS_SUFFIX
 from neuroseq.devices.scanimage.files import stimulus_file_name
 from neuroseq.devices.scanimage.gui.controls import ScanImageControls
-from neuroseq.devices.scanimage.traces import deconvolve_dff
-from neuroseq.devices.scanimage.traces import extract_recording_dff
-from neuroseq.devices.scanimage.traces import functional_channel_mean
 from neuroseq.devices.syscon2.stimulation_host import REUPLOAD_SETTLE_S
 from neuroseq.devices.syscon2.stimulation_host import UPLOAD_TIMEOUT_S
 
@@ -766,23 +767,19 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             self._fail_block(run_id, f"Trace extraction failed: {message}")
 
         self._extracting.add(run_id)
-        suite2p = block.extraction == "suite2p"
+        extractor = processing_tool(block.extraction)
         self.controls.show_message(
             f"Extracting ΔF/F traces and spikes of {experiment}"
-            f"{' with Suite2p' if suite2p else ''}…"
+            f"{f' with {extractor.display_name}' if extractor is not None else ''}…"
         )
-        method = (
-            "Suite2p (motion correction, neuropil subtraction)"
-            if suite2p
-            else "ROI average"
-        )
+        method = extractor.extraction_label if extractor is not None else "ROI average"
         self.block_recording_note.emit(
             run_id,
             f"Extracting ΔF/F traces with {method}; stimulation artefact "
             + ("removed." if block.remove_artefact else "kept."),
         )
         self.block_extraction_progress.emit(run_id, "Starting", 0)
-        if suite2p:
+        if extractor is not None:  # plugins are the slow methods
             self._start_slow_extraction_note(run_id, block.extraction_slow_s)
         self._start_job(run_id, task, finished, failed, on_progress=progressed)
 

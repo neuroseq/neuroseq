@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING
 
 from qtpy import QtWidgets
 
-from neuroseq.devices.scanimage.traces import DEFAULT_SPIKE_THRESHOLD
-from neuroseq.devices.scanimage.traces import EXTRACTION_METHODS
+from neuroseq.calcium_traces import DEFAULT_SPIKE_THRESHOLD
+from neuroseq.calcium_traces import extraction_methods
 from neuroseq.devices.syscon2.export_service import slice_stim_array
 from neuroseq.devices.syscon2.exporter import SUPPORTED_LASER_WAVELENGTHS_NM
 from neuroseq.devices.syscon2.stimulation_host import BlockRecording
@@ -94,7 +94,7 @@ class HardwareSettingsWidget(QtWidgets.QGroupBox):
         )
         form.addRow(self.chk_remove_artefact)
         self.cmb_extraction = QtWidgets.QComboBox(self)
-        for method, label in EXTRACTION_METHODS.items():
+        for method, label in extraction_methods().items():
             self.cmb_extraction.addItem(label, method)
         self.cmb_extraction.setToolTip(
             "Suite2p: motion-corrects each recording (rigid + non-rigid, aligned to "

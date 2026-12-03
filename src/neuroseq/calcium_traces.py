@@ -1,8 +1,12 @@
-"""Calcium traces of a ScanImage recording, extracted with the project's Cellpose masks.
+"""Calcium traces of an imaging recording, extracted with the slice's cell
+segmentation (Qt-free, tool-agnostic).
 
-Used by the closed-loop routines (rheobase, STDP window) to turn each recorded block into a
-ΔF/F trace, and its OASIS-deconvolved spikes, without the TIFF import dialog: every block
-reuses the same masks, so neuron IDs stay those of the stimulation targets. Qt-free.
+Used by the closed-loop routines (rheobase, STDP window) to turn each
+recorded block into a ΔF/F trace, and its deconvolved spikes, without the
+TIFF import dialog: every block reuses the same masks, so neuron IDs stay
+those of the stimulation targets. Methods other than the built-in ROI
+average, and spike deconvolution, come from trace-extractor plugins
+(core.processing, role TRACE_EXTRACTOR).
 """
 
 from __future__ import annotations
@@ -11,20 +15,20 @@ from collections.abc import Callable
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
-from typing import Literal
 
 import numpy as np
 
+from neuroseq.core.processing import ProcessingRole
+from neuroseq.core.processing import default_tool
+from neuroseq.core.processing import tool
+from neuroseq.core.processing import tools_with_role
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.importers.importer_tif import DEFAULT_TAU
 from neuroseq.importers.importer_tif import ProgressCallback
 from neuroseq.importers.importer_tif import TifPipelineParams
-from neuroseq.importers.importer_tif import impute_contaminated_frames
 from neuroseq.importers.importer_tif import run_roi_average_pipeline
 from neuroseq.importers.importer_tif import segmentation_to_masks
-from neuroseq.importers.importer_tif import stimulation_contaminated_frames
-from neuroseq.processing.suite2p.pipeline import run_suite2p_pipeline
 from neuroseq.segmentation import remap_raw_roi_ids
 from neuroseq.segmentation import resolve_stimulus_to_roi
 
@@ -32,13 +36,24 @@ if TYPE_CHECKING:
     from neuroseq.segmentation import Segmentation
     from neuroseq.stimulation.stim import StimArray
 
-#: How a recorded block's fluorescence is extracted: the mean of each Cellpose ROI's
-#: pixels, or Suite2p's extraction with neuropil subtraction (slower).
-ExtractionMethod = Literal["roi_average", "suite2p"]
-EXTRACTION_METHODS: dict[str, str] = {
-    "suite2p": "Suite2p (motion-corrected, neuropil-corrected)",
-    "roi_average": "ROI average (fast)",
-}
+#: The built-in extraction: the mean of each segmented cell's pixels.
+ROI_AVERAGE = "roi_average"
+#: How a recorded block's fluorescence is extracted: ROI_AVERAGE, or the key
+#: of a trace-extractor plugin.
+ExtractionMethod = str
+
+
+def extraction_methods() -> dict[str, str]:
+    """Extraction method -> label: the trace-extractor plugins that extract
+    recorded blocks (``extraction_label``), then the built-in ROI average."""
+    methods = {
+        plugin.key: plugin.extraction_label
+        for plugin in tools_with_role(ProcessingRole.TRACE_EXTRACTOR)
+        if getattr(plugin, "extraction_label", "")
+    }
+    methods[ROI_AVERAGE] = "ROI average (fast)"
+    return methods
+
 
 DFF_TRACE_NAME = "dF/F"
 DFF_UNITS = "dF/F"
@@ -100,30 +115,28 @@ def extract_recording_dff(
     cell_segmentation: Segmentation | None,
     stim_block: StimArray | None = None,
     remove_artefact: bool = True,
-    method: ExtractionMethod = "roi_average",
+    method: ExtractionMethod = ROI_AVERAGE,
     progress: ProgressCallback | None = None,
     on_registered: Callable[[dict], None] | None = None,
 ) -> TraceData:
-    """ΔF/F of every Cellpose ROI in a ScanImage recording.
+    """ΔF/F of every segmented cell in an imaging recording.
 
-    ``saved_channels`` are the ScanImage channel numbers interleaved in the TIFFs and
+    ``saved_channels`` are the channel numbers interleaved in the TIFFs and
     ``functional_channel`` the one carrying the calcium indicator. ``stim_block`` is the
     stimulus delivered during the recording, starting at its first frame: frames lit by
     the stimulation laser are interpolated (unless ``remove_artefact`` is False), and the
     frames before its first stimulus are the ΔF/F baseline.
 
-    ``method`` "roi_average" averages each ROI's pixels; "suite2p" motion-corrects the
-    recording with Suite2p, aligned to the image the Cellpose masks were drawn on (see
-    :func:`fov_reference_image`), runs Suite2p's extraction with those masks and uses
-    F - neuropil coefficient x Fneu, divided by the baseline of the raw F;
-    ``on_registered`` then gets the registration
-    summary (``TifPipelineResult.extra["registration"]``). Both methods are then turned
-    into ΔF/F the same way. ``progress`` is passed to the pipeline, which
+    ``method`` ROI_AVERAGE averages each cell's pixels; a trace-extractor
+    plugin's key runs its ``extract_block`` (e.g. motion correction aligned to
+    the image the masks were drawn on, :func:`fov_reference_image`, and
+    neuropil correction); ``on_registered`` then gets its registration
+    summary. Both are then turned into ΔF/F the same way. ``progress`` is passed to the pipeline, which
     calls it between its stages (raise ``PipelineCancelled`` there to stop it).
     """
     if cell_segmentation is None:
         raise ValueError(
-            "Load a Cellpose segmentation of this field of view first: its masks "
+            "Load a cell segmentation of this field of view first: its masks "
             "define the neurons whose calcium traces are measured."
         )
     channels = [int(channel) for channel in saved_channels]
@@ -141,34 +154,20 @@ def extract_recording_dff(
         functional_chan=channels.index(functional_channel) + 1,
     )
     tif_paths = [Path(path) for path in paths]
-    if method == "suite2p":
-        result = run_suite2p_pipeline(
+    if method != ROI_AVERAGE:
+        extractor = tool(method)
+        if extractor is None or not callable(getattr(extractor, "extract_block", None)):
+            raise ValueError(f"Unknown trace extraction method '{method}'.")
+        fluorescence, divisor, labels = extractor.extract_block(
             tif_paths,
             masks,
             params,
             progress=progress,
-            register=True,
             reference_image=fov_reference_image(cell_segmentation),
-            traces_only=True,
+            stim_block=stim_block if remove_artefact else None,
+            on_registered=on_registered,
         )
-        if on_registered is not None and "registration" in result.extra:
-            on_registered(result.extra["registration"])
-        raw = np.asarray(result.F, dtype=np.float64)
-        fluorescence = raw - float(params.neuropil_coefficient) * np.asarray(
-            result.Fneu, dtype=np.float64
-        )
-        if remove_artefact and stim_block is not None:
-            contaminated = stimulation_contaminated_frames(
-                stim_block, fps, fluorescence.shape[1]
-            )
-            impute_contaminated_frames(fluorescence, contaminated)
-            impute_contaminated_frames(raw, contaminated)
-        # ΔF/F is relative to the raw (not neuropil-subtracted) baseline.
-        divisor: np.ndarray | None = raw
-        # Suite2p's ROIs are the mask labels in increasing order.
-        labels = np.unique(masks)
-        labels = labels[labels != 0]
-    elif method == "roi_average":
+    else:
         result = run_roi_average_pipeline(
             tif_paths,
             masks,
@@ -179,8 +178,6 @@ def extract_recording_dff(
         fluorescence = result.F
         divisor = None
         labels = result.extra["roi_labels"]
-    else:
-        raise ValueError(f"Unknown trace extraction method '{method}'.")
     cell_ids = np.asarray(labels, dtype=np.uint32) - 1
     return TraceData(
         DFF_TRACE_NAME,
@@ -193,7 +190,7 @@ def extract_recording_dff(
 
 
 def fov_reference_image(cell_segmentation: Segmentation) -> np.ndarray | None:
-    """The image the Cellpose masks were drawn on (e.g. a "Grab FOV" mean TIFF), as
+    """The image the segmentation masks were drawn on (e.g. a "Grab FOV" mean TIFF), as
     a 2D float array to register recordings to; None if it is not a readable TIFF."""
     path = Path(cell_segmentation.image_path)
     if path.suffix.lower() not in {".tif", ".tiff"} or not path.is_file():
@@ -215,19 +212,15 @@ def deconvolve_dff(
     threshold: float = DEFAULT_SPIKE_THRESHOLD,
     tau: float = DEFAULT_TAU,
 ) -> SpikeData:
-    """Spikes of a ΔF/F trace, deconvolved with OASIS (as Suite2p does).
-
-    The trace is already baseline-corrected, so Suite2p's sliding-window baseline,
-    meant for long recordings, is skipped. OASIS estimates events in ΔF/F units;
-    every frame whose event reaches ``threshold`` is a spike at that frame's start,
-    so the threshold is absolute and a silent cell's noise is not scaled up into
-    spikes.
-    """
-    from suite2p.extraction import dcnv
-
-    events = dcnv.oasis(
-        F=np.ascontiguousarray(trace.traces, dtype=np.float32),
-        batch_size=200,
+    """Spikes of a ΔF/F trace, deconvolved by the trace-extractor plugin
+    (``deconvolve``: events in ΔF/F units per frame). Every frame whose event
+    reaches ``threshold`` is a spike at that frame's start, so the threshold
+    is absolute and a silent cell's noise is not scaled up into spikes."""
+    extractor = default_tool(ProcessingRole.TRACE_EXTRACTOR)
+    if extractor is None or not callable(getattr(extractor, "deconvolve", None)):
+        raise RuntimeError("No spike deconvolution is available.")
+    events = extractor.deconvolve(
+        np.ascontiguousarray(trace.traces, dtype=np.float32),
         tau=float(tau),
         fs=1.0 / float(trace.dt),
     )
@@ -251,9 +244,9 @@ def functional_channel_mean(
 ) -> np.ndarray:
     """Mean image of ``functional_channel`` over all frames of a recording.
 
-    ScanImage interleaves the saved channels page by page (page ``i`` holds
-    channel ``i mod len(saved_channels)``); the mean of a short recording is the
-    field-of-view image cell segmentation (Cellpose) runs on, in the TIFFs' pixel
+    The saved channels are interleaved page by page (page ``i`` holds channel
+    ``i mod len(saved_channels)``); the mean of a short recording is the
+    field-of-view image cell segmentation runs on, in the TIFFs' pixel
     coordinates.
     """
     import tifffile
@@ -269,8 +262,8 @@ def functional_channel_mean(
     count = 0
     index = 0  # frame number across files, for the channel interleave
     for path in paths:
-        # Page by page: a long grab never has to fit in memory at once. ScanImage
-        # writes one frame per page; other writers may put several in one page.
+        # Page by page: a long grab never has to fit in memory at once. Some
+        # writers put one frame per page, others several.
         with tifffile.TiffFile(Path(path)) as tif:
             for page in tif.pages:
                 data = np.asarray(page.asarray())
