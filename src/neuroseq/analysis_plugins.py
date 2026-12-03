@@ -117,6 +117,17 @@ def _plugin_files() -> list[tuple[Path, str]]:
             if not path.stem.startswith("_")
         )
     builtin_names = builtin_plugin_names()
+    # Plugins of installed private packages.
+    from neuroseq.private_extensions import extensions
+
+    for module in extensions():
+        directory = getattr(module, "ANALYSIS_PLUGIN_DIR", None)
+        if directory is not None and Path(directory).is_dir():
+            files.extend(
+                (path, "neuroseq.private_analysis_plugin")
+                for path in sorted(Path(directory).glob("*.py"))
+                if not path.stem.startswith("_") and path.stem not in builtin_names
+            )
     user_dir = user_plugins_directory()
     if user_dir.is_dir() and user_dir.resolve() != plugins_dir.resolve():
         for path in sorted(user_dir.glob("*.py")):

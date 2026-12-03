@@ -2,22 +2,13 @@
 
 This backend runs an adaptive-exponential integrate-and-fire (AdEx) network
 through `PyNN <https://neuralensemble.org/PyNN/>`_, the simulator-independent
-network API. The AdEx model is the neuron model the BrainScaleS-2 neuromorphic
-chip implements physically (Pehle et al. 2022, Eq. 1-2), so the same network
-description can, in principle, run on hardware by switching the ``backend``
-parameter.
+network API, so the same network description can run on other PyNN
+backends by switching the ``backend`` parameter.
 
-Two backends are supported:
-
-* ``"brian2"`` (default) -- pure software, uses PyNN's Brian2 backend. Brian2 is
-  already a NeuroSeq dependency, so this runs everywhere with only ``pyNN``
-  added. The neuron uses the Brette & Gerstner (2005) AdEx defaults in
-  biological units (mV / ms).
-* ``"brainscales2"`` -- the BrainScaleS-2 accelerated analog hardware, via
-  ``pynn-brainscales``. Requires the BSS-2 software stack and a chip allocation
-  (Calix calibration runs on-chip), so it is not runnable in software. The
-  neuron uses ``CalibHXNeuronCoba`` with hardware-unit parameters (dimensionless
-  voltages, microsecond time constants).
+The bundled backend is ``"brian2"``: pure software, PyNN's Brian2 backend.
+Brian2 is already a NeuroSeq dependency, so this runs everywhere with only
+``pyNN`` added. The neuron uses the Brette & Gerstner (2005) AdEx defaults
+in biological units (mV / ms).
 
 Only :func:`_make_backend` is backend-specific; the network construction, the
 stimulus-to-drive mapping and the output conversion are shared.
@@ -33,6 +24,7 @@ uv run --with "PyNN==0.13" neuroseq
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from collections.abc import Mapping
 
 import numpy as np
@@ -41,13 +33,60 @@ from neuroseq.data import Data
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.device_control.bss2_protocol import BSS2_NEURON_PARAMETERS
-from neuroseq.device_control.bss2_protocol import stim_to_spike_times
 from neuroseq.example_models.NN import NN
 from neuroseq.example_models.NN import ParamValue
 from neuroseq.example_models.NN import ProgressCallback
 
 FlatParams = dict[str, ParamValue]
+
+
+def _channels_to_neurons(sampled: np.ndarray, n_neurons: int) -> np.ndarray:
+    """Map a (time, n_channels) block onto (time, n_neurons): pass through,
+    broadcast one channel, truncate extra channels or zero-pad."""
+    if sampled.shape[1] == n_neurons:
+        return sampled
+    if sampled.shape[1] == 1:
+        return np.repeat(sampled, n_neurons, axis=1)
+    if sampled.shape[1] > n_neurons:
+        return sampled[:, :n_neurons]
+    padded = np.zeros((sampled.shape[0], n_neurons), dtype=sampled.dtype)
+    padded[:, : sampled.shape[1]] = sampled
+    return padded
+
+
+def stim_to_spike_times(
+    arrays: Iterable[tuple[np.ndarray, float]],
+    simulation_time: float,
+    n_neurons: int,
+    threshold: float,
+    event_ms: float,
+) -> list[np.ndarray]:
+    """Convert stim arrays into one evoked-spike train per neuron (ms).
+
+    ``arrays`` yields ``(values, dt_seconds)`` pairs. They are summed and
+    sampled on a regular ``event_ms`` grid (slot centres); wherever a neuron's
+    summed stim exceeds ``threshold`` a spike is emitted at that grid time.
+    """
+    if event_ms <= 0:
+        raise ValueError("The spike event interval must be > 0 ms")
+    total_ms = simulation_time * 1000.0
+    n_slots = max(1, int(total_ms // event_ms))
+    slot_times_ms = np.arange(n_slots) * event_ms + 0.5 * event_ms
+    slot_times_s = slot_times_ms / 1000.0
+
+    summed = np.zeros((n_slots, n_neurons), dtype=np.float64)
+    for values, dt in arrays:
+        arr = np.asarray(values, dtype=np.float64)
+        if arr.ndim == 1:
+            arr = arr[:, None]
+        stim_dt_s = float(dt)
+        if stim_dt_s <= 0:
+            raise ValueError("Input dt must be > 0")
+        bins = np.minimum((slot_times_s / stim_dt_s).astype(np.int64), arr.shape[0] - 1)
+        summed += _channels_to_neurons(arr[bins], n_neurons)
+
+    active = summed > threshold
+    return [slot_times_ms[active[:, i]].astype(np.float64) for i in range(n_neurons)]
 
 # Brette & Gerstner (2005) AdEx defaults, as shipped by pyNN for
 # EIF_cond_exp_isfa_ista (biological units: nF, ms, mV, nS, nA).
@@ -75,8 +114,7 @@ DEFAULT_PARAMS: dict[str, dict[str, ParamValue | str]] = {
         "default": "brian2",
         "type": "str",
         "group": "Backend",
-        "description": "PyNN backend: 'brian2' (software, default) or "
-        "'brainscales2' (BrainScaleS-2 hardware; needs the BSS-2 stack).",
+        "description": "PyNN backend: 'brian2' (software).",
     },
     "n_neurons": {
         "value": 16,
@@ -97,8 +135,8 @@ DEFAULT_PARAMS: dict[str, dict[str, ParamValue | str]] = {
         "default": 0.04,
         "type": "float",
         "group": "Network",
-        "description": "Input->neuron synaptic weight. Units depend on backend: "
-        "brian2 conductance in microsiemens; brainscales2 6-bit integer [0, 63].",
+        "description": "Input->neuron synaptic weight (brian2: conductance in "
+        "microsiemens).",
     },
     "recurrent_weight": {
         "value": 0.02,
@@ -166,27 +204,7 @@ def _make_backend(backend: str):
 
         return sim, make_cells, False
 
-    if backend == "brainscales2":
-        try:
-            import pynn_brainscales.brainscales2 as sim
-        except ImportError as exc:
-            raise ImportError(
-                "The 'brainscales2' backend needs the BrainScaleS-2 software "
-                "stack (pynn-brainscales) and a chip allocation; it cannot run "
-                "in software. Use backend='brian2' for a local run."
-            ) from exc
-
-        def make_cells(n: int):
-            return sim.Population(
-                n, sim.cells.CalibHXNeuronCoba(**BSS2_NEURON_PARAMETERS), label="exc"
-            )
-
-        # BrainScaleS-2 synapse weights are 6-bit integers in [0, 63].
-        return sim, make_cells, True
-
-    raise ValueError(
-        f"unknown backend {backend!r}; expected 'brian2' or 'brainscales2'"
-    )
+    raise ValueError(f"unknown backend {backend!r}; expected 'brian2'")
 
 
 class PynnDemo(NN):
@@ -211,11 +229,7 @@ class PynnDemo(NN):
         threshold: float,
         event_ms: float,
     ) -> list[np.ndarray]:
-        """Convert stim arrays into one evoked-spike train per neuron (ms).
-
-        See :func:`neuroseq.device_control.bss2_protocol.stim_to_spike_times`,
-        shared with BrainScaleS-2 stimulus delivery.
-        """
+        """Convert stim arrays into one evoked-spike train per neuron (ms)."""
         return stim_to_spike_times(
             ((info["array"], info["dt"]) for info in stims_dict.values()),
             simulation_time,

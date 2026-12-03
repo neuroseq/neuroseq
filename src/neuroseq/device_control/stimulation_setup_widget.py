@@ -14,7 +14,6 @@ from qtpy import QtWidgets
 from neuroseq.qt_helpers import StableSizeTabWidget
 
 SYSCON2_TAB_TITLE = "SysCon2 (HOLO4D)"
-BSS2_TAB_TITLE = "BrainScaleS-2"
 SCANIMAGE_TAB_TITLE = "ScanImage (imaging)"
 
 

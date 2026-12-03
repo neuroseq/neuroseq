@@ -5,6 +5,7 @@ import math
 from collections.abc import Callable
 from enum import Enum
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import Literal
 from typing import overload
 
@@ -44,7 +45,6 @@ from neuroseq.visualization_support.constrained_pan_zoom_controller import (
 )
 
 if TYPE_CHECKING:
-    from neuroseq.device_control.bss2_stimulation_host import Bss2StimulationHost
     from neuroseq.device_control.syscon2_stimulation_host import SysCon2StimulationHost
 
 
@@ -106,8 +106,8 @@ class StimEditor(QtWidgets.QWidget):
         self.copy_values = np.zeros((0, 0))
         #: Set by the main window; routine dialogs offer a SysCon2 target when present.
         self.stimulation_host: SysCon2StimulationHost | None = None
-        #: Runs dynamic input blocks on BrainScaleS-2 (set by the workspace).
-        self.bss2_host: Bss2StimulationHost | None = None
+        #: Delivery host of an installed BrainScaleS-2 package (private).
+        self.bss2_host: Any = None
         # Captures the time index the user clicked at, so a Ramp drag can
         # use it as the ramp's left edge for every subsequent mouse_dragged
         # emit (the signal's `initial_time_index` is the *previous* position

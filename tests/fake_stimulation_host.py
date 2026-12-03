@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from qtpy import QtCore
 
-from neuroseq.device_control.bss2_protocol import Bss2Settings
 from neuroseq.export.syscon2_export_service import SysconExportSettings
 
 
@@ -90,6 +90,14 @@ class FakeStimulationHost(QtCore.QObject):
             return
         self.cancelled += 1
         self.phase = "idle"
+
+
+@dataclass
+class Bss2Settings:
+    """What the rheobase routine reads of a BrainScaleS-2 tab's settings
+    (the real ones live in the private neuroseq_bss2 package)."""
+
+    i_offset_max: int = 500
 
 
 class FakeBss2Host(QtCore.QObject):

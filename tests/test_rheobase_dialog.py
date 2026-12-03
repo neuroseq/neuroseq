@@ -11,12 +11,12 @@ from qtpy import QtWidgets
 from neuroseq import theme
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.device_control.bss2_protocol import Bss2Settings
 from neuroseq.export.exporter_syscon2 import _SYSCON2_TTL_PULSE_QUANTUM_S
 from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
+from tests.fake_stimulation_host import Bss2Settings
 from tests.fake_stimulation_host import FakeBss2Host
 from tests.fake_stimulation_host import FakeStimulationHost
 from tests.wait_timeout import WAIT_TIMEOUT_MS

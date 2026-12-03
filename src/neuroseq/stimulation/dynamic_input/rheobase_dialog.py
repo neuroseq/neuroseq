@@ -19,7 +19,6 @@ from neuroseq import theme as theme_module
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.data_names import split_data_name
-from neuroseq.device_control.bss2_protocol import Bss2Settings
 from neuroseq.device_control.syscon2_stimulation_host import routine_run_name
 from neuroseq.export.exporter_syscon2 import SYSCON2_WINDOW_MS
 from neuroseq.qt_helpers import SelfRaisingDialog
@@ -622,7 +621,7 @@ class RheobaseDialog(SelfRaisingDialog):
         #: The (signal, slot) pairs this dialog connected, by stimulation host.
         self._host_connections = HostConnections()
         #: BrainScaleS-2 settings snapshot of the running routine (fixed scale).
-        self._bss2_settings: Bss2Settings | None = None
+        self._bss2_settings: Any = None
         #: Data group collecting this run's BrainScaleS-2 readbacks.
         self._bss2_group: str | None = None
         self._bss2_warnings_logged = False
