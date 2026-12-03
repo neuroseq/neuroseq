@@ -27,7 +27,6 @@ from typing import Any
 import numpy as np
 
 from neuroseq.background_jobs import SimulationCancelledError
-from neuroseq.core.binding import Binding
 from neuroseq.core.calibration import DRIVE_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.calibration import ChannelCalibration
@@ -46,6 +45,7 @@ from neuroseq.core.compile import CompileIssue
 from neuroseq.core.compile import CompileReport
 from neuroseq.core.compile import Severity
 from neuroseq.core.compile import StimArrayLike
+from neuroseq.core.id_assignment import IdAssignment
 from neuroseq.core.network import BaseNetwork
 from neuroseq.core.network import NetworkState
 from neuroseq.core.network import NeuralNetwork
@@ -187,8 +187,8 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
             n = max(int(stim.values.shape[1]) for stim in self.stim_arrays.values())
         return NeuronRegistry.range(n, KIND)
 
-    def default_binding(self) -> Binding:
-        return Binding.identity(len(self.neurons()))
+    def default_id_assignment(self) -> IdAssignment:
+        return IdAssignment.identity(len(self.neurons()))
 
     def capabilities(self) -> Capabilities:
         inputs = tuple(

@@ -13,12 +13,12 @@ from typing import Protocol
 
 import numpy as np
 
-from neuroseq.core.binding import Binding
 from neuroseq.core.calibration import DRIVE_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.capabilities import modality_for_stim_type
+from neuroseq.core.id_assignment import IdAssignment
 
 # Same tolerances as neuroseq.stimulation.stim_timing (core may not import it;
 # tests/test_core_compile.py checks the two agree).
@@ -119,7 +119,7 @@ class BlockRequest:
 
     stim_arrays: tuple[StimArrayLike, ...]
     window_s: tuple[float, float]
-    binding: Binding = field(default_factory=Binding)
+    id_assignment: IdAssignment = field(default_factory=IdAssignment)
     label: str = ""
 
 
@@ -145,7 +145,7 @@ def window_rows(stim: StimArrayLike, window_s: tuple[float, float]) -> slice:
 def block_content_hash(request: BlockRequest) -> str:
     digest = hashlib.sha256()
     digest.update(repr(tuple(float(t) for t in request.window_s)).encode())
-    digest.update(repr(request.binding.to_dict()["targets"]).encode())
+    digest.update(repr(request.id_assignment.to_dict()["targets"]).encode())
     for stim in sorted(request.stim_arrays, key=lambda s: s.name):
         values = np.ascontiguousarray(
             np.asarray(stim.values)[window_rows(stim, request.window_s)]
@@ -245,7 +245,9 @@ def generic_checks(
         if values.ndim == 2 and values.size:
             active = np.flatnonzero(np.any(values != 0, axis=0))
             unbound = tuple(
-                int(c) for c in active if request.binding.neuron_for(int(c)) is None
+                int(c)
+                for c in active
+                if request.id_assignment.neuron_for(int(c)) is None
             )
             if unbound:
                 issues.append(

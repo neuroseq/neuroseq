@@ -1719,7 +1719,7 @@ class Project:
         request = BlockRequest(
             tuple(self.stim_arrays[name] for name in names),
             (float(window_s[0]), float(window_s[1])),
-            network.default_binding(),
+            network.default_id_assignment(),
             label,
         )
         return network.compile(request)

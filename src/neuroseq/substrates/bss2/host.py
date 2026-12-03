@@ -209,7 +209,7 @@ class Bss2StimulationHost(QtCore.QObject):
             window = (start_sample * dt, stop_sample * dt)
             network.bin_trace = True
         block = network.compile(
-            BlockRequest((stim,), window, network.default_binding(), label)
+            BlockRequest((stim,), window, network.default_id_assignment(), label)
         )
         if not block.report.ok:
             self.block_failed.emit(

@@ -22,7 +22,6 @@ from typing import Any
 
 import numpy as np
 
-from neuroseq.core.binding import Binding
 from neuroseq.core.calibration import DRIVE_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.calibration import ChannelCalibration
@@ -41,6 +40,7 @@ from neuroseq.core.compile import CompileReport
 from neuroseq.core.compile import Severity
 from neuroseq.core.compile import StimArrayLike
 from neuroseq.core.compile import window_rows
+from neuroseq.core.id_assignment import IdAssignment
 from neuroseq.core.network import BaseNetwork
 from neuroseq.core.network import NetworkState
 from neuroseq.core.network import NeuralNetwork
@@ -145,8 +145,8 @@ class Bss2Network(BaseNetwork):
             for i in range(int(self.settings.max_neurons))
         )
 
-    def default_binding(self) -> Binding:
-        return Binding.identity(int(self.settings.max_neurons))
+    def default_id_assignment(self) -> IdAssignment:
+        return IdAssignment.identity(int(self.settings.max_neurons))
 
     def capabilities(self) -> Capabilities:
         unit = self._native_unit()

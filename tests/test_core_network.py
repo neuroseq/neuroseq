@@ -3,7 +3,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from neuroseq.core.binding import Binding
 from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import InputCapability
 from neuroseq.core.capabilities import InputModality
@@ -11,6 +10,7 @@ from neuroseq.core.capabilities import ObservableCapability
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.compile import BlockRequest
 from neuroseq.core.compile import CompileReport
+from neuroseq.core.id_assignment import IdAssignment
 from neuroseq.core.network import NetworkState
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.runs import RunHandle
@@ -27,7 +27,7 @@ CAPS = Capabilities(
 
 def _request(stop: float = 0.5) -> BlockRequest:
     stim = StimArray("s", StimType.Excitation, np.zeros((100, 4)), "drive", 0.01)
-    return BlockRequest((stim,), (0.0, stop), Binding.identity(4))
+    return BlockRequest((stim,), (0.0, stop), IdAssignment.identity(4))
 
 
 def test_fake_network_satisfies_the_protocol() -> None:
@@ -145,8 +145,8 @@ def test_checkpoints_default_to_unsupported() -> None:
         net.restore("x")
 
 
-def test_describe_and_default_binding() -> None:
+def test_describe_and_default_id_assignment() -> None:
     net = FakeNetwork(n_neurons=3, capabilities=CAPS, name="N")
     description = net.describe()
     assert description["name"] == "N" and description["neurons"] == 3
-    assert net.default_binding() == Binding.identity(3)
+    assert net.default_id_assignment() == IdAssignment.identity(3)

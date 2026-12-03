@@ -10,7 +10,6 @@ from typing import Any
 from typing import Protocol
 from typing import runtime_checkable
 
-from neuroseq.core.binding import Binding
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import ExecutionMode
@@ -20,6 +19,7 @@ from neuroseq.core.compile import CompileReport
 from neuroseq.core.compile import StimArrayLike
 from neuroseq.core.compile import block_content_hash
 from neuroseq.core.compile import generic_checks
+from neuroseq.core.id_assignment import IdAssignment
 from neuroseq.core.neurons import NeuronRegistry
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunStatus
@@ -48,7 +48,7 @@ class NeuralNetwork(Protocol):
     def neurons(self) -> NeuronRegistry: ...
     def capabilities(self) -> Capabilities: ...
     def calibration(self) -> Calibration: ...
-    def default_binding(self) -> Binding: ...
+    def default_id_assignment(self) -> IdAssignment: ...
     def state(self) -> NetworkState: ...
     def clock_s(self) -> float: ...
     def prepare(self) -> RunHandle: ...
@@ -97,8 +97,8 @@ class BaseNetwork:
     def calibration(self) -> Calibration:
         return Calibration()
 
-    def default_binding(self) -> Binding:
-        return Binding.from_registry(self.neurons())
+    def default_id_assignment(self) -> IdAssignment:
+        return IdAssignment.from_registry(self.neurons())
 
     def clock_s(self) -> float:
         return 0.0

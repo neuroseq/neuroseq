@@ -1,4 +1,5 @@
-"""Which neuron of a network each stimulus channel drives."""
+"""Which neuron of a network each stimulus channel (input array column)
+is assigned to (ID assignment)."""
 
 from __future__ import annotations
 
@@ -15,17 +16,17 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class Binding:
+class IdAssignment:
     """Channel k (StimArray column k) to a neuron id, or None (unbound)."""
 
     targets: tuple[NeuronId | None, ...] = ()
 
     @classmethod
-    def identity(cls, n_channels: int) -> Binding:
+    def identity(cls, n_channels: int) -> IdAssignment:
         return cls(tuple(NeuronId(i) for i in range(n_channels)))
 
     @classmethod
-    def from_registry(cls, registry: NeuronRegistry) -> Binding:
+    def from_registry(cls, registry: NeuronRegistry) -> IdAssignment:
         return cls(registry.ids())
 
     @property
@@ -40,11 +41,11 @@ class Binding:
     def channels_for(self, neuron_id: NeuronId) -> tuple[int, ...]:
         return tuple(i for i, target in enumerate(self.targets) if target == neuron_id)
 
-    def via(self, neuron_map: NeuronMap) -> Binding:
-        """This binding carried over a link: each channel drives the neuron
+    def via(self, neuron_map: NeuronMap) -> IdAssignment:
+        """This assignment carried over a link: each channel goes to the neuron
         its target maps to (unmapped targets become unbound, which the
         generic compile checks report)."""
-        return Binding(
+        return IdAssignment(
             tuple(
                 None if target is None else neuron_map.target_for(target)
                 for target in self.targets
@@ -55,7 +56,7 @@ class Binding:
         return {"targets": [None if t is None else int(t) for t in self.targets]}
 
     @classmethod
-    def from_dict(cls, payload: Mapping[str, Any]) -> Binding:
+    def from_dict(cls, payload: Mapping[str, Any]) -> IdAssignment:
         return cls(
             tuple(None if t is None else NeuronId(int(t)) for t in payload["targets"])
         )

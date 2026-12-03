@@ -8,9 +8,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from neuroseq.core.binding import Binding
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.capabilities import StateContinuity
+from neuroseq.core.id_assignment import IdAssignment
 from neuroseq.core.links import LinkKind
 from neuroseq.core.links import NeuronMap
 from neuroseq.core.neurons import NeuronEntry
@@ -67,9 +67,9 @@ def test_links_round_trip_and_go_with_their_network(tmp_path: Path) -> None:
     assert loaded.links == []
 
 
-def test_a_binding_carries_over_a_link() -> None:
+def test_an_id_assignment_carries_over_a_link() -> None:
     neuron_map = NeuronMap(((NeuronId(0), NeuronId(5)), (NeuronId(1), NeuronId(2))))
-    carried = Binding.identity(3).via(neuron_map)
+    carried = IdAssignment.identity(3).via(neuron_map)
     assert carried.targets == (NeuronId(5), NeuronId(2), None)
 
 

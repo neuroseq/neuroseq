@@ -34,9 +34,9 @@ def _stim(units: str = DRIVE_UNIT) -> StimArray:
 
 
 def _request(stim: StimArray) -> BlockRequest:
-    from neuroseq.core.binding import Binding
+    from neuroseq.core.id_assignment import IdAssignment
 
-    return BlockRequest((stim,), (0.0, 0.4), Binding.identity(3), "probe")
+    return BlockRequest((stim,), (0.0, 0.4), IdAssignment.identity(3), "probe")
 
 
 def test_describes_the_chip() -> None:

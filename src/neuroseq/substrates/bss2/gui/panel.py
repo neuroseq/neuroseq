@@ -838,7 +838,9 @@ class Bss2Panel(QtWidgets.QWidget):
         network.bin_trace = False
         duration = float(stim.values.shape[0]) * float(stim.dt)
         block = network.compile(
-            BlockRequest((stim,), (0.0, duration), network.default_binding(), stim.name)
+            BlockRequest(
+                (stim,), (0.0, duration), network.default_id_assignment(), stim.name
+            )
         )
         if not block.report.ok:
             QtWidgets.QMessageBox.warning(

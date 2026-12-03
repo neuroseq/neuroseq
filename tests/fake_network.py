@@ -12,11 +12,11 @@ from collections.abc import Callable
 from collections.abc import Mapping
 from typing import Any
 
-from neuroseq.core.binding import Binding
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.compile import CompiledBlock
+from neuroseq.core.id_assignment import IdAssignment
 from neuroseq.core.network import BaseNetwork
 from neuroseq.core.network import NetworkState
 from neuroseq.core.neurons import NeuronRegistry
@@ -63,8 +63,8 @@ class FakeNetwork(BaseNetwork):
     def calibration(self) -> Calibration:
         return self._calibration
 
-    def default_binding(self) -> Binding:
-        return Binding.from_registry(self._registry)
+    def default_id_assignment(self) -> IdAssignment:
+        return IdAssignment.from_registry(self._registry)
 
     def clock_s(self) -> float:
         return self._clock

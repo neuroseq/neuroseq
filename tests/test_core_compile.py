@@ -3,7 +3,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from neuroseq.core.binding import Binding
 from neuroseq.core.calibration import DRIVE_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.calibration import ChannelCalibration
@@ -20,6 +19,7 @@ from neuroseq.core.compile import block_content_hash
 from neuroseq.core.compile import generic_checks
 from neuroseq.core.compile import seconds_to_samples
 from neuroseq.core.compile import window_rows
+from neuroseq.core.id_assignment import IdAssignment
 from neuroseq.core.neurons import NeuronId
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
@@ -71,7 +71,7 @@ def test_clean_request_is_ok() -> None:
     values = np.zeros((100, 3))
     values[10:20, 1] = 0.5
     report = generic_checks(
-        BlockRequest((_stim(values=values),), (0.0, 1.0), Binding.identity(3)),
+        BlockRequest((_stim(values=values),), (0.0, 1.0), IdAssignment.identity(3)),
         CAPS,
         Calibration(),
     )
@@ -85,14 +85,18 @@ def test_empty_request_is_valid() -> None:
 
 def test_window_outside_protocol() -> None:
     report = generic_checks(
-        BlockRequest((_stim(),), (0.5, 2.0), Binding.identity(3)), CAPS, Calibration()
+        BlockRequest((_stim(),), (0.5, 2.0), IdAssignment.identity(3)),
+        CAPS,
+        Calibration(),
     )
     assert "window_outside_protocol" in _codes(report) and not report.ok
 
 
 def test_window_ending_before_start() -> None:
     report = generic_checks(
-        BlockRequest((_stim(),), (0.5, 0.2), Binding.identity(3)), CAPS, Calibration()
+        BlockRequest((_stim(),), (0.5, 0.2), IdAssignment.identity(3)),
+        CAPS,
+        Calibration(),
     )
     assert "window_outside_protocol" in _codes(report)
 
@@ -101,7 +105,7 @@ def test_mixed_dt_is_only_a_note() -> None:
     request = BlockRequest(
         (_stim("a"), _stim("b", dt=0.005, values=np.zeros((200, 3)))),
         (0.0, 1.0),
-        Binding.identity(3),
+        IdAssignment.identity(3),
     )
     report = generic_checks(request, CAPS, Calibration())
     assert report.ok and _codes(report) == {"dt_mixed"}
@@ -116,7 +120,7 @@ def test_unused_modality_is_ignored_but_not_an_error() -> None:
     request = BlockRequest(
         (_stim("e"), _stim("i", stim_type=StimType.Inhibition)),
         (0.0, 1.0),
-        Binding.identity(3),
+        IdAssignment.identity(3),
     )
     report = generic_checks(request, CAPS, Calibration())
     assert report.ok
@@ -127,7 +131,9 @@ def test_unused_modality_is_ignored_but_not_an_error() -> None:
 
 def test_all_arrays_ignored_is_a_warning() -> None:
     request = BlockRequest(
-        (_stim("i", stim_type=StimType.Inhibition),), (0.0, 1.0), Binding.identity(3)
+        (_stim("i", stim_type=StimType.Inhibition),),
+        (0.0, 1.0),
+        IdAssignment.identity(3),
     )
     report = generic_checks(request, CAPS, Calibration())
     assert report.ok
@@ -138,7 +144,7 @@ def test_drive_out_of_range() -> None:
     values = np.zeros((100, 3))
     values[5, 0] = 1.5
     report = generic_checks(
-        BlockRequest((_stim(values=values),), (0.0, 1.0), Binding.identity(3)),
+        BlockRequest((_stim(values=values),), (0.0, 1.0), IdAssignment.identity(3)),
         CAPS,
         Calibration(),
     )
@@ -158,7 +164,7 @@ def test_native_unit_mismatch_uses_port_lookup() -> None:
     )
     ok = generic_checks(
         BlockRequest(
-            (_stim("Exc_opto", units="opto"),), (0.0, 1.0), Binding.identity(3)
+            (_stim("Exc_opto", units="opto"),), (0.0, 1.0), IdAssignment.identity(3)
         ),
         caps,
         cal,
@@ -167,7 +173,9 @@ def test_native_unit_mismatch_uses_port_lookup() -> None:
     assert ok.ok
     cal = cal.with_default((EXC, "Exc_mV"), ChannelCalibration(EXC, "mV", 1.0))
     bad = generic_checks(
-        BlockRequest((_stim("Exc_mV", units="opto"),), (0.0, 1.0), Binding.identity(3)),
+        BlockRequest(
+            (_stim("Exc_mV", units="opto"),), (0.0, 1.0), IdAssignment.identity(3)
+        ),
         caps,
         cal,
         lambda s: s.name,
@@ -179,9 +187,11 @@ def test_active_unbound_channels_are_warned() -> None:
     values = np.zeros((100, 3))
     values[:, 2] = 0.2
     values[:, 0] = 0.2
-    binding = Binding((NeuronId(0), NeuronId(1)))  # channel 2 unbound
+    id_assignment = IdAssignment((NeuronId(0), NeuronId(1)))  # channel 2 unbound
     report = generic_checks(
-        BlockRequest((_stim(values=values),), (0.0, 1.0), binding), CAPS, Calibration()
+        BlockRequest((_stim(values=values),), (0.0, 1.0), id_assignment),
+        CAPS,
+        Calibration(),
     )
     warning = next(i for i in report.warnings if i.code == "channel_unbound")
     assert warning.channels == (2,)
@@ -190,7 +200,9 @@ def test_active_unbound_channels_are_warned() -> None:
 def test_nothing_observable() -> None:
     caps = Capabilities(inputs=CAPS.inputs)
     report = generic_checks(
-        BlockRequest((_stim(),), (0.0, 1.0), Binding.identity(3)), caps, Calibration()
+        BlockRequest((_stim(),), (0.0, 1.0), IdAssignment.identity(3)),
+        caps,
+        Calibration(),
     )
     assert "nothing_observable" in _codes(report) and report.ok
 
@@ -206,30 +218,36 @@ def test_report_summary_and_merge() -> None:
 
 def test_content_hash_is_stable_and_sensitive() -> None:
     values = np.random.default_rng(0).uniform(0, 1, (100, 3))
-    request = BlockRequest((_stim(values=values),), (0.0, 0.5), Binding.identity(3))
+    request = BlockRequest(
+        (_stim(values=values),), (0.0, 0.5), IdAssignment.identity(3)
+    )
     assert block_content_hash(request) == block_content_hash(
-        BlockRequest((_stim(values=values.copy()),), (0.0, 0.5), Binding.identity(3))
+        BlockRequest(
+            (_stim(values=values.copy()),), (0.0, 0.5), IdAssignment.identity(3)
+        )
     )
     changed = values.copy()
     changed[10, 1] += 0.01
     assert block_content_hash(request) != block_content_hash(
-        BlockRequest((_stim(values=changed),), (0.0, 0.5), Binding.identity(3))
+        BlockRequest((_stim(values=changed),), (0.0, 0.5), IdAssignment.identity(3))
     )
     outside = values.copy()
     outside[90, 1] += 0.01  # outside the window: same hash
     assert block_content_hash(request) == block_content_hash(
-        BlockRequest((_stim(values=outside),), (0.0, 0.5), Binding.identity(3))
+        BlockRequest((_stim(values=outside),), (0.0, 0.5), IdAssignment.identity(3))
     )
     assert block_content_hash(request) != block_content_hash(
-        BlockRequest((_stim(values=values),), (0.0, 0.6), Binding.identity(3))
+        BlockRequest((_stim(values=values),), (0.0, 0.6), IdAssignment.identity(3))
     )
     assert block_content_hash(request) != block_content_hash(
-        BlockRequest((_stim(values=values, dt=0.02),), (0.0, 0.5), Binding.identity(3))
+        BlockRequest(
+            (_stim(values=values, dt=0.02),), (0.0, 0.5), IdAssignment.identity(3)
+        )
     )
     assert block_content_hash(request) != block_content_hash(
         BlockRequest(
             (_stim(values=values),),
             (0.0, 0.5),
-            Binding((NeuronId(0), NeuronId(2), NeuronId(1))),
+            IdAssignment((NeuronId(0), NeuronId(2), NeuronId(1))),
         )
     )
