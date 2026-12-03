@@ -15,22 +15,15 @@ from dataclasses import dataclass
 from qtpy import QtCore
 from qtpy import QtWidgets
 
-from neuroseq.device_control.workspace_devices import SCANIMAGE
-from neuroseq.device_control.workspace_devices import SYSCON2
 from neuroseq.device_control.workspace_devices import WorkspaceDevices
-
-#: The built-in devices in status-bar order, with their names; the devices
-#: substrates contribute (WorkspaceDevices.contributed) follow.
-BUILTIN_NAMES = {SYSCON2: "SysCon2 (HOLO4D)", SCANIMAGE: "ScanImage (imaging)"}
-BUILTIN_SHORT_NAMES = {SYSCON2: "SysCon2", SCANIMAGE: "ScanImage"}
 
 
 def device_names(devices: WorkspaceDevices) -> dict[str, tuple[str, str]]:
     """Device kind -> (name, short name), in status-bar order."""
-    names = {k: (BUILTIN_NAMES[k], BUILTIN_SHORT_NAMES[k]) for k in BUILTIN_NAMES}
-    for key, device in devices.contributed.items():
-        names[key] = (device.name, device.short_name)
-    return names
+    return {
+        key: (device.name, device.short_name)
+        for key, device in devices.contributed.items()
+    }
 
 
 @dataclass(frozen=True)
@@ -45,14 +38,14 @@ class DeviceStatus:
     @property
     def text(self) -> str:
         mark = "●" if self.connected else "○"
-        short = self.short_name or BUILTIN_SHORT_NAMES.get(self.kind, self.kind)
+        short = self.short_name or self.kind
         text = f"{mark} {short}"
         return f"{text} · {self.holder}" if self.holder else text
 
     @property
     def tooltip(self) -> str:
         state = "connected" if self.connected else "not connected"
-        name = self.name or BUILTIN_NAMES.get(self.kind, self.kind)
+        name = self.name or self.kind
         lines = [f"{name}: {state}."]
         if self.holder == "this tab":
             lines.append("This project tab is delivering a block on it.")
@@ -63,10 +56,6 @@ class DeviceStatus:
 
 
 def device_connected(devices: WorkspaceDevices, kind: str) -> bool:
-    if kind == SYSCON2:
-        return bool(devices.syscon_connected)
-    if kind == SCANIMAGE:
-        return bool(getattr(devices.scanimage, "connected", False))
     device = devices.contributed.get(kind)
     if device is None:
         raise KeyError(kind)
@@ -132,12 +121,7 @@ class DeviceStatusBar(QtCore.QObject):
             self.indicators[kind] = button
         # Bound slots, not lambdas: the devices outlive this tab, and Qt drops
         # a bound slot's connection when its QObject is destroyed.
-        signals = [
-            devices.lease_changed,
-            devices.syscon.connected,
-            devices.syscon.disconnected,
-            devices.scanimage.connected_changed,
-        ]
+        signals = [devices.lease_changed]
         for key, device in devices.contributed.items():
             signals.extend(device.changed(devices.connection(key)))
         for signal in signals:

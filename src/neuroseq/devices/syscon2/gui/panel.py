@@ -18,6 +18,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
+from typing import Any
 
 from qtpy import QtCore
 from qtpy import QtGui
@@ -49,7 +50,7 @@ from neuroseq.devices.syscon2.stimulation_host import SysCon2StimulationHost
 from neuroseq.stimulation.stim import StimArray
 
 if TYPE_CHECKING:
-    from neuroseq.device_control.workspace_devices import SysCon2Session
+    from neuroseq.devices.syscon2.session import SysCon2Session
     from neuroseq.gui_settings import GuiSettings
     from neuroseq.project import Project
 
@@ -343,6 +344,37 @@ class SysCon2Panel(QtWidgets.QWidget):
             and self._execution_phase == "idle"
             and not self.stimulation_host.uses_hardware
         )
+
+    # Workspace tool contract (see devices/syscon2/gui) --------------------
+    device_key = "syscon2"
+
+    @property
+    def connection_widget(self) -> Any:
+        return self
+
+    @property
+    def lease_holder(self) -> str:
+        """This tab's identity for device leases."""
+        return self._lease_holder
+
+    @property
+    def busy_reason(self) -> str | None:
+        if not self.execution_in_progress:
+            return None
+        return (
+            "A HOLO4D sequence upload or run is in progress. Wait for it to "
+            "finish or press Stop in the stimulation setup."
+        )
+
+    def open_export_settings(self) -> None:
+        self.open_generator_dialog(send_to_syscon=False)
+
+    def recording_metadata(self) -> dict:
+        """What an imaging recording stores about this stimulator (its
+        current export options)."""
+        from neuroseq.devices.syscon2.stimulation_host import export_settings_record
+
+        return export_settings_record(self.export_settings)
 
     def shutdown(self) -> None:
         """Disconnect and stop the background connection thread. Call on app shutdown."""

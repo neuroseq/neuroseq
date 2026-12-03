@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import datetime
 
 import numpy as np
@@ -7,12 +8,12 @@ import pytest
 from qtpy import QtCore
 
 import neuroseq.devices.syscon2.stimulation_host as host_module
+from neuroseq.block_recording import BlockRecording
 from neuroseq.devices.syscon2.export_service import SysconExportError
 from neuroseq.devices.syscon2.export_service import SysconExportResult
 from neuroseq.devices.syscon2.export_service import SysconExportSettings
 from neuroseq.devices.syscon2.export_service import slice_stim_array
 from neuroseq.devices.syscon2.protocol import SysCon2Error
-from neuroseq.devices.syscon2.stimulation_host import BlockRecording
 from neuroseq.devices.syscon2.stimulation_host import SysCon2StimulationHost
 from neuroseq.devices.syscon2.stimulation_host import next_block_name
 from neuroseq.devices.syscon2.stimulation_host import remote_sequence_path
@@ -555,9 +556,16 @@ def test_recording_is_told_which_sequence_it_captures(
     host.send_block(Project(), stim, 0, 5, automatic=True, recording=_recording(stim))
     _run(submitted, host, client)
     recording = acquisition.armed[0]
-    assert recording.export_settings == SysconExportSettings(config_text="")
-    assert recording.seq_path == str(tmp_path / "probe_001.seq")
-    assert recording.syscon_sequence == "target\\probe_001.seq"
+    assert recording.stimulator_record["block"] == {
+        "seq_path": str(tmp_path / "probe_001.seq"),
+        "syscon_sequence": "target\\probe_001.seq",
+    }
+    assert recording.stimulator_record["syscon_export_settings"] == {
+        k: v
+        for k, v in dataclasses.asdict(SysconExportSettings(config_text="")).items()
+        if k != "config_text"
+    }
+    assert recording.start_allowance_s > 0
 
 
 def test_cleanup_removes_only_the_temporary_folder(tmp_path) -> None:

@@ -314,7 +314,7 @@ class RunController(QtCore.QObject):
             attach_host = getattr(network, "attach_host", None)
             if attach_host is not None:
                 # Slice networks deliver direct runs through this tab's host.
-                attach_host(self.ws.syscon2_panel.stimulation_host)
+                attach_host(self.ws.stimulator_host())
             window = project.prepare_run(
                 network.id, simulation_time, self.ws.settings.stim_padding_secs
             )

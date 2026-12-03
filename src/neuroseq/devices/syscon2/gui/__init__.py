@@ -1,1 +1,42 @@
-"""Qt contributions of the SysCon2 device plugin."""
+"""Qt contributions of the SysCon2 device plugin: the device (status-bar
+indicator) and its tool of each project tab, the SysCon2 panel."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from neuroseq.network_gui_registry import LabDevice
+
+
+def _create(parent: Any) -> Any:
+    from neuroseq.devices.syscon2.session import SysCon2Link
+
+    return SysCon2Link(parent)
+
+
+def _tool(context: Any) -> Any:
+    """This tab's SysCon2 panel. Workspace tool contract: device_key,
+    connection_widget, stimulation_host (delivers blocks; recorded by the
+    imager's acquisition), targets_changed, recording_metadata(),
+    open_export_settings(), set_project(), busy_reason, shutdown()."""
+    from neuroseq.devices.syscon2.gui.panel import SysCon2Panel
+    from neuroseq.devices.syscon2.session import SysCon2Session
+
+    panel = SysCon2Panel(
+        parent=context.parent,
+        settings=context.settings,
+        manager=SysCon2Session(context.devices, context.parent),
+    )
+    panel.set_current_stim_provider(context.current_stim)
+    return panel
+
+
+DEVICE_GUI = LabDevice(
+    "syscon2",
+    "SysCon2 (HOLO4D)",
+    "SysCon2",
+    _create,
+    lambda link: bool(link.is_connected),
+    lambda link: (link.manager.connected, link.manager.disconnected),
+    workspace_tool=_tool,
+)

@@ -12,11 +12,11 @@ from typing import TYPE_CHECKING
 
 from qtpy import QtWidgets
 
+from neuroseq.block_recording import BlockRecording
 from neuroseq.calcium_traces import DEFAULT_SPIKE_THRESHOLD
 from neuroseq.calcium_traces import extraction_methods
 from neuroseq.devices.syscon2.export_service import slice_stim_array
 from neuroseq.devices.syscon2.exporter import SUPPORTED_LASER_WAVELENGTHS_NM
-from neuroseq.devices.syscon2.stimulation_host import BlockRecording
 
 if TYPE_CHECKING:
     from neuroseq.devices.syscon2.stimulation_host import SysCon2StimulationHost

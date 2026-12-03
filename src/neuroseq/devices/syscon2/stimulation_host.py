@@ -18,6 +18,7 @@ This is the hardware counterpart of the Brian2 simulation host that the closed-l
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import logging
 import pathlib
@@ -29,10 +30,12 @@ from dataclasses import dataclass
 from dataclasses import field
 from dataclasses import replace
 from itertools import count
-from typing import Protocol
+from typing import Any
 
 from qtpy import QtCore
 
+from neuroseq.block_recording import BlockAcquisition
+from neuroseq.block_recording import BlockRecording
 from neuroseq.devices.syscon2.client import SysCon2Client
 from neuroseq.devices.syscon2.export_service import SysconExportError
 from neuroseq.devices.syscon2.export_service import SysconExportResult
@@ -60,67 +63,26 @@ RUN_MARGIN_S = 30.0
 _POLL_S = 0.1
 
 
-@dataclass(frozen=True)
-class BlockRecording:
-    """What to record for one automatically delivered block."""
-
-    label: str
-    #: The block delivered during the recording, starting at its first frame.
-    stim_block: StimArray
-    #: Recording time after the end of the block (calcium decay), in seconds.
-    tail_s: float
-    #: OASIS event size (ΔF/F) counted as a deconvolved spike.
-    spike_threshold: float = 0.1
-    #: Interpolate the imaging frames lit by the stimulation laser.
-    remove_artefact: bool = True
-    #: How the block's fluorescence is extracted ("suite2p" or "roi_average").
-    extraction: str = "suite2p"
-    #: Suite2p extraction taking longer than this is noted in the routine's log
-    #: (the routine still waits for it).
-    extraction_slow_s: float = 120.0
-    #: The delivered ``.seq`` file and its SysCon2 sequence-manager entry (set by the
-    #: host before arming), so the recording names the exact script it captured.
-    seq_path: str = ""
-    syscon_sequence: str = ""
-    #: The export options the block was delivered with (set by the host).
-    export_settings: SysconExportSettings | None = None
-    #: Data group collecting a routine run's blocks, each placed at ``offset_s`` in
-    #: the stim array (None: the recording's traces get a data group of their own).
-    group: str | None = None
-    offset_s: float = 0.0
-    #: False: the traces are only handed back in the ``block_recorded`` payload
-    #: (a network run, whose readout the project stores); no data group is made.
-    store_data: bool = True
-
-    @property
-    def duration_s(self) -> float:
-        return float(self.stim_block.values.shape[0]) * float(self.stim_block.dt)
+def export_settings_record(settings: Any) -> dict:
+    """The export options a recording stores (manifest key of older
+    recordings), without the bulky configuration text."""
+    if settings is None:
+        return {}
+    return {
+        "syscon_export_settings": {
+            key: value
+            for key, value in dataclasses.asdict(settings).items()
+            if key != "config_text"
+        }
+    }
 
 
-class BlockAcquisition(Protocol):
-    """Records blocks for the host (implemented by the workspace's ScanImage controller).
-
-    Signals: ``block_armed(str run_id)`` once the recording waits for its trigger
-    (emitted after :meth:`arm_block` has returned that run id, never from inside it),
-    ``block_recorded(str run_id, object payload)`` once its traces are in the project
-    (``payload["trace"]`` is the ΔF/F dataset name, ``payload["spikes"]`` that of its
-    deconvolved spikes), ``block_recording_failed(str run_id, str message)``, and
-    ``block_recording_note(str run_id, str message)`` for something the routine's log
-    should mention while the block is still being processed.
-    """
-
-    block_armed: QtCore.SignalInstance
-    block_recorded: QtCore.SignalInstance
-    block_recording_failed: QtCore.SignalInstance
-    block_recording_note: QtCore.SignalInstance
-
-    def block_recording_unavailable(self) -> str | None:
-        """Why a block cannot be recorded now, or ``None`` when it can."""
-
-    def arm_block(self, recording: BlockRecording) -> str:
-        """Start a triggered recording; returns its run id. Raises ``ValueError``."""
-
-    def abort_block(self, run_id: str) -> None: ...
+def stimulator_record(seq_path: str, sequence: str, settings: Any) -> dict:
+    """What a recording of a SysCon2 block stores about its delivery."""
+    return {
+        "block": {"seq_path": seq_path, "syscon_sequence": sequence},
+        **export_settings_record(settings),
+    }
 
 
 class _Cancelled(Exception):
@@ -784,9 +746,16 @@ class SysCon2StimulationHost(QtCore.QObject):
             assert self._acquisition is not None
             block.recording = replace(
                 block.recording,
-                seq_path=str(block.result.seq_path),
-                syscon_sequence=block.remote_path,
-                export_settings=block.settings,
+                # What the recording stores about the delivery: the exact
+                # script it captured and the export options it ran with.
+                stimulator_record=stimulator_record(
+                    str(block.result.seq_path), block.remote_path, block.settings
+                ),
+                # The run may first upload the sequence again (up to
+                # UPLOAD_TIMEOUT_S after REUPLOAD_SETTLE_S): the recording
+                # waits that long for the trigger, so a slow upload fails
+                # with its own message, not a TTL one.
+                start_allowance_s=UPLOAD_TIMEOUT_S + REUPLOAD_SETTLE_S,
             )
             self.phase = "arming"
             try:

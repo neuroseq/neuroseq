@@ -82,6 +82,9 @@ class LabDevice:
     is_connected: Callable[[Any], bool]
     #: The connection's signals after which the indicator is refreshed.
     changed: Callable[[Any], tuple[Any, ...]]
+    #: Builds the device's tool of one project tab (see
+    #: SubstrateGui.workspace_tool), e.g. the SysCon2 panel.
+    workspace_tool: Callable[[ToolContext], Any] | None = None
 
 
 @dataclass
@@ -93,6 +96,12 @@ class ToolContext:
     parent: QtWidgets.QWidget
     #: The input array shown in the editor (None: none).
     current_stim: Callable[[], Any] = lambda: None
+    #: The tab's project (it changes when another project is opened).
+    project: Callable[[], Any] = lambda: None
+    #: The tab's calcium video widgets (imagers mark recordings in them).
+    video_widgets: Callable[[], Any] = lambda: ()
+    #: What the tab's stimulator records about a recording (imagers store it).
+    stimulator_record: Callable[[], dict] = lambda: {}
 
 
 SetupPanelFactory = Callable[
@@ -149,9 +158,40 @@ def substrate_guis() -> dict[str, SubstrateGui]:
     return dict(sorted(_registry.items(), key=lambda kv: order.get(kv[0], len(order))))
 
 
+#: Device plugins' DEVICE_GUI (LabDevice), by device key.
+_device_registry: dict[str, LabDevice] = {}
+_devices_looked_up: set[str] = set()
+
+
+def device_guis() -> dict[str, LabDevice]:
+    """The device plugins' GUIs (DEVICE_GUI in their gui package), in
+    device-registry order."""
+    from neuroseq.core.devices import devices
+
+    for adapter in devices():
+        if adapter.key in _device_registry or adapter.key in _devices_looked_up:
+            continue
+        _devices_looked_up.add(adapter.key)
+        name = gui_module_name(adapter)
+        try:
+            module = importlib.import_module(name)
+        except Exception as exc:
+            logger.warning("GUI of device %s unavailable: %s", adapter.key, exc)
+            continue
+        gui = getattr(module, "DEVICE_GUI", None)
+        if isinstance(gui, LabDevice):
+            _device_registry[adapter.key] = gui
+    order = {adapter.key: k for k, adapter in enumerate(devices())}
+    return dict(
+        sorted(_device_registry.items(), key=lambda kv: order.get(kv[0], len(order)))
+    )
+
+
 def lab_devices() -> list[LabDevice]:
-    """The lab devices the substrates bring, in substrate order."""
-    return [device for gui in substrate_guis().values() for device in gui.devices]
+    """Every lab device: the device plugins', then those substrates bring."""
+    return [*device_guis().values()] + [
+        device for gui in substrate_guis().values() for device in gui.devices
+    ]
 
 
 def addable_substrate_guis() -> dict[str, SubstrateGui]:
@@ -210,3 +250,5 @@ def _discover() -> None:
 def _reset_registry_for_tests() -> None:
     _registry.clear()
     _looked_up.clear()
+    _device_registry.clear()
+    _devices_looked_up.clear()

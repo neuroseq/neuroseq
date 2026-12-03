@@ -77,7 +77,7 @@ class SysCon2Adapter:
     ) -> bool:
         """Deliver a written block through the workspace's SysCon2 host,
         recording it as ``options`` ask; False when SysCon2 refused it."""
-        from neuroseq.devices.syscon2.stimulation_host import BlockRecording
+        from neuroseq.block_recording import BlockRecording
 
         recording = (
             BlockRecording(

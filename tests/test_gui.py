@@ -107,7 +107,7 @@ def test_syscon2_panel_targets_drive_spatial_footprint_crosses(qtbot: QtBot) -> 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
-    gui.syscon2_panel.targets_changed.emit(frozenset({2, 5}))
+    gui.device_tools["syscon2"].targets_changed.emit(frozenset({2, 5}))
 
     assert gui._spatial_footprint_state.targeted_stim_ids == frozenset({2, 5})
 
@@ -3435,7 +3435,9 @@ def test_gui_stimulus_export_delegates_format_selection(monkeypatch, handler, mo
     window = SimpleNamespace(
         project=project,
         selection=SimpleNamespace(input="selected"),
-        syscon2_panel=panel,
+        _open_stimulator_export_settings=lambda: panel.open_generator_dialog(
+            send_to_syscon=False
+        ),
     )
 
     getattr(ProjectWorkspace, handler)(window)
@@ -4859,10 +4861,10 @@ def test_import_keeps_syscon_routine_settings_and_selected_stim(qtbot, monkeypat
     dialog.cmb_target.setCurrentText(dialog.SYSCON2_TARGET)
     dialog._running = True
     dialog._awaiting_simulation = True
-    host = gui.syscon2_panel.stimulation_host
+    host = gui.device_tools["syscon2"].stimulation_host
     host.phase = "awaiting_acquisition"
     settings = SysconExportSettings(config_text="config")
-    gui.syscon2_panel._export_settings = settings
+    gui.device_tools["syscon2"]._export_settings = settings
     monkeypatch.setattr(
         neuroseq.project_workspace,
         "AddExperimentDataDialog",
@@ -4876,12 +4878,12 @@ def test_import_keeps_syscon_routine_settings_and_selected_stim(qtbot, monkeypat
     assert gui.dynamic_input_controller._rheobase_dialog is dialog
     assert dialog._running and dialog._awaiting_simulation
     assert host.phase == "awaiting_acquisition"
-    assert gui.syscon2_panel.export_settings is settings
+    assert gui.device_tools["syscon2"].export_settings is settings
     assert gui.stim_editor.current_stim_modifier.stim_array is selected
     assert dialog.cmb_spikes.findText("new_recording :: spikes") >= 0
     gui.update_project(default_project())
     assert gui.dynamic_input_controller._rheobase_dialog is None
-    assert gui.syscon2_panel.export_settings is None
+    assert gui.device_tools["syscon2"].export_settings is None
     gui._close_confirmed = True
 
 
@@ -4909,9 +4911,9 @@ def test_main_menu_export_updates_setup_preview_without_import(
         QtWidgets.QInputDialog, "getItem", lambda *args, **kwargs: ("SysCon2", True)
     )
     gui.btn_export_light_stimulus_clicked()
-    assert not gui.syscon2_panel.preview_label.pixmap().isNull()
-    assert "not imported" in gui.syscon2_panel.preview_status_label.text()
-    assert gui.syscon2_panel.export_settings is not None
+    assert not gui.device_tools["syscon2"].preview_label.pixmap().isNull()
+    assert "not imported" in gui.device_tools["syscon2"].preview_status_label.text()
+    assert gui.device_tools["syscon2"].export_settings is not None
 
 
 def test_main_menu_export_uses_stored_folder_and_settings(qtbot, monkeypatch, tmp_path):
@@ -4923,7 +4925,7 @@ def test_main_menu_export_uses_stored_folder_and_settings(qtbot, monkeypatch, tm
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     gui.load_project(default_project())
-    panel = gui.syscon2_panel
+    panel = gui.device_tools["syscon2"]
     stored = tmp_path / "stored"
     chosen = tmp_path / "chosen"
     monkeypatch.setattr(panel._settings, "syscon_export_directory", str(stored))

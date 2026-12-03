@@ -9,7 +9,6 @@ and deconvolved into spikes with OASIS.
 from __future__ import annotations
 
 import collections
-import dataclasses
 import hashlib
 import json
 import logging
@@ -21,6 +20,7 @@ from collections.abc import Sequence
 from datetime import UTC
 from datetime import datetime
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import cast
 
 import numpy as np
@@ -39,15 +39,12 @@ from neuroseq.data import Experiment
 from neuroseq.devices.scanimage.files import STIMULUS_SUFFIX
 from neuroseq.devices.scanimage.files import stimulus_file_name
 from neuroseq.devices.scanimage.gui.controls import ScanImageControls
-from neuroseq.devices.syscon2.stimulation_host import REUPLOAD_SETTLE_S
-from neuroseq.devices.syscon2.stimulation_host import UPLOAD_TIMEOUT_S
 
 if TYPE_CHECKING:
+    from neuroseq.block_recording import BlockRecording
     from neuroseq.data import SpikeData
     from neuroseq.data import TraceData
     from neuroseq.devices.scanimage.connection import ScanImageConnection
-    from neuroseq.devices.syscon2.export_service import SysconExportSettings
-    from neuroseq.devices.syscon2.stimulation_host import BlockRecording
     from neuroseq.gui_settings import GuiSettings
     from neuroseq.project import Project
     from neuroseq.stimulation.stim import StimArray
@@ -60,10 +57,6 @@ _FAILED_STATES = {"failed", "aborted", "interrupted", "finalization_failed", "un
 #: Slack beyond a block's length before an armed recording that has not finished
 #: is aborted (e.g. ScanImage never received the trigger).
 BLOCK_DEADLINE_MARGIN_S = 15.0
-#: The recording is armed before SysCon2 runs the block, and the run may first
-#: upload the sequence again (up to UPLOAD_TIMEOUT_S after REUPLOAD_SETTLE_S):
-#: allow for that, so a slow upload fails with its own message, not a TTL one.
-RUN_START_ALLOWANCE_S = UPLOAD_TIMEOUT_S + REUPLOAD_SETTLE_S
 
 
 def registration_note(registration: dict) -> str:
@@ -120,7 +113,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
         *,
         project: Callable[[], Project],
         current_stim: Callable[[], StimArray | None],
-        export_settings: Callable[[], SysconExportSettings | None],
+        stimulator_record: Callable[[], dict],
         video_widgets: Callable[[], Sequence[CalciumVideoWidget]],
         parent: QtWidgets.QWidget,
     ) -> None:
@@ -128,7 +121,8 @@ class WorkspaceAcquisitionController(QtCore.QObject):
         self.connection = connection
         self._project = project
         self._current_stim = current_stim
-        self._export_settings = export_settings
+        #: What the stimulator records about a recording (its current options).
+        self._stimulator_record = stimulator_record
         self._video_widgets = video_widgets
         self.run_ids: set[str] = set()
         #: Block recordings of dynamic input routines, by run id.
@@ -182,6 +176,30 @@ class WorkspaceAcquisitionController(QtCore.QObject):
         return any(job.busy for job in self._extractions.values()) or (
             self.connection.connected and self.connection.run_id in self.run_ids
         )
+
+    # Workspace tool contract (see devices/scanimage/gui) ------------------
+    device_key = "scanimage"
+
+    @property
+    def connection_widget(self) -> Any:
+        return self.controls
+
+    @property
+    def acquisition(self) -> WorkspaceAcquisitionController:
+        """What records a stimulator's blocks (BlockAcquisition)."""
+        return self
+
+    @property
+    def busy_reason(self) -> str | None:
+        if not self.acquisition_in_progress:
+            return None
+        return "An image acquisition is in progress. Finish or abort it first."
+
+    def set_project(self, _project: Any) -> None:
+        self.project_changed()
+
+    def shutdown(self) -> None:
+        self.dispose()
 
     def dispose(self) -> None:
         """Disconnect this workspace without stopping the shared device."""
@@ -308,22 +326,17 @@ class WorkspaceAcquisitionController(QtCore.QObject):
                 "duration_s": block.duration_s,
                 "tail_s": block.tail_s,
                 "functional_channel": functional_channel,
-                # The exact script this recording captured.
-                "seq_path": block.seq_path,
-                "syscon_sequence": block.syscon_sequence,
             }
-        # A routine's block: the options it was actually delivered with.
-        settings = (
-            block.export_settings
-            if block is not None and block.export_settings is not None
-            else self._export_settings()
-        )
-        if settings is not None:
-            record["syscon_export_settings"] = {
-                key: value
-                for key, value in dataclasses.asdict(settings).items()
-                if key != "config_text"
-            }
+        # What the stimulator records about the delivery (a routine's block:
+        # what it was actually delivered with; otherwise its current options).
+        delivery = (
+            block.stimulator_record if block is not None else self._stimulator_record()
+        ) or {}
+        for key, value in delivery.items():
+            if key == "block" and "block" in record:
+                record["block"].update(value)
+            else:
+                record[key] = value
         record = json.loads(json.dumps(record, default=str))
         if not self.connection.command("record", {**arguments, "manifest": record}):
             if samples_path is not None:
@@ -549,7 +562,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             recording.duration_s
             + recording.tail_s
             + BLOCK_DEADLINE_MARGIN_S
-            + RUN_START_ALLOWANCE_S
+            + recording.start_allowance_s
         )
         timer = QtCore.QTimer(self)
         timer.setSingleShot(True)
@@ -825,7 +838,8 @@ class WorkspaceAcquisitionController(QtCore.QObject):
 
         Only runs this workspace started, and not block recordings: those wait
         for SysCon2's trigger, possibly after a second upload, and have their
-        own deadline (RUN_START_ALLOWANCE_S), which the tab's must not undercut.
+        own deadline (the block's start allowance), which the tab's must not
+        undercut.
         """
         return run_id in self.run_ids and run_id not in self._blocks
 

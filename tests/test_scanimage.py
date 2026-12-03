@@ -16,6 +16,9 @@ from neuroseq.gui_settings import GuiSettings
 from neuroseq.substrates.slice import project_ops as slice_ops
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
+SYSCON2 = "syscon2"
+SCANIMAGE = "scanimage"
+
 
 @pytest.fixture
 def recording(tmp_path, monkeypatch):
@@ -259,8 +262,10 @@ def test_recording_stays_with_originating_project(qtbot, mocker, recording, tmp_
     qtbot.addWidget(window)
     gui = window.active_workspace
     original = gui.project
-    mocker.patch.object(gui.scanimage_connection, "command", return_value=True)
-    gui.acquisition_controller.start_scanimage_recording(
+    mocker.patch.object(
+        gui.devices.connection("scanimage"), "command", return_value=True
+    )
+    gui.device_tools["scanimage"].start_scanimage_recording(
         {
             "run_id": "one",
             "name": "Test",
@@ -276,7 +281,7 @@ def test_recording_stays_with_originating_project(qtbot, mocker, recording, tmp_
     other = window._add_workspace(Project())
     result = index_recording(recording[0])
     result.update(run_id="one", status="completed")
-    window.devices.scanimage.recording_ready.emit(result)
+    window.devices.connection("scanimage").recording_ready.emit(result)
     assert "Test" in original.experiments
     assert not slice_ops.slice_state(other.project).imaging_acquisitions
     assert slice_ops.calcium_video_paths(original)
@@ -471,8 +476,10 @@ def test_recording_completion_attaches_and_reopens_movie(
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    mocker.patch.object(gui.scanimage_connection, "command", return_value=True)
-    gui.acquisition_controller.start_scanimage_recording(
+    mocker.patch.object(
+        gui.devices.connection("scanimage"), "command", return_value=True
+    )
+    gui.device_tools["scanimage"].start_scanimage_recording(
         {
             "run_id": "one",
             "name": "Test",
@@ -482,8 +489,8 @@ def test_recording_completion_attaches_and_reopens_movie(
             "frames": 4,
         }
     )
-    gui.scanimage_connection.run_id = "one"
-    gui.acquisition_controller.scanimage_status(
+    gui.devices.connection("scanimage").run_id = "one"
+    gui.device_tools["scanimage"].scanimage_status(
         {
             "run": {"id": "one", "state": "recording"},
             "matlab_version": "2023a",
@@ -492,18 +499,18 @@ def test_recording_completion_attaches_and_reopens_movie(
     )
     record = slice_ops.slice_state(gui.project).imaging_acquisitions[0]
     assert record["matlab_version"] == "2023a"
-    gui.scanimage_connection.error.emit("temporary error")
+    gui.devices.connection("scanimage").error.emit("temporary error")
     assert "error" not in record
     assert record["status"] == "recording"
     result = index_recording(recording[0])
     result.update(run_id="one", status="completed")
-    gui.scanimage_connection.run_id = None
+    gui.devices.connection("scanimage").run_id = None
     gui.imaging_controls.channel_spin.setValue(2)
     # A deleted group with the recording's name must not be resurrected over it.
     old_group = Experiment(name="Test", duration=1.0, timepoints=[], data=[])
     gui.project.add_experiment(old_group)
     gui.project.remove_experiments(["Test"])
-    gui.acquisition_controller.scanimage_recording_ready(result)
+    gui.device_tools["scanimage"].scanimage_recording_ready(result)
     recorded = gui.project.experiments["Test"]
     assert recorded is not old_group
     assert gui.project.history.undo_label == "Add data group"
@@ -657,8 +664,10 @@ def test_new_recording_preserves_imported_movie(
     project = gui.project
     imported = Path(recording[0][0])
     slice_ops.add_calcium_video(project, [imported], 20, name="Imported")
-    mocker.patch.object(gui.scanimage_connection, "command", return_value=True)
-    gui.acquisition_controller.start_scanimage_recording(
+    mocker.patch.object(
+        gui.devices.connection("scanimage"), "command", return_value=True
+    )
+    gui.device_tools["scanimage"].start_scanimage_recording(
         {
             "run_id": "new",
             "name": "New",
@@ -672,7 +681,7 @@ def test_new_recording_preserves_imported_movie(
         window._add_workspace(Project())
     result = index_recording(recording[0])
     result.update(run_id="new", status="completed")
-    window.devices.scanimage.recording_ready.emit(result)
+    window.devices.connection("scanimage").recording_ready.emit(result)
     assert [
         video["name"] for video in slice_ops.slice_state(project).calcium_videos
     ] == [
@@ -800,7 +809,6 @@ def test_early_project_indexes_upgrade_without_descriptions(tmp_path, recording)
 
 
 def test_image_acquisition_opens_the_scanimage_device_popover(qtbot):
-    from neuroseq.device_control.workspace_devices import SCANIMAGE
     from neuroseq.project_workspace import ProjectWorkspace
     from neuroseq.substrates.slice.adapter import SliceNetwork
 
@@ -1067,10 +1075,10 @@ def test_fov_image_opens_cell_segmentation(qtbot, mocker, tmp_path):
     qtbot.addWidget(gui)
     segment = mocker.patch.object(gui, "btn_import_segmentation_clicked")
     image = tmp_path / "2026-10-23_00001_mean.tif"
-    gui.acquisition_controller.fov_ready.emit(str(image))
+    gui.device_tools["scanimage"].fov_ready.emit(str(image))
     segment.assert_called_once_with(segment=image, auto_brightness=True)
     gui.imaging_controls.fov_auto_brightness_check.setChecked(False)
-    gui.acquisition_controller.fov_ready.emit(str(image))
+    gui.device_tools["scanimage"].fov_ready.emit(str(image))
     segment.assert_called_with(segment=image, auto_brightness=False)
     gui._close_confirmed = True
 
@@ -1086,7 +1094,7 @@ def test_new_array_run_data_group_is_shown_on_its_first_block(qtbot, mocker):
     gui.stim_editor.followed_run_groups.update(
         {"rheobase_2026-11-06_120000", "rheobase_2026-11-06_130000"}
     )
-    recorded = gui.acquisition_controller.block_recorded
+    recorded = gui.device_tools["scanimage"].block_recorded
     recorded.emit("r0", {"experiment": "rheobase_2026-11-06_110000"})  # Continue
     recorded.emit("r1", {"experiment": "rheobase_2026-11-06_120000"})
     recorded.emit("r2", {"experiment": "rheobase_2026-11-06_120000"})
@@ -1106,7 +1114,7 @@ def test_block_trace_extraction_shows_in_the_toolbar_progress_bar(qtbot):
     qtbot.addWidget(gui)
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
         gui.show()
-    controller = gui.acquisition_controller
+    controller = gui.device_tools["scanimage"]
     bar = gui.progress_dialog
     controller.block_extraction_progress.emit("r1", "Converting TIFF to binary", 9)
     assert bar.is_shown()

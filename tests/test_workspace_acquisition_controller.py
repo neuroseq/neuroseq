@@ -7,18 +7,19 @@ import numpy as np
 import pytest
 from qtpy import QtWidgets
 
-import neuroseq.workspace_acquisition_controller as controller_module
+import neuroseq.devices.scanimage.gui.acquisition as controller_module
+from neuroseq.block_recording import BlockRecording
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.devices.scanimage.connection import ScanImageConnection
+from neuroseq.devices.scanimage.gui.acquisition import WorkspaceAcquisitionController
 from neuroseq.devices.syscon2.export_service import SysconExportSettings
-from neuroseq.devices.syscon2.stimulation_host import BlockRecording
+from neuroseq.devices.syscon2.stimulation_host import export_settings_record
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.substrates.slice import project_ops as slice_ops
-from neuroseq.workspace_acquisition_controller import WorkspaceAcquisitionController
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -35,8 +36,8 @@ def setup(qtbot, tmp_config_dir, tmp_path, mocker):
         GuiSettings(),
         project=lambda: project,
         current_stim=lambda: stim,
-        export_settings=lambda: SysconExportSettings(
-            config_text="long template", target_power_mw=3.0
+        stimulator_record=lambda: export_settings_record(
+            SysconExportSettings(config_text="long template", target_power_mw=3.0)
         ),
         video_widgets=lambda: [],
         parent=parent,
@@ -60,8 +61,12 @@ def _block(seconds: float = 1.0) -> BlockRecording:
         "rheobase",
         stim,
         tail_s=2.0,
-        seq_path="D:/runs/rheobase_001.seq",
-        syscon_sequence="neuroseq\\rheobase_001.seq",
+        stimulator_record={
+            "block": {
+                "seq_path": "D:/runs/rheobase_001.seq",
+                "syscon_sequence": "neuroseq\\rheobase_001.seq",
+            }
+        },
     )
 
 
@@ -90,7 +95,7 @@ def test_disposal_is_idempotent(qtbot, tmp_config_dir):
         GuiSettings(),
         project=Project,
         current_stim=lambda: None,
-        export_settings=lambda: None,
+        stimulator_record=lambda: {},
         video_widgets=lambda: [],
         parent=parent,
     )
@@ -285,7 +290,6 @@ def test_armed_block_that_never_finishes_fails_at_its_deadline(
     _ready_for_blocks(s)
     # Block 0.1 s + tail 2 s: a margin of -2 s leaves a 0.1 s deadline.
     monkeypatch.setattr(controller_module, "BLOCK_DEADLINE_MARGIN_S", -2.0)
-    monkeypatch.setattr(controller_module, "RUN_START_ALLOWANCE_S", 0.0)
     run_id = s.controller.arm_block(_block(0.1))
     s.connection.run_id = run_id
     with qtbot.waitSignal(
@@ -353,11 +357,13 @@ def test_tab_first_frame_timeout_leaves_block_recordings_alone(setup):
 def test_block_deadline_allows_for_a_second_upload(setup):
     """The recording is armed before SysCon2 runs the block, and that run may
     upload the sequence again first: a slow upload must not hit the TTL deadline."""
-    from neuroseq.devices.syscon2.stimulation_host import UPLOAD_TIMEOUT_S
+    import dataclasses
 
     s = setup
     _ready_for_blocks(s)
-    recording = _block(0.1)
+    # The stimulator says how long its preparation may take (SysCon2: a
+    # second upload).
+    recording = dataclasses.replace(_block(0.1), start_allowance_s=33.0)
     run_id = s.controller.arm_block(recording)
     s.controller.scanimage_status(
         {"run": {"id": run_id, "state": "waiting_for_first_frame"}}
@@ -367,7 +373,7 @@ def test_block_deadline_allows_for_a_second_upload(setup):
         recording.duration_s
         + recording.tail_s
         + controller_module.BLOCK_DEADLINE_MARGIN_S
-        + UPLOAD_TIMEOUT_S
+        + 33.0
     )
     s.controller.abort_block(run_id)
 
@@ -733,7 +739,9 @@ def test_block_metadata_records_the_settings_it_was_delivered_with(setup):
     s = setup
     _ready_for_blocks(s)
     delivered = SysconExportSettings(config_text="cfg", target_power_mw=42.0)
-    block = dataclasses.replace(_block(), export_settings=delivered)
+    block = dataclasses.replace(
+        _block(), stimulator_record=export_settings_record(delivered)
+    )
     s.controller.arm_block(block)
     manifest = s.command.call_args.args[1]["manifest"]
     assert manifest["syscon_export_settings"]["target_power_mw"] == 42.0

@@ -5,6 +5,7 @@ import gc
 import logging
 import pathlib
 import threading
+import uuid
 from collections.abc import Callable
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
@@ -34,6 +35,8 @@ from neuroseq.background_jobs import SimulationGuard
 from neuroseq.background_jobs import wait_for_jobs
 from neuroseq.console_widget import ConsoleWidget
 from neuroseq.core.capabilities import ObservableKind
+from neuroseq.core.devices import DeviceRole
+from neuroseq.core.devices import device as device_adapter
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.substrates import imaging_ops
 from neuroseq.core.substrates import imported_data_substrate
@@ -46,11 +49,8 @@ from neuroseq.data_kinds import infer_kind
 from neuroseq.data_views_controller import DataViewsController
 from neuroseq.detached_panels import build_detached_widget
 from neuroseq.device_control.device_status import DeviceStatusBar
-from neuroseq.device_control.workspace_devices import SCANIMAGE
-from neuroseq.device_control.workspace_devices import SYSCON2
 from neuroseq.device_control.workspace_devices import WorkspaceDevices
 from neuroseq.devices.syscon2.gui.import_dialog import Syscon2ImportDialog
-from neuroseq.devices.syscon2.gui.panel import SysCon2Panel
 from neuroseq.elise_support.workflows import elise_network
 from neuroseq.example_projects import default_project
 from neuroseq.export.stimulus_export_dialog import show_stimulus_export_dialog
@@ -117,7 +117,6 @@ from neuroseq.visualization_support.constrained_pan_zoom_controller import (
 )
 from neuroseq.visualization_support.spatial_footprint_state import SpatialFootprintState
 from neuroseq.visualization_support.trace_widget_state import TraceWidgetState
-from neuroseq.workspace_acquisition_controller import WorkspaceAcquisitionController
 from neuroseq.workspace_selection import DATA_FIELDS
 from neuroseq.workspace_selection import WorkspaceSelection
 from neuroseq.workspace_selection import split_any_data
@@ -499,35 +498,25 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.calcium_video_widget.channels_changed.connect(
             self.slice_views.set_channels
         )
-        self.acquisition_controller = WorkspaceAcquisitionController(
-            self.devices.scanimage,
-            self.settings,
-            project=lambda: self.project,
-            current_stim=self._current_stim_array,
-            export_settings=lambda: self.syscon2_panel.export_settings,
-            video_widgets=lambda: self.findChildren(CalciumVideoWidget),
-            parent=self,
-        )
-        self.acquisition_controller.recording_added.connect(self._on_recording_added)
-        self.acquisition_controller.block_recorded.connect(self._on_block_recorded)
         #: The block whose trace extraction the toolbar progress bar shows.
         self._extraction_progress_run: str | None = None
-        self.acquisition_controller.block_extraction_progress.connect(
-            self._on_block_extraction_progress
+        #: The lab devices' tools of this tab (e.g. the stimulator's panel and
+        #: the imager's acquisition controller), by device key
+        #: (LabDevice.workspace_tool); wired by role in _connect_device_tools.
+        self.device_tools: dict[str, Any] = {}
+        device_context = ToolContext(
+            self.devices,
+            self.settings,
+            self,
+            self._current_stim_array,
+            project=lambda: self.project,
+            video_widgets=lambda: self.findChildren(CalciumVideoWidget),
+            stimulator_record=self._stimulator_record,
         )
-        self.acquisition_controller.block_extraction_ended.connect(
-            self._on_block_extraction_ended
-        )
-        # "Grab FOV" in the ScanImage tab: segment the averaged field of view.
-        self.acquisition_controller.fov_ready.connect(
-            lambda path: self.btn_import_segmentation_clicked(
-                segment=pathlib.Path(path),
-                auto_brightness=self.settings.fov_auto_brightness,
-            )
-        )
-        # Compatibility handles for integrations using the workspace directly.
-        self.scanimage_connection = self.acquisition_controller.connection
-        self.imaging_controls = self.acquisition_controller.controls
+        for key, device in self.devices.contributed.items():
+            if device.workspace_tool is not None:
+                self.device_tools[key] = device.workspace_tool(device_context)
+        self._connect_device_tools()
         workspace_menus.create_menus_and_toolbars(self)
         self.setWindowIcon(QtGui.QIcon(str(console_art.app_icon_path())))
         main_horizontal_layout = QtWidgets.QHBoxLayout()
@@ -548,19 +537,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.chat_widget.request_settings_dialog.connect(self.open_llm_settings)
         self.chat_widget.set_busy_check(self._background_job_busy)
         split_left_right.addWidget(self.chat_widget)
-        self.syscon2_panel = SysCon2Panel(
-            parent=self,
-            settings=self.settings,
-            manager=self.devices.syscon_session(self),
-        )
-        # Mark, with a cross in the Spatial Footprints panel, every neuron
-        # targeted by the preview whose import SysCon2 most recently confirmed -
-        # see SysCon2Panel.targets_changed's docstring for why this can't be
-        # a live hardware readout.
-        self.syscon2_panel.targets_changed.connect(
-            self._spatial_footprint_state.set_targeted_stim_ids
-        )
-        self.syscon2_panel.set_current_stim_provider(self._current_stim_array)
         #: The substrates' tools of this tab (e.g. the BrainScaleS-2 panel),
         #: by substrate kind (SubstrateGui.workspace_tool).
         self.substrate_tools: dict[str, Any] = {}
@@ -577,23 +553,20 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             if isinstance(tool, QtWidgets.QWidget):
                 tool.hide()
             self.substrate_tools[kind] = tool
-        # Dynamic input routines record their SysCon2 blocks with ScanImage.
-        self.syscon2_panel.stimulation_host.set_acquisition(self.acquisition_controller)
         # Lab devices are app-level: indicators in the status bar open their
         # controls (a tool's other controls, e.g. BrainScaleS-2 delivery, go
         # to its networks' setup panels).
         self.device_status = DeviceStatusBar(
             self.devices,
             self.statusBar(),
-            holder_id=self.syscon2_panel._lease_holder,
+            holder_id=self.lease_holder,
             contents={
-                SYSCON2: self.syscon2_panel,
-                SCANIMAGE: self.acquisition_controller.controls,
-                **{
-                    tool.device_key: tool.connection_widget
-                    for tool in self.substrate_tools.values()
-                    if getattr(tool, "device_key", None)
-                },
+                tool.device_key: tool.connection_widget
+                for tool in (
+                    *self.device_tools.values(),
+                    *self.substrate_tools.values(),
+                )
+                if getattr(tool, "device_key", None)
             },
             parent=self,
         )
@@ -660,7 +633,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.trace_controller.focus_time_range
         )
         self.stim_editor.current_stim_changed.connect(self._on_current_stim_changed)
-        self.stim_editor.stimulation_host = self.syscon2_panel.stimulation_host
+        self.stim_editor.stimulation_host = self.stimulator_host()
         self.stim_editor.trim_to_mapped_neurons_requested.connect(
             self.btn_trim_to_mapped_neurons_clicked
         )
@@ -1445,11 +1418,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.static_input_controller.discard_dialog()
         self.console_widget.set_project(self.project)
         self.chat_widget.set_project(self.project)
-        self.syscon2_panel.set_project(self.project)
-        for tool in self.substrate_tools.values():
+        for tool in (*self.device_tools.values(), *self.substrate_tools.values()):
             tool.set_project(self.project)
         self.network_panel.set_project(self.project)
-        self.acquisition_controller.project_changed()
         self._update_data_selection()
         self._refresh_run_bar()
         self._refresh_elise_replay_action()
@@ -2376,8 +2347,88 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.update_limits()
         self._select_experiment_data(name)
 
+    # Lab device tools ----------------------------------------------------
+    def _device_tool(self, role: DeviceRole) -> Any:
+        """This tab's tool of the first device with ``role``, if any."""
+        for key, tool in self.device_tools.items():
+            adapter = device_adapter(key)
+            if adapter is not None and role in adapter.roles:
+                return tool
+        return None
+
+    def stimulator_tool(self) -> Any:
+        return self._device_tool(DeviceRole.STIMULATOR)
+
+    def imager_tool(self) -> Any:
+        return self._device_tool(DeviceRole.IMAGER)
+
+    def stimulator_host(self) -> Any:
+        """What delivers stimulation blocks for this tab (direct runs, the
+        stim editor's sends), or None without a stimulator."""
+        return getattr(self.stimulator_tool(), "stimulation_host", None)
+
+    @property
+    def imaging_controls(self) -> Any:
+        """The imager's controls (its channel, for videos of recordings)."""
+        return getattr(self.imager_tool(), "connection_widget", None)
+
+    @property
+    def lease_holder(self) -> str:
+        """This tab's identity for device leases."""
+        holder = getattr(self.stimulator_tool(), "lease_holder", None)
+        if holder is None:
+            holder = self.__dict__.setdefault("_lease_holder", uuid.uuid4().hex)
+        return holder
+
+    def _stimulator_record(self) -> dict:
+        record = getattr(self.stimulator_tool(), "recording_metadata", None)
+        return record() if callable(record) else {}
+
+    def _open_stimulator_export_settings(self) -> None:
+        open_settings = getattr(self.stimulator_tool(), "open_export_settings", None)
+        if callable(open_settings):
+            open_settings()
+
+    def _connect_device_tools(self) -> None:
+        """Wire the device tools by what they offer: the imager records the
+        stimulator's blocks; their signals reach the workspace."""
+        imager = self.imager_tool()
+        host = self.stimulator_host()
+        if imager is not None and host is not None:
+            host.set_acquisition(imager.acquisition)
+        for tool in self.device_tools.values():
+            for signal, slot in (
+                ("recording_added", self._on_recording_added),
+                ("block_recorded", self._on_block_recorded),
+                ("block_extraction_progress", self._on_block_extraction_progress),
+                ("block_extraction_ended", self._on_block_extraction_ended),
+                ("fov_ready", self._segment_field_of_view),
+                (
+                    "targets_changed",
+                    self._spatial_footprint_state.set_targeted_stim_ids,
+                ),
+                ("experiment_added", self._on_tool_experiment_added),
+            ):
+                bound = getattr(tool, signal, None)
+                if bound is not None:
+                    bound.connect(slot)
+            if isinstance(tool, QtWidgets.QWidget):
+                tool.hide()
+
+    def _segment_field_of_view(self, path: str) -> None:
+        """An imager grabbed the field of view: segment it."""
+        self.btn_import_segmentation_clicked(
+            segment=pathlib.Path(path),
+            auto_brightness=self.settings.fov_auto_brightness,
+        )
+
     def _recorded_imaging_channel(self, index: dict | None, channel: int) -> int:
-        return self.acquisition_controller.recorded_imaging_channel(index, channel)
+        imager = self.imager_tool()
+        return (
+            imager.recorded_imaging_channel(index, channel)
+            if imager is not None
+            else channel
+        )
 
     def btn_open_fiji_clicked(self) -> None:
         from neuroseq.external_tools import launch_fiji
@@ -2607,9 +2658,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             "light",
             parent=self,
             current_stim_name=self.selection.input or "",
-            open_syscon2_generator=lambda: self.syscon2_panel.open_generator_dialog(
-                send_to_syscon=False
-            ),
+            open_syscon2_generator=self._open_stimulator_export_settings,
         )
 
     def btn_export_numpy_clicked(self, kind: Literal["traces", "spikes"]) -> None:
@@ -2772,8 +2821,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.set_data(self.selection.any_data or "")
 
     def show_image_acquisition(self) -> None:
-        """Open the ScanImage controls (the status bar's ScanImage popover)."""
-        self.device_status.show_device(SCANIMAGE)
+        """Open the imager's controls (its status-bar popover)."""
+        imager = self.imager_tool()
+        if imager is not None:
+            self.device_status.show_device(imager.device_key)
 
     def _network_panel_context(self) -> NetworkPanelContext:
         return NetworkPanelContext(
@@ -2786,13 +2837,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             store_checkpoint=self.run_controller.store_checkpoint,
             restore_checkpoint=self.run_controller.restore_checkpoint,
             tools=self.substrate_tools,
-            acquisition=self.acquisition_controller,
+            acquisition=self.imager_tool(),
             segment=self.btn_import_segmentation_clicked,
             select_video=self.slice_views.select_video,
             show_device=self.device_status.show_device,
-            open_export_settings=lambda: self.syscon2_panel.open_generator_dialog(
-                send_to_syscon=False
-            ),
+            open_export_settings=self._open_stimulator_export_settings,
         )
 
     def _auto_show_widget(self, widget: QtWidgets.QWidget) -> None:
@@ -3259,16 +3308,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         background jobs are not blockers; closing cancels them.
         """
         blockers = []
-        if self.acquisition_controller.acquisition_in_progress:
-            blockers.append(
-                "An image acquisition is in progress. Finish or abort it first."
-            )
-        if self.syscon2_panel.execution_in_progress:
-            blockers.append(
-                "A HOLO4D sequence upload or run is in progress. Wait for it to "
-                "finish or press Stop in the stimulation setup."
-            )
-        for tool in self.substrate_tools.values():
+        for tool in (*self.device_tools.values(), *self.substrate_tools.values()):
             reason = getattr(tool, "busy_reason", None)
             if reason:
                 blockers.append(reason)
@@ -3319,10 +3359,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self._unsubscribe_project_history = None
         self.stim_editor.disconnect_history()
         self.set_active(False)
-        self.syscon2_panel.shutdown()
-        for tool in self.substrate_tools.values():
+        for tool in (*self.device_tools.values(), *self.substrate_tools.values()):
             tool.shutdown()
-        self.acquisition_controller.dispose()
         if self._owns_devices:
             self.devices.shutdown()
         self.time_slider.close()
