@@ -9,8 +9,6 @@ from neuroseq.device_control.device_status import device_status
 from neuroseq.device_control.workspace_devices import WorkspaceDevices
 from neuroseq.project_workspace import ProjectWorkspace
 
-BSS2 = "bss2"
-
 SYSCON2 = "syscon2"
 SCANIMAGE = "scanimage"
 
@@ -23,18 +21,18 @@ def test_status_texts() -> None:
     assert DeviceStatus(SCANIMAGE, False, None, short_name="ScanImage").text == (
         "○ ScanImage"
     )
-    tooltip = DeviceStatus(BSS2, False, "project B", "BrainScaleS-2", "BSS-2").tooltip
-    assert "BrainScaleS-2: not connected." in tooltip and "project B" in tooltip
+    tooltip = DeviceStatus(SCANIMAGE, False, "project B", "ScanImage", "SI").tooltip
+    assert "ScanImage: not connected." in tooltip and "project B" in tooltip
 
 
-def test_substrates_contribute_their_devices(qtbot: QtBot) -> None:
+def test_plugins_contribute_their_devices(qtbot: QtBot) -> None:
     devices = WorkspaceDevices()
-    assert BSS2 in devices.connections
-    status = device_status(devices, BSS2, "me")
-    assert status.text == "○ BSS-2" and "BrainScaleS-2" in status.tooltip
-    assert devices.device_name(BSS2) == "BSS-2"
-    # Device plugins bring theirs: the stimulator and the imager of slices.
-    assert [k for k in devices.connections] == [SYSCON2, SCANIMAGE, BSS2]
+    status = device_status(devices, SCANIMAGE, "me")
+    assert status.text == "○ ScanImage" and "ScanImage" in status.tooltip
+    assert devices.device_name(SCANIMAGE) == "ScanImage"
+    # Device plugins bring theirs: the stimulator and the imager of slices
+    # (substrates may add more, e.g. a chip's helper).
+    assert [k for k in devices.connections][:2] == [SYSCON2, SCANIMAGE]
     devices.shutdown()
 
 
@@ -77,7 +75,7 @@ def test_a_lease_shows_in_the_status_bar_of_both_tabs(qtbot: QtBot) -> None:
 def test_indicators_open_the_device_controls(qtbot: QtBot) -> None:
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    assert set(gui.device_status.indicators) == {SYSCON2, SCANIMAGE, BSS2}
+    assert {SYSCON2, SCANIMAGE} <= set(gui.device_status.indicators)
     gui.device_status.indicators[SYSCON2].click()
     popover = gui.device_status.popovers[SYSCON2]
     assert not popover.isHidden() and popover.isAncestorOf(gui.device_tools["syscon2"])

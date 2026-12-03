@@ -332,14 +332,12 @@ def test_networks_are_added_renamed_activated_and_removed(
     menu = tree.context_menu(tree.require_node("section:networks"))
     add_menu = menu.actions()[0].menu()
     labels = {a.text(): a.isEnabled() for a in add_menu.actions()}
-    assert labels["Brian2 model"] is False and labels["BrainScaleS-2 chip"] is True
+    assert labels["Brian2 model"] is False and labels["Slice field of view…"] is True
     assert tree.add_network("brian2") is None
 
     _answer_text(monkeypatch, "Slice A")
     slice_network = tree.add_network("slice")
     assert isinstance(slice_network, SliceNetwork) and slice_network.name == "Slice A"
-    chip = tree.add_network("bss2")
-    assert chip is not None and chip.substrate == "bss2"
 
     node = tree.require_node(f"network:{slice_network.id}")
     _answer_text(monkeypatch, "Slice B")
@@ -352,9 +350,9 @@ def test_networks_are_added_renamed_activated_and_removed(
     assert tree.model.itemFromIndex(index).font().bold()
 
     _answer_question(monkeypatch, True)
-    tree.remove_network(tree.require_node(f"network:{chip.id}"))
-    assert chip.id not in gui.project.networks
-    assert len(tree.require_node("section:networks").children) == 2
+    tree.remove_network(tree.require_node(f"network:{brian2.id}"))
+    assert brian2.id not in gui.project.networks
+    assert len(tree.require_node("section:networks").children) == 1
 
 
 def test_double_click_makes_a_network_active(

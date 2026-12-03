@@ -95,6 +95,33 @@ class SubstrateAdapter(Protocol):
     ) -> NeuralNetwork: ...
 
 
+class PrivateBackendMissing(ImportError):
+    """A substrate whose implementation is a private package that is not
+    installed (its public adapter only names it)."""
+
+
+def private_adapter(kind: str, module: str, display_name: str) -> SubstrateAdapter:
+    """The adapter a private package ``module`` implements for ``kind``.
+
+    Public NeuroSeq ships only a thin adapter module for substrates whose
+    code is given on request: it calls this, so without the package the
+    substrate is listed as unavailable (with the reason) and saved networks
+    of that kind are kept unchanged (UnavailableNetwork)."""
+    try:
+        loaded = importlib.import_module(module)
+    except ModuleNotFoundError as exc:
+        top = module.split(".", 1)[0]
+        if exc.name not in (module, top):
+            raise  # the package is there, but something it needs is not
+        raise PrivateBackendMissing(
+            f"{display_name} needs the private package '{top}', available on request."
+        ) from None
+    adapter = getattr(loaded, "ADAPTER", None)
+    if getattr(adapter, "kind", None) != kind:
+        raise ImportError(f"{module} has no ADAPTER of kind {kind!r}.")
+    return adapter  # type: ignore[return-value]
+
+
 _registry: dict[str, SubstrateAdapter] = {}
 _unavailable: dict[str, str] = {}
 _discovered = False
@@ -112,14 +139,22 @@ def _discover() -> None:
         return
     _discovered = True
     for module in builtin_substrate_modules():
+        prefix = BUILTIN_PACKAGE + "."
+        # Failures are listed by kind (the subpackage name).
+        name = (
+            module[len(prefix) :].split(".")[0] if module.startswith(prefix) else module
+        )
         try:
             # Modules register on first import; ADAPTER re-registers after a
             # registry reset (the import is cached then).
             adapter = getattr(importlib.import_module(module), "ADAPTER", None)
             if adapter is not None:
                 register_substrate(adapter)
+        except PrivateBackendMissing as exc:
+            _unavailable[name] = str(exc)
+            logger.info("Substrate %s unavailable: %s", name, exc)
         except Exception as exc:
-            _unavailable[module] = f"{type(exc).__name__}: {exc}"
+            _unavailable[name] = f"{type(exc).__name__}: {exc}"
             logger.warning("Substrate module %s unavailable: %s", module, exc)
     try:
         entry_points = metadata.entry_points(group=ENTRY_POINT_GROUP)

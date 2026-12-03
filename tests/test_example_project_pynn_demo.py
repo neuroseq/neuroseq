@@ -17,7 +17,9 @@ import pytest
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.example_models import pynn_demo
-from neuroseq.substrates.bss2.protocol import channels_to_neurons
+from neuroseq.example_models.pynn_demo import (
+    _channels_to_neurons as channels_to_neurons,
+)
 from neuroseq.substrates.python_model.adapter import require_python_model_network
 
 
@@ -142,7 +144,7 @@ def test_make_backend_import_errors_and_unknown(
     real_import = builtins.__import__
 
     def _fake_import(name, globals=None, locals=None, fromlist=(), level=0):
-        if name in {"pyNN.brian2", "pynn_brainscales.brainscales2"}:
+        if name == "pyNN.brian2":
             raise ModuleNotFoundError(name)
         return real_import(name, globals, locals, fromlist, level)
 
@@ -150,8 +152,6 @@ def test_make_backend_import_errors_and_unknown(
 
     with pytest.raises(ImportError, match="needs pyNN installed"):
         pynn_demo._make_backend("brian2")
-    with pytest.raises(ImportError, match="needs the BrainScaleS-2 software stack"):
-        pynn_demo._make_backend("brainscales2")
     with pytest.raises(ValueError, match="unknown backend"):
         pynn_demo._make_backend("other")
 
@@ -182,26 +182,6 @@ def test_make_backend_success_paths(monkeypatch: pytest.MonkeyPatch) -> None:
     assert weights_are_int is False
     assert fake_brian2.prefs.codegen.target == "numpy"
     assert make_cells(3)["label"] == "exc"
-
-    class FakeBss2Cells:
-        def CalibHXNeuronCoba(self, **kwargs):
-            return ("bss2-celltype", kwargs)
-
-    class FakeBss2Sim(FakeB2Sim):
-        def __init__(self) -> None:
-            super().__init__()
-            self.cells = FakeBss2Cells()
-
-    fake_bss2_sim = FakeBss2Sim()
-    monkeypatch.setitem(
-        sys.modules, "pynn_brainscales", types.ModuleType("pynn_brainscales")
-    )
-    monkeypatch.setitem(sys.modules, "pynn_brainscales.brainscales2", fake_bss2_sim)
-
-    sim, make_cells, weights_are_int = pynn_demo._make_backend("brainscales2")
-    assert sim is fake_bss2_sim
-    assert weights_are_int is True
-    assert make_cells(2)["label"] == "exc"
 
 
 class _FakeQuantity:
@@ -260,7 +240,7 @@ def test_segment_to_neuroseq_converts_spikes_and_optional_traces() -> None:
     without_trace = pynn_demo._segment_to_neuroseq(
         _FakeSegment([]),
         n_neurons=2,
-        backend="brainscales2",
+        backend="int_weights",
     )
     assert len(without_trace) == 1
     assert isinstance(without_trace[0], SpikeData)
@@ -335,7 +315,7 @@ def test_pynn_demo_simulate_and_module_wrapper(monkeypatch: pytest.MonkeyPatch) 
     fake_cells = FakeCells()
 
     def _fake_make_backend(backend: str):
-        assert backend == "brainscales2"
+        assert backend == "int_weights"
 
         def make_cells(n: int):
             assert n == 2
@@ -357,7 +337,7 @@ def test_pynn_demo_simulate_and_module_wrapper(monkeypatch: pytest.MonkeyPatch) 
         stims_dict,
         simulation_time=0.3,
         params={
-            "backend": "brainscales2",
+            "backend": "int_weights",
             "n_neurons": 2,
             "p_connect": 1.0,
             "drive_weight": 1.6,
@@ -378,7 +358,7 @@ def test_pynn_demo_simulate_and_module_wrapper(monkeypatch: pytest.MonkeyPatch) 
     assert len(fake_sim.projections) == 2
     assert fake_sim.projections[0]["synapse"] == {"weight": 2, "delay": 4.0}
     assert fake_sim.projections[1]["synapse"] == {"weight": 2, "delay": 6.0}
-    assert experiment.name == "PyNN AdEx network (brainscales2, 2 neurons)"
+    assert experiment.name == "PyNN AdEx network (int_weights, 2 neurons)"
     assert experiment.duration == pytest.approx(0.3)
     assert isinstance(experiment.data[0], SpikeData)
     assert isinstance(experiment.data[1], TraceData)
@@ -389,7 +369,7 @@ def test_pynn_demo_simulate_and_module_wrapper(monkeypatch: pytest.MonkeyPatch) 
         stims_dict,
         simulation_time=0.1,
         params={
-            "backend": "brainscales2",
+            "backend": "int_weights",
             "n_neurons": 2,
             "p_connect": 0.0,
             "drive_weight": 1.0,

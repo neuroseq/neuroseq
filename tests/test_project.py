@@ -2120,8 +2120,8 @@ def test_new_network_creates_any_substrate_with_unique_default_names() -> None:
     assert project.active_network_id == brian2.id
     recorded = project.new_network("recorded", {"n_neurons": 3}, name="Patch")
     assert recorded.name == "Patch" and len(recorded.neurons()) == 3
-    chip = project.new_network("bss2", activate=True)
-    assert project.active_network_id == chip.id
+    chip = project.new_network("slice", activate=True)
+    assert project.active_network_id == chip.id and chip.name == "Slice (3)"
     assert list(project.networks) == [
         brian2.id,
         first.id,

@@ -1,0 +1,88 @@
+PRIVATE SUBSTRATES: ELiSe and BrainScaleS-2 out of public NeuroSeq
+====================================================================
+Branch: substrate_agnostic_refactor (PR #686). Date: 2026-12-03.
+
+USER DECISIONS (2026-12-03)
+- "elise should also be a substrate".
+- "make sure that elise/bss2 code is not exposed to the public".
+- "elise and bss2 shouldn't be usable for people who did not receive special
+  access; the public neuroseq can only contain adapters for them".
+- History: remove going forward; do NOT rewrite git history (the code is
+  already in public commits of main since #650 / the ELiSe example).
+
+WHY
+github.com/neuroseq/neuroseq is PUBLIC. ELiSe (the lab's sequence-learning
+model, private package `elise`) and the BrainScaleS-2 integration (chip
+protocol, EBRAINS container helper) must only be available to people given
+access.
+
+DESIGN
+1. Public NeuroSeq holds one thin adapter per private substrate:
+     src/neuroseq/substrates/bss2/adapter.py    kind "bss2"
+     src/neuroseq/substrates/elise/adapter.py   kind "elise"
+   Each only names its kind and display name and loads the private backend
+   through core.substrates.private_adapter(kind, module, display_name):
+   import the module, check its ADAPTER has that kind, return it. A missing
+   backend raises ImportError("<name> needs the private package <module>;
+   it is available on request.") so the registry lists the substrate as
+   unavailable with that reason (menus grey it out; saved networks of that
+   kind open as UnavailableNetwork and are saved back byte for byte).
+   No public gui package: the private ADAPTER sets gui_module to its own gui
+   package (network_gui_registry already honours gui_module).
+2. Private packages, in one local git repo (NOT pushed; hosting is the
+   user's decision):  /mnt/live3/svintila/neuroseq-private
+     src/neuroseq_bss2/    the former substrates/bss2 (adapter impl,
+                           protocol, connection, host, gui/) + the container
+                           helper (former resources/bss2/)
+     src/neuroseq_elise/   EliseNetwork + EliseAdapter, the ELiSe simulator
+                           (former example_models/elise.py), workflows,
+                           protocol dialog, replay metrics, plugin keys
+                           (former elise_support/), its analysis plugins,
+                           the "ELISE Sequence Learning Network" example
+     tests/                the moved tests
+   Installed editable into the project venv:
+     VIRTUAL_ENV=$PWD/.venv uv pip install --no-deps -e /mnt/live3/svintila/neuroseq-private
+3. ELiSe as a substrate. EliseNetwork subclasses the public
+   PythonModelNetwork (a public API the private package may build on) with
+   substrate "elise" and its simulator fixed (no source file). Old projects
+   hold ELiSe as a python_model network with source "neuroseq:elise" /
+   "neuroseq:elise_simulate": a generic hook converts them on load: every
+   available adapter may offer adopt(network, project) -> replacement or
+   None; Project._migrate_networks applies it. Without the private package
+   such a network stays a python_model network that fails to load, with the
+   same "available on request" reason.
+4. Shared code names neither: ELiSe toolbar actions, its background worker
+   and the replay/protocol workflow leave project_workspace.py,
+   workspace_menus.py and background_jobs.py. Generic replacements:
+   - SubstrateGui.actions: PluginAction entries a substrate adds (menu
+     "toolbar"/"tools"), shown only when visible(workspace) is true and
+     enabled when enabled(workspace) is true; refreshed with the other
+     actions.
+   - background_jobs.ProgressWorker (generic run_fn with progress + cancel;
+     replaces EliseProtocolWorker).
+   - Analysis plugins from packages: discover_analysis_plugins also scans
+     directories that substrate GUIs list in analysis_plugin_dirs.
+   - Example projects from packages: the example menu asks the substrate
+     registry first, so private packages can register_example_project.
+5. pynn_demo: the "brainscales2" backend (imports the BSS-2 protocol) leaves
+   the public example; stim_to_spike_times moves with it or into the demo.
+6. New layering rule R8 (tests/test_import_layering.py): public code never
+   imports neuroseq_bss2 / neuroseq_elise / elise except the two adapter
+   shims, and no public module defines ELiSe/BSS-2 implementation (the
+   shims stay below a size limit).
+
+PHASES (one commit each, full suite + pre-commit green)
+P1 private_adapter helper + private repo skeleton; move BSS-2; public shim;
+   move/adjust BSS-2 tests (public tests that used bss2 as a handy real
+   substrate switch to fakes or another substrate).
+P2 generic SubstrateGui.actions, ProgressWorker, plugin dirs, example hook.
+P3 ELiSe substrate in the private package; adopt() migration; move ELiSe
+   code, analysis plugins, example and tests; public shim.
+P4 pynn_demo; rule R8; push PR branch; CI.
+
+NOT TOUCHED (user: docs untouched for now) — owed follow-ups:
+- docs/ mention BrainScaleS-2 and ELiSe (examples.md, networks/*,
+  developer/custom_simulators.md, input_design/*, data_analysis/analysis.md);
+  the public docs site may need the same treatment.
+- CLAUDE.md describes elise_support/ and the ELiSe install steps.
+- The private repo still needs a private remote (user's decision).

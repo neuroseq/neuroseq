@@ -252,13 +252,11 @@ def test_settings_of_older_config_files_are_moved_per_substrate(
         json.dumps(
             {
                 "brian2_backend": "cython",
-                "bss2_settings": {"speedup": 3, "token": "secret"},
             }
         )
     )
     settings = GuiSettings()
     assert settings.plugin_settings_of("brian2") == {"codegen_target": "cython"}
-    assert settings.plugin_settings_of("bss2") == {"speedup": 3}
     settings.set_plugin_settings("brian2", {"codegen_target": "numpy"})
 
 

@@ -28,7 +28,6 @@ def test_every_setting_has_a_page(gui: ProjectWorkspace) -> None:
         "General",
         "Assistant",
         "Brian2 model",
-        "BrainScaleS-2 chip",
         "Slice field of view",
         "SysCon2 (HOLO4D)",
     ]
@@ -49,19 +48,6 @@ def test_the_assistant_page_is_the_llm_settings(gui: ProjectWorkspace) -> None:
     page = settings.stack.currentWidget()  # type: ignore[attr-defined]
     assert isinstance(page, LLMSettingsDialog)
     settings.accept()
-
-
-def test_bss2_defaults_are_saved_without_the_token(gui: ProjectWorkspace) -> None:
-    dialog: Any = gui.open_settings("BrainScaleS-2 chip")
-    page = dialog.page_widgets["BrainScaleS-2 chip"]
-    page.edits["setup_host"].setText("quiggeldy.example")
-    page.edits["setup_port"].setText("11717")
-    page._save()
-    stored = gui.settings.plugin_settings_of("bss2")
-    assert stored["setup_host"] == "quiggeldy.example"
-    assert stored["setup_port"] == 11717
-    assert not any("token" in key for key in GuiSettings().plugin_settings_of("bss2"))
-    dialog.accept()
 
 
 def test_slice_defaults(gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -115,16 +101,18 @@ def test_the_welcome_offers_starting_with_a_network(
     labels = [a.text() for a in dialog.new_with_menu.actions()]
     assert labels == [
         "…a Python model (.py)",
-        "…a BrainScaleS-2 chip",
         "…a slice field of view",
     ]
+    monkeypatch.setattr(
+        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Slice A", True)
+    )
     dialog.new_with_menu.actions()[1].trigger()
     assert dialog.chosen_project is not None
-    assert [n.substrate for n in dialog.chosen_project.networks.values()] == ["bss2"]
+    assert [n.substrate for n in dialog.chosen_project.networks.values()] == ["slice"]
     cancelled = StartupDialog(GuiSettings())
     qtbot.addWidget(cancelled)
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a, **k: ("", False))
-    cancelled.new_with_menu.actions()[2].trigger()
+    cancelled.new_with_menu.actions()[1].trigger()
     assert cancelled.chosen_project is None
 
 

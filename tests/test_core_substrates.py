@@ -43,7 +43,7 @@ def test_failing_builtin_is_recorded_not_raised(
     )
     assert substrate("fake") is None
     unavailable = substrates.unavailable_substrates()
-    assert "neuroseq_test_missing_substrate" in unavailable
+    assert "neuroseq_test_missing_substrate" in unavailable  # not under the package
     assert "neuroseq_test_good_substrate" not in unavailable
 
 
@@ -82,7 +82,47 @@ def test_builtin_substrates_come_from_the_substrates_package() -> None:
 
     modules = substrates.builtin_substrate_modules()
     assert modules == tuple(f"neuroseq.substrates.{n}.adapter" for n in package.BUILTIN)
-    assert [a.kind for a in substrates.substrates()] == list(package.BUILTIN)
+    missing = substrates.unavailable_substrates()
+    assert [a.kind for a in substrates.substrates()] == [
+        kind for kind in package.BUILTIN if kind not in missing
+    ]
+
+
+def test_a_private_substrate_without_its_package_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Public NeuroSeq ships only the adapter of a private substrate; without
+    the package it is listed as unavailable, with the reason."""
+    with pytest.raises(substrates.PrivateBackendMissing, match="available on request"):
+        substrates.private_adapter("x", "neuroseq_test_no_such_backend", "X")
+    backend = types.ModuleType("neuroseq_test_backend")
+    backend.__dict__["ADAPTER"] = FakeAdapter()
+    monkeypatch.setitem(sys.modules, "neuroseq_test_backend", backend)
+    assert substrates.private_adapter("fake", "neuroseq_test_backend", "F") is (
+        backend.ADAPTER
+    )
+    with pytest.raises(ImportError, match="no ADAPTER of kind"):
+        substrates.private_adapter("other", "neuroseq_test_backend", "F")
+    monkeypatch.setattr(
+        substrates,
+        "builtin_substrate_modules",
+        lambda: ("neuroseq.substrates.private_x.adapter",),
+    )
+
+    def missing(name, *args, **kwargs):
+        raise substrates.PrivateBackendMissing("X needs the private package 'p'.")
+
+    real_import = substrates.importlib.import_module
+    monkeypatch.setattr(
+        substrates.importlib,
+        "import_module",
+        lambda name, *a: missing(name)
+        if "private_x" in name
+        else real_import(name, *a),
+    )
+    assert substrates.unavailable_substrates()["private_x"] == (
+        "X needs the private package 'p'."
+    )
 
 
 def test_roles_are_found_by_what_substrates_declare() -> None:

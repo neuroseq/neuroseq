@@ -12,7 +12,6 @@ from neuroseq.network_overview import overview_rows
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.substrates.brian2.adapter import add_brian2_network
-from neuroseq.substrates.bss2.adapter import Bss2Network
 from neuroseq.substrates.python_model.adapter import add_python_model_network
 from neuroseq.substrates.recorded.adapter import RecordedNetwork
 from neuroseq.substrates.slice.adapter import SliceNetwork
@@ -30,7 +29,6 @@ def _project() -> Project:
     project = Project()
     add_brian2_network(project)
     add_python_model_network(project, "neuroseq:sinus_offset", name="Sinus")
-    project.add_network(Bss2Network(name="Chip"))
     project.add_network(SliceNetwork(name="Slice A"))
     project.add_network(RecordedNetwork(name="Rig", source="lab notebook"))
     return project
@@ -55,7 +53,6 @@ def test_overview_rows_describe_the_network() -> None:
     [
         ("brian2", "Brian2SetupPanel"),
         ("python_model", "PythonModelSetupPanel"),
-        ("bss2", "Bss2SetupPanel"),
         ("slice", "SliceSetupPanel"),
         ("recorded", "RecordedSetupPanel"),
     ],
@@ -80,7 +77,7 @@ def test_removing_the_selected_network_shows_the_empty_state(
 ) -> None:
     project = _project()
     gui.update_project(project)
-    chip = project.network_of_kind("bss2")
+    chip = project.network_of_kind("python_model")
     assert chip is not None
     gui.project_tree.select_node(f"network:{chip.id}")
     monkeypatch.setattr(

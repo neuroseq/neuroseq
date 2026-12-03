@@ -37,9 +37,8 @@ def pynn_demo_project() -> Project:
 
     Uses ``neuroseq.example_models.pynn_demo`` through the external simulation
     interface. A rolling holographic stimulation sweeps the population one
-    neuron at a time. The same network description can target BrainScaleS-2
-    neuromorphic hardware by switching the ``backend`` parameter (requires the
-    BSS-2 software stack; see the module docstring).
+    neuron at a time. The same network description can run on another PyNN
+    backend by switching the ``backend`` parameter (see the module docstring).
 
     Running this project needs ``pyNN`` installed (``pip install pyNN``); Brian2
     is already a NeuroSeq dependency. Building the project does not import pyNN.
