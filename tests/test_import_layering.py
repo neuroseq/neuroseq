@@ -211,3 +211,129 @@ def test_shared_modules_name_no_substrate() -> None:
         violations.extend(f"{relative}:{mention}" for mention in mentions)
     assert not violations, "\n".join(violations)
     assert not stale, "Remove from R5_ALLOWLIST: " + ", ".join(stale)
+
+
+#: Code that may name a lab software: the plugin packages and content
+#: written for one substrate or plugin (rule R6).
+PLUGIN_SPECIFIC = (*SUBSTRATE_SPECIFIC, "devices/", "processing/")
+#: Lab software NeuroSeq has plugins for; shared code names none of them.
+SOFTWARE_NAMES = ("syscon", "scanimage", "cellpose", "suite2p", "holo4d")
+#: Shared modules that still name a lab software (rule R6). Entries only ever
+#: leave this set: a listed file that no longer names one fails the test too.
+R6_ALLOWLIST: set[str] = {
+    "__main__.py",
+    "cellpose_annotation.py",
+    "cellpose_test_data.py",
+    "data.py",
+    "detached_panels.py",
+    "device_control/device_status.py",
+    "device_control/scanimage_connection.py",
+    "device_control/scanimage_controls.py",
+    "device_control/scanimage_engine_worker.py",
+    "device_control/syscon2_client.py",
+    "device_control/syscon2_connection_manager.py",
+    "device_control/syscon2_panel.py",
+    "device_control/syscon2_protocol.py",
+    "device_control/syscon2_stimulation_host.py",
+    "device_control/workspace_devices.py",
+    "export/exporter_syscon2.py",
+    "export/stimulation_generator_dialog.py",
+    "export/stimulus_export_dialog.py",
+    "export/syscon2_export_service.py",
+    "external_tools.py",
+    "gui_settings.py",
+    "importers/cellpose_import_dialog.py",
+    "importers/importer_cellpose.py",
+    "importers/importer_patch_clamp_data.py",
+    "importers/importer_scanimage.py",
+    "importers/importer_scanimage_traces.py",
+    "importers/importer_suite2p.py",
+    "importers/importer_syscon2.py",
+    "importers/importer_tif.py",
+    "importers/patch_clamp_data_output_import_dialog.py",
+    "importers/suite2p_import_dialog.py",
+    "importers/syscon2_import_dialog.py",
+    "importers/tif_import_dialog.py",
+    "io.py",
+    "project.py",
+    "project_workspace.py",
+    "run_controller.py",
+    "slice_views_controller.py",
+    "stimulation/dynamic_input/hardware_settings_widget.py",
+    "stimulation/dynamic_input/rheobase_dialog.py",
+    "stimulation/dynamic_input/stdp_window_dialog.py",
+    "stimulation/stim_dialog.py",
+    "stimulation/stim_editor.py",
+    "substrates/slice/actuator.py",
+    "substrates/slice/adapter.py",
+    "substrates/slice/gui/settings_page.py",
+    "substrates/slice/gui/setup_panel.py",
+    "substrates/slice/registry.py",
+    "substrates/slice/state.py",
+    "utils.py",
+    "visualization/calcium_video_widget.py",
+    "visualization/cell_overlay_widget.py",
+    "visualization/spatial_footprint_widget.py",
+    "visualization_support/cellpose_ids.py",
+    "visualization_support/footprint_colors.py",
+    "visualization_support/spatial_footprint_state.py",
+    "workspace_acquisition_controller.py",
+    "workspace_menus.py",
+}
+
+
+def _software_mentions(path) -> list[str]:
+    """Imports of a device/processing plugin, plugin keys written as strings
+    and identifiers naming a lab software in the Python file at ``path``."""
+    import ast
+
+    found = [
+        f"{line} imports {module}"
+        for line, module in module_runtime_imports(path)
+        if module.split(".")[:2]
+        in (["neuroseq", "devices"], ["neuroseq", "processing"])
+    ]
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for node in ast.walk(tree):
+        names: list[str] = []
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if node.value.lower() in ("syscon2", "scanimage", "cellpose", "suite2p"):
+                found.append(f"{node.lineno} names {node.value!r}")
+            continue
+        if isinstance(node, ast.Name):
+            names = [node.id]
+        elif isinstance(node, ast.Attribute):
+            names = [node.attr]
+        elif isinstance(node, ast.arg):
+            names = [node.arg]
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            names = [node.name]
+        elif isinstance(node, ast.alias):
+            names = [node.asname or node.name.split(".")[-1]]
+        for name in names:
+            if any(software in name.lower() for software in SOFTWARE_NAMES):
+                found.append(f"{getattr(node, 'lineno', 0)} uses {name}")
+    return found
+
+
+def test_shared_modules_name_no_lab_software() -> None:
+    """Rule R6: lab software (SysCon2, ScanImage, Cellpose, Suite2p) lives in
+    device and processing plugins; shared code reaches it through their
+    adapters and registries."""
+    violations: list[str] = []
+    stale: list[str] = []
+    for path in sorted(SRC.rglob("*.py")):
+        relative = path.relative_to(SRC).as_posix()
+        # The slice substrate is generic too: it points at device adapters.
+        if relative.startswith(PLUGIN_SPECIFIC) and not relative.startswith(
+            "substrates/slice/"
+        ):
+            continue
+        mentions = _software_mentions(path)
+        if relative in R6_ALLOWLIST:
+            if not mentions:
+                stale.append(relative)
+            continue
+        violations.extend(f"{relative}:{mention}" for mention in mentions)
+    assert not violations, "\n".join(violations)
+    assert not stale, "Remove from R6_ALLOWLIST: " + ", ".join(stale)

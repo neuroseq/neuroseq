@@ -1,0 +1,198 @@
+HANDOFF: software-agnostic core (devices and processing plugins)
+=====================================================================
+
+Branch: substrate_isolation (worktree /mnt/live3/svintila/neuroseq_refactor),
+on top of ui_network_centric. Follows rule R5 (shared code names no
+substrate), done in the commits before this handoff.
+
+User decision (2026-12-03, verbatim intent):
+  "no slice methods should be on Project, but in the slice substrate
+   adapter; also, syscon and scanimage should have their own adapters, that
+   the slice adapter then can point at - the slice adapter should also be
+   general, without any software-specific stuff in it; suite2p and cellpose
+   should also be isolated in adapter-like stuff, since they can be treated
+   as plugins; this way, the core neuroseq stays completely general and
+   agnostic to softwares"
+
+Goal
+----
+NeuroSeq's core and shared code know no lab software. Every piece of
+software-specific code lives in a plugin package with an adapter:
+
+  substrates/<kind>/      network substrates (Brian2, BSS-2, slice, ...)
+  devices/<key>/          lab devices (SysCon2/HOLO4D, ScanImage)
+  processing/<key>/       data processing tools (Cellpose, Suite2p)
+
+The slice substrate is generic: "a slice field of view stimulated by some
+stimulator device and imaged by some imager device, whose cells come from
+some segmentation". It points at device adapters by key and never names
+SysCon2, ScanImage, Cellpose or Suite2p.
+
+Architecture
+------------
+1. core/segmentation.py (Qt-free, generic)
+   - Segmentation: what CellposeImportResult is today (FOV image, label
+     image, overlay, background, ROI ids, stimulus->ROI mapping, mapping
+     strategy, linear offset, AOI config, display range, source paths,
+     optional traces/spikes). Field names generic: roi_ids (was
+     original_cellpose_ids), stimulus_to_roi (was
+     stimulus_to_cellpose_mapping), label_image (was segmentation_array).
+   - AOI types (AOIRole, CircleAOI, SquareAOI, AreasOfInterestConfig) move
+     here with it.
+   - io.py keeps reading archives that stored the old class / field names
+     (codec maps them) and keeps writing the same archive keys, so .nseq
+     files stay readable by this and older versions.
+   - TraceData/SpikeData.raw_cellpose_ids -> roi_ids (archive key kept).
+
+2. core/devices.py and core/processing.py (Qt-free registries, mirroring
+   core/substrates.py)
+   - DeviceAdapter protocol: key, display_name, roles (frozenset of
+     DeviceRole: STIMULATOR, IMAGER), version. Stimulator role methods:
+     default_settings(), check_block(state, block) -> CompileReport parts,
+     write_block(state, block, folder) -> files, power/calibration helpers.
+     Imager role methods: recording file naming, index/import of a
+     recording into an Experiment (data group).
+   - ProcessingPlugin protocol: key, display_name, roles (ProcessingRole:
+     SEGMENTER, TRACE_EXTRACTOR), and the role's Qt-free entry points
+     (segment(image, options) -> Segmentation; extract(movie,
+     segmentation, options) -> traces/spikes; import_results(path) ->
+     Segmentation / Experiment).
+   - Discovery like substrates: neuroseq.devices.BUILTIN /
+     neuroseq.processing.BUILTIN name the bundled packages (adapter module
+     exposes ADAPTER); entry-point groups "neuroseq.devices" and
+     "neuroseq.processing" for third-party plugins. Helpers:
+     devices(), device(key), devices_with_role(role); same for processing.
+   - GUI contributions stay out of core: a plugin's gui package exposes
+     DEVICE_GUI / PROCESSING_GUI (controls widget for the status-bar
+     popover, settings page, import dialog factory, menu actions), found
+     through the registries like SUBSTRATE_GUI (network_gui_registry).
+
+3. devices/syscon2/  (everything SysCon2/HOLO4D)
+   moves in: device_control/syscon2_client.py, syscon2_protocol.py,
+   syscon2_connection_manager.py, syscon2_stimulation_host.py,
+   syscon2_panel.py (gui/), export/exporter_syscon2.py,
+   export/syscon2_export_service.py, export/power_lut.py,
+   export/stimulation_generator_dialog.py (gui/),
+   importers/importer_syscon2.py, importers/syscon2_import_dialog.py (gui/),
+   stimulation/dynamic_input/hardware_settings_widget.py parts that are
+   SysCon2-specific.
+   adapter.py: DeviceAdapter, role STIMULATOR, key "syscon2".
+
+4. devices/scanimage/  (everything ScanImage)
+   moves in: device_control/scanimage_connection.py,
+   scanimage_engine_worker.py, scanimage_files.py, scanimage_controls.py
+   (gui/), importers/importer_scanimage.py,
+   importers/importer_scanimage_traces.py, the ScanImage parts of
+   workspace_acquisition_controller.py.
+   adapter.py: DeviceAdapter, role IMAGER, key "scanimage".
+
+5. processing/cellpose/ and processing/suite2p/
+   cellpose: importers/importer_cellpose.py (Cellpose file I/O and
+   running Cellpose), cellpose_import_dialog.py (gui/),
+   cellpose_annotation.py, cellpose_test_data.py,
+   visualization_support/cellpose_ids.py (if Cellpose-specific).
+   suite2p: importers/importer_suite2p.py, suite2p_import_dialog.py (gui/),
+   the suite2p steps of importers/importer_tif.py.
+   The TIFF pipeline (importer_tif.py + tif_import_dialog.py) becomes a
+   generic "raw imaging movie -> segmentation -> traces" pipeline that
+   asks the registry for a SEGMENTER and a TRACE_EXTRACTOR plugin.
+
+6. substrates/slice/ (generic)
+   - SliceState fields: segmentation (Segmentation), calcium_videos,
+     selected_calcium_video_id, imaging_acquisitions, preparation,
+     execution_mode, direct_options, clock_s, pending_runs,
+     device_folders, stimulator ("syscon2" by default from the settings),
+     imager ("scanimage"), device_settings: dict[device key, dict] (the
+     SysCon2 export settings, power LUTs and template text live under the
+     stimulator's key, written and read by the syscon2 adapter).
+   - state_to/from_metadata keep the archive keys (cellpose_data,
+     syscon_export_settings, power_luts, syscon2_export_template_text) by
+     mapping them to/from the generic fields + the device adapters' own
+     (de)serialisation; old archives load unchanged.
+   - actuator.py: check_block / write_block ask the stimulator device
+     adapter; no SysCon2 import.
+   - registry.py: neurons from a Segmentation (registry_from_segmentation,
+     segmentation_cell_count).
+   - ALL slice methods of Project move here (SliceNetwork methods, or a
+     slice operations module taking (project, network)): calcium videos
+     (add/relocate/select/remove/channels/paths/fps), imaging acquisitions
+     (add/update/lookup, scanimage_recording -> recording), segmentation
+     (set, cell count, remap indices, trim to mapped neurons), device
+     settings (export settings, power LUT, template text -> generic
+     set_device_setting(key, name, value)), device folders, import file
+     lists, focus/current slice. They keep using Project's public undo API
+     (history, edit_experiments, restorers) so undo/redo is unchanged.
+   - Project keeps only generic code: networks, data groups, input arrays,
+     history, links, archive. Callers fetch the slice network (the
+     imaging_substrate() role, the selected/focused one) and call it.
+
+7. Shell (workspace, controllers, visualization)
+   - The workspace hosts device GUIs generically (like substrate tools):
+     the SysCon2 panel and the ScanImage controls come from DEVICE_GUI
+     contributions; WorkspaceDevices holds every device connection from
+     the device registry (no built-in SysCon2/ScanImage attributes).
+   - workspace_acquisition_controller: generic block recording that asks
+     the slice network's imager device adapter.
+   - Menus: import actions come from processing/device GUI contributions
+     ("Import ▸ Cellpose segmentation…" is contributed, not hard-coded).
+   - Visualization: generic names (segmentation overlay, spatial
+     footprints) and the generic Segmentation type.
+   - GuiSettings: scanimage_python_path, scanimage_recording_directory,
+     syscon_export_directory, fov_auto_brightness move into per-plugin
+     settings (like substrate_settings: device_settings / processing
+     settings by key), migrated from old config keys by the adapters.
+
+Rule R6 (tests/test_import_layering.py)
+---------------------------------------
+Shared modules (everything outside substrates/, devices/, processing/,
+example_projects/, example_models/, elise_support/, resources/) must not
+  - import neuroseq.devices.* or neuroseq.processing.* (or substrates.*,
+    R5),
+  - write a plugin key as a string ("syscon2", "scanimage", "cellpose",
+    "suite2p"),
+  - use an identifier naming the software (syscon, scanimage, cellpose,
+    suite2p, holo4d; case-insensitive) in names, attributes, arguments.
+core/ additionally imports no plugin package and no Qt (R1).
+Like R5, files that still violate are allowlisted; the allowlist only
+shrinks and must be empty at the end. Plugin packages do not import each
+other except through adapters/registries (a stimulator never imports an
+imager).
+
+Phases (each: suite green, pre-commit green, its own commit)
+-------------------------------------------------------------
+P0  this handoff + rule R6 with the measured allowlist.
+P1  core/segmentation.py: generic Segmentation (+AOI types), field
+    renames, io codec compatibility, all users ported.
+P2  core/devices.py + core/processing.py registries, neuroseq/devices and
+    neuroseq/processing packages with BUILTIN, GUI-contribution lookup.
+P3  devices/scanimage: move files, adapter (IMAGER), callers through the
+    registry or the slice network's imager.
+P4  devices/syscon2: move files, adapter (STIMULATOR), slice actuator via
+    the adapter, SysCon2 state under device_settings["syscon2"].
+P5  processing/cellpose + processing/suite2p, generic TIFF pipeline.
+P6  slice methods off Project into the slice substrate; callers ported.
+P7  shell: WorkspaceDevices/status bar/menus/settings fully from
+    registries; GuiSettings per-plugin settings with migration.
+P8  R6 allowlist empty; full GUI smoke (offscreen screenshots of status
+    bar, slice setup panel, imports), docs owed listed below.
+
+Compatibility requirements
+--------------------------
+- Every existing .nseq (versions 1-3, incl. tests/data/archives) loads
+  unchanged; archives written now stay readable by the previous release
+  (same archive keys).
+- Existing config.json keys keep working (adapters migrate them).
+- Lab workflows unchanged: Cellpose import, TIFF->Suite2p pipeline,
+  ScanImage acquisition, SysCon2 export/direct delivery, routines'
+  SysCon2 fallback (phase 07 decision: kept until the rig test).
+- No re-export shims at old module paths (CLAUDE.md: moves are clean
+  breaks); tests' monkeypatch string targets follow the moves.
+
+Docs owed (not edited now: user's standing instruction)
+-------------------------------------------------------
+CLAUDE.md architecture/package lists (device_control, export, importers,
+key source files), docs/ pages that name these modules.
+
+IMPLEMENTATION NOTE
+-------------------
+(filled in as phases land)
