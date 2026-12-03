@@ -52,7 +52,9 @@ from neuroseq.substrates.slice.actuator import check_block
 from neuroseq.substrates.slice.actuator import recording_payload_datasets
 from neuroseq.substrates.slice.actuator import run_folder
 from neuroseq.substrates.slice.actuator import write_block
+from neuroseq.substrates.slice.registry import cellpose_neuron_count
 from neuroseq.substrates.slice.registry import registry_from_cellpose
+from neuroseq.substrates.slice.state import NETWORK_ONLY_KEYS
 from neuroseq.substrates.slice.state import SliceState
 from neuroseq.substrates.slice.state import state_from_metadata
 from neuroseq.substrates.slice.state import state_to_metadata
@@ -428,6 +430,32 @@ class SliceAdapter:
     display_name = "Slice (holography + imaging)"
     #: Name of a new slice network (Project.new_network).
     default_network_name = DEFAULT_NAME
+    #: Slice networks keep the project's imaging state (SliceState); the
+    #: project reaches it through core.substrates.imaging_substrate().
+    holds_imaging_state = True
+
+    def new_state(self) -> SliceState:
+        """An empty imaging state (kept on a project without a slice network
+        until it holds something)."""
+        return SliceState()
+
+    def state_from_metadata(self, metadata: dict[str, Any]) -> SliceState:
+        """The state of the flat (version-2 style) project metadata keys."""
+        return state_from_metadata(metadata)
+
+    def state_metadata(self, state: SliceState) -> dict[str, Any]:
+        """``state`` as the flat version-2 keys an older NeuroSeq reads."""
+        return {
+            key: value
+            for key, value in state_to_metadata(state).items()
+            if key not in NETWORK_ONLY_KEYS
+        }
+
+    def cell_count(self, state: SliceState) -> int:
+        """Neurons implied by the state's segmentation (see
+        registry.cellpose_neuron_count)."""
+        return cellpose_neuron_count(state.cellpose_data)
+
     version = VERSION
     max_per_project: int | None = None
     SCHEMA = 1

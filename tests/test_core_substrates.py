@@ -83,3 +83,12 @@ def test_builtin_substrates_come_from_the_substrates_package() -> None:
     modules = substrates.builtin_substrate_modules()
     assert modules == tuple(f"neuroseq.substrates.{n}.adapter" for n in package.BUILTIN)
     assert [a.kind for a in substrates.substrates()] == list(package.BUILTIN)
+
+
+def test_roles_are_found_by_what_substrates_declare() -> None:
+    imaging = substrates.imaging_substrate()
+    imported = substrates.imported_data_substrate()
+    assert imaging is not None and imaging.kind == "slice"
+    assert imported is not None and imported.kind == "recorded"
+    state = imaging.new_state()  # type: ignore[attr-defined]
+    assert imaging.cell_count(state) == 0  # type: ignore[attr-defined]

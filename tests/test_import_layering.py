@@ -134,7 +134,6 @@ SHELL_MODULES = (
     "network_panel.py",
     "network_overview.py",
     "device_control/device_status.py",
-    "slice_views_controller.py",
     "importers/slice_target.py",
     "data_views_controller.py",
     "network_colors.py",
@@ -167,8 +166,6 @@ SUBSTRATE_SPECIFIC = (
 #: Shared modules that still name a substrate (rule R5). Entries only ever
 #: leave this set: a listed file that no longer names one fails the test too.
 R5_ALLOWLIST: set[str] = {
-    "project.py",
-    "slice_views_controller.py",
     "stimulation/dynamic_input/active_network.py",
     "stimulation/dynamic_input/rheobase_dialog.py",
     "stimulation/dynamic_input/stdp_synaptic_tuning_dialog.py",

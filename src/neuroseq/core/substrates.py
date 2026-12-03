@@ -151,6 +151,15 @@ def substrates() -> tuple[SubstrateAdapter, ...]:
     )
 
 
+def imaging_substrate() -> SubstrateAdapter | None:
+    """The substrate whose networks keep a project's imaging state
+    (segmentation, calcium videos, delivery settings: an adapter with
+    ``holds_imaging_state``), if one is available."""
+    return next(
+        (a for a in substrates() if getattr(a, "holds_imaging_state", False)), None
+    )
+
+
 def imported_data_substrate() -> SubstrateAdapter | None:
     """The substrate whose networks stand for imported recordings (an
     adapter with ``holds_imported_data``), if one is available."""

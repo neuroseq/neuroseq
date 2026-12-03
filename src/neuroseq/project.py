@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
 from dataclasses import field
+from typing import TYPE_CHECKING
 from typing import Any
 from typing import overload
 
@@ -39,6 +40,7 @@ from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunProvenance
 from neuroseq.core.substrates import ArchivePayload
+from neuroseq.core.substrates import imaging_substrate
 from neuroseq.core.substrates import substrate
 from neuroseq.core.substrates import substrates
 from neuroseq.core.substrates import unavailable_substrates
@@ -75,14 +77,12 @@ from neuroseq.stimulation.stim_timing import seconds_to_samples_ceil
 from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
 from neuroseq.stimulation.stim_timing import stim_dt_matches
 from neuroseq.stimulation.stim_timing import validate_stim_dt_seconds
-from neuroseq.substrates.slice.registry import cellpose_neuron_count
-from neuroseq.substrates.slice.state import NETWORK_ONLY_KEYS
-from neuroseq.substrates.slice.state import SliceState
-from neuroseq.substrates.slice.state import state_from_metadata
-from neuroseq.substrates.slice.state import state_to_metadata
 from neuroseq.utils import append_data
 from neuroseq.utils import find_by_name_and_type
 from neuroseq.utils import get_downsample_factor
+
+if TYPE_CHECKING:
+    from neuroseq.substrates.slice.state import SliceState
 
 
 @dataclass(frozen=True)
@@ -193,7 +193,7 @@ class Project:
         # SysCon2 export settings, ...) belongs to a slice network; the
         # properties below expose the current slice network's. Without one it
         # is kept here until it holds something, then becomes a slice network.
-        self._detached_slice = SliceState()
+        self._detached_slice = self._new_imaging_state()
         self._loading_slice = False
         # Files listed in an import dialog, by purpose (e.g. the raw calcium
         # TIFFs, #643), so reopening the dialog offers them again.
@@ -237,7 +237,7 @@ class Project:
                 ).get("cellpose_import")
                 if "project_metadata.json" in zf.namelist():
                     _meta = json.loads(zf.read("project_metadata.json"))
-                    self._detached_slice = state_from_metadata(_meta)
+                    self._detached_slice = self._imaging().state_from_metadata(_meta)
                     self.import_file_lists = {
                         str(purpose): [str(path) for path in paths]
                         for purpose, paths in _meta.get("import_file_lists", {}).items()
@@ -334,23 +334,35 @@ class Project:
         Implicit, so it neither becomes the active network nor touches the
         undo history; the change that filled the state marked the project
         dirty already."""
-        adapter = substrate("slice")
+        adapter = imaging_substrate()
         if adapter is None:
             return None
+        base = getattr(adapter, "default_network_name", adapter.display_name)
         network = adapter.create(
-            {}, name=unique_name("Slice", (n.name for n in self.networks.values()))
+            {}, name=unique_name(base, (n.name for n in self.networks.values()))
         )
         network.slice_state = self._detached_slice  # type: ignore[attr-defined]
-        self._detached_slice = SliceState()
+        self._detached_slice = self._new_imaging_state()
         self.networks[network.id] = network
         return network
+
+    @staticmethod
+    def _imaging() -> Any:
+        """The adapter of the substrate keeping the imaging state."""
+        adapter = imaging_substrate()
+        if adapter is None:
+            raise RuntimeError("No substrate keeps imaging state (slice networks).")
+        return adapter
+
+    def _new_imaging_state(self) -> SliceState:
+        return self._imaging().new_state()
 
     def _adopt_legacy_slice_state(self) -> None:
         """After loading: flat (version-2 style) slice state becomes a slice
         network unless the archive had slice networks (then it duplicates
         theirs)."""
         if self._current_slice_network() is not None:
-            self._detached_slice = SliceState()
+            self._detached_slice = self._new_imaging_state()
         elif not self._detached_slice.is_empty():
             self._attach_slice_network()
 
@@ -1251,7 +1263,7 @@ class Project:
             self.max_neurons = max(self.max_neurons, n_stim_neurons)
         self.max_neurons = max(
             self.max_neurons,
-            cellpose_neuron_count(self.slice_state().cellpose_data),
+            self._imaging().cell_count(self.slice_state()),
         )
 
     def issues_with_appending_experimental_data(
@@ -1409,7 +1421,7 @@ class Project:
 
     def cellpose_neuron_count(self) -> int:
         """Neuron/stimulus-index-space count implied by the Cellpose data."""
-        return cellpose_neuron_count(self.slice_state().cellpose_data)
+        return self._imaging().cell_count(self.slice_state())
 
     def remap_cellpose_indices(self) -> list[str]:
         """
@@ -2802,13 +2814,7 @@ class Project:
             # keys, so an older NeuroSeq still finds it (remove after one
             # release of slice networks).
             slice_state = self.slice_state()
-            metadata.update(
-                {
-                    key: value
-                    for key, value in state_to_metadata(slice_state).items()
-                    if key not in NETWORK_ONLY_KEYS
-                }
-            )
+            metadata.update(self._imaging().state_metadata(slice_state))
             if self.calcium_video_paths:
                 # Lets earlier NeuroSeq versions still open the selected video.
                 metadata["calcium_video_paths"] = [

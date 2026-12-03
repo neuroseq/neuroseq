@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from qtpy import QtCore
 from qtpy import QtWidgets
 
+from neuroseq.core.substrates import imaging_substrate
 from neuroseq.importers.importer_cellpose import clone_cellpose_result
 from neuroseq.importers.slice_target import NEW_SLICE
 from neuroseq.importers.slice_target import ask_slice_target
@@ -62,7 +63,9 @@ class SliceViewsController(QtCore.QObject):
         if choice is None:
             return False
         if choice == NEW_SLICE:
-            add = substrate_guis()["slice"].add
+            adapter = imaging_substrate()
+            gui = substrate_guis().get(adapter.kind) if adapter is not None else None
+            add = gui.add if gui is not None else None
             network = add(self.ws.project, self) if add is not None else None
             if network is None:
                 return False
