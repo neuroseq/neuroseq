@@ -44,8 +44,8 @@ class NetworkPanelContext:
     selection: Any = None
     #: Call after changing the project from a panel (refreshes the workspace).
     refresh: Callable[[], None] = lambda: None
-    #: Opens the Brian2 model editor for the project (keeps inputs in step).
-    edit_brian2_model: Callable[[], None] = lambda: None
+    #: Opens a network's configuration editor and refreshes the workspace.
+    edit_network: Callable[[Any], None] = lambda _network: None
     #: Store / restore a checkpoint of the network (asks for the name).
     store_checkpoint: Callable[[], None] = lambda: None
     restore_checkpoint: Callable[[], None] = lambda: None

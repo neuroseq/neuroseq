@@ -277,7 +277,7 @@ def test_network_menu_acts_on_the_selected_network(
     assert second.name == "Slice C"
     edited: list = []
     monkeypatch.setattr(
-        gui.project_tree, "edit_network", lambda node: edited.append(node.label)
+        gui, "edit_network", lambda network: edited.append(network.name)
     )
     gui.action_edit_network.trigger()
     assert edited == ["Slice C"]

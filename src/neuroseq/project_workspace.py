@@ -8,6 +8,7 @@ import threading
 from collections.abc import Callable
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import Literal
 
 import numpy as np
@@ -33,7 +34,9 @@ from neuroseq.background_jobs import SimulationGuard
 from neuroseq.background_jobs import wait_for_jobs
 from neuroseq.console_widget import ConsoleWidget
 from neuroseq.core.capabilities import ObservableKind
+from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.substrates import imported_data_substrate
+from neuroseq.core.substrates import substrates
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
@@ -125,7 +128,6 @@ if TYPE_CHECKING:
         PatchClampDataOutputImportDialog,
     )
     from neuroseq.importers.tif_import_dialog import TifImportDialog
-    from neuroseq.substrates.python_model.adapter import PythonModelNetwork
 
 
 class DetachedPanelWindow(QtWidgets.QWidget):
@@ -841,7 +843,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return pathlib.Path(project.filepath).name
         if project.project_section and project.project_name:
             return f"{project.project_section} / {project.project_name}"
-        return _brian2_model_name(project) or "Untitled"
+        return _networks_title(project) or "Untitled"
 
     def _popup_title(self, title: str) -> str:
         return f"{title} - {self._tab_label_for(self.project)}"
@@ -1254,18 +1256,27 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         return True
 
     def btn_edit_clicked(self) -> None:
-        """Edit the active Python model's parameters, else the project's
-        Brian2 model (created when the project has none)."""
-        active = self.project.active_network()
+        """Network ▸ Edit… (Ctrl+E): edit the network the Network menu acts
+        on (the selected one, else the active one)."""
+        network = self.project.networks.get(self.selection.network_id or "")
+        self.edit_network(network or self.project.active_network())
+
+    def edit_network(self, network: NeuralNetwork | None) -> None:
+        """Open ``network``'s configuration editor. Without a network, the
+        editor of the substrate new projects start with (``in_new_projects``)
+        creates one."""
         guis = substrate_guis()
-        if active is not None and active.substrate == "python_model":
-            edit = guis["python_model"].edit
-            if edit is not None:
-                edit(active, self.project, self)
+        if network is not None:
+            gui = guis.get(network.substrate)
+        else:
+            kind = next(
+                (a.kind for a in substrates() if getattr(a, "in_new_projects", False)),
+                None,
+            )
+            gui = guis.get(kind) if kind is not None else None
+        if gui is None or gui.edit is None:
             return
-        edit = guis["brian2"].edit
-        assert edit is not None
-        if edit(self.project.network_of_kind("brian2"), self.project, self):
+        if gui.edit(network, self.project, self):
             self.run_controller.attach_executors()
             self._warn_if_cellpose_model_mismatch()
             self.project.update_limits()
@@ -1357,7 +1368,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                     f"{self.project.project_section} / {self.project.project_name}"
                 )
             else:
-                title_context = _brian2_model_name(self.project)
+                title_context = _networks_title(self.project)
         model_suffix = f" [{title_context}]" if title_context else ""
         if self.project.filepath is not None:
             self.setWindowTitle(f"{self.project.filepath}{model_suffix} - Neuroseq")
@@ -1451,8 +1462,15 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if self.project is None or self.project.slice_state().cellpose_data is None:
             return
         cellpose_count = self.project.cellpose_neuron_count()
-        model = getattr(self.project.network_of_kind("brian2"), "model", None)
-        model_count = model.get_defined_neuron_count() if model is not None else 0
+        # The models (networks that simulate) map their neurons to the cells.
+        model_count = next(
+            (
+                len(network.neurons())
+                for network in self.project.networks.values()
+                if network.capabilities().simulated and len(network.neurons()) > 0
+            ),
+            0,
+        )
         if cellpose_count > 0 and model_count > 0 and cellpose_count != model_count:
             QtWidgets.QMessageBox.warning(
                 self,
@@ -2735,7 +2753,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             refresh=lambda: self.update_project(
                 self.project, preserve_dynamic_input=True
             ),
-            edit_brian2_model=self.btn_edit_clicked,
+            edit_network=self.edit_network,
             store_checkpoint=self.run_controller.store_checkpoint,
             restore_checkpoint=self.run_controller.restore_checkpoint,
             bss2_delivery=self.bss2_panel.delivery_widget,
@@ -3310,13 +3328,17 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         super().closeEvent(event)
 
 
-def _brian2_model_name(project: Project) -> str:
-    """The Brian2 model's name (window and tab titles), or ""."""
-    model = getattr(project.network_of_kind("brian2"), "model", None)
-    return str(getattr(model, "name", "") or "")
+def _networks_title(project: Project) -> str:
+    """What the networks suggest as a window and tab title (a network's
+    ``title_hint``, e.g. a Brian2 model's name), or ""."""
+    for network in project.networks.values():
+        hint = str(getattr(network, "title_hint", "") or "")
+        if hint:
+            return hint
+    return ""
 
 
-def _require_elise(project: Project) -> PythonModelNetwork:
+def _require_elise(project: Project) -> Any:
     network = elise_network(project)
     if network is None:
         raise ValueError("This project has no ELiSe network.")

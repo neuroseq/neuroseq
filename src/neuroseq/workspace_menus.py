@@ -254,16 +254,9 @@ def refresh_network_actions(ws: ProjectWorkspace) -> None:
 
 
 def _edit_menu_network(ws: ProjectWorkspace) -> None:
-    """Network ▸ Edit…: the network's configuration editor (the Brian2 model
-    editor for Brian2 networks and for a project without networks)."""
-    node = ws.project_tree.menu_network_node()
-    if node is None or node.payload["substrate"] == "brian2":
-        ws.btn_edit_clicked()
-    elif node.payload["substrate"] == "python_model":
-        ws.project.set_active_network(node.payload["network_id"])
-        ws.btn_edit_clicked()
-    else:
-        ws.project_tree.edit_network(node)
+    """Network ▸ Edit…: the configuration editor of the network the menu
+    acts on (see ProjectWorkspace.edit_network)."""
+    ws.btn_edit_clicked()
 
 
 # ----------------------------------------------------------------------- Run

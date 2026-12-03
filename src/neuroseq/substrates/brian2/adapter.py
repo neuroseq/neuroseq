@@ -118,6 +118,11 @@ class Brian2RunPlan:
 class Brian2Network(PortCalibrations, BaseNetwork):
     substrate = KIND
     adapter_version = VERSION
+    #: Texts of the workspace's background job while it runs a block.
+    job_texts = {
+        "preparing": "Preparing Brian2 simulation…",
+        "running": "Simulating Brian2...",
+    }
 
     def __init__(
         self,
@@ -138,6 +143,11 @@ class Brian2Network(PortCalibrations, BaseNetwork):
         self.port_calibration: dict[str, ChannelCalibration] = {}
 
     # model ----------------------------------------------------------------
+    @property
+    def title_hint(self) -> str:
+        """The model's name, for window and tab titles."""
+        return str(getattr(self.model, "name", "") or "")
+
     def replace_model(self, model: B2Model) -> None:
         """Swap in an edited model (model editor); keeps id, name and state."""
         self.model = model
@@ -280,6 +290,7 @@ class Brian2Network(PortCalibrations, BaseNetwork):
             time_scale=1.0,
             execution_modes=frozenset({ExecutionMode.DIRECT}),
             checkpointable=True,
+            simulated=True,
         )
 
     def _observables(self) -> Iterable[ObservableCapability]:

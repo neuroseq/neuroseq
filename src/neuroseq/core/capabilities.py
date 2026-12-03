@@ -138,6 +138,9 @@ class Capabilities:
     typical_block_latency_s: float = 0.0
     max_block_s: float | None = None
     notes: tuple[str, ...] = ()
+    #: The network computes its responses (a model), so its data is
+    #: simulated rather than delivered to or recorded from a preparation.
+    simulated: bool = False
 
     @property
     def controllable(self) -> bool:
@@ -171,6 +174,7 @@ class Capabilities:
             "typical_block_latency_s": self.typical_block_latency_s,
             "max_block_s": self.max_block_s,
             "notes": list(self.notes),
+            "simulated": self.simulated,
         }
 
     @classmethod
@@ -190,4 +194,5 @@ class Capabilities:
             float(payload.get("typical_block_latency_s", 0.0)),
             payload.get("max_block_s"),
             tuple(payload.get("notes", ())),
+            bool(payload.get("simulated", False)),
         )

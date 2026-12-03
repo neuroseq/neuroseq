@@ -223,6 +223,7 @@ def test_edit_button_writes_the_params_back(
         "exec",
         accept,
     )
+    gui.selection.set_network_id(network.id)  # Network ▸ Edit acts on it
     gui.btn_edit_clicked()
     assert network.params["n"]["value"] == 5
     assert gui.project.dirty

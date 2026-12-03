@@ -244,20 +244,19 @@ class RunController(QtCore.QObject):
         self.ws.update_project(self.ws.project, preserve_dynamic_input=True)
 
     def executor_for(self, network: Any) -> WorkspaceTaskExecutor:
-        if network.substrate == "brian2":
-            return WorkspaceTaskExecutor(
-                self.ws, "Preparing Brian2 simulation…", "Simulating Brian2..."
-            )
-        if network.substrate == "python_model":
-            return WorkspaceTaskExecutor(
-                self.ws,
-                "Simulating...",
-                "Simulating...",
-                "External Simulation error",
-                "Could not run external simulation:",
-            )
+        """The background job a network runs its work on, worded the way the
+        network asks (``job_texts``), else after its name."""
+        texts = {
+            "preparing": f"Preparing {network.name}…",
+            "running": f"Running {network.name}…",
+            **dict(getattr(network, "job_texts", None) or {}),
+        }
         return WorkspaceTaskExecutor(
-            self.ws, f"Preparing {network.name}…", f"Running {network.name}…"
+            self.ws,
+            texts["preparing"],
+            texts["running"],
+            texts.get("failure_title", "Simulation error"),
+            texts.get("failure_prefix", "Could not run simulation:"),
         )
 
     def attach_executors(self) -> None:
@@ -266,7 +265,8 @@ class RunController(QtCore.QObject):
             network.set_executor(self.executor_for(network))  # type: ignore[attr-defined]
 
     def run_routine_block(self, simulation_time: float) -> None:
-        """Design dynamic input asks for its next block on the Brian2 network."""
+        """Design dynamic input asks for its next block (on the active
+        network, which the routine checked it can run on)."""
         self.run_on_network(simulation_time, routine=True)
 
     def run_on_network(
@@ -278,7 +278,7 @@ class RunController(QtCore.QObject):
         broadcast_id: str | None = None,
     ) -> None:
         """Run ``simulation_time`` seconds of the stim arrays on a network
-        (default: the active one; for a routine, the Brian2 network).
+        (default: the active one).
 
         A routine's warnings go to the log instead of a dialog, since it
         submits many blocks unattended; its failures stop the routine.
@@ -288,10 +288,9 @@ class RunController(QtCore.QObject):
         network: NeuralNetwork | None
         if network_id is not None:
             network = project.network(network_id)
-        elif routine:
-            # Routines still run on the Brian2 network (UI phase 07).
-            network = project.network_of_kind("brian2")
         else:
+            # A routine runs on the active network too (it cannot change
+            # while the routine runs: RunController.set_active_network).
             network = project.active_network()
         if network is None:
             message = "The project has no network to run; add a model first."

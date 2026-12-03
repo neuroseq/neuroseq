@@ -84,6 +84,13 @@ class PythonRunPlan:
 class PythonModelNetwork(PortCalibrations, BaseNetwork):
     substrate = KIND
     adapter_version = VERSION
+    #: Texts of the workspace's background job while it runs a block.
+    job_texts = {
+        "preparing": "Simulating...",
+        "running": "Simulating...",
+        "failure_title": "External Simulation error",
+        "failure_prefix": "Could not run external simulation:",
+    }
 
     def __init__(
         self,
@@ -204,6 +211,7 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
                 else StateContinuity.EPISODIC
             ),
             execution_modes=frozenset({ExecutionMode.DIRECT}),
+            simulated=True,
         )
 
     def _declared_kinds(self) -> dict[str, ObservableKind]:

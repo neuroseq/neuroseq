@@ -1003,7 +1003,7 @@ class StdpWindowDialog(SelfRaisingDialog):
                 # content before the routine starts appending and measuring
                 # after it.
                 prepare_seconds = run_to_sample(
-                    project, stim, self._append_start_sample
+                    current_sim_secs, stim, self._append_start_sample
                 )
         # Get this dialog out of the way so the user can watch the stim
         # array and traces fill up as the routine runs. Z-order hints

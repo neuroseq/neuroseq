@@ -148,10 +148,6 @@ class ImportedComponents:
     stim_arrays: dict[str, StimArray] | None = None
 
 
-#: Substrates whose data is simulated (until routines run on any network).
-SIMULATED_SUBSTRATES = frozenset({"brian2", "python_model"})
-
-
 def _runnable(network: NeuralNetwork) -> bool:
     """Whether blocks can run on ``network`` (slice networks: not yet)."""
     return bool(network.capabilities().execution_modes - {ExecutionMode.NONE})
@@ -2159,14 +2155,13 @@ class Project:
         return self.session_group_name(network.id) if network is not None else None
 
     def is_simulated_data(self, name: str) -> bool:
-        """Whether the dataset ``name`` was produced by a simulated network
-        (Brian2 or a Python model), not recorded from hardware or tissue."""
+        """Whether the dataset ``name`` was produced by a network that
+        simulates (a model), not recorded from hardware or tissue."""
         experiment = self.experiments.get(split_data_name(name)[0])
         if experiment is None or experiment.network_id is None:
             return False
         network = self.networks.get(experiment.network_id)
-        substrate_kind = network.substrate if network is not None else None
-        return substrate_kind in SIMULATED_SUBSTRATES
+        return network is not None and network.capabilities().simulated
 
     def simulated_until_s(self) -> float:
         """The furthest any network has run (0 without networks)."""

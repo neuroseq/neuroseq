@@ -131,16 +131,12 @@ SHELL_MODULES = (
     "run_dialogs.py",
     "run_bar_state.py",
     "run_bar.py",
-    "run_controller.py",
-    "workspace_menus.py",
     "network_panel.py",
     "network_overview.py",
-    "project_workspace.py",
     "device_control/device_status.py",
     "slice_views_controller.py",
     "importers/slice_target.py",
     "data_views_controller.py",
-    "data_badges.py",
     "network_colors.py",
     "detached_panels.py",
 )
@@ -158,32 +154,28 @@ def test_shell_modules_do_not_import_substrates(module_file: str) -> None:
 
 
 #: Code that may name a substrate: the substrate packages themselves and
-#: content written for one substrate (example projects and models, the
-#: BrainScaleS-2 helper that runs inside its container).
+#: content written for one substrate (example projects and models, ELiSe's
+#: support for its Python model, the BrainScaleS-2 helper that runs inside
+#: its container).
 SUBSTRATE_SPECIFIC = (
     "substrates/",
     "example_projects/",
     "example_models/",
+    "elise_support/",
     "resources/",
 )
 #: Shared modules that still name a substrate (rule R5). Entries only ever
 #: leave this set: a listed file that no longer names one fails the test too.
 R5_ALLOWLIST: set[str] = {
-    "data_badges.py",
     "device_control/bss2_panel.py",
     "device_control/bss2_protocol.py",
     "device_control/workspace_devices.py",
-    "elise_support/workflows.py",
     "project.py",
-    "project_workspace.py",
-    "run_controller.py",
     "slice_views_controller.py",
     "stimulation/dynamic_input/active_network.py",
-    "stimulation/dynamic_input/dynamic_input_blocks.py",
     "stimulation/dynamic_input/rheobase_dialog.py",
     "stimulation/dynamic_input/stdp_synaptic_tuning_dialog.py",
     "stimulation/dynamic_input/stdp_window_dialog.py",
-    "workspace_menus.py",
 }
 
 

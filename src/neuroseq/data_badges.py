@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import Any
 
+from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.network_colors import NO_NETWORK
 from neuroseq.network_colors import network_color
 
@@ -32,8 +33,6 @@ KIND_LABELS = {
     "synaptic_weight": "synaptic weight",
     "other": "other",
 }
-#: Substrates whose direct runs are computed rather than delivered.
-_COMPUTED = {"brian2", "python_model"}
 
 
 @dataclass(frozen=True)
@@ -61,13 +60,15 @@ class Badge:
         return "\n".join(self.lines)
 
 
-def _how(substrate: str, mode: str) -> str:
+def _how(network: NeuralNetwork, mode: str) -> str:
+    """How a run of ``network`` made its data, from what the network says."""
     if mode == "handoff":
         return "hand-off run"
-    if substrate in _COMPUTED:
+    capabilities = network.capabilities()
+    if capabilities.simulated:
         return "simulated"
-    if substrate == "recorded":
-        return "recorded"
+    if not capabilities.execution_modes - {ExecutionMode.NONE}:
+        return "recording"  # a data-only network: its runs were recordings
     return "delivered"
 
 
@@ -97,7 +98,7 @@ def badge(
         color = network_color(project, network.id, theme)
         if runs:
             last = runs[-1]
-            how = _how(network.substrate, str(last.get("execution_mode", "direct")))
+            how = _how(network, str(last.get("execution_mode", "direct")))
             lines.append(f"{network.name} · {network.substrate} · {how}")
             window = last.get("window_s") or (0.0, 0.0)
             stims = ", ".join(f"'{s}'" for s in last.get("stim_arrays", ()) if s)
@@ -118,8 +119,6 @@ def badge(
             )
             if accepted:
                 lines.append("accepted warnings: " + ", ".join(accepted))
-        elif network.substrate == "recorded":
-            lines.append(f"{network.name} · recorded · imported")
         else:
             lines.append(f"{network.name} · {network.substrate} · imported")
     elif network_id is not None:
@@ -206,8 +205,6 @@ def drive_header(project: Project, stim: StimArray) -> str:
 
 
 def _reads(network: NeuralNetwork, stim_name: str) -> bool:
-    from neuroseq.core.capabilities import ExecutionMode
-
     if not network.capabilities().execution_modes - {ExecutionMode.NONE}:
         return False
     consumes = getattr(network, "consumes", None)

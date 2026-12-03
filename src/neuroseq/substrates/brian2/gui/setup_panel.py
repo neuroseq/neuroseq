@@ -52,7 +52,7 @@ class Brian2SetupPanel(QtWidgets.QWidget):
         self.form = QtWidgets.QFormLayout()
         layout.addLayout(self.form)
         self.btn_edit = QtWidgets.QPushButton("Edit model…", self)
-        self.btn_edit.clicked.connect(lambda: context.edit_brian2_model())
+        self.btn_edit.clicked.connect(lambda: context.edit_network(network))
         layout.addWidget(self.btn_edit)
         layout.addWidget(QtWidgets.QLabel("Checkpoints", self))
         self.checkpoints = QtWidgets.QListWidget(self)
