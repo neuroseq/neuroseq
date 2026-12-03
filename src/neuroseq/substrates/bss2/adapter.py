@@ -161,7 +161,6 @@ class Bss2Network(BaseNetwork):
             state_continuity=StateContinuity.EPISODIC,
             time_scale=1.0 / float(self.settings.speedup),
             execution_modes=frozenset({ExecutionMode.DIRECT}),
-            typical_block_latency_s=2.0,
             notes=(
                 "Inputs are constant currents or spike sources; arbitrary current "
                 "waveforms are not possible.",

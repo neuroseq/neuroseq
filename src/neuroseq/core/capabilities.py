@@ -135,7 +135,6 @@ class Capabilities:
     time_scale: float = 1.0
     execution_modes: frozenset[ExecutionMode] = frozenset({ExecutionMode.DIRECT})
     checkpointable: bool = False
-    typical_block_latency_s: float = 0.0
     max_block_s: float | None = None
     notes: tuple[str, ...] = ()
     #: The network computes its responses (a model), so its data is
@@ -171,7 +170,6 @@ class Capabilities:
             "time_scale": self.time_scale,
             "execution_modes": sorted(str(m) for m in self.execution_modes),
             "checkpointable": self.checkpointable,
-            "typical_block_latency_s": self.typical_block_latency_s,
             "max_block_s": self.max_block_s,
             "notes": list(self.notes),
             "simulated": self.simulated,
@@ -191,7 +189,6 @@ class Capabilities:
                 ExecutionMode(m) for m in payload.get("execution_modes", ("direct",))
             ),
             bool(payload.get("checkpointable", False)),
-            float(payload.get("typical_block_latency_s", 0.0)),
             payload.get("max_block_s"),
             tuple(payload.get("notes", ())),
             bool(payload.get("simulated", False)),

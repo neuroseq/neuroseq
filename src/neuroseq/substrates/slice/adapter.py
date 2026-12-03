@@ -173,7 +173,6 @@ class SliceNetwork(BaseNetwork):
             state_continuity=StateContinuity.CONTINUOUS,
             execution_modes=frozenset({ExecutionMode.DIRECT, ExecutionMode.HANDOFF}),
             checkpointable=False,
-            typical_block_latency_s=60.0,
             notes=(
                 "Biological tissue cannot be reset; every block changes it.",
                 *self._device_note(),
@@ -404,7 +403,7 @@ def _segmentation_blob(state: SliceState) -> bytes:
     return buffer.getvalue()
 
 
-def _segmentation_from_blob(data: bytes) -> Any:
+def segmentation_from_blob(data: bytes) -> Any:
     from neuroseq.io import load_from_zip
 
     with zipfile.ZipFile(io.BytesIO(data)) as memory:
@@ -438,7 +437,7 @@ class SliceAdapter:
     def save_project_state(
         self, project: Any, zf: Any, metadata: dict, options: Any
     ) -> None:
-        self.ops.save_state(project, zf, metadata, options)
+        self.ops.prepare_save(project)
 
     def read_import_state(self, zf: Any) -> Any:
         return self.ops.read_import_state(zf)
@@ -514,7 +513,7 @@ class SliceAdapter:
         )
         blob = payload.blobs.get("cellpose.zip")
         if blob:
-            network.slice_state.cell_segmentation = _segmentation_from_blob(blob)
+            network.slice_state.cell_segmentation = segmentation_from_blob(blob)
         return network
 
 

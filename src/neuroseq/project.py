@@ -500,7 +500,30 @@ class Project:
         )
         components = ImportedComponents()
         with zipfile.ZipFile(filepath, "r", zipfile.ZIP_DEFLATED) as zf:
-            if options.include_model:
+            meta = (
+                json.loads(zf.read("project_metadata.json"))
+                if "project_metadata.json" in zf.namelist()
+                else {}
+            )
+            entries = [e for e in meta.get("networks", []) if "dir" in e]
+            if options.include_model and entries:
+                # The models (networks that simulate) of the file's networks.
+                self.logger.info("  - importing the networks' models")
+                for entry in entries:
+                    network = self._archived_network(zf, entry, report)
+                    if not network.capabilities().simulated:
+                        continue
+                    adapter = substrate(network.substrate)
+                    if not options.include_simulation_data and adapter is not None:
+                        # Without its run state (checkpoints, history).
+                        network = adapter.from_archive(
+                            adapter.to_archive(network, include_state=False),
+                            network_id=network.id,
+                            name=network.name,
+                        )
+                    components.networks.append(network)
+            elif options.include_model:
+                # A version-2 file: its models in the old layout.
                 self.logger.info("  - importing the networks' models")
                 for adapter in substrates():
                     read = getattr(adapter, "read_v2_archive", None)
@@ -1993,52 +2016,62 @@ class Project:
         """Networks of a schema-3 archive: one folder per network. A network
         whose adapter is missing or fails loads as an UnavailableNetwork that
         keeps its files byte for byte."""
-        names = zf.namelist()
         for entry in entries:
             if entry.get("excluded") or "dir" not in entry:
                 self.logger.info(f"Network {entry.get('name')!r} was not saved.")
                 continue
-            folder = str(entry["dir"])
-            manifest = json.loads(zf.read(folder + "manifest.json"))
-            blobs = {
-                name[len(folder) :]: zf.read(name)
-                for name in names
-                if name.startswith(folder) and name != folder + "manifest.json"
-            }
-            payload = ArchivePayload(manifest, blobs)
-            network_id, name = str(entry["id"]), str(entry.get("name", entry["id"]))
-            kind = str(manifest.get("kind", entry.get("kind")))
-            adapter = substrate(kind)
-            network: NeuralNetwork
-            if adapter is None:
-                reasons = "; ".join(
-                    f"{module}: {why}"
-                    for module, why in unavailable_substrates().items()
-                )
-                reason = f"The '{kind}' substrate is not available on this computer."
-                if reasons:
-                    reason += f" ({reasons})"
-                network = UnavailableNetwork(
-                    payload, network_id=network_id, name=name, reason=reason
-                )
-            else:
-                try:
-                    network = adapter.from_archive(
-                        payload, network_id=network_id, name=name, report=report
-                    )
-                except Exception as exc:
-                    self.logger.exception(f"Could not load network {name!r}")
-                    network = UnavailableNetwork(
-                        payload,
-                        network_id=network_id,
-                        name=name,
-                        reason=f"Loading failed: {type(exc).__name__}: {exc}",
-                    )
+            network = self._archived_network(zf, entry, report)
             self.networks[network.id] = network
         if self.active_network_id not in self.networks:
             self.active_network_id = next(
                 (n.id for n in self.networks.values() if _runnable(n)), None
             )
+
+    def _archived_network(
+        self,
+        zf: zipfile.ZipFile,
+        entry: dict,
+        report: Callable[[int], None] | None,
+    ) -> NeuralNetwork:
+        """One network of a schema-3 archive (its folder ``entry["dir"]``); an
+        UnavailableNetwork when its adapter is missing or fails."""
+        names = zf.namelist()
+        folder = str(entry["dir"])
+        manifest = json.loads(zf.read(folder + "manifest.json"))
+        blobs = {
+            name[len(folder) :]: zf.read(name)
+            for name in names
+            if name.startswith(folder) and name != folder + "manifest.json"
+        }
+        payload = ArchivePayload(manifest, blobs)
+        network_id, name = str(entry["id"]), str(entry.get("name", entry["id"]))
+        kind = str(manifest.get("kind", entry.get("kind")))
+        adapter = substrate(kind)
+        network: NeuralNetwork
+        if adapter is None:
+            reasons = "; ".join(
+                f"{module}: {why}" for module, why in unavailable_substrates().items()
+            )
+            reason = f"The '{kind}' substrate is not available on this computer."
+            if reasons:
+                reason += f" ({reasons})"
+            network = UnavailableNetwork(
+                payload, network_id=network_id, name=name, reason=reason
+            )
+        else:
+            try:
+                network = adapter.from_archive(
+                    payload, network_id=network_id, name=name, report=report
+                )
+            except Exception as exc:
+                self.logger.exception(f"Could not load network {name!r}")
+                network = UnavailableNetwork(
+                    payload,
+                    network_id=network_id,
+                    name=name,
+                    reason=f"Loading failed: {type(exc).__name__}: {exc}",
+                )
+        return network
 
     def _drive_consumers(self, stim_name: str) -> list[NeuralNetwork]:
         """Networks with port calibrations that read ``stim_name``."""
@@ -2256,19 +2289,7 @@ class Project:
     ) -> None:
         with zipfile.ZipFile(filepath, "w", zipfile.ZIP_DEFLATED) as zf:
             metadata: dict = {"schema_version": 3}
-            # The version-2 copy of the first network of each kind, so an
-            # older NeuroSeq still finds it (write_v2_archive).
-            if options.include_model:
-                written: set[str] = set()
-                for network in self.networks.values():
-                    adapter = substrate(network.substrate)
-                    write = getattr(adapter, "write_v2_archive", None)
-                    if network.substrate in written or not callable(write):
-                        continue
-                    write(network, zf, metadata, options.include_simulation_data)
-                    written.add(network.substrate)
-            # What substrates keep outside networks, and their version-2
-            # copies (e.g. the flat slice keys an older NeuroSeq reads).
+            # What substrates keep outside networks.
             for save in self._substrate_hooks("save_project_state"):
                 save(self, zf, metadata, options)
             if self.import_file_lists:

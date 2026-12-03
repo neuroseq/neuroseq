@@ -615,10 +615,11 @@ def test_standard_two_channel_run_has_compact_transport_and_metadata(
     archive = tmp_path / "long.nseq"
     project.save(archive, SaveLoadOptions(True, True, False, False))
     with ZipFile(archive) as zf:
-        raw = zf.read("project_metadata.json")
+        raw = zf.read(_slice_manifest_name(zf))
     assert len(raw) < 5_000_000
-    assert json.loads(raw)["calcium_videos"][0]["run_id"] == "long"
-    assert "index" not in json.loads(raw)["calcium_videos"][0]
+    state = json.loads(raw)["state"]
+    assert state["calcium_videos"][0]["run_id"] == "long"
+    assert "index" not in state["calcium_videos"][0]
     loaded = Project(archive)
     assert (
         slice_ops.calcium_recording_index(loaded)
@@ -801,7 +802,7 @@ def test_early_project_indexes_upgrade_without_descriptions(tmp_path, recording)
     saved = tmp_path / "new.nseq"
     loaded.save(saved, SaveLoadOptions(True, True, False, False))
     with ZipFile(saved) as zf:
-        metadata = json.loads(zf.read("project_metadata.json"))
+        metadata = json.loads(zf.read(_slice_manifest_name(zf)))["state"]
     assert metadata["calcium_videos"][0]["run_id"] == "old"
     assert "index" not in metadata["calcium_videos"][0]
     assert "calcium_scanimage_index" not in metadata
@@ -1164,3 +1165,10 @@ def test_run_the_adapter_marks_interrupted_is_released(connection, mocker, acq_s
     assert connection.run_id is None
     finished.assert_called_once_with("run")
     assert "without a completion event" in errors.call_args.args[0]
+
+
+def _slice_manifest_name(zf: ZipFile) -> str:
+    """The manifest of the archive's slice network (its recordings live there)."""
+    meta = json.loads(zf.read("project_metadata.json"))
+    entry = next(e for e in meta["networks"] if e["kind"] == "slice")
+    return f"{entry['dir']}manifest.json"

@@ -379,19 +379,6 @@ class PythonModelAdapter:
         )
         return [LegacyNetwork(network, activate=True)]
 
-    def write_v2_archive(
-        self,
-        network: PythonModelNetwork,
-        zf: Any,
-        metadata: dict[str, Any],
-        include_state: bool,
-    ) -> None:
-        """The version-2 keys, so an older NeuroSeq still finds the model
-        (remove after one release of schema 3)."""
-        metadata["external_simulate_path"] = network.source
-        if network.params:
-            metadata["external_simulate_params"] = network.params
-
     def default_config(self) -> dict[str, Any]:
         return {"source": "", "params": {}}
 

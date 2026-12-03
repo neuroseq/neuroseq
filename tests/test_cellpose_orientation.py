@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import zipfile
 from pathlib import Path
@@ -90,12 +91,14 @@ def test_resaving_does_not_flip_again_and_hides_data_from_old_readers(
     )
     with zipfile.ZipFile(second) as zf:
         names = zf.namelist()
-        blob = json.loads(zf.read("cellpose_data_v2.json"))
-        # NeuroSeq before #601 reads "cell_segmentation": it finds nothing rather
-        # than raw arrays it would treat as flipped (mirrored SysCon targets).
+        # The segmentation lives in its slice network's folder only; neither
+        # the pre-#601 "cellpose_data" nor a top-level copy is written.
         assert load_from_zip("cellpose_data", zf) == {}
-    assert "cellpose_data.json" not in names
-    assert blob["cellpose_import"]["orientation"] == SEGMENTATION_ORIENTATION
+        assert "cellpose_data_v2.json" not in names
+        blob = next(n for n in names if n.endswith("/cellpose.zip"))
+        with zipfile.ZipFile(io.BytesIO(zf.read(blob))) as inner:
+            stored = json.loads(inner.read("cellpose.json"))
+    assert stored["cellpose_import"]["orientation"] == SEGMENTATION_ORIENTATION
 
 
 def test_image_views_flip_the_camera_not_the_data(qtbot: QtBot) -> None:

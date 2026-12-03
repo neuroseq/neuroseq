@@ -733,20 +733,6 @@ class Brian2Adapter:
             )
         ]
 
-    def write_v2_archive(
-        self,
-        network: Brian2Network,
-        zf: zipfile.ZipFile,
-        metadata: dict[str, Any],
-        include_state: bool,
-    ) -> None:
-        """The version-2 copy of the model, so an older NeuroSeq opening the
-        file still sees it (remove after one release of schema 3)."""
-        model_dict, stored_state = self.save_v2(network, include_state)
-        append_to_zip(model_dict, "b2_model", zf)
-        if stored_state is not None:
-            zf.writestr(V2_STATE_FILE, stored_state)
-
     def load_v2(
         self,
         model_data: dict[str, Any],

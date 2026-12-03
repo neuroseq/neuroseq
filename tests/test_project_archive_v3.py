@@ -17,7 +17,6 @@ from neuroseq.io import load_from_zip
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.substrates.brian2.adapter import require_brian2_network
-from neuroseq.substrates.brian2.model import B2Model
 
 ALL = SaveLoadOptions(True, True, True, True)
 
@@ -60,17 +59,12 @@ def test_networks_are_saved_in_their_own_folders(tmp_path: pathlib.Path) -> None
     )
 
 
-def test_older_versions_still_find_the_brian2_model(tmp_path: pathlib.Path) -> None:
-    """For one release a schema-3 file also holds the version-2 entries."""
-    project = default_project()
-    path = _saved(project, tmp_path)
+def test_new_files_hold_no_copies_for_older_versions(tmp_path: pathlib.Path) -> None:
+    """New files keep the model in its network folder only."""
+    path = _saved(default_project(), tmp_path)
     with zipfile.ZipFile(path) as zf:
-        legacy = load_from_zip("b2_model", zf)
-    model = B2Model.from_dict(legacy, {})
-    assert (
-        model.neurongroups.keys()
-        == require_brian2_network(project).model.neurongroups.keys()
-    )
+        assert load_from_zip("b2_model", zf) == {}
+        assert "b2_stored_state.pkl" not in zf.namelist()
 
 
 def _with_foreign_network(project: Project) -> UnavailableNetwork:

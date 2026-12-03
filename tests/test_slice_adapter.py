@@ -141,8 +141,9 @@ def test_slice_networks_round_trip(tmp_path) -> None:
         manifest = json.loads(zf.read(f"networks/{network.id}/manifest.json"))
     assert [e["kind"] for e in metadata["networks"]] == ["slice"]
     assert manifest["state"]["preparation"] == {"slice_id": "S3", "div": 17}
-    # Version-2 keys for older NeuroSeq versions.
-    assert metadata["device_folders"] == {"syscon_export": "/data/seq"}
+    # No flat copies for older NeuroSeq versions.
+    assert "device_folders" not in metadata
+    assert manifest["state"]["device_folders"] == {"syscon_export": "/data/seq"}
 
     loaded = Project(tmp_path / "slice.nseq")
     assert len(slice_networks(loaded)) == 1
@@ -218,8 +219,13 @@ def test_flat_slice_state_without_slice_networks_is_migrated(tmp_path) -> None:
                 continue
             data = source.read(name)
             if name == "project_metadata.json":
+                # The flat keys such archives kept the slice state in.
                 metadata = json.loads(data)
                 metadata["networks"] = []
+                metadata["calcium_videos"] = [
+                    {"id": "v1", "name": "movie", "paths": ["movie.tif"], "fps": 30.0}
+                ]
+                metadata["selected_calcium_video_id"] = "v1"
                 data = json.dumps(metadata).encode()
             target.writestr(name, data)
     loaded = Project(legacy)

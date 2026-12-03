@@ -46,7 +46,6 @@ def _capabilities() -> Capabilities:
         time_scale=1e-3,
         execution_modes=frozenset({ExecutionMode.DIRECT, ExecutionMode.HANDOFF}),
         checkpointable=True,
-        typical_block_latency_s=60.0,
         max_block_s=900.0,
         notes=("note",),
     )

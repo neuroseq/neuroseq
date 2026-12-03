@@ -150,8 +150,8 @@ def test_source_and_params_round_trip(tmp_path) -> None:
     project.save(out, ALL)
     with zipfile.ZipFile(out) as zf:
         metadata = json.loads(zf.read("project_metadata.json"))
-    # For one release, older versions still find the simulate function.
-    assert metadata["external_simulate_path"] == "neuroseq:elise"
+    # No copies for older NeuroSeq versions: the network folder only.
+    assert "external_simulate_path" not in metadata
     reloaded = _require(Project(out))
     assert reloaded.source == "neuroseq:elise"
     assert reloaded.params == params

@@ -592,15 +592,28 @@ def trim_to_mapped_neurons(project: Project) -> None:
 
 
 # Archive and import hooks (called by Project through the slice adapter) ----
-#: Archive entries of the segmentation saved with the data: raw orientation
-#: since #601, and the older mirrored one (io.py migrates it on load).
+#: Top-level archive entries of the segmentation in older files: raw
+#: orientation since #601, and the older mirrored one (io.py migrates it).
 _SEGMENTATION_ENTRIES = ("cellpose_data_v2", "cellpose_data")
 _SEGMENTATION_KEY = "cellpose_import"
 
 
 def _read_segmentation(zf: Any) -> Segmentation | None:
-    from neuroseq.io import load_from_zip
+    """The segmentation an archive keeps with its data: the first slice
+    network's (current layout), else the top-level copy of older files."""
+    import json
 
+    from neuroseq.io import load_from_zip
+    from neuroseq.substrates.slice.adapter import KIND as SLICE
+    from neuroseq.substrates.slice.adapter import segmentation_from_blob
+
+    names = zf.namelist()
+    if "project_metadata.json" in names:
+        meta = json.loads(zf.read("project_metadata.json"))
+        for entry in meta.get("networks", []):
+            blob = f"{entry.get('dir', '')}cellpose.zip"
+            if entry.get("kind") == SLICE and "dir" in entry and blob in names:
+                return segmentation_from_blob(zf.read(blob))
     for entry in _SEGMENTATION_ENTRIES:
         found = load_from_zip(entry, zf)
         if found:
@@ -629,31 +642,12 @@ def finish_load(project: Project) -> None:
     adopt_legacy_state(project)
 
 
-def save_state(project: Project, zf: Any, metadata: dict, options: Any) -> None:
-    """The current slice network's state also as the version-2 flat keys
-    (and the segmentation with the data), so an older NeuroSeq still finds
-    them (remove after one release of slice networks)."""
-    from neuroseq.io import append_to_zip
-    from neuroseq.substrates.slice.state import NETWORK_ONLY_KEYS
-    from neuroseq.substrates.slice.state import state_to_metadata
-
-    state = slice_state(project)
-    metadata.update(
-        {
-            key: value
-            for key, value in state_to_metadata(state).items()
-            if key not in NETWORK_ONLY_KEYS
-        }
-    )
-    paths = calcium_video_paths(project)
-    if paths:
-        # Lets earlier NeuroSeq versions still open the selected video.
-        metadata["calcium_video_paths"] = [str(path) for path in paths]
-        metadata["calcium_video_fps"] = calcium_video_fps(project)
-    if options.include_experimental_data and state.cell_segmentation is not None:
-        append_to_zip(
-            {_SEGMENTATION_KEY: state.cell_segmentation}, _SEGMENTATION_ENTRIES[0], zf
-        )
+def prepare_save(project: Project) -> None:
+    """Before saving: slice state kept on the project without a slice
+    network (e.g. device settings set before any slice existed) becomes a
+    slice network, so it is saved with it."""
+    if not _data(project).detached.is_empty():
+        attach_network(project)
 
 
 def read_import_state(zf: Any) -> Segmentation | None:
