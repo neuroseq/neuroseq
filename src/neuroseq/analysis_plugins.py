@@ -232,8 +232,10 @@ def _discover_analysis_plugins(files: list[tuple[Path, str]]) -> list[AnalysisPl
     builtin_ids: set[str] = set()
 
     for plugin_file, namespace in files:
-        # Plugins substrates bring are part of the installation: a user
-        # plugin with one of their ids is skipped like one of a built-in.
+        # Plugins substrates bring are part of the installation: checked
+        # against the built-in ids like user plugins, and then reserving
+        # their own ids against user plugins like built-in ones.
+        is_builtin = namespace == "neuroseq.analysis_plugin"
         is_user = namespace == "neuroseq.user_analysis_plugin"
         module = _load_plugin_module(plugin_file, namespace)
         if module is None:
@@ -247,9 +249,10 @@ def _discover_analysis_plugins(files: list[tuple[Path, str]]) -> list[AnalysisPl
             continue
 
         plugin_id = str(getattr(module, "PLUGIN_ID", plugin_file.stem))
-        if is_user and plugin_id in builtin_ids:
+        if not is_builtin and plugin_id in builtin_ids:
+            kind = "user" if is_user else "substrate"
             logger.warning(
-                f"Skipping user analysis plugin {plugin_file}: PLUGIN_ID "
+                f"Skipping {kind} analysis plugin {plugin_file}: PLUGIN_ID "
                 f"{plugin_id!r} collides with a built-in plugin"
             )
             continue

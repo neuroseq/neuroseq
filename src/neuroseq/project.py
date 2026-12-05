@@ -575,6 +575,9 @@ class Project:
             adopt = getattr(existing, "adopt", None)
             if existing is not None and callable(adopt):
                 adopt(network)
+                if existing.id != network.id:
+                    # Its data groups are runs of the network that took it.
+                    renamed_ids[network.id] = existing.id
                 continue
             old_id = network.id
             if old_id in self.networks:
@@ -596,6 +599,9 @@ class Project:
             for experiment in components.experiments.values():
                 if experiment.network_id in renamed_ids:
                     experiment.network_id = renamed_ids[experiment.network_id]
+                for run in experiment.runs:
+                    if run.get("network_id") in renamed_ids:
+                        run["network_id"] = renamed_ids[run["network_id"]]
         if components.experiments is not None:
             self.experiments = components.experiments
             # Data saved without Cellpose data has no ids to match; keep ours.

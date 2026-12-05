@@ -151,6 +151,9 @@ def test_a_device_failing_to_connect_does_not_stop_the_window(
         assert ws.device_status.show_device(failing) is None
         assert qmessagebox_calls[-1]["title"] == "Device unavailable"
         assert "no driver" in qmessagebox_calls[-1]["text"]
+        # No device of the role at all: the message still reads.
+        assert ws.device_status.show_device("") is None
+        assert qmessagebox_calls[-1]["text"] == "No device for this is installed."
     finally:
         ws._close_confirmed = True
         ws.close()

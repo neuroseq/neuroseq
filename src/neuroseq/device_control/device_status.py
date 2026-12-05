@@ -148,14 +148,20 @@ class DeviceStatusBar(QtCore.QObject):
         connected says why instead (None)."""
         popover = self.popovers.get(kind)
         if popover is None:
-            reason = self.devices.unavailable.get(kind)
+            if not kind:
+                text = "No device for this is installed."
+            else:
+                reason = self.devices.unavailable.get(kind)
+                text = (
+                    f"{self.devices.device_name(kind)} is not available"
+                    + (f": {reason}" if reason else ".")
+                    + "\nSee the log for details."
+                )
             parent = self.parent()
             QtWidgets.QMessageBox.information(
                 parent if isinstance(parent, QtWidgets.QWidget) else None,
                 "Device unavailable",
-                f"{self.devices.device_name(kind)} is not available"
-                + (f": {reason}" if reason else ".")
-                + "\nSee the log for details.",
+                text,
             )
             return None
         popover.show()

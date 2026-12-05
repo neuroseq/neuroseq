@@ -196,3 +196,24 @@ def test_imported_networks_get_fresh_ids_and_respect_the_limit() -> None:
     # Same name as ours: made unique; its data groups follow it.
     assert copy.name != "ours" and project.networks["n1"].name == "ours"
     assert project.experiments["imported run"].network_id == copy.id
+
+
+class _AdoptingFake(FakeNetwork):
+    def adopt(self, other: FakeNetwork) -> None:
+        self.adopted = other
+
+
+def test_imported_data_follows_the_network_that_takes_the_model() -> None:
+    project = Project()
+    ours = _AdoptingFake(n_neurons=2, name="ours", network_id="b")
+    project.add_network(ours)
+    run = Experiment("run", 1.0, [0.0], [], network_id="a", runs=[{"network_id": "a"}])
+    project.apply_import(
+        ImportedComponents(
+            networks=[FakeNetwork(n_neurons=2, name="theirs", network_id="a")],
+            experiments={"run": run},
+        )
+    )
+    assert list(project.networks) == ["b"]
+    assert project.experiments["run"].network_id == "b"
+    assert project.experiments["run"].runs[0]["network_id"] == "b"

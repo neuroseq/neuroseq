@@ -61,3 +61,13 @@ RE-REVIEW of a8e35dc9 (same reviewer, 2026-12-05): 2, 3, 5, 7, 9 closed.
 - 2, a network given a fresh id kept a clashing name and its imported data
   groups still pointed to the old id. FIXED: unique name; the imported data
   groups' network_id follow the new id.
+
+RE-REVIEW of 4eb4b69d: all earlier items closed (version-2 flat keys open
+by decision). Three more, all FIXED:
+- Regression: substrate plugins were no longer checked against built-in
+  PLUGIN_IDs. Now checked against them, then reserving their own ids.
+- Imported data groups of a model an existing network adopted kept the
+  archived network id; runs[i]["network_id"] was not remapped. Both follow
+  the network that holds the model now.
+- show_device("") (no device of the role installed) gave a nameless
+  message; it now says no device is installed.

@@ -285,3 +285,18 @@ def test_user_plugins_cannot_take_a_substrate_plugin_id(
         if p.id == "model_metric"
     ]
     assert labels == ["Shipped"]
+
+
+def test_substrate_plugins_cannot_take_a_built_in_plugin_id(
+    registries: None, tmp_path: Path
+) -> None:
+    (tmp_path / "my_mean.py").write_text(
+        'PLUGIN_ID = "mean_activity"\n'
+        'PLUGIN_NAME = "Shadow"\n'
+        "def render_analysis(widget, data, neuron_slice, time_slice):\n"
+        "    pass\n"
+    )
+    register_substrate(AdoptingAdapter(tmp_path))
+    plugins = analysis_plugins.discover_analysis_plugins()
+    assert [p.label for p in plugins if p.id == "mean_activity"] != ["Shadow"]
+    assert len([p for p in plugins if p.id == "mean_activity"]) == 1
