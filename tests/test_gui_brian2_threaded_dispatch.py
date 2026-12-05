@@ -8,8 +8,10 @@ from pytest import MonkeyPatch
 from pytestqt.qtbot import QtBot
 
 import neuroseq.project_workspace
+import neuroseq.run_controller
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
+from neuroseq.substrates.brian2.adapter import require_brian2_network
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -17,8 +19,6 @@ from tests.wait_timeout import WAIT_TIMEOUT_MS
 def gui_with_b2_project(qtbot: QtBot, test_project: Project):
     widget = ProjectWorkspace()
     qtbot.addWidget(widget)
-    test_project.external_simulate_path = None
-    test_project.external_simulate_function = None
     widget.load_project(test_project)
     yield widget
     try:
@@ -36,7 +36,7 @@ def gui_with_b2_project(qtbot: QtBot, test_project: Project):
 
 def _set_simulation_time(monkeypatch: MonkeyPatch, seconds: float) -> None:
     monkeypatch.setattr(
-        neuroseq.project_workspace,
+        neuroseq.run_controller,
         "getSimulationTime",
         lambda *args, **kwargs: seconds,
     )
@@ -47,17 +47,19 @@ def test_brian2_sim_runs_on_worker_thread(
 ) -> None:
     seen_thread_ids: list[int | None] = []
 
-    def _spy_run_simulation(time_seconds, report=None, stim_array_padding_seconds=0.0):
+    def _spy_run_simulation(time_seconds, stim_arrays, report=None):
         seen_thread_ids.append(threading.current_thread().ident)
         if report is not None:
             report(0.1, 1.0, 0.0, 1.0)
 
     monkeypatch.setattr(
-        gui_with_b2_project.project, "run_simulation", _spy_run_simulation
+        require_brian2_network(gui_with_b2_project.project).model,
+        "run_simulation",
+        _spy_run_simulation,
     )
     _set_simulation_time(monkeypatch, 0.05)
 
-    gui_with_b2_project.btn_continue_simulation_clicked()
+    gui_with_b2_project.run_controller.run_for()
     qtbot.waitUntil(
         lambda: gui_with_b2_project._background_job.worker is None,
         timeout=WAIT_TIMEOUT_MS,
@@ -72,17 +74,19 @@ def test_brian2_progress_dialog_shows_label_transition(
 ) -> None:
     allow_report = threading.Event()
 
-    def _spy_run_simulation(time_seconds, report=None, stim_array_padding_seconds=0.0):
+    def _spy_run_simulation(time_seconds, stim_arrays, report=None):
         allow_report.wait(timeout=WAIT_TIMEOUT_MS / 1000)
         if report is not None:
             report(0.1, 0.25, 0.0, 1.0)
 
     monkeypatch.setattr(
-        gui_with_b2_project.project, "run_simulation", _spy_run_simulation
+        require_brian2_network(gui_with_b2_project.project).model,
+        "run_simulation",
+        _spy_run_simulation,
     )
     _set_simulation_time(monkeypatch, 0.05)
 
-    gui_with_b2_project.btn_continue_simulation_clicked()
+    gui_with_b2_project.run_controller.run_for()
 
     qtbot.waitUntil(
         lambda: (
@@ -109,7 +113,7 @@ def test_brian2_finished_calls_update_data(
 ) -> None:
     calls: list[bool] = []
 
-    def _spy_run_simulation(time_seconds, report=None, stim_array_padding_seconds=0.0):
+    def _spy_run_simulation(time_seconds, stim_arrays, report=None):
         if report is not None:
             report(0.1, 1.0, 0.0, 1.0)
 
@@ -117,12 +121,14 @@ def test_brian2_finished_calls_update_data(
         calls.append(bool(keep_undo_history))
 
     monkeypatch.setattr(
-        gui_with_b2_project.project, "run_simulation", _spy_run_simulation
+        require_brian2_network(gui_with_b2_project.project).model,
+        "run_simulation",
+        _spy_run_simulation,
     )
     monkeypatch.setattr(gui_with_b2_project, "_update_data", _spy_update_data)
     _set_simulation_time(monkeypatch, 0.05)
 
-    gui_with_b2_project.btn_continue_simulation_clicked()
+    gui_with_b2_project.run_controller.run_for()
     qtbot.waitUntil(
         lambda: gui_with_b2_project._background_job.worker is None,
         timeout=WAIT_TIMEOUT_MS,
@@ -138,19 +144,17 @@ def test_brian2_failure_surfaces_critical_dialog(
     monkeypatch: MonkeyPatch,
     qmessagebox_calls: list[dict[str, str]],
 ) -> None:
-    def _failing_run_simulation(
-        time_seconds, report=None, stim_array_padding_seconds=0.0
-    ):
+    def _failing_run_simulation(time_seconds, stim_arrays, report=None):
         raise RuntimeError("brian2 boom")
 
     monkeypatch.setattr(
-        gui_with_b2_project.project,
+        require_brian2_network(gui_with_b2_project.project).model,
         "run_simulation",
         _failing_run_simulation,
     )
     _set_simulation_time(monkeypatch, 0.05)
 
-    gui_with_b2_project.btn_continue_simulation_clicked()
+    gui_with_b2_project.run_controller.run_for()
     qtbot.waitUntil(
         lambda: gui_with_b2_project._background_job.worker is None,
         timeout=WAIT_TIMEOUT_MS,
@@ -163,8 +167,8 @@ def test_brian2_failure_surfaces_critical_dialog(
         for call in qmessagebox_calls
     )
     assert gui_with_b2_project.menu_file.isEnabled()
-    assert gui_with_b2_project.continue_simulation_action.isEnabled()
-    assert gui_with_b2_project._do_external_simulation_action.isEnabled()
+    assert gui_with_b2_project.run_bar.action_run.isEnabled()
+    assert gui_with_b2_project.run_bar.action_run_for.isEnabled()
 
 
 def test_brian2_run_button_blocks_reentrancy(
@@ -176,22 +180,20 @@ def test_brian2_run_button_blocks_reentrancy(
     block = threading.Event()
     run_count = 0
 
-    def _blocking_run_simulation(
-        time_seconds, report=None, stim_array_padding_seconds=0.0
-    ):
+    def _blocking_run_simulation(time_seconds, stim_arrays, report=None):
         nonlocal run_count
         run_count += 1
         while not block.is_set():
             time.sleep(0.05)
 
     monkeypatch.setattr(
-        gui_with_b2_project.project,
+        require_brian2_network(gui_with_b2_project.project).model,
         "run_simulation",
         _blocking_run_simulation,
     )
     _set_simulation_time(monkeypatch, 0.05)
 
-    gui_with_b2_project.btn_continue_simulation_clicked()
+    gui_with_b2_project.run_controller.run_for()
     qtbot.waitUntil(
         lambda: gui_with_b2_project._background_job.worker is not None,
         timeout=WAIT_TIMEOUT_MS,
@@ -200,9 +202,9 @@ def test_brian2_run_button_blocks_reentrancy(
     original_worker = gui_with_b2_project._background_job.worker
     assert original_worker is not None
     assert not gui_with_b2_project.menu_file.isEnabled()
-    assert not gui_with_b2_project.continue_simulation_action.isEnabled()
+    assert not gui_with_b2_project.run_bar.action_run.isEnabled()
     try:
-        gui_with_b2_project.btn_continue_simulation_clicked()
+        gui_with_b2_project.run_controller.run_for()
 
         assert gui_with_b2_project._background_job.worker is original_worker
         assert run_count == 1
@@ -218,7 +220,7 @@ def test_brian2_run_button_blocks_reentrancy(
         )
 
     assert gui_with_b2_project.menu_file.isEnabled()
-    assert gui_with_b2_project.continue_simulation_action.isEnabled()
+    assert gui_with_b2_project.run_bar.action_run.isEnabled()
 
 
 def test_brian2_close_event_drains_inflight_sim(
@@ -226,19 +228,17 @@ def test_brian2_close_event_drains_inflight_sim(
 ) -> None:
     block = threading.Event()
 
-    def _blocking_run_simulation(
-        time_seconds, report=None, stim_array_padding_seconds=0.0
-    ):
+    def _blocking_run_simulation(time_seconds, stim_arrays, report=None):
         block.wait(timeout=WAIT_TIMEOUT_MS / 1000)
 
     monkeypatch.setattr(
-        gui_with_b2_project.project,
+        require_brian2_network(gui_with_b2_project.project).model,
         "run_simulation",
         _blocking_run_simulation,
     )
     _set_simulation_time(monkeypatch, 0.05)
 
-    gui_with_b2_project.btn_continue_simulation_clicked()
+    gui_with_b2_project.run_controller.run_for()
     qtbot.waitUntil(
         lambda: gui_with_b2_project._background_job.worker is not None,
         timeout=WAIT_TIMEOUT_MS,

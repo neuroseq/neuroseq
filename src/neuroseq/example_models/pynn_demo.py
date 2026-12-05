@@ -88,6 +88,7 @@ def stim_to_spike_times(
     active = summed > threshold
     return [slot_times_ms[active[:, i]].astype(np.float64) for i in range(n_neurons)]
 
+
 # Brette & Gerstner (2005) AdEx defaults, as shipped by pyNN for
 # EIF_cond_exp_isfa_ista (biological units: nF, ms, mV, nS, nA).
 _BRIAN2_NEURON = dict(

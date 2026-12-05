@@ -1,0 +1,209 @@
+"""Slice networks in the UI (UI phase 04): the slice views follow the
+selected slice, imports go to it, and its panel shows its own state."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+from pytestqt.qtbot import QtBot
+
+import neuroseq.project_workspace
+import neuroseq.slice_views_controller
+from neuroseq.importers.slice_target import NEW_SLICE
+from neuroseq.importers.slice_target import SliceTargetCombo
+from neuroseq.project import Project
+from neuroseq.project_workspace import ProjectWorkspace
+from neuroseq.segmentation import Segmentation
+from neuroseq.substrates.brian2.adapter import add_brian2_network
+from neuroseq.substrates.slice import project_ops as slice_ops
+from neuroseq.substrates.slice.adapter import SliceNetwork
+
+
+def _cellpose(n_cells: int) -> Segmentation:
+    segmentation = np.zeros((32, 32), np.int32)
+    for k in range(n_cells):
+        segmentation[2 + 5 * k : 5 + 5 * k, 2:5] = k + 1
+    return Segmentation(
+        Path("fov.png"),
+        segmentation,
+        np.zeros((32, 32, 3), np.uint8),
+        None,
+        None,
+        np.arange(1, n_cells + 1, dtype=np.int32),
+        None,
+    )
+
+
+@pytest.fixture
+def gui(qtbot: QtBot):
+    widget = ProjectWorkspace()
+    qtbot.addWidget(widget)
+    yield widget
+    widget._close_confirmed = True
+
+
+def _two_slices(gui: ProjectWorkspace) -> tuple[SliceNetwork, SliceNetwork]:
+    project = Project()
+    first = SliceNetwork(name="Slice A")
+    second = SliceNetwork(name="Slice B")
+    project.add_network(first)
+    project.add_network(second)
+    first.slice_state.cell_segmentation = _cellpose(2)
+    second.slice_state.cell_segmentation = _cellpose(4)
+    first.slice_state.calcium_videos.append(
+        {"id": "va", "name": "rec A", "paths": ["/a.tif"], "fps": 30}
+    )
+    gui.update_project(project)
+    return first, second
+
+
+def _shown_cells(gui: ProjectWorkspace) -> int:
+    data = gui.spatial_footprint_widget._state.cell_segmentation
+    return 0 if data is None else len(np.unique(data.label_image)) - 1
+
+
+def test_the_slice_views_follow_the_selected_slice(gui: ProjectWorkspace) -> None:
+    first, second = _two_slices(gui)
+    gui.selection.set_network_id(first.id)
+    assert _shown_cells(gui) == 2
+    assert gui.spatial_footprint_widget.source_label.text() == "Slice A"
+    gui.selection.set_network_id(second.id)
+    assert _shown_cells(gui) == 4
+    assert slice_ops.slice_state(gui.project).calcium_videos == []
+    assert gui.spatial_footprint_widget.source_label.text() == "Slice B"
+    gui.selection.set_network_id(first.id)
+    assert [v["name"] for v in slice_ops.slice_state(gui.project).calcium_videos] == [
+        "rec A"
+    ]
+
+
+def test_a_non_slice_selection_keeps_the_last_slice_and_says_so(
+    gui: ProjectWorkspace,
+) -> None:
+    first, _second = _two_slices(gui)
+    brian2 = add_brian2_network(gui.project)
+    gui.update_project(gui.project)
+    gui.selection.set_network_id(first.id)
+    gui.selection.set_network_id(brian2.id)
+    assert gui.spatial_footprint_widget.source_label.text() == "Slice A"
+    assert "not a slice" in gui.spatial_footprint_widget.source_label.toolTip()
+
+
+def test_a_segmentation_goes_to_the_selected_slice_only(gui: ProjectWorkspace) -> None:
+    first, second = _two_slices(gui)
+    gui.selection.set_network_id(second.id)
+    gui._apply_segmentation_import(_cellpose(3))
+    cells = second.slice_state.cell_segmentation
+    assert cells is not None and len(np.unique(cells.label_image)) == 4
+    first_cells = first.slice_state.cell_segmentation
+    assert first_cells is not None
+    assert len(np.unique(first_cells.label_image)) == 3  # 2 cells + 0
+
+
+def test_an_ambiguous_slice_import_asks_which_slice(
+    gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = _two_slices(gui)
+    brian2 = add_brian2_network(gui.project)
+    gui.update_project(gui.project)
+    gui.selection.set_network_id(brian2.id)
+    asked: list[Any] = []
+
+    def ask(_parent, choices, current, what):
+        asked.append((choices, what))
+        return second.id
+
+    monkeypatch.setattr(neuroseq.slice_views_controller, "ask_slice_target", ask)
+    assert gui.slice_views.choose_slice_for_import("this segmentation")
+    assert asked[0][0] == [(first.id, "Slice A"), (second.id, "Slice B")]
+    assert slice_ops.focused_network_id(gui.project) == second.id
+    assert gui.selection.network_id == second.id
+
+    gui.selection.set_network_id(brian2.id)
+    monkeypatch.setattr(
+        neuroseq.slice_views_controller, "ask_slice_target", lambda *a: NEW_SLICE
+    )
+    monkeypatch.setattr(
+        "neuroseq.network_gui_registry.QtWidgets.QInputDialog.getText",
+        lambda *a, **k: ("Slice C", True),
+    )
+    assert gui.slice_views.choose_slice_for_import("this recording")
+    new = gui.project.networks[slice_ops.focused_network_id(gui.project) or ""]
+    assert new.name == "Slice C"
+    monkeypatch.setattr(
+        neuroseq.slice_views_controller, "ask_slice_target", lambda *a: None
+    )
+    gui.selection.set_network_id(brian2.id)
+    assert not gui.slice_views.choose_slice_for_import("this recording")
+
+
+def test_one_slice_needs_no_question(gui: ProjectWorkspace) -> None:
+    project = Project()
+    project.add_network(SliceNetwork(name="Only"))
+    add_brian2_network(project)
+    gui.update_project(project)
+    assert gui.slice_views.choose_slice_for_import("this segmentation")
+
+
+def test_slice_target_combo_offers_a_new_slice(qtbot: QtBot) -> None:
+    combo = SliceTargetCombo([("a", "Slice A"), ("b", "Slice B")], current="b")
+    qtbot.addWidget(combo)
+    assert combo.target() == "b"
+    combo.setCurrentIndex(combo.count() - 1)
+    assert combo.target() == NEW_SLICE
+
+
+def test_the_slice_panel_shows_and_edits_its_slice(
+    gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, _second = _two_slices(gui)
+    gui.selection.set_network_id(first.id)
+    panel: Any = gui.network_panel.setup_panels[first.id]
+    assert "2 ROI(s)" in panel.lbl_segmentation.text()
+    assert panel.videos.item(0).text() == "rec A"
+    panel.preparation_edits["div"].setText("17")
+    panel.preparation_edits["opsins"].setText("ChrimsonR, somBiPOLES")
+    panel._preparation_edited()
+    assert first.slice_state.preparation == {
+        "div": 17,
+        "opsins": ["ChrimsonR", "somBiPOLES"],
+    }
+    assert panel.cmb_mode.currentData() == "handoff"
+    panel.cmb_mode.activated.emit(1)
+    assert first.execution_mode == "direct"
+    selected: list[str] = []
+    panel.context.select_video = selected.append
+    panel._video_clicked(panel.videos.item(0))
+    assert selected == ["va"]
+    segment: list[bool] = []
+    panel.context.segment = lambda: segment.append(True)
+    panel.btn_segment.click()
+    assert segment == [True]
+
+
+def test_the_slice_panel_edits_how_direct_runs_record(gui: ProjectWorkspace) -> None:
+    """Routines measure a direct block from its recording: how long it is
+    recorded, how its traces are extracted and deconvolved is the slice's."""
+    first, _second = _two_slices(gui)
+    gui.selection.set_network_id(first.id)
+    panel: Any = gui.network_panel.setup_panels[first.id]
+    defaults = first.direct_options()
+    assert panel.spn_tail_s.value() == pytest.approx(defaults["tail_s"])
+    assert panel.chk_remove_artefact.isChecked() == defaults["remove_artefact"]
+    gui.project.dirty = False
+    panel.spn_tail_s.setValue(5.0)
+    panel.spn_spike_threshold.setValue(0.3)
+    panel.spn_tail_s.editingFinished.emit()
+    panel.chk_remove_artefact.setChecked(not defaults["remove_artefact"])
+    options = first.direct_options()
+    assert options["tail_s"] == pytest.approx(5.0)
+    assert options["spike_threshold"] == pytest.approx(0.3)
+    assert options["remove_artefact"] is not defaults["remove_artefact"]
+    assert options["extraction"] == panel.cmb_extraction.currentData()
+    assert gui.project.dirty
+    # Saved with the network and shown again.
+    panel.refresh()
+    assert panel.spn_tail_s.value() == pytest.approx(5.0)

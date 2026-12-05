@@ -1,0 +1,17 @@
+"""One package per network substrate (Brian2, Python models, BrainScaleS-2,
+slice fields of view, recordings). Each implements the interface in
+``neuroseq.core``. Substrate packages never import each other.
+
+Adding a substrate means adding a package here (``adapter.py`` with an
+``ADAPTER``, optionally ``gui/`` with a ``SUBSTRATE_GUI``) and listing it in
+``BUILTIN``; nothing outside this package names a substrate."""
+
+#: Bundled substrates (subpackage names), in menu order.
+BUILTIN: tuple[str, ...] = (
+    "brian2",
+    "python_model",
+    "elise",
+    "bss2",
+    "slice",
+    "recorded",
+)

@@ -13,15 +13,16 @@ from PIL import Image
 from qtpy import QtCore
 from qtpy import QtWidgets
 
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_scanimage import compact_index
+from neuroseq.core.devices import DeviceRole
+from neuroseq.core.devices import default_device
 from neuroseq.save_imaging_dialog import SaveImagingDialog
+from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.visualization.cell_overlay_widget import _pixel_at
 from neuroseq.visualization.fpl_widget import FPLWidget
-from neuroseq.visualization_support.cellpose_ids import cellpose_to_stim_ids
-from neuroseq.visualization_support.cellpose_ids import compute_cell_centroids
-from neuroseq.visualization_support.cellpose_ids import stim_ids_to_cellpose_ids
+from neuroseq.visualization_support.cell_ids import cell_to_stim_ids
+from neuroseq.visualization_support.cell_ids import compute_cell_centroids
+from neuroseq.visualization_support.cell_ids import stim_ids_to_cell_ids
 
 ALL_STIM_ARRAYS_COMBINED = "All arrays combined"
 NO_STIM_ARRAY = "None"
@@ -58,7 +59,7 @@ class CalciumVideoWidget(FPLWidget):
         self._shown_channel = 1
         # The last "Save imaging data" choice of original or marked frames.
         self._save_original = False
-        self._cellpose_data: CellposeImportResult | None = None
+        self._cell_segmentation: Segmentation | None = None
         self._centroids: dict[int, tuple[float, float]] = {}
         self._id_label_graphics: list[fpl.TextGraphic] = []
         self._stim_arrays: dict[str, StimArray] = {}
@@ -74,8 +75,8 @@ class CalciumVideoWidget(FPLWidget):
         self.cross_graphic = None
         self._video_warning_shown = False
         self._stim_warning_shown = False
-        self._hovered_cellpose_id: int | None = None
-        self._scanimage_index: dict | None = None
+        self._hovered_cell_id: int | None = None
+        self._recording_index: dict | None = None
         self._frame_times: np.ndarray | None = None
 
         self.stim_combo = QtWidgets.QComboBox(self)
@@ -211,8 +212,8 @@ class CalciumVideoWidget(FPLWidget):
         paths: list[Path],
         fps: float | None,
         *,
-        warn_if_missing_cellpose: bool = True,
-        scanimage_index: dict | None = None,
+        warn_if_missing_segmentation: bool = True,
+        recording_index: dict | None = None,
         channel: int | None = None,
         channels: int = 1,
         shown_channel: int = 1,
@@ -222,7 +223,7 @@ class CalciumVideoWidget(FPLWidget):
         (counted from 1, 0 for every frame)."""
         self._close_pages()
         self.clear_data()
-        self._scanimage_index = None
+        self._recording_index = None
         self._frame_times = None
         self._paths = list(paths)
         self.missing_paths = [path for path in self._paths if not path.is_file()]
@@ -249,7 +250,7 @@ class CalciumVideoWidget(FPLWidget):
         try:
             pages: list[tuple[tifffile.TiffFile, int, int]] = []
             frame_refs: list[tuple[str, int, int]] = []
-            self._scanimage_page_refs = {}
+            self._recording_page_refs = {}
             for file_index, path in enumerate(self._paths):
                 if path.suffix.lower() == ".gif":
                     image = Image.open(path)
@@ -285,7 +286,7 @@ class CalciumVideoWidget(FPLWidget):
                             pages.append((tif, index, sub))
                             frame_refs.append(("tiff", len(pages) - 1, sub))
                     else:
-                        self._scanimage_page_refs[(file_index, index)] = (
+                        self._recording_page_refs[(file_index, index)] = (
                             "tiff",
                             len(pages),
                             0,
@@ -305,13 +306,13 @@ class CalciumVideoWidget(FPLWidget):
             return
         self.empty_state_widget.setVisible(False)
         self._set_canvas_visible(True)
-        if not warn_if_missing_cellpose and self._cellpose_data is None:
+        if not warn_if_missing_segmentation and self._cell_segmentation is None:
             # Detached copies inherit an already-established video state and
             # must not present their initialization as a new upload.
             self._video_warning_shown = True
         if (
-            warn_if_missing_cellpose
-            and self._cellpose_data is None
+            warn_if_missing_segmentation
+            and self._cell_segmentation is None
             and not self._video_warning_shown
         ):
             QtWidgets.QMessageBox.warning(
@@ -321,8 +322,8 @@ class CalciumVideoWidget(FPLWidget):
                 "uploaded Cellpose segmentation masks.",
             )
             self._video_warning_shown = True
-        if scanimage_index is not None:
-            self.set_scanimage_index(scanimage_index, channel)
+        if recording_index is not None:
+            self.set_recording_index(recording_index, channel)
         self.set_time_ms(0)
 
     def _show_missing_files(self) -> None:
@@ -362,7 +363,7 @@ class CalciumVideoWidget(FPLWidget):
         self._channels = channels
         self._shown_channel = shown_channel
         self._sync_channel_controls()
-        if self._scanimage_index is None and self._all_frame_refs:
+        if self._recording_index is None and self._all_frame_refs:
             time_ms = self._current_time_ms()
             self._apply_channels()
             self.set_time_ms(time_ms)
@@ -398,34 +399,35 @@ class CalciumVideoWidget(FPLWidget):
         self.set_channels(channels, shown)
         self.channels_changed.emit(self._channels, self._shown_channel)
 
-    def set_scanimage_index(self, index: dict, channel: int | None = None) -> None:
-        self._scanimage_index = compact_index(index)
+    def set_recording_index(self, index: dict, channel: int | None = None) -> None:
+        compact = getattr(default_device(DeviceRole.IMAGER), "compact_index", None)
+        self._recording_index = compact(index) if callable(compact) else index
         # ScanImage recordings choose their channel from their own metadata.
         self.channel_controls.setVisible(False)
         self.set_recorded_channel(channel or index["channels"][0])
 
     def set_recorded_channel(self, channel: int) -> None:
-        if self._scanimage_index is None:
+        if self._recording_index is None:
             return
-        frames = self._scanimage_index["frames"]
-        channels = self._scanimage_index["channels"]
+        frames = self._recording_index["frames"]
+        channels = self._recording_index["channels"]
         if channel not in channels:
             channel = channels[0]
         self.recorded_channel = channel
         selected = [i for i, c in enumerate(frames["channel"]) if c == channel]
         self._frame_refs = [
-            self._scanimage_page_refs[(frames["file"][i], frames["page"][i])]
+            self._recording_page_refs[(frames["file"][i], frames["page"][i])]
             for i in selected
         ]
         self._frame_times = np.asarray([frames["time_s"][i] for i in selected])
         self.set_time_ms(0)
 
-    def set_cellpose_data(self, cellpose_data: CellposeImportResult | None) -> None:
-        self._cellpose_data = cellpose_data
-        self._hovered_cellpose_id = None
+    def set_cell_segmentation(self, cell_segmentation: Segmentation | None) -> None:
+        self._cell_segmentation = cell_segmentation
+        self._hovered_cell_id = None
         self._centroids = (
-            compute_cell_centroids(cellpose_data.segmentation_array)
-            if cellpose_data is not None
+            compute_cell_centroids(cell_segmentation.label_image)
+            if cell_segmentation is not None
             else {}
         )
         self._update_id_labels()
@@ -441,13 +443,13 @@ class CalciumVideoWidget(FPLWidget):
         if (
             not self.ids_checkbox.isChecked()
             or self._frame_graphic is None
-            or self._cellpose_data is None
+            or self._cell_segmentation is None
             # A frame that does not share the masks' pixel grid.
             or self._frame_graphic.data.value.shape[:2]
-            != self._cellpose_data.segmentation_array.shape
+            != self._cell_segmentation.label_image.shape
         ):
             return
-        neuron_ids = cellpose_to_stim_ids(self._centroids, self._cellpose_data)
+        neuron_ids = cell_to_stim_ids(self._centroids, self._cell_segmentation)
         for cell_id, (x, y) in self._centroids.items():
             neuron_id = neuron_ids.get(cell_id)
             if neuron_id is None:
@@ -556,7 +558,7 @@ class CalciumVideoWidget(FPLWidget):
             gray = np.clip((values - lo) * 255.0 / (hi - lo), 0, 255).astype(np.uint8)
         return np.repeat(gray[..., None], 3, axis=2)
 
-    def _stimulated_cellpose_ids_at(self, time_ms: int) -> set[int]:
+    def _stimulated_cell_ids_at(self, time_ms: int) -> set[int]:
         if self._fps is None:
             return set()
         frame_index = max(0, int(float(time_ms) / 1000.0 * self._fps))
@@ -587,12 +589,12 @@ class CalciumVideoWidget(FPLWidget):
                     np.any(array.values[first:last] != 0, axis=0)
                 )
             )
-        return set(stim_ids_to_cellpose_ids(stim_ids, self._cellpose_data).values())
+        return set(stim_ids_to_cell_ids(stim_ids, self._cell_segmentation).values())
 
-    def _set_crosses(self, cellpose_ids: set[int]) -> None:
+    def _set_crosses(self, cell_ids: set[int]) -> None:
         positions = [
             self._centroids[cell_id]
-            for cell_id in cellpose_ids
+            for cell_id in cell_ids
             if cell_id in self._centroids
         ]
         if not positions:
@@ -633,7 +635,7 @@ class CalciumVideoWidget(FPLWidget):
             self._cross_graphic.visible = True
 
     def _on_pointer_move(self, event: object) -> None:
-        if self._cellpose_data is None or self.current_frame is None:
+        if self._cell_segmentation is None or self.current_frame is None:
             return
         try:
             point = self.subplot.map_screen_to_world(event)
@@ -642,23 +644,23 @@ class CalciumVideoWidget(FPLWidget):
         hovered: int | None = None
         if point is not None:
             x, y = _pixel_at(float(point[0]), float(point[1]))
-            segmentation = self._cellpose_data.segmentation_array
+            segmentation = self._cell_segmentation.label_image
             if 0 <= y < segmentation.shape[0] and 0 <= x < segmentation.shape[1]:
                 cell_id = int(segmentation[y, x])
                 if cell_id >= 0:
                     hovered = cell_id
-        if hovered == self._hovered_cellpose_id:
+        if hovered == self._hovered_cell_id:
             return
-        self._hovered_cellpose_id = hovered
+        self._hovered_cell_id = hovered
         self._update_frame_graphic()
 
     def _update_frame_graphic(self) -> None:
         if self._frame_graphic is None or self.current_frame is None:
             return
         frame = np.array(self.current_frame, copy=True)
-        cell_id = self._hovered_cellpose_id
-        if cell_id is not None and self._cellpose_data is not None:
-            segmentation = self._cellpose_data.segmentation_array
+        cell_id = self._hovered_cell_id
+        if cell_id is not None and self._cell_segmentation is not None:
+            segmentation = self._cell_segmentation.label_image
             if segmentation.shape == frame.shape[:2]:
                 mask = segmentation == cell_id
                 frame[mask] = np.clip(
@@ -695,8 +697,8 @@ class CalciumVideoWidget(FPLWidget):
         self._draw_current_frame()
         # ScanImage recordings have no assumed alignment with the stimulus.
         stimulated_ids = (
-            self._stimulated_cellpose_ids_at(int(time_ms))
-            if self._scanimage_index is None
+            self._stimulated_cell_ids_at(int(time_ms))
+            if self._recording_index is None
             else set()
         )
         self._set_crosses(stimulated_ids)
@@ -882,7 +884,7 @@ class CalciumVideoWidget(FPLWidget):
         assert self._fps is not None
         time_ms = round(index * 1000.0 / self._fps)
         frame = self._to_rgb(self._read_frame(index), value_range)
-        if self._scanimage_index is not None:
+        if self._recording_index is not None:
             return frame
         height, width = frame.shape[:2]
         # An "x" like the one in the Imaging tab, scaled with the image so it
@@ -891,7 +893,7 @@ class CalciumVideoWidget(FPLWidget):
         thickness = max(1, round(arm / 3))
         steps = np.arange(-arm, arm + 1)
         widths = np.arange(thickness) - (thickness - 1) // 2
-        for cell_id in self._stimulated_cellpose_ids_at(time_ms):
+        for cell_id in self._stimulated_cell_ids_at(time_ms):
             point = self._centroids.get(cell_id)
             if point is None:
                 continue
@@ -914,7 +916,7 @@ class CalciumVideoWidget(FPLWidget):
         self.image_graphic = None
         self.cross_graphic = None
         self._stim_warning_shown = False
-        self._hovered_cellpose_id = None
+        self._hovered_cell_id = None
 
     def closeEvent(self, event) -> None:
         self._close_pages()

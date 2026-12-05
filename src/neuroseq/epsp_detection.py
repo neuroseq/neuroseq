@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-import brian2.numpy_ as np
+import numpy as np
 from scipy.signal import find_peaks
 
 

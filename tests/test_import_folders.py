@@ -4,15 +4,16 @@ import pytest
 from pytestqt.qtbot import QtBot
 
 from neuroseq.gui_settings import GuiSettings
-from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
 from neuroseq.importers.import_folders import IMPORT_FOLDER
 from neuroseq.importers.import_folders import ImportFolders
 from neuroseq.importers.import_folders import remember_folder
 from neuroseq.importers.import_folders import start_directory
-from neuroseq.importers.tif_import_dialog import TifImportDialog
+from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
+from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.substrates.slice import project_ops as slice_ops
 
 
 def test_folder_is_per_project_with_global_fallback(tmp_path: pathlib.Path) -> None:
@@ -39,7 +40,9 @@ def test_folder_is_per_project_with_global_fallback(tmp_path: pathlib.Path) -> N
 
     saved = tmp_path / "project.nseq"
     first.save(saved, SaveLoadOptions(True, True, False, True))
-    assert Project(saved).device_folders[IMPORT_FOLDER] == str(folder_x)
+    assert slice_ops.slice_state(Project(saved)).device_folders[IMPORT_FOLDER] == str(
+        folder_x
+    )
 
 
 def test_helpers_without_folder_memory_keep_qt_default() -> None:
@@ -74,11 +77,12 @@ def test_open_project_tabs_do_not_share_the_import_folder(
         return next(picks), ""
 
     monkeypatch.setattr(
-        "neuroseq.importers.cellpose_import_dialog.getopenfilename",
+        "neuroseq.processing.cellpose.gui.import_dialog.getopenfilename",
         fake_getopenfilename,
     )
     monkeypatch.setattr(
-        "neuroseq.importers.tif_import_dialog.getopenfilename", fake_getopenfilename
+        "neuroseq.processing.suite2p.gui.tif_dialog.getopenfilename",
+        fake_getopenfilename,
     )
     monkeypatch.setattr(
         CellposeImportDialog, "_load_segmentation_file", lambda *a: None

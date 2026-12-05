@@ -363,12 +363,12 @@ def test_generate_cellpose_test_data_cli(
     assert str(segmentation_path) in result.output
 
     image_array = np.array(Image.open(image_path))
-    segmentation_array = np.load(segmentation_path)
+    label_image = np.load(segmentation_path)
 
-    assert image_array.shape == segmentation_array.shape
-    assert segmentation_array.dtype == np.int32
-    assert segmentation_array.max() == 100
-    assert np.unique(segmentation_array).shape[0] == 101
+    assert image_array.shape == label_image.shape
+    assert label_image.dtype == np.int32
+    assert label_image.max() == 100
+    assert np.unique(label_image).shape[0] == 101
 
 
 def test_generate_cellpose_test_data_cli_square_size(
@@ -405,12 +405,12 @@ def test_generate_cellpose_test_data_cli_square_size(
     assert segmentation_path.exists()
 
     image_array = np.array(Image.open(image_path))
-    segmentation_array = np.load(segmentation_path)
+    label_image = np.load(segmentation_path)
 
     assert image_array.shape == (square_size, square_size)
-    assert segmentation_array.shape == (square_size, square_size)
-    assert segmentation_array.max() == rows * cols
-    assert np.unique(segmentation_array).shape[0] == (rows * cols) + 1
+    assert label_image.shape == (square_size, square_size)
+    assert label_image.max() == rows * cols
+    assert np.unique(label_image).shape[0] == (rows * cols) + 1
 
 
 def test_generate_cellpose_test_data_cli_square_size_preserve_radius_gap(
@@ -450,18 +450,18 @@ def test_generate_cellpose_test_data_cli_square_size_preserve_radius_gap(
     assert segmentation_path.exists()
 
     image_array = np.array(Image.open(image_path))
-    segmentation_array = np.load(segmentation_path)
-    y1, x1 = np.where(segmentation_array == 1)
-    y2, x2 = np.where(segmentation_array == 2)
-    y_down, x_down = np.where(segmentation_array == (cols + 1))
+    label_image = np.load(segmentation_path)
+    y1, x1 = np.where(label_image == 1)
+    y2, x2 = np.where(label_image == 2)
+    y_down, x_down = np.where(label_image == (cols + 1))
     center_1 = (x1.mean(), y1.mean())
     center_2 = (x2.mean(), y2.mean())
     center_down = (x_down.mean(), y_down.mean())
 
     assert image_array.shape == (square_size, square_size)
-    assert segmentation_array.shape == (square_size, square_size)
-    assert segmentation_array.max() == rows * cols
-    assert np.unique(segmentation_array).shape[0] == (rows * cols) + 1
+    assert label_image.shape == (square_size, square_size)
+    assert label_image.max() == rows * cols
+    assert np.unique(label_image).shape[0] == (rows * cols) + 1
     assert np.isclose(center_2[0] - center_1[0], (2 * radius) + gap)
     assert np.isclose(center_down[1] - center_1[1], (2 * radius) + gap)
 
@@ -508,18 +508,18 @@ def test_generate_cellpose_test_data_cli_square_size_preserve_radius_auto_gap(
     assert segmentation_path.exists()
 
     image_array = np.array(Image.open(image_path))
-    segmentation_array = np.load(segmentation_path)
-    y1, x1 = np.where(segmentation_array == 1)
-    y2, x2 = np.where(segmentation_array == 2)
-    y_down, x_down = np.where(segmentation_array == (cols + 1))
+    label_image = np.load(segmentation_path)
+    y1, x1 = np.where(label_image == 1)
+    y2, x2 = np.where(label_image == 2)
+    y_down, x_down = np.where(label_image == (cols + 1))
     center_1 = (x1.mean(), y1.mean())
     center_2 = (x2.mean(), y2.mean())
     center_down = (x_down.mean(), y_down.mean())
 
     assert image_array.shape == (square_size, square_size)
-    assert segmentation_array.shape == (square_size, square_size)
-    assert segmentation_array.max() == rows * cols
-    assert np.unique(segmentation_array).shape[0] == (rows * cols) + 1
+    assert label_image.shape == (square_size, square_size)
+    assert label_image.max() == rows * cols
+    assert np.unique(label_image).shape[0] == (rows * cols) + 1
     assert np.isclose(center_2[0] - center_1[0], (2 * radius) + expected_gap)
     assert np.isclose(center_down[1] - center_1[1], (2 * radius) + expected_gap)
 

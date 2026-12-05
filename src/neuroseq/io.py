@@ -1,40 +1,67 @@
 import json
 import zipfile
+from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
-import brian2 as b2
 import numpy as np
 
-from neuroseq.b2_units import quantity_to_value_unit_str
-from neuroseq.b2_units import value_unit_str_to_quantity
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
-from neuroseq.importers.importer_cellpose import AOIRole
-from neuroseq.importers.importer_cellpose import AreasOfInterestConfig
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_cellpose import CircleAOI
-from neuroseq.importers.importer_cellpose import SquareAOI
+from neuroseq.segmentation import AOIRole
+from neuroseq.segmentation import AreasOfInterestConfig
+from neuroseq.segmentation import CircleAOI
+from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import SquareAOI
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim_timing import ensure_2d_stim_values
 
 # Cellpose images and masks were stored upside down before issue #601, to suit
 # a display quirk. Results saved since are marked with their orientation.
-CELLPOSE_ORIENTATION = "top_down"
+SEGMENTATION_ORIENTATION = "top_down"
 
 
-def _from_flipped_storage(result: CellposeImportResult) -> CellposeImportResult:
+def _from_flipped_storage(result: Segmentation) -> Segmentation:
     """Return a Cellpose result saved before #601 in its raw orientation."""
 
     def unflip(array: np.ndarray | None) -> np.ndarray | None:
         return None if array is None else np.ascontiguousarray(np.flipud(array))
 
-    result.segmentation_array = unflip(result.segmentation_array)  # type: ignore[assignment]
+    result.label_image = unflip(result.label_image)  # type: ignore[assignment]
     result.overlay_image = unflip(result.overlay_image)  # type: ignore[assignment]
     result.background_image = unflip(result.background_image)
     return result
+
+
+#: Extra JSON codecs registered by substrate packages (Brian2: "!Quantity"),
+#: so this module needs no substrate imports. Encoders run before the generic
+#: cases, since e.g. a Brian2 Quantity is also an ndarray.
+ArraySaver = Callable[[str, np.ndarray], str]
+ArrayLoader = Callable[[str], np.ndarray]
+_EXTRA_ENCODERS: list[tuple[str, type, Callable[[Any, ArraySaver], dict]]] = []
+_EXTRA_DECODERS: dict[str, Callable[[dict, ArrayLoader], Any]] = {}
+
+
+def register_json_codec(
+    tag: str,
+    type_: type,
+    encode: Callable[[Any, ArraySaver], dict],
+    decode: Callable[[dict, ArrayLoader], Any],
+) -> None:
+    """Teach the project archive's JSON codec a new object type.
+
+    ``encode(obj, save_array)`` returns a JSON dict (``save_array(name,
+    array)`` stores an array and returns the path to put in the dict);
+    the tag is added to it. ``decode(dct, load_array)`` rebuilds the object.
+    A tagged dict whose codec is not registered stays a plain dict.
+    """
+    if tag in _EXTRA_DECODERS:
+        return
+    _EXTRA_ENCODERS.append((tag, type_, encode))
+    _EXTRA_DECODERS[tag] = decode
 
 
 def _to_seconds(value: float | int) -> float:
@@ -112,6 +139,12 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
 
     class NeuroseqJSONEncoder(json.JSONEncoder):
         def default(self, obj):
+            for tag, type_, encode in _EXTRA_ENCODERS:
+                if isinstance(obj, type_):
+                    return {
+                        tag: True,
+                        **encode(obj, lambda n, a: _save_array(zf, n, a)),
+                    }
             match obj:
                 case Experiment():
                     return {
@@ -121,6 +154,9 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                         "timepoints": obj.timepoints,
                         "data": obj.data,
                         "description": obj.description,
+                        "network_id": obj.network_id,
+                        "runs": obj.runs,
+                        "kinds": obj.kinds,
                     }
                 case SynapseData():
                     return {
@@ -132,11 +168,11 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                         ),
                     }
                 case TraceData():
-                    raw_cellpose_ids_path = (
+                    raw_roi_ids_path = (
                         None
-                        if obj.raw_cellpose_ids is None
+                        if obj.raw_roi_ids is None
                         else _save_array(
-                            zf, f"_{obj.name}_raw_cellpose_ids", obj.raw_cellpose_ids
+                            zf, f"_{obj.name}_raw_cellpose_ids", obj.raw_roi_ids
                         )
                     )
                     return {
@@ -146,16 +182,16 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                         "indices": _save_array(zf, f"_{obj.name}_indices", obj.indices),
                         "units": obj.units,
                         "dt": obj.dt,
-                        "raw_cellpose_ids": raw_cellpose_ids_path,
+                        "raw_cellpose_ids": raw_roi_ids_path,
                     }
                 case SpikeData():
-                    raw_cellpose_ids_path = (
+                    raw_roi_ids_path = (
                         None
-                        if obj.raw_cellpose_ids is None
+                        if obj.raw_roi_ids is None
                         else _save_array(
                             zf,
                             f"_{obj.name}_spike_raw_cellpose_ids",
-                            obj.raw_cellpose_ids,
+                            obj.raw_roi_ids,
                         )
                     )
                     return {
@@ -167,7 +203,7 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                         "spike_times": _save_array(
                             zf, f"_{obj.name}_spike_times", obj.spike_times
                         ),
-                        "raw_cellpose_ids": raw_cellpose_ids_path,
+                        "raw_cellpose_ids": raw_roi_ids_path,
                     }
                 case StimArray():
                     return {
@@ -178,17 +214,17 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                         "units": obj.units,
                         "dt": obj.dt,
                     }
-                case CellposeImportResult():
+                case Segmentation():
                     segmentation_path = _save_array(
-                        zf, "cellpose_segmentation", obj.segmentation_array
+                        zf, "cellpose_segmentation", obj.label_image
                     )
                     overlay_path = _save_array(
                         zf, "cellpose_overlay", obj.overlay_image
                     )
                     original_ids_path = None
-                    if obj.original_cellpose_ids is not None:
+                    if obj.roi_ids is not None:
                         original_ids_path = _save_array(
-                            zf, "cellpose_original_ids", obj.original_cellpose_ids
+                            zf, "cellpose_original_ids", obj.roi_ids
                         )
                     background_image_path = None
                     if obj.background_image is not None:
@@ -197,14 +233,14 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                         )
                     return {
                         "!CellposeImportResult": True,
-                        "orientation": CELLPOSE_ORIENTATION,
+                        "orientation": SEGMENTATION_ORIENTATION,
                         "image_path": str(obj.image_path),
                         "segmentation_array": segmentation_path,
                         "overlay_image": overlay_path,
                         "trace_data": obj.trace_data,
                         "spike_data": obj.spike_data,
                         "original_cellpose_ids": original_ids_path,
-                        "stimulus_to_cellpose_mapping": obj.stimulus_to_cellpose_mapping,
+                        "stimulus_to_cellpose_mapping": obj.stimulus_to_roi,
                         "mapping_strategy": obj.mapping_strategy,
                         "linear_offset": obj.linear_offset,
                         "aoi_config": _aoi_to_json(obj.aoi_config),
@@ -219,16 +255,6 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                             if obj.display_range is None
                             else [int(v) for v in obj.display_range]
                         ),
-                    }
-                case b2.Quantity():
-                    value, unit = quantity_to_value_unit_str(obj)
-                    if isinstance(value, np.ndarray):
-                        # save the array to a .npy file in the zipfile and store the filename in the json instead
-                        value = _save_array(zf, "quantity_array", value)
-                    return {
-                        "!Quantity": True,
-                        "value": value,
-                        "unit": unit,
                     }
                 case np.ndarray():
                     return {"!Ndarray": True, "value": _save_array(zf, "ndarray", obj)}
@@ -245,16 +271,18 @@ def _object_hook_factory(zf: zipfile.ZipFile):
     Any numpy arrays are loaded from the corresponding .npy file in the provided zipfile.
     """
 
+    def load_array(path: str, _zf=zf) -> np.ndarray:
+        with _zf.open(path) as fp:
+            return np.load(fp)
+
     def neuroseq_object_hook(dct: dict, _zf=zf):
+        for tag, decode in _EXTRA_DECODERS.items():
+            if dct.get(tag) is True:
+                return decode(dct, load_array)
         match dct:
             case {"!Ndarray": True, "value": value}:
                 with _zf.open(value) as fp:
                     return np.load(fp)
-            case {"!Quantity": True, "value": value, "unit": unit}:
-                if isinstance(value, str):
-                    with _zf.open(value) as fp:
-                        value = np.load(fp)
-                return value_unit_str_to_quantity(value, unit)
             case {
                 "!StimArray": True,
                 "name": name,
@@ -283,16 +311,16 @@ def _object_hook_factory(zf: zipfile.ZipFile):
                     loaded_spike_indices = np.load(fp)
                 with _zf.open(spike_times) as fp:
                     loaded_spike_times = np.load(fp)
-                raw_cellpose_ids_path = rest.get("raw_cellpose_ids")
-                loaded_raw_cellpose_ids = None
-                if raw_cellpose_ids_path is not None:
-                    with _zf.open(raw_cellpose_ids_path) as fp:
-                        loaded_raw_cellpose_ids = np.load(fp)
+                raw_roi_ids_path = rest.get("raw_cellpose_ids")
+                loaded_raw_roi_ids = None
+                if raw_roi_ids_path is not None:
+                    with _zf.open(raw_roi_ids_path) as fp:
+                        loaded_raw_roi_ids = np.load(fp)
                 return SpikeData(
                     name,
                     loaded_spike_indices,
                     loaded_spike_times,
-                    loaded_raw_cellpose_ids,
+                    loaded_raw_roi_ids,
                 )
             case {
                 "!TraceData": True,
@@ -307,18 +335,18 @@ def _object_hook_factory(zf: zipfile.ZipFile):
                     loaded_traces = np.load(fp)
                 with _zf.open(indices) as fp:
                     loaded_indices = np.load(fp)
-                raw_cellpose_ids_path = rest.get("raw_cellpose_ids")
-                loaded_raw_cellpose_ids = None
-                if raw_cellpose_ids_path is not None:
-                    with _zf.open(raw_cellpose_ids_path) as fp:
-                        loaded_raw_cellpose_ids = np.load(fp)
+                raw_roi_ids_path = rest.get("raw_cellpose_ids")
+                loaded_raw_roi_ids = None
+                if raw_roi_ids_path is not None:
+                    with _zf.open(raw_roi_ids_path) as fp:
+                        loaded_raw_roi_ids = np.load(fp)
                 return TraceData(
                     name,
                     loaded_traces,
                     loaded_indices,
                     units,
                     _to_seconds(dt),
-                    loaded_raw_cellpose_ids,
+                    loaded_raw_roi_ids,
                 )
             case {
                 "!SynapseData": True,
@@ -334,24 +362,24 @@ def _object_hook_factory(zf: zipfile.ZipFile):
             case {
                 "!CellposeImportResult": True,
                 "image_path": image_path,
-                "segmentation_array": segmentation_array,
+                "segmentation_array": label_image,
                 "overlay_image": overlay_image,
                 "trace_data": trace_data,
                 "spike_data": spike_data,
-                "original_cellpose_ids": original_cellpose_ids,
-                "stimulus_to_cellpose_mapping": stimulus_to_cellpose_mapping,
+                "original_cellpose_ids": roi_ids,
+                "stimulus_to_cellpose_mapping": stimulus_to_roi,
                 "mapping_strategy": mapping_strategy,
                 "linear_offset": linear_offset,
                 "aoi_config": aoi_config,
                 **rest,
             }:
-                with _zf.open(segmentation_array) as fp:
+                with _zf.open(label_image) as fp:
                     loaded_segmentation = np.load(fp)
                 with _zf.open(overlay_image) as fp:
                     loaded_overlay = np.load(fp)
                 loaded_original_ids = None
-                if original_cellpose_ids is not None:
-                    with _zf.open(original_cellpose_ids) as fp:
+                if roi_ids is not None:
+                    with _zf.open(roi_ids) as fp:
                         loaded_original_ids = np.load(fp)
                 segmentation_path = rest.get("segmentation_path")
                 background_image_path = rest.get("background_image")
@@ -360,20 +388,17 @@ def _object_hook_factory(zf: zipfile.ZipFile):
                     with _zf.open(background_image_path) as fp:
                         loaded_background_image = np.load(fp)
 
-                result = CellposeImportResult(
+                result = Segmentation(
                     image_path=Path(image_path),
-                    segmentation_array=loaded_segmentation,
+                    label_image=loaded_segmentation,
                     overlay_image=loaded_overlay,
                     trace_data=trace_data,
                     spike_data=spike_data,
-                    original_cellpose_ids=loaded_original_ids,
-                    stimulus_to_cellpose_mapping=(
+                    roi_ids=loaded_original_ids,
+                    stimulus_to_roi=(
                         None
-                        if stimulus_to_cellpose_mapping is None
-                        else {
-                            int(k): int(v)
-                            for k, v in stimulus_to_cellpose_mapping.items()
-                        }
+                        if stimulus_to_roi is None
+                        else {int(k): int(v) for k, v in stimulus_to_roi.items()}
                     ),
                     mapping_strategy=mapping_strategy,
                     linear_offset=(
@@ -393,46 +418,43 @@ def _object_hook_factory(zf: zipfile.ZipFile):
                         )
                     ),
                 )
-                if rest.get("orientation") != CELLPOSE_ORIENTATION:
+                if rest.get("orientation") != SEGMENTATION_ORIENTATION:
                     result = _from_flipped_storage(result)
                 return result
             case {
                 "!CellposeImportResult": True,
                 "image_path": image_path,
-                "segmentation_array": segmentation_array,
+                "segmentation_array": label_image,
                 "overlay_image": overlay_image,
                 "trace_data": trace_data,
                 "spike_data": spike_data,
-                "original_cellpose_ids": original_cellpose_ids,
-                "stimulus_to_cellpose_mapping": stimulus_to_cellpose_mapping,
+                "original_cellpose_ids": roi_ids,
+                "stimulus_to_cellpose_mapping": stimulus_to_roi,
                 "mapping_strategy": mapping_strategy,
                 "linear_offset": linear_offset,
             }:
-                with _zf.open(segmentation_array) as fp:
+                with _zf.open(label_image) as fp:
                     loaded_segmentation = np.load(fp)
                 with _zf.open(overlay_image) as fp:
                     loaded_overlay = np.load(fp)
                 loaded_original_ids = None
-                if original_cellpose_ids is not None:
-                    with _zf.open(original_cellpose_ids) as fp:
+                if roi_ids is not None:
+                    with _zf.open(roi_ids) as fp:
                         loaded_original_ids = np.load(fp)
 
                 # Formats this old predate #601's orientation marker.
                 return _from_flipped_storage(
-                    CellposeImportResult(
+                    Segmentation(
                         image_path=Path(image_path),
-                        segmentation_array=loaded_segmentation,
+                        label_image=loaded_segmentation,
                         overlay_image=loaded_overlay,
                         trace_data=trace_data,
                         spike_data=spike_data,
-                        original_cellpose_ids=loaded_original_ids,
-                        stimulus_to_cellpose_mapping=(
+                        roi_ids=loaded_original_ids,
+                        stimulus_to_roi=(
                             None
-                            if stimulus_to_cellpose_mapping is None
-                            else {
-                                int(k): int(v)
-                                for k, v in stimulus_to_cellpose_mapping.items()
-                            }
+                            if stimulus_to_roi is None
+                            else {int(k): int(v) for k, v in stimulus_to_roi.items()}
                         ),
                         mapping_strategy=mapping_strategy,
                         linear_offset=(
@@ -443,37 +465,34 @@ def _object_hook_factory(zf: zipfile.ZipFile):
             case {
                 "!CellposeImportResult": True,
                 "image_path": image_path,
-                "segmentation_array": segmentation_array,
+                "segmentation_array": label_image,
                 "overlay_image": overlay_image,
                 "trace_data": trace_data,
                 "spike_data": spike_data,
-                "original_cellpose_ids": original_cellpose_ids,
-                "stimulus_to_cellpose_mapping": stimulus_to_cellpose_mapping,
+                "original_cellpose_ids": roi_ids,
+                "stimulus_to_cellpose_mapping": stimulus_to_roi,
             }:
-                with _zf.open(segmentation_array) as fp:
+                with _zf.open(label_image) as fp:
                     loaded_segmentation = np.load(fp)
                 with _zf.open(overlay_image) as fp:
                     loaded_overlay = np.load(fp)
                 loaded_original_ids = None
-                if original_cellpose_ids is not None:
-                    with _zf.open(original_cellpose_ids) as fp:
+                if roi_ids is not None:
+                    with _zf.open(roi_ids) as fp:
                         loaded_original_ids = np.load(fp)
 
                 return _from_flipped_storage(
-                    CellposeImportResult(
+                    Segmentation(
                         image_path=Path(image_path),
-                        segmentation_array=loaded_segmentation,
+                        label_image=loaded_segmentation,
                         overlay_image=loaded_overlay,
                         trace_data=trace_data,
                         spike_data=spike_data,
-                        original_cellpose_ids=loaded_original_ids,
-                        stimulus_to_cellpose_mapping=(
+                        roi_ids=loaded_original_ids,
+                        stimulus_to_roi=(
                             None
-                            if stimulus_to_cellpose_mapping is None
-                            else {
-                                int(k): int(v)
-                                for k, v in stimulus_to_cellpose_mapping.items()
-                            }
+                            if stimulus_to_roi is None
+                            else {int(k): int(v) for k, v in stimulus_to_roi.items()}
                         ),
                     )
                 )
@@ -490,6 +509,9 @@ def _object_hook_factory(zf: zipfile.ZipFile):
                     [_to_seconds(t) for t in timepoints],
                     data,
                     str(dct.get("description", "")),
+                    network_id=dct.get("network_id"),
+                    runs=list(dct.get("runs") or []),
+                    kinds={str(k): str(v) for k, v in (dct.get("kinds") or {}).items()},
                 )
             case _:
                 return dct
@@ -529,16 +551,3 @@ def load_from_zip(name: str, zf: zipfile.ZipFile) -> dict:
         return {}
     with zf.open(f"{name}.json") as fp:
         return json.load(fp, object_hook=_object_hook_factory(zf))
-
-
-def as_timed_array(stim_array: StimArray) -> b2.TimedArray:
-    """Convert a StimArray to a brian2 TimedArray for use in simulations.
-
-    Returns:
-        TimedArray: A brian2 TimedArray representing the stimuli.
-    """
-    return b2.TimedArray(
-        values=value_unit_str_to_quantity(stim_array.values, stim_array.units),
-        dt=stim_array.dt * b2.second,
-        name=stim_array.name,
-    )

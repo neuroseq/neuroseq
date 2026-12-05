@@ -1,0 +1,197 @@
+{
+  "v2_brian2_simulated.nseq": {
+    "stim_arrays": {
+      "stimulus": {
+        "shape": [1180, 10],
+        "dt": 0.001,
+        "units": "a.u.",
+        "stim_type": 1,
+        "sha256": "75033320a42e9407ded8111109f57a79290c492a1dfa01717ea2d2e8564174ab"
+      }
+    },
+    "datasets": {
+      "Brian2 model :: Cee / wee": {
+        "type": "synapse",
+        "shape": [8, 8, 2000],
+        "sha256": "6ba84376d913ad8507d88d753817326020340c8af0a3adfb377e67c3e412f2d9"
+      },
+      "Brian2 model :: P": {
+        "type": "spikes",
+        "count": 93,
+        "sha256": "1b4f82f37e6a05f5c11aca65155843a27c0488325e1ba651f43886787f6dabe4"
+      },
+      "Brian2 model :: P / v": {
+        "type": "trace",
+        "shape": [10, 2000],
+        "dt": 0.0001,
+        "units": "mV",
+        "sha256": "eadfee061d84c00aa9bfc417de0a74f49063e5127a96ecba8be34db9a24b2ddc"
+      }
+    },
+    "data_groups": {
+      "Brian2 model": {
+        "duration": 0.2,
+        "datasets": ["Cee / wee", "P", "P / v"]
+      }
+    },
+    "brian2": {
+      "sim_time_s": 0.2,
+      "checkpoints": ["Initial state", "after run"],
+      "defined_neurons": 10
+    },
+    "external_simulate_path": null,
+    "external_simulate_params": [],
+    "calcium_videos": [],
+    "power_luts": {},
+    "syscon_export_settings": null,
+    "cellpose": null,
+    "slice_networks": 0
+  },
+  "v2_brian2_model_only.nseq": {
+    "stim_arrays": {
+      "stimulus": {
+        "shape": [1000, 1],
+        "dt": 0.001,
+        "units": "a.u.",
+        "stim_type": 3,
+        "sha256": "2c9d10a548eec5ce642559462912c5939ea321ddbf10819c15775119e9d6af73"
+      }
+    },
+    "datasets": {},
+    "data_groups": {},
+    "brian2": {
+      "sim_time_s": 0.0,
+      "checkpoints": [],
+      "defined_neurons": 1
+    },
+    "external_simulate_path": null,
+    "external_simulate_params": [],
+    "calcium_videos": [],
+    "power_luts": {},
+    "syscon_export_settings": null,
+    "cellpose": null,
+    "slice_networks": 0
+  },
+  "v2_bio_only.nseq": {
+    "stim_arrays": {},
+    "datasets": {
+      "Slice 1 recording :: dF/F": {
+        "type": "trace",
+        "shape": [20, 90],
+        "dt": 0.03333333333333333,
+        "units": "dF/F",
+        "sha256": "d4330cffa1c2707b314aa2c23d4c69d1ee234474a238af1b10c0aca135b68192"
+      },
+      "Slice 1 recording :: deconvolved": {
+        "type": "spikes",
+        "count": 40,
+        "sha256": "09726e5b5616081a1633152086860268cf4a0d444556fd6a87de11abf3e4e46d"
+      }
+    },
+    "data_groups": {
+      "Slice 1 recording": {
+        "duration": 3.0,
+        "datasets": ["dF/F", "deconvolved"]
+      }
+    },
+    "brian2": null,
+    "external_simulate_path": null,
+    "external_simulate_params": [],
+    "calcium_videos": [
+      {
+        "name": "recording_00001",
+        "paths": ["recording_00001.tif"],
+        "fps": 30.0
+      }
+    ],
+    "power_luts": {
+      "1040": {
+        "description": "reference LUT",
+        "tuples": [
+          [0.0, 0.0],
+          [50.0, 20.0],
+          [100.0, 40.0]
+        ]
+      }
+    },
+    "syscon_export_settings": {
+      "laser_wavelength_nm": 1040,
+      "target_power_mw": 23.0
+    },
+    "cellpose": {
+      "neurons": 20,
+      "mapping": {
+        "0": 0,
+        "1": 1,
+        "2": 2,
+        "3": 3,
+        "4": 4,
+        "5": 5,
+        "6": 6,
+        "7": 7,
+        "8": 8,
+        "9": 9,
+        "10": 10,
+        "11": 11,
+        "12": 12,
+        "13": 13,
+        "14": 14,
+        "15": 15,
+        "16": 16,
+        "17": 17,
+        "18": 18,
+        "19": 19
+      },
+      "segmentation_sha256": "ca623f38b153bd4701097a1d9db4857e42a8a45b37f4824b8c38e24616b1f593"
+    },
+    "slice_networks": 1
+  },
+  "v2_external_model.nseq": {
+    "stim_arrays": {
+      "offset": {
+        "shape": [4000, 5],
+        "dt": 0.001,
+        "units": "a.u.",
+        "stim_type": 3,
+        "sha256": "4e04caca934d56ceffda19fd20db4f7f743b4b6b144035d410d3dd15f8b80c5e"
+      }
+    },
+    "datasets": {
+      "5-unit sinusoid with input offset :: sinusoid_membrane_potential": {
+        "type": "trace",
+        "shape": [5, 200],
+        "dt": 0.001,
+        "units": "mV",
+        "sha256": "fd35c87b2501702557c6bb9c5aa9886435bf9236b0020f8748dec3f4ee2d8554"
+      },
+      "5-unit sinusoid with input offset :: stimulus_offset": {
+        "type": "trace",
+        "shape": [5, 200],
+        "dt": 0.001,
+        "units": "mV",
+        "sha256": "ac1b605e22917bbfba0d5a821e26f20287402b306e5885eeabb8324d10d05067"
+      }
+    },
+    "data_groups": {
+      "5-unit sinusoid with input offset": {
+        "duration": 0.2,
+        "datasets": ["sinusoid_membrane_potential", "stimulus_offset"]
+      }
+    },
+    "brian2": null,
+    "external_simulate_path": "neuroseq:sinus_offset",
+    "external_simulate_params": [
+      "amplitude_mv",
+      "baseline_mv",
+      "dt_ms",
+      "frequency_hz",
+      "phase_step_rad",
+      "stim_gain"
+    ],
+    "calcium_videos": [],
+    "power_luts": {},
+    "syscon_export_settings": null,
+    "cellpose": null,
+    "slice_networks": 0
+  }
+}

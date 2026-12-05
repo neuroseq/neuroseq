@@ -9,7 +9,8 @@ from qtpy.QtWidgets import QHBoxLayout
 from qtpy.QtWidgets import QLabel
 from qtpy.QtWidgets import QPushButton
 
-from neuroseq.export.exporter_syscon2 import _SYSCON2_TTL_PULSE_QUANTUM_S
+from neuroseq.core.devices import DeviceRole
+from neuroseq.core.devices import devices_with_role
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.stimulation.stim_timing import validate_stim_dt_seconds
@@ -85,8 +86,16 @@ class EditStimDialog(QDialog):
         timestep_row.addWidget(self.txt_dt)
         self.cmb_dt_presets = QtWidgets.QComboBox(self)
         self.cmb_dt_presets.addItem("Custom timestep", None)
+        stimulator_steps = tuple(
+            (
+                f"{device.short_name} — {device.sample_dt_s * 1e6:g} µs",
+                device.sample_dt_s,
+            )
+            for device in devices_with_role(DeviceRole.STIMULATOR)
+            if getattr(device, "sample_dt_s", None)
+        )
         for label, seconds in (
-            ("SysCon2 — 520.8125 µs", _SYSCON2_TTL_PULSE_QUANTUM_S),
+            *stimulator_steps,
             ("1 ms", 0.001),
             ("0.1 ms", 0.0001),
             ("50 µs", 0.00005),

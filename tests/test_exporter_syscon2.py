@@ -2,39 +2,39 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 from PIL import Image
 
-from neuroseq.export.exporter_syscon2 import PulseOverrunViolation
-from neuroseq.export.exporter_syscon2 import _compute_cell_centroids
-from neuroseq.export.exporter_syscon2 import _compute_cell_stimulation_spots
-from neuroseq.export.exporter_syscon2 import _find_pulse_overrun_violations
-from neuroseq.export.exporter_syscon2 import _resolve_neuron_to_cellpose_mapping
-from neuroseq.export.exporter_syscon2 import _ScheduledEntityWindow
-from neuroseq.export.exporter_syscon2 import align_overlapping_pulses_to_shortest
-from neuroseq.export.exporter_syscon2 import align_stim_values_left_for_slm
-from neuroseq.export.exporter_syscon2 import check_syscon2_input_sanity
-from neuroseq.export.exporter_syscon2 import equalize_simultaneous_durations_to_min
-from neuroseq.export.exporter_syscon2 import find_initial_slm_load_violation
-from neuroseq.export.exporter_syscon2 import find_overlapping_pulse_group_violations
-from neuroseq.export.exporter_syscon2 import find_simultaneous_duration_violations
-from neuroseq.export.exporter_syscon2 import find_slm_gap_violations
-from neuroseq.export.exporter_syscon2 import find_slm_off_on_overlap_violations
-from neuroseq.export.exporter_syscon2 import generate_syscon2_sequence_text
-from neuroseq.export.exporter_syscon2 import generate_syscon2_timeline_overview_png
-from neuroseq.export.exporter_syscon2 import resample_stim_values_to_dt
-from neuroseq.export.exporter_syscon2 import (
+from neuroseq.devices.syscon2.exporter import PulseOverrunViolation
+from neuroseq.devices.syscon2.exporter import _compute_cell_centroids
+from neuroseq.devices.syscon2.exporter import _compute_cell_stimulation_spots
+from neuroseq.devices.syscon2.exporter import _find_pulse_overrun_violations
+from neuroseq.devices.syscon2.exporter import _resolve_neuron_to_cellpose_mapping
+from neuroseq.devices.syscon2.exporter import _ScheduledEntityWindow
+from neuroseq.devices.syscon2.exporter import align_overlapping_pulses_to_shortest
+from neuroseq.devices.syscon2.exporter import align_stim_values_left_for_slm
+from neuroseq.devices.syscon2.exporter import check_syscon2_input_sanity
+from neuroseq.devices.syscon2.exporter import equalize_simultaneous_durations_to_min
+from neuroseq.devices.syscon2.exporter import find_initial_slm_load_violation
+from neuroseq.devices.syscon2.exporter import find_overlapping_pulse_group_violations
+from neuroseq.devices.syscon2.exporter import find_simultaneous_duration_violations
+from neuroseq.devices.syscon2.exporter import find_slm_gap_violations
+from neuroseq.devices.syscon2.exporter import find_slm_off_on_overlap_violations
+from neuroseq.devices.syscon2.exporter import generate_syscon2_sequence_text
+from neuroseq.devices.syscon2.exporter import generate_syscon2_timeline_overview_png
+from neuroseq.devices.syscon2.exporter import resample_stim_values_to_dt
+from neuroseq.devices.syscon2.exporter import (
     shift_stim_values_right_for_initial_slm_load,
 )
-from neuroseq.export.exporter_syscon2 import space_out_stim_values_for_slm
-from neuroseq.export.exporter_syscon2 import (
+from neuroseq.devices.syscon2.exporter import space_out_stim_values_for_slm
+from neuroseq.devices.syscon2.exporter import (
     space_out_stim_values_for_slm_off_on_overlap,
 )
-from neuroseq.export.power_lut import PowerLut
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_syscon2 import parse_syscon2_seq_text
-from neuroseq.importers.importer_syscon2 import sequence_to_stim_values
+from neuroseq.devices.syscon2.importer import parse_syscon2_seq_text
+from neuroseq.devices.syscon2.importer import sequence_to_stim_values
+from neuroseq.devices.syscon2.power_lut import PowerLut
+from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 
@@ -69,7 +69,7 @@ SourceConnectorPort0=dummy_1_0 RMI In
 def _cellpose_result(
     *,
     mapping: dict[int, int] | None = None,
-) -> CellposeImportResult:
+) -> Segmentation:
     segmentation = np.array(
         [
             [0, 0, -1, -1],
@@ -79,14 +79,14 @@ def _cellpose_result(
     )
     overlay = np.zeros((2, 4, 3), dtype=np.uint8)
     original_ids = np.array([0, 1], dtype=np.int32)
-    return CellposeImportResult(
+    return Segmentation(
         image_path=Path("dummy.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=overlay,
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=original_ids,
-        stimulus_to_cellpose_mapping=mapping,
+        roi_ids=original_ids,
+        stimulus_to_roi=mapping,
     )
 
 
@@ -94,7 +94,7 @@ def _cellpose_result_many(
     *,
     n_neurons: int,
     mapping: dict[int, int] | None = None,
-) -> CellposeImportResult:
+) -> Segmentation:
     # Space synthetic centroids apart so importer center-distance merging does
     # not collapse distinct neurons in roundtrip pulse-logic tests.
     spacing_px = 3
@@ -104,14 +104,14 @@ def _cellpose_result_many(
         segmentation[0, neuron_idx * spacing_px] = neuron_idx
     overlay = np.zeros((1, width, 3), dtype=np.uint8)
     original_ids = np.arange(n_neurons, dtype=np.int32)
-    return CellposeImportResult(
+    return Segmentation(
         image_path=Path("dummy_many.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=overlay,
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=original_ids,
-        stimulus_to_cellpose_mapping=mapping,
+        roi_ids=original_ids,
+        stimulus_to_roi=mapping,
     )
 
 
@@ -206,19 +206,19 @@ def test_export_seq_creates_ten_spots_inside_each_cellpose_roi() -> None:
     )
     segmentation = np.full((8, 8), -1, dtype=np.int32)
     segmentation[1:7, 1:7] = 0
-    cellpose_data = CellposeImportResult(
+    cell_segmentation = Segmentation(
         image_path=Path("dummy.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=np.zeros((8, 8, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0], dtype=np.int32),
-        stimulus_to_cellpose_mapping={0: 0},
+        roi_ids=np.array([0], dtype=np.int32),
+        stimulus_to_roi={0: 0},
     )
 
     seq_text, report = generate_syscon2_sequence_text(
         stim_array,
-        cellpose_data,
+        cell_segmentation,
         template_text=_template_header(),
         spiralling=False,
         stimulation_spots_per_roi=10,
@@ -398,7 +398,7 @@ def test_export_seq_starts_with_ttl_out_1_trigger_pulse() -> None:
         <= first_pulse.start_time_us
     )
     # An exported file is recognised as a Holo4D layout when re-imported.
-    from neuroseq.importers.importer_syscon2 import _looks_like_holo4d_timeline_layout
+    from neuroseq.devices.syscon2.importer import _looks_like_holo4d_timeline_layout
 
     assert _looks_like_holo4d_timeline_layout(sequence, tick_resolution_us=500)
 
@@ -1057,14 +1057,14 @@ def test_export_seq_reads_mapping_keys_zero_based_like_the_readout() -> None:
 def test_sparse_custom_mapping_never_targets_one_cell_twice() -> None:
     """A sparse 0-based Custom mapping must not borrow key i+1 for an unmapped
     neuron i: {1: 12, 2: 3} used to give neuron 0 cell 12 as well."""
-    cellpose = CellposeImportResult(
+    cellpose = Segmentation(
         image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((1, 1), dtype=np.int32),
+        label_image=np.zeros((1, 1), dtype=np.int32),
         overlay_image=np.zeros((1, 1, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=None,
-        stimulus_to_cellpose_mapping={1: 12, 2: 3},
+        roi_ids=None,
+        stimulus_to_roi={1: 12, 2: 3},
         mapping_strategy="Custom",
     )
 
@@ -1087,14 +1087,14 @@ def test_sparse_custom_mapping_never_targets_one_cell_twice() -> None:
 def test_mapping_keys_are_always_zero_based(
     mapping: dict[int, int], n_neurons: int, expected: dict[int, int]
 ) -> None:
-    cellpose = CellposeImportResult(
+    cellpose = Segmentation(
         image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((1, 1), dtype=np.int32),
+        label_image=np.zeros((1, 1), dtype=np.int32),
         overlay_image=np.zeros((1, 1, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=None,
-        stimulus_to_cellpose_mapping=mapping,
+        roi_ids=None,
+        stimulus_to_roi=mapping,
         mapping_strategy="Custom",
     )
     resolved = _resolve_neuron_to_cellpose_mapping(cellpose, n_neurons, set(range(20)))
@@ -1115,7 +1115,7 @@ def test_export_seq_applies_the_linear_mapping_offset() -> None:
         dt=_DT_S,
     )
 
-    def shape_centers(cellpose: CellposeImportResult) -> list[tuple[str, str]]:
+    def shape_centers(cellpose: Segmentation) -> list[tuple[str, str]]:
         seq_text, _ = generate_syscon2_sequence_text(
             stim_array, cellpose, template_text=_template_header(), spiralling=False
         )
@@ -1959,18 +1959,17 @@ def test_generate_syscon2_sequence_text_raises_when_segmentation_array_is_none()
 ):
     import numpy as _np
 
-    from neuroseq.importers.importer_cellpose import (
-        CellposeImportResult as _CellposeImportResult,
-    )
+    from neuroseq.segmentation import Segmentation as _CellposeImportResult
 
     no_seg = _CellposeImportResult(
         image_path=Path("dummy.png"),
-        segmentation_array=None,
+        # A result without segmentation can reach the exporter at runtime.
+        label_image=None,  # type: ignore[arg-type]
         overlay_image=_np.zeros((2, 4, 3), dtype=_np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=_np.array([0, 1], dtype=_np.int32),
-        stimulus_to_cellpose_mapping=None,
+        roi_ids=_np.array([0, 1], dtype=_np.int32),
+        stimulus_to_roi=None,
     )
     with pytest.raises(ValueError, match="Cellpose segmentation is required"):
         generate_syscon2_sequence_text(
@@ -2094,11 +2093,11 @@ def test_check_syscon2_input_sanity_computes_pulse_overrun_fix_values(
         neuron_index=0,
     )
     monkeypatch.setattr(
-        "neuroseq.export.exporter_syscon2._find_pulse_overrun_violations",
+        "neuroseq.devices.syscon2.exporter._find_pulse_overrun_violations",
         lambda *a, **kw: [fake_violation],
     )
     monkeypatch.setattr(
-        "neuroseq.export.exporter_syscon2.generate_syscon2_sequence_text",
+        "neuroseq.devices.syscon2.exporter.generate_syscon2_sequence_text",
         lambda *a, **kw: (_ for _ in ()).throw(
             ValueError("laser pulse end exceeds shape boundary")
         ),
@@ -2218,14 +2217,14 @@ def test_multi_spot_roundtrip_keeps_rows_and_timings() -> None:
     segmentation = np.full((3, n_neurons * 10), -1, dtype=np.int32)
     for neuron in range(n_neurons):
         segmentation[:, neuron * 10 : neuron * 10 + 3] = neuron
-    cellpose = CellposeImportResult(
+    cellpose = Segmentation(
         image_path=Path("dummy_spots.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=np.zeros((3, n_neurons * 10, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.arange(n_neurons, dtype=np.int32),
-        stimulus_to_cellpose_mapping=None,
+        roi_ids=np.arange(n_neurons, dtype=np.int32),
+        stimulus_to_roi=None,
     )
     seq_text, _ = generate_syscon2_sequence_text(
         stim_array,
@@ -2316,9 +2315,9 @@ def test_exact_slm_timing_delays_only_as_much_as_the_load_window_needs() -> None
 def test_original_stim_sidecar_restores_exact_timings_and_rows(
     tmp_path: Path, newline: str
 ) -> None:
-    from neuroseq.importers.importer_syscon2 import original_stim_sidecar_path
-    from neuroseq.importers.importer_syscon2 import parse_syscon2_seq_file
-    from neuroseq.importers.importer_syscon2 import write_original_stim_sidecar
+    from neuroseq.devices.syscon2.importer import original_stim_sidecar_path
+    from neuroseq.devices.syscon2.importer import parse_syscon2_seq_file
+    from neuroseq.devices.syscon2.importer import write_original_stim_sidecar
 
     n_neurons = 5
     values = np.zeros((900, n_neurons), dtype=np.float32)
@@ -2395,7 +2394,7 @@ def test_sanity_fixes_extend_array_instead_of_dropping_shifted_pulses(
 
 
 def test_preblank_insertion_grows_window_matrix_only_when_needed() -> None:
-    from neuroseq.export.exporter_syscon2 import _enforce_preblank_windows
+    from neuroseq.devices.syscon2.exporter import _enforce_preblank_windows
 
     # Trailing windows are blank: shifting loses nothing, nothing is appended.
     windows = np.zeros((4, 2), dtype=np.float32)

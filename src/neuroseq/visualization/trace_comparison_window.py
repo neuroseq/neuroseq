@@ -30,8 +30,6 @@ from qtpy import QtWidgets
 from neuroseq import theme as theme_module
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
-from neuroseq.data_names import SIMULATION_GROUP
-from neuroseq.data_names import split_data_name
 from neuroseq.visualization.trace_comparison_dialog import TraceComparisonDialog
 from neuroseq.visualization.trace_comparison_views import ComparisonPopup
 from neuroseq.visualization.trace_comparison_views import ConcatenatedTraceWindow
@@ -158,16 +156,9 @@ def _current_array_name(
     """The project data name under which ``data`` is listed, if any."""
     if data is None:
         return None
+    # Every array, simulated or imported, is stored and returned as stored.
     for name in names:
-        # Simulated traces are rebuilt on every get_data() and carry their
-        # full project name; imported arrays are returned as stored.
-        if name == data.name:
-            return name
-    for name in names:
-        if (
-            split_data_name(name)[0] != SIMULATION_GROUP
-            and project.get_data(name, TraceData) is data
-        ):
+        if project.get_data(name, TraceData) is data:
             return name
     return None
 

@@ -9,6 +9,7 @@ import pytest
 import tifffile
 from pytestqt.qtbot import QtBot
 
+from neuroseq.substrates.slice import project_ops as slice_ops
 from neuroseq.visualization.calcium_video_widget import CalciumVideoWidget
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
@@ -35,7 +36,7 @@ def test_one_channel_plays_at_the_channel_frame_rate(
     widget.set_video_paths(
         [two_channel_movie],
         10.0,
-        warn_if_missing_cellpose=False,
+        warn_if_missing_segmentation=False,
         channels=2,
         shown_channel=2,
     )
@@ -60,7 +61,9 @@ def test_channel_controls_emit_the_choice(
 ) -> None:
     widget = CalciumVideoWidget()
     qtbot.addWidget(widget)
-    widget.set_video_paths([two_channel_movie], 10.0, warn_if_missing_cellpose=False)
+    widget.set_video_paths(
+        [two_channel_movie], 10.0, warn_if_missing_segmentation=False
+    )
     assert widget.frame_count() == 6
     assert not widget.channel_combo.isEnabled()
 
@@ -87,20 +90,20 @@ def test_gui_keeps_the_channel_choice_per_video(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     # A TIFF import with two channels shows its functional channel.
-    gui.project.add_calcium_video(
-        [two_channel_movie], 10.0, channels=2, shown_channel=2
+    slice_ops.add_calcium_video(
+        gui.project, [two_channel_movie], 10.0, channels=2, shown_channel=2
     )
-    gui._refresh_calcium_video_widgets()
+    gui.slice_views.refresh_videos()
     video = gui.calcium_video_widget
     assert (video._channels, video._shown_channel) == (2, 2)
 
     video.channel_combo.setCurrentIndex(video.channel_combo.findData(1))
     video.channel_combo.activated.emit(video.channel_combo.currentIndex())
-    assert gui.project.calcium_video_channels == (2, 1)
+    assert slice_ops.calcium_video_channels(gui.project) == (2, 1)
 
     archive = tmp_path / "channels.nseq"
     gui.project.save(archive, SaveLoadOptions(True, True, False, False))
-    assert Project(archive).calcium_video_channels == (2, 1)
+    assert slice_ops.calcium_video_channels(Project(archive)) == (2, 1)
     gui._close_confirmed = True
 
 
@@ -108,27 +111,27 @@ def test_video_labels_cells_with_their_neuron_ids(qtbot: QtBot, tmp_path: Path) 
     """Issue #596: the video labels each cell with the neuron id its traces
     get; a cell the mapping leaves out shows its fallback id (2 here, which
     no mapped cell uses), as its footprint colour does."""
-    from neuroseq.importers.importer_cellpose import CellposeImportResult
+    from neuroseq.segmentation import Segmentation
 
     segmentation = -np.ones((4, 4), dtype=np.int32)
     segmentation[0:2, 0:2] = 0
     segmentation[2:4, 2:4] = 1
     segmentation[0, 3] = 2  # not in the mapping: keeps its own id 2
-    cellpose = CellposeImportResult(
+    cellpose = Segmentation(
         image_path=tmp_path / "cells.png",
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=np.zeros((4, 4, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1, 2], dtype=np.int32),
-        stimulus_to_cellpose_mapping={7: 0, 3: 1},
+        roi_ids=np.array([0, 1, 2], dtype=np.int32),
+        stimulus_to_roi={7: 0, 3: 1},
     )
     path = tmp_path / "movie.tif"
     tifffile.imwrite(path, np.zeros((2, 4, 4), dtype=np.uint16))
     widget = CalciumVideoWidget()
     qtbot.addWidget(widget)
-    widget.set_cellpose_data(cellpose)
-    widget.set_video_paths([path], 10.0, warn_if_missing_cellpose=False)
+    widget.set_cell_segmentation(cellpose)
+    widget.set_video_paths([path], 10.0, warn_if_missing_segmentation=False)
 
     labels = {g.text: tuple(g.offset[:2]) for g in widget._id_label_graphics}
     assert labels == {"7": (0.5, 0.5), "3": (2.5, 2.5), "2": (3.0, 0.0)}

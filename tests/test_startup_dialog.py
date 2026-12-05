@@ -11,6 +11,7 @@ from neuroseq import startup_dialog
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project
 from neuroseq.startup_dialog import StartupDialog
+from neuroseq.substrates.brian2.adapter import require_brian2_network
 
 
 def _asymmetric_test_image_bytes() -> bytes:
@@ -69,7 +70,7 @@ def test_startup_dialog_new_project_button_creates_a_blank_project_with_5s_stim(
     dialog.btn_new.click()
 
     assert isinstance(dialog.chosen_project, Project)
-    assert dialog.chosen_project.b2_model.neurongroups == {}
+    assert require_brian2_network(dialog.chosen_project).model.neurongroups == {}
     # #584: a blank 5 s input array to draw on straight away.
     assert list(dialog.chosen_project.stim_arrays) == ["stimulus"]
     stim = dialog.chosen_project.stim_arrays["stimulus"]

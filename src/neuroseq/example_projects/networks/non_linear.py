@@ -2,6 +2,7 @@ import brian2 as b2
 
 from neuroseq.example_projects._registry import register_example_project
 from neuroseq.project import Project
+from neuroseq.substrates.brian2.adapter import add_brian2_network
 
 
 @register_example_project("non_linear", section="Basics")
@@ -9,7 +10,7 @@ def non_linear() -> Project:
     project = Project()
 
     # define Brian2 model
-    b2_model = project.b2_model
+    b2_model = add_brian2_network(project).model
 
     b2_model.define_parameter("a", 1 / (10 * b2.ms))
     b2_model.define_parameter("b", 1 / (10 * b2.ms))

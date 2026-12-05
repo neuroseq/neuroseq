@@ -14,12 +14,12 @@ from qtpy.QtCore import QTimer
 from qtpy.QtWidgets import QLabel
 
 from neuroseq import console_art
+from neuroseq.device_control.workspace_devices import WorkspaceDevices
 from neuroseq.example_projects import getting_started_project
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.project_workspace import WorkspaceCloseGate
-from neuroseq.workspace_devices import WorkspaceDevices
 
 
 class ResourceMonitorLabel(QLabel):

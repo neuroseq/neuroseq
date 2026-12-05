@@ -37,10 +37,9 @@ def calls(
     recorded: list[tuple[str, dict]] = []
     for name in (
         "load_project",
-        "btn_import_syscon2_seq_clicked",
         "btn_import_patch_clamp_input_clicked",
         "btn_import_patch_clamp_output_clicked",
-        "btn_import_cellpose_data_clicked",
+        "btn_import_segmentation_clicked",
         "btn_import_tif_clicked",
         "_on_calcium_video_import_requested",
     ):
@@ -49,6 +48,25 @@ def calls(
             recorded.append((_name, {"args": args, **kwargs}))
 
         monkeypatch.setattr(gui, name, _record)
+
+    # Plugin imports (e.g. SysCon2 sequences) are recorded by function name.
+    import dataclasses
+
+    from neuroseq.network_gui_registry import plugin_actions
+
+    def _actions(menu: str | None = None) -> list:
+        def _recorder(name: str) -> Any:
+            def _run(*args: Any, **kwargs: Any) -> None:
+                recorded.append((name, {"args": args[1:], **kwargs}))
+
+            return _run
+
+        return [
+            dataclasses.replace(action, run=_recorder(action.run.__name__))
+            for action in plugin_actions(menu)
+        ]
+
+    monkeypatch.setattr("neuroseq.project_workspace.plugin_actions", _actions)
     return recorded
 
 
@@ -58,7 +76,7 @@ def test_file_types_go_to_their_import(gui: ProjectWorkspace, calls: list) -> No
     )
     assert calls == [
         ("load_project", {"args": (Path("p.nseq"),)}),
-        ("btn_import_syscon2_seq_clicked", {"args": (), "path": Path("s.seq")}),
+        ("import_sequence", {"args": (), "path": Path("s.seq")}),
         (
             "btn_import_patch_clamp_output_clicked",
             {"args": (), "path": Path("w.ibw")},
@@ -84,7 +102,7 @@ def test_waves_dropped_on_the_input_array_become_inputs(
 @pytest.mark.parametrize(
     ("target", "expected"),
     [
-        ("segmentation", "btn_import_cellpose_data_clicked"),
+        ("segmentation", "btn_import_segmentation_clicked"),
         ("traces", "btn_import_tif_clicked"),
         ("imaging", "_on_calcium_video_import_requested"),
     ],
@@ -107,7 +125,7 @@ def test_imaging_files_follow_the_panel(
 
     assert [name for name, _ in calls] == [expected]
     assert prompts == []
-    if expected == "btn_import_cellpose_data_clicked":
+    if expected == "btn_import_segmentation_clicked":
         # The segmentation dialog opens with the file waiting (issue #658).
         assert calls[0][1] == {"args": (), "prefill": Path("fov.tif")}
 
@@ -117,7 +135,7 @@ def test_dropped_image_waits_in_the_segmentation_dialog(
 ) -> None:
     """A drop opens the full segmentation dialog with the file prefilled, so
     its model and brightness options apply (issue #658)."""
-    from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
+    from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
 
     opened: list[CellposeImportDialog] = []
 
@@ -219,7 +237,7 @@ def test_dropping_on_a_panel(
 def test_dropped_seq_file_is_loaded_in_the_dialog(
     gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from neuroseq.importers.syscon2_import_dialog import Syscon2ImportDialog
+    from neuroseq.devices.syscon2.gui.import_dialog import Syscon2ImportDialog
 
     seen: list[str] = []
 
@@ -228,7 +246,9 @@ def test_dropped_seq_file_is_loaded_in_the_dialog(
         return QtWidgets.QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(Syscon2ImportDialog, "exec", _exec)
-    gui.btn_import_syscon2_seq_clicked(path=LEGACY_SEQ)
+    from neuroseq.devices.syscon2.gui import import_sequence
+
+    import_sequence(gui, path=LEGACY_SEQ)
     assert seen == [str(LEGACY_SEQ)]
 
 
@@ -237,8 +257,8 @@ def test_menu_imports_still_ask_for_files(
 ) -> None:
     """The menu actions pass Qt's "checked" flag; the new keyword-only file
     parameters must not pick it up."""
-    from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+    from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     opened: list[str] = []
 
@@ -256,3 +276,38 @@ def test_menu_imports_still_ask_for_files(
     actions["Cell &segmentation"].trigger()
     actions["&Calcium Imaging (raw .tif)"].trigger()
     assert opened == ["cellpose", "tif:0"]
+
+
+def test_dropped_files_wait_for_their_import_to_be_available(
+    gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch, qmessagebox_calls
+) -> None:
+    import dataclasses
+
+    from neuroseq.network_gui_registry import plugin_actions
+
+    ran: list = []
+    state = {"enabled": False}
+    actions = [
+        dataclasses.replace(
+            action,
+            run=lambda *a, **k: ran.append(k),
+            enabled=lambda ws: state["enabled"],
+            idle_only=True,
+        )
+        for action in plugin_actions()
+        if ".seq" in action.file_suffixes
+    ]
+    assert actions
+    monkeypatch.setattr(
+        "neuroseq.project_workspace.plugin_actions", lambda menu=None: actions
+    )
+    gui.import_dropped_files([Path("s.seq")], target=None)
+    assert ran == []
+    assert qmessagebox_calls[-1]["title"] == "Cannot import these files now"
+    state["enabled"] = True
+    monkeypatch.setattr(gui, "_background_job_busy", lambda: True)
+    gui.import_dropped_files([Path("s.seq")], target=None)
+    assert ran == []
+    monkeypatch.setattr(gui, "_background_job_busy", lambda: False)
+    gui.import_dropped_files([Path("s.seq")], target=None)
+    assert ran == [{"path": Path("s.seq")}]

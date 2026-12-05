@@ -4,7 +4,7 @@ import gc
 import weakref
 from types import SimpleNamespace
 
-import brian2.numpy_ as np
+import numpy as np
 import pygfx
 import pytest
 from pytestqt.qtbot import QtBot

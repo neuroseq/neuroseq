@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import importlib
+import datetime
 import json
 import logging
 import math
 import os
 import pathlib
-import pickle
-import runpy
 import shutil
 import tempfile
 import uuid
@@ -20,31 +18,44 @@ from collections.abc import Sequence
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
-from typing import Protocol
+from dataclasses import field
+from typing import Any
 from typing import overload
 
 import numpy as np
 
-from neuroseq.b2_model import B2Model
+from neuroseq.core.calibration import ARBITRARY_UNIT
+from neuroseq.core.calibration import ChannelCalibration
+from neuroseq.core.capabilities import ExecutionMode
+from neuroseq.core.capabilities import ObservableKind
+from neuroseq.core.capabilities import StateContinuity
+from neuroseq.core.capabilities import modality_for_stim_type
+from neuroseq.core.compile import BlockRequest
+from neuroseq.core.compile import CompiledBlock
+from neuroseq.core.links import LinkKind
+from neuroseq.core.links import NetworkLink
+from neuroseq.core.links import NeuronMap
+from neuroseq.core.network import NeuralNetwork
+from neuroseq.core.network import new_network_id
+from neuroseq.core.runs import Readout
+from neuroseq.core.runs import RunHandle
+from neuroseq.core.runs import RunProvenance
+from neuroseq.core.substrates import ArchivePayload
+from neuroseq.core.substrates import substrate
+from neuroseq.core.substrates import substrates
+from neuroseq.core.substrates import unavailable_substrates
+from neuroseq.core.unavailable import UnavailableNetwork
 from neuroseq.data import Data
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
-from neuroseq.data_names import SIMULATION_GROUP
+from neuroseq.data_kinds import dataset_kinds
 from neuroseq.data_names import data_name_problem
 from neuroseq.data_names import group_name_problem
 from neuroseq.data_names import split_data_name
 from neuroseq.data_names import unique_group_name
 from neuroseq.data_names import unique_name
-from neuroseq.export.power_lut import PowerLut
-from neuroseq.export.syscon2_export_service import SysconExportSettings
-from neuroseq.export.syscon2_export_service import export_settings_from_dict
-from neuroseq.export.syscon2_export_service import export_settings_to_dict
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_cellpose import resolve_stimulus_to_cellpose_mapping
-from neuroseq.importers.importer_scanimage import compact_index
-from neuroseq.importers.importer_suite2p import remap_raw_cellpose_ids
 from neuroseq.io import _to_seconds
 from neuroseq.io import append_to_zip
 from neuroseq.io import load_from_zip
@@ -62,36 +73,7 @@ from neuroseq.stimulation.stim_timing import stim_dt_matches
 from neuroseq.stimulation.stim_timing import validate_stim_dt_seconds
 from neuroseq.utils import append_data
 from neuroseq.utils import find_by_name_and_type
-from neuroseq.utils import save_store_name
-
-
-@dataclass(frozen=True)
-class CalciumVideoSpec:
-    """A calcium imaging movie to add with imported data (see
-    :meth:`Project.add_experiments`); the fields are those of
-    :meth:`Project.add_calcium_video`."""
-
-    paths: Sequence[pathlib.Path]
-    fps: float | None
-    name: str | None = None
-    run_id: str | None = None
-    channels: int = 1
-    shown_channel: int = 1
-
-
-class ExternalSimulateFn(Protocol):
-    def __call__(
-        self,
-        stims_dict: dict,
-        simulation_time: float,
-        params: Mapping[str, object] | None = None,
-    ) -> Experiment: ...
-
-
-# Tolerance (seconds) when deciding whether a simulated sample falls within the
-# stim timeline, so float representation error at the boundary does not drop a
-# sample that lands exactly on the trimmed length.
-_TIMELINE_CLIP_EPS_SECONDS = 1e-9
+from neuroseq.utils import get_downsample_factor
 
 
 def _metadata_json_default(obj: object) -> object:
@@ -133,38 +115,21 @@ def _experiment_data_neuron_count(
     return _synapse_data_neuron_count(data)
 
 
-def _cellpose_neuron_count(cellpose_data: CellposeImportResult | None) -> int:
-    """Neuron/stimulus-index-space count implied by ``cellpose_data`` alone.
-
-    Before a stimulus-to-Cellpose mapping is chosen, every segmented ROI is
-    assumed to become its own neuron (1:1), so the full segmentation count
-    applies. Once a mapping picks a subset of ROIs to actually be neurons
-    (e.g. "Custom with areas of interest"), the neuron/stimulus index space
-    is the mapping's size, not the total number of segmented ROIs - the rest
-    of the segmentation is only ever addressed by Cellpose id, never by
-    neuron index, so counting it here would inflate every neuron-indexed
-    plot (trace/stim/spike) with empty rows the mapping deliberately dropped.
-    """
-    if cellpose_data is None:
-        return 0
-    if cellpose_data.stimulus_to_cellpose_mapping is not None:
-        return len(cellpose_data.stimulus_to_cellpose_mapping)
-    if cellpose_data.original_cellpose_ids is not None:
-        return int(np.asarray(cellpose_data.original_cellpose_ids).size)
-    if cellpose_data.segmentation_array is None:
-        return 0
-    unique_ids = np.unique(cellpose_data.segmentation_array)
-    return int(np.sum(unique_ids >= 0))
-
-
 @dataclass
 class ImportedComponents:
     """Parts read from another project file; ``None`` means not imported."""
 
-    b2_model: B2Model | None = None
+    #: Networks read from the file (their substrates' read_v2_archive).
+    networks: list[NeuralNetwork] = field(default_factory=list)
     experiments: dict[str, Experiment] | None = None
-    cellpose_data: CellposeImportResult | None = None
+    #: What substrates read with the data, by kind (read_import_state).
+    substrate_extras: dict[str, Any] = field(default_factory=dict)
     stim_arrays: dict[str, StimArray] | None = None
+
+
+def _runnable(network: NeuralNetwork) -> bool:
+    """Whether blocks can run on ``network`` (slice networks: not yet)."""
+    return bool(network.capabilities().execution_modes - {ExecutionMode.NONE})
 
 
 class Project:
@@ -186,25 +151,22 @@ class Project:
         self.history = ProjectHistory()
         self.history.subscribe(self._history_changed)
         self.filepath = None
-        self.b2_model: B2Model = B2Model()
+        # Networks of any substrate, in display order; see neuroseq.core.
+        self.networks: dict[str, NeuralNetwork] = {}
+        self.active_network_id: str | None = None
+        #: Data a substrate keeps on the project outside its networks, by
+        #: substrate kind (e.g. slice state waiting for a slice network).
+        self.substrate_state: dict[str, Any] = {}
+        # Network id -> name of the data group its runs are stored in.
+        self._network_sessions: dict[str, str] = {}
+        #: Network id -> palette slot of its colour (network_colors.py).
+        self.network_colors: dict[str, int] = {}
+        # Links between networks (same tissue, model twin, derived).
+        self.links: list[NetworkLink] = []
         self.project_name: str | None = None
         self.project_section: str | None = None
         self.experiments: dict[str, Experiment] = {}
         self.stim_arrays: dict[str, StimArray] = {}
-        self.cellpose_data: CellposeImportResult | None = None
-        # Each video: {"id", "name", "paths", "fps"} plus "run_id" for a
-        # ScanImage recording, whose index lives in imaging_acquisitions.
-        self.calcium_videos: list[dict] = []
-        self.selected_calcium_video_id: str | None = None
-        self.imaging_acquisitions: list[dict] = []
-        self.syscon2_export_template_text: str | None = None
-        self.power_luts: dict[int, PowerLut] = {}
-        # Holographic export options, shared by the SysCon2 panel and the dynamic
-        # input routines; kept with the project so switching projects keeps them.
-        self.syscon_export_settings: SysconExportSettings | None = None
-        # Folders last used by this project's device workflows, by purpose
-        # ("syscon_export", "scanimage_recording"); open projects do not share them.
-        self.device_folders: dict[str, str] = {}
         # Files listed in an import dialog, by purpose (e.g. the raw calcium
         # TIFFs, #643), so reopening the dialog offers them again.
         self.import_file_lists: dict[str, list[str]] = {}
@@ -214,104 +176,62 @@ class Project:
         self.max_time_secs = 0.0
         self.max_neurons = 0
 
-        # External-simulation function state. `external_simulate_path` is either
-        # a filesystem path to a `.py` file or a `neuroseq:<module_name>`
-        # sentinel resolving to `neuroseq.example_models.<module_name>.simulate`.
-        # `external_simulate_function` is transient and re-resolved from the
-        # path on load (see `load_NN`).
-        self.external_simulate_path: str | None = None
-        self.external_simulate_params: dict[str, dict] = {}
-        self.external_simulator: object | None = None
-        self.external_simulate_function: ExternalSimulateFn | None = None
         # Schema version of the most recently loaded archive (1 == pre-kinetic).
         # New archives are written at version 2.
         self._loaded_schema_version: int = 1
 
         self.logger = logging.getLogger(__name__)
         if filepath:
+            # Substrate adapters register their archive codecs (e.g. Brian2
+            # Quantities) when discovered; do that before decoding anything.
+            substrates()
             self.filepath = pathlib.Path(filepath)
             self.logger.info(f"Loading project from '{filepath}'")
             with zipfile.ZipFile(filepath, "r", zipfile.ZIP_DEFLATED) as zf:
-                b2_model_data = load_from_zip("b2_model", zf)
-                if "b2_stored_state.pkl" in zf.namelist():
-                    b2_stored_state = pickle.loads(zf.read("b2_stored_state.pkl"))
-                else:
-                    b2_stored_state = {}
-                self.b2_model = B2Model.from_dict(
-                    b2_model_data, b2_stored_state, report
-                )
+                _meta: dict = {}
+                network_entries: list[dict] = []
+                link_entries: list[dict] = []
+                arbitrary_migrated = False
                 self.experiments = load_from_zip("experimental_data", zf)
                 self.stim_arrays = load_from_zip("stim_arrays", zf)
-                # "cellpose_data_v2" holds results in their raw orientation
-                # (#601); older NeuroSeq versions do not read it, so they see no
-                # segmentation instead of a mirrored one. Older archives keep
-                # "cellpose_data", which io.py migrates on load.
-                self.cellpose_data = (
-                    load_from_zip("cellpose_data_v2", zf)
-                    or load_from_zip("cellpose_data", zf)
-                ).get("cellpose_import")
                 if "project_metadata.json" in zf.namelist():
                     _meta = json.loads(zf.read("project_metadata.json"))
-                    self.external_simulate_path = _meta.get("external_simulate_path")
-                    self.external_simulate_params = _meta.get(
-                        "external_simulate_params", {}
-                    )
-                    self.power_luts = {
-                        int(wavelength_str): PowerLut.from_serializable(payload)
-                        for wavelength_str, payload in _meta.get(
-                            "power_luts", {}
-                        ).items()
-                    }
-                    if "syscon_export_settings" in _meta:
-                        self.syscon_export_settings = export_settings_from_dict(
-                            _meta["syscon_export_settings"]
-                        )
-                    self.device_folders = dict(_meta.get("device_folders", {}))
+                # Substrates read what they keep outside networks (e.g. the
+                # flat slice keys of older archives) before the networks load.
+                for begin in self._substrate_hooks("begin_project_load"):
+                    begin(self, zf, _meta)
+                if _meta:
                     self.import_file_lists = {
                         str(purpose): [str(path) for path in paths]
                         for purpose, paths in _meta.get("import_file_lists", {}).items()
                     }
-                    self.syscon2_export_template_text = _meta.get(
-                        "syscon2_export_template_text"
-                    )
-                    self.imaging_acquisitions = _meta.get("imaging_acquisitions", [])
-                    for acquisition in self.imaging_acquisitions:
-                        if "recording" in acquisition:
-                            acquisition["recording"] = compact_index(
-                                acquisition["recording"]
-                            )
-                        if acquisition.get("status") in {
-                            "requested",
-                            "starting",
-                            "recording",
-                            "waiting_for_first_frame",
-                        }:
-                            acquisition["status"] = "interrupted"
-                    self._load_calcium_videos(_meta)
                     self._loaded_schema_version = int(_meta.get("schema_version", 1))
-            if self.external_simulate_path is not None:
-                try:
-                    self.load_NN()
-                except Exception as e:
-                    self.logger.warning(
-                        f"Failed to resolve external_simulate_path "
-                        f"{self.external_simulate_path!r}: {e}"
+                    network_entries = list(_meta.get("networks", []))
+                    arbitrary_migrated = bool(
+                        _meta.get("arbitrary_unit_migration")
+                        or _meta.get("drive_migration")  # its earlier name
                     )
-                    self.external_simulate_function = None
+                    self.active_network_id = _meta.get("active_network_id")
+                    self._network_sessions = dict(_meta.get("network_sessions", {}))
+                    self.network_colors = {
+                        str(k): int(v)
+                        for k, v in dict(_meta.get("network_colors", {})).items()
+                    }
+                    link_entries = list(_meta.get("links", []))
+                if any("dir" in entry for entry in network_entries):
+                    self._load_networks(zf, network_entries, report)
                 else:
-                    migrate_project = getattr(
-                        self.external_simulator, "migrate_project", None
-                    )
-                    if callable(migrate_project):
-                        # A failing migration leaves the archive data as
-                        # stored but must not unload a working backend.
-                        try:
-                            migrate_project(self)
-                        except Exception:
-                            self.logger.exception(
-                                f"External simulation backend migration failed "
-                                f"for {self.external_simulate_path!r}"
-                            )
+                    self._load_v2_networks(zf, _meta, network_entries, report)
+            self.links = [
+                link
+                for link in (NetworkLink.from_dict(e) for e in link_entries)
+                if link.source_id in self.networks and link.target_id in self.networks
+            ]
+            for finish in self._substrate_hooks("finish_project_load"):
+                finish(self)
+            self._migrate_networks()
+            if not arbitrary_migrated:
+                self._migrate_to_arbitrary()
 
         self.update_limits()
         # Constructing a Project (fresh or loaded from filepath) always
@@ -319,12 +239,18 @@ class Project:
         # happened to route through a mutating method.
         self.dirty = False
 
+    @staticmethod
+    def _substrate_hooks(name: str) -> list[Callable]:
+        """The substrates' adapter methods ``name`` (those that have it)."""
+        hooks = (getattr(adapter, name, None) for adapter in substrates())
+        return [hook for hook in hooks if callable(hook)]
+
     def mark_dirty(self) -> None:
         """Flag this project as having changes not yet saved to filepath.
 
         Call this directly wherever project state is changed without going
         through one of the mutating methods below (e.g. gui.py assigning
-        ``project.b2_model`` or ``project.cellpose_data`` after a dialog
+        ``project.networks`` or a slice network's state after a dialog
         accepts new state).
         """
         self._change_count += 1
@@ -357,6 +283,8 @@ class Project:
             saved = copy(experiment)
             saved.timepoints = list(experiment.timepoints)
             saved.data = list(experiment.data)
+            saved.runs = list(experiment.runs)
+            saved.kinds = dict(experiment.kinds)
             states[name] = (
                 experiment,
                 saved,
@@ -378,6 +306,9 @@ class Project:
                 experiment.duration = saved.duration
                 experiment.timepoints = list(saved.timepoints)
                 experiment.data = list(saved.data)
+                experiment.network_id = saved.network_id
+                experiment.runs = list(saved.runs)
+                experiment.kinds = dict(saved.kinds)
                 for datum, attributes in data_states:
                     vars(datum).update(attributes)
                 self.experiments[name] = experiment
@@ -389,66 +320,29 @@ class Project:
 
         return restore
 
-    def _calcium_video_additions_restorer(
-        self,
-    ) -> Callable[[], tuple[Callable[[], None], Callable[[], None]]]:
-        """Track calcium videos added from now on, for undo/redo.
-
-        Call the result after the additions; it returns ``(remove, re_add)``:
-        ``remove`` takes the added videos out again (selecting what was
-        selected before, if still there), ``re_add`` puts the same entries
-        back and selects what was selected after. Videos added or removed
-        by other means in between are left alone.
-        """
-        ids_before = {video["id"] for video in self.calcium_videos}
-        selected_before = self.selected_calcium_video_id
-
-        def finish() -> tuple[Callable[[], None], Callable[[], None]]:
-            added = [v for v in self.calcium_videos if v["id"] not in ids_before]
-            added_ids = {video["id"] for video in added}
-            selected_after = self.selected_calcium_video_id
-
-            def remove() -> None:
-                self.calcium_videos = [
-                    v for v in self.calcium_videos if v["id"] not in added_ids
-                ]
-                ids = {video["id"] for video in self.calcium_videos}
-                if self.selected_calcium_video_id not in ids:
-                    self.selected_calcium_video_id = (
-                        selected_before
-                        if selected_before in ids
-                        else (self.calcium_videos[-1]["id"] if ids else None)
-                    )
-
-            def re_add() -> None:
-                present = {video["id"] for video in self.calcium_videos}
-                self.calcium_videos.extend(v for v in added if v["id"] not in present)
-                if selected_after in {v["id"] for v in self.calcium_videos}:
-                    self.selected_calcium_video_id = selected_after
-
-            return remove, re_add
-
-        return finish
-
     @contextmanager
     def edit_experiments(
-        self, names: Sequence[str], label: str, *, calcium_videos: bool = False
+        self,
+        names: Sequence[str],
+        label: str,
+        *,
+        tracker: Callable[[], tuple[Callable[[], None], Callable[[], None]]]
+        | None = None,
     ) -> Iterator[None]:
         """Record the edits made to the named data groups as one undoable command.
 
         Edits inside the block must replace array buffers instead of writing
         into them (see :meth:`_experiment_restorer`). An exception rolls the
-        groups back and records nothing. With ``calcium_videos``, calcium
-        videos added inside the block are part of the same command: removed
-        on undo and restored on redo.
+        groups back and records nothing. ``tracker`` makes other changes made
+        inside the block part of the same command: called after the block,
+        it returns (undo, redo) of those changes (e.g. calcium videos a
+        substrate added alongside the data).
         """
         names = list(dict.fromkeys(names))
         undo = self._experiment_restorer(names)
         before = {name: self.experiments.get(name) for name in names}
         was_dirty = self.dirty
-        finish_videos = (
-            self._calcium_video_additions_restorer() if calcium_videos else None
-        )
+        finish_videos = tracker
         try:
             yield
         except Exception:
@@ -478,39 +372,6 @@ class Project:
             self.history.record_applied(
                 ProjectCommand(label, do, undo_command, affects_inputs=False)
             )
-
-    def set_syscon_export_settings(self, settings: SysconExportSettings | None) -> None:
-        """Store the holographic export options used by the SysCon2 panel and routines."""
-        if settings == self.syscon_export_settings:
-            return
-        self.syscon_export_settings = settings
-        self.mark_dirty()
-
-    def set_power_lut(self, wavelength_nm: int, lut: PowerLut) -> None:
-        """Store the SysCon2 power LUT used for ``wavelength_nm`` exports."""
-        self.power_luts[int(wavelength_nm)] = lut
-        self.mark_dirty()
-
-    def set_syscon2_export_template_text(self, text: str | None) -> None:
-        """Store the .seq header template SysCon2 exports start from."""
-        if text == self.syscon2_export_template_text:
-            return
-        self.syscon2_export_template_text = text
-        self.mark_dirty()
-
-    def set_device_folder(
-        self, purpose: str, folder: str, *, mark_dirty: bool = True
-    ) -> None:
-        """Remember the folder this project's ``purpose`` workflow used last.
-
-        With ``mark_dirty=False`` (a mere convenience, e.g. the start folder of
-        file dialogs) the folder is saved with the project's next save but does
-        not by itself ask to save."""
-        if self.device_folders.get(purpose) == folder:
-            return
-        self.device_folders[purpose] = folder
-        if mark_dirty:
-            self.mark_dirty()
 
     def set_import_files(self, purpose: str, paths: Sequence[str]) -> None:
         """Remember the files listed in ``purpose``'s import dialog.
@@ -619,234 +480,6 @@ class Project:
             datum.name = new_name
             self.mark_dirty()
 
-    @property
-    def selected_calcium_video(self) -> dict | None:
-        return next(
-            (
-                video
-                for video in self.calcium_videos
-                if video["id"] == self.selected_calcium_video_id
-            ),
-            None,
-        )
-
-    @property
-    def calcium_video_paths(self) -> list[pathlib.Path]:
-        video = self.selected_calcium_video
-        return [pathlib.Path(p) for p in video["paths"]] if video else []
-
-    @property
-    def calcium_video_fps(self) -> float | None:
-        video = self.selected_calcium_video
-        return video["fps"] if video else None
-
-    @property
-    def calcium_video_channels(self) -> tuple[int, int]:
-        """Interleaved channels of the selected video and the one shown
-        (counted from 1, 0 for every frame)."""
-        video = self.selected_calcium_video
-        if video is None:
-            return 1, 1
-        return int(video.get("channels", 1)), int(video.get("shown_channel", 1))
-
-    def set_calcium_video_channels(self, channels: int, shown_channel: int) -> None:
-        video = self.selected_calcium_video
-        if video is None:
-            return
-        if (video.get("channels", 1), video.get("shown_channel", 1)) == (
-            channels,
-            shown_channel,
-        ):
-            return
-        video["channels"] = int(channels)
-        video["shown_channel"] = int(shown_channel)
-        self.mark_dirty()
-
-    @property
-    def calcium_scanimage_index(self) -> dict | None:
-        video = self.selected_calcium_video
-        if video is None:
-            return None
-        if "index" in video:
-            return video["index"]
-        return self.scanimage_recording(video.get("run_id"))
-
-    def imaging_acquisition(self, run_id: str) -> dict | None:
-        """The record of ScanImage run ``run_id`` (a copy), or None."""
-        record = self._imaging_acquisition(run_id)
-        return None if record is None else dict(record)
-
-    def _imaging_acquisition(self, run_id: str) -> dict | None:
-        return next(
-            (
-                record
-                for record in self.imaging_acquisitions
-                if record.get("run_id") == run_id
-            ),
-            None,
-        )
-
-    def add_imaging_acquisition(self, record: dict) -> None:
-        """Record a ScanImage acquisition (keyed by its ``run_id``)."""
-        self.imaging_acquisitions.append(record)
-        self.mark_dirty()
-
-    def update_imaging_acquisition(
-        self, run_id: str, changes: dict, remove: tuple[str, ...] = ()
-    ) -> bool:
-        """Set ``changes`` on, and drop the ``remove`` keys from, the record of
-        ``run_id``; marks the project dirty if that changed anything. Returns
-        False when there is no such record (e.g. the project was replaced)."""
-        record = self._imaging_acquisition(run_id)
-        if record is None:
-            return False
-        changed = any(
-            record.get(key, object()) != value for key, value in changes.items()
-        )
-        changed |= any(key in record for key in remove)
-        record.update(changes)
-        for key in remove:
-            record.pop(key, None)
-        if changed:
-            self.mark_dirty()
-        return True
-
-    def scanimage_recording(self, run_id: str | None) -> dict | None:
-        if run_id is None:
-            return None
-        return next(
-            (
-                record["recording"]
-                for record in self.imaging_acquisitions
-                if record.get("run_id") == run_id and "recording" in record
-            ),
-            None,
-        )
-
-    def add_calcium_video(
-        self,
-        paths: list[pathlib.Path],
-        fps: float | None,
-        name: str | None = None,
-        run_id: str | None = None,
-        channels: int = 1,
-        shown_channel: int = 1,
-    ) -> dict:
-        """Add a video and select it; returns the new entry.
-
-        Not recorded in the undo history by itself; to add a video together
-        with its imported data as one undoable step, pass a
-        :class:`CalciumVideoSpec` to :meth:`add_experiments`."""
-        base = name or (pathlib.Path(paths[0]).stem if paths else "Imaging")
-        unique = unique_name(base, (video["name"] for video in self.calcium_videos))
-        video: dict = {
-            "id": uuid.uuid4().hex,
-            "name": unique,
-            "paths": [str(path) for path in paths],
-            "fps": float(fps) if fps is not None else None,
-        }
-        if channels > 1:
-            video["channels"] = int(channels)
-            video["shown_channel"] = int(shown_channel)
-        if run_id is not None:
-            video["run_id"] = run_id
-        self.calcium_videos.append(video)
-        self.selected_calcium_video_id = video["id"]
-        self.mark_dirty()
-        return video
-
-    def _add_calcium_video_specs(self, specs: Sequence[CalciumVideoSpec]) -> None:
-        for spec in specs:
-            self.add_calcium_video(
-                list(spec.paths),
-                spec.fps,
-                name=spec.name,
-                run_id=spec.run_id,
-                channels=spec.channels,
-                shown_channel=spec.shown_channel,
-            )
-
-    def relocate_calcium_video(
-        self, video_id: str | None, chosen: pathlib.Path
-    ) -> list[pathlib.Path]:
-        """Point a video (the selected one by default) at its files' new place.
-
-        ``chosen`` is the new location of one of the video's files; the other
-        files are looked for by name in its folder, and a file found in neither
-        place keeps its old path. Returns the paths still missing. Raises
-        ``ValueError`` if ``chosen`` is not named like any file of a video made
-        of several files (a single-file video takes any name).
-        """
-        video_id = video_id or self.selected_calcium_video_id
-        video = next((v for v in self.calcium_videos if v["id"] == video_id), None)
-        if video is None:
-            raise ValueError("No imaging data to relocate")
-        chosen = pathlib.Path(chosen)
-        old_paths = [pathlib.Path(p) for p in video["paths"]]
-        if len(old_paths) == 1:
-            new_paths = [chosen]
-        else:
-            if chosen.name not in {path.name for path in old_paths}:
-                raise ValueError(
-                    f"{chosen.name} is not one of this imaging data's files: "
-                    + ", ".join(path.name for path in old_paths)
-                )
-            new_paths = []
-            for old in old_paths:
-                candidate = chosen.parent / old.name
-                keep_old = not candidate.is_file() and old.is_file()
-                new_paths.append(old if keep_old else candidate)
-        if new_paths != old_paths:
-            video["paths"] = [str(path) for path in new_paths]
-            index = video.get("index")
-            if isinstance(index, dict) and len(index.get("paths", [])) == len(
-                new_paths
-            ):
-                index["paths"] = list(video["paths"])
-            self.mark_dirty()
-        return [path for path in new_paths if not path.is_file()]
-
-    def select_calcium_video(self, video_id: str | None) -> None:
-        if video_id != self.selected_calcium_video_id:
-            self.selected_calcium_video_id = video_id
-            self.mark_dirty()
-
-    def remove_calcium_video(self, video_id: str | None = None) -> None:
-        """Remove a video (the selected one by default); select the last left."""
-        video_id = video_id or self.selected_calcium_video_id
-        self.calcium_videos = [v for v in self.calcium_videos if v["id"] != video_id]
-        if self.selected_calcium_video_id == video_id:
-            self.selected_calcium_video_id = (
-                self.calcium_videos[-1]["id"] if self.calcium_videos else None
-            )
-        self.mark_dirty()
-
-    def _load_calcium_videos(self, meta: dict) -> None:
-        if "calcium_videos" in meta:
-            self.calcium_videos = meta["calcium_videos"]
-            for video in self.calcium_videos:
-                if "index" in video:
-                    video["index"] = compact_index(video["index"])
-            self.selected_calcium_video_id = meta.get("selected_calcium_video_id")
-            return
-        # Projects saved before multiple videos stored a single selected one.
-        index = meta.get("calcium_scanimage_index")
-        recording = self.scanimage_recording((index or {}).get("run_id"))
-        if recording is None and index is not None and "frames" in index:
-            recording = compact_index(index)
-        paths = meta.get("calcium_video_paths") or (recording or {}).get("paths", [])
-        if not paths:
-            return
-        fps = meta.get("calcium_video_fps", (recording or {}).get("fps"))
-        video = self.add_calcium_video(
-            [pathlib.Path(p) for p in paths], float(fps) if fps is not None else None
-        )
-        if recording is not None:
-            if self.scanimage_recording(recording.get("run_id")) is recording:
-                video["run_id"] = recording["run_id"]
-            else:
-                video["index"] = recording
-
     def import_project(
         self,
         filepath: str | pathlib.Path,
@@ -872,49 +505,116 @@ class Project:
         )
         components = ImportedComponents()
         with zipfile.ZipFile(filepath, "r", zipfile.ZIP_DEFLATED) as zf:
-            if options.include_model:
-                self.logger.info("  - importing b2_model")
-                b2_model_data = load_from_zip("b2_model", zf)
-                if (
-                    options.include_simulation_data
-                    and "b2_stored_state.pkl" in zf.namelist()
-                ):
-                    self.logger.info("  - importing simulation data")
-                    b2_stored_state = pickle.loads(zf.read("b2_stored_state.pkl"))
-                else:
-                    b2_stored_state = {}
-                components.b2_model = B2Model.from_dict(
-                    b2_model_data, b2_stored_state, report
-                )
+            meta = (
+                json.loads(zf.read("project_metadata.json"))
+                if "project_metadata.json" in zf.namelist()
+                else {}
+            )
+            entries = [e for e in meta.get("networks", []) if "dir" in e]
+            if options.include_model and entries:
+                # The models (networks that simulate) of the file's networks.
+                self.logger.info("  - importing the networks' models")
+                for entry in entries:
+                    network = self._archived_network(zf, entry, report)
+                    if not network.capabilities().simulated:
+                        continue
+                    adapter = substrate(network.substrate)
+                    if not options.include_simulation_data and adapter is not None:
+                        # Without its run state (checkpoints, history).
+                        network = adapter.from_archive(
+                            adapter.to_archive(network, include_state=False),
+                            network_id=network.id,
+                            name=network.name,
+                        )
+                    components.networks.append(network)
+            elif options.include_model:
+                # A version-2 file: its models in the old layout.
+                self.logger.info("  - importing the networks' models")
+                for adapter in substrates():
+                    read = getattr(adapter, "read_v2_archive", None)
+                    if callable(read):
+                        components.networks.extend(
+                            legacy.network
+                            for legacy in read(
+                                zf,
+                                {},
+                                [],
+                                report,
+                                include_state=options.include_simulation_data,
+                                require_model=False,
+                            )
+                        )
             if options.include_experimental_data:
                 self.logger.info("  - importing experimental data")
                 components.experiments = load_from_zip("experimental_data", zf)
-                # The data's Cellpose ids refer to the Cellpose data saved with it
-                # (see __init__ for the two archive names).
-                components.cellpose_data = (
-                    load_from_zip("cellpose_data_v2", zf)
-                    or load_from_zip("cellpose_data", zf)
-                ).get("cellpose_import")
+                # What substrates keep with the data (e.g. the segmentation
+                # its ROI ids refer to).
+                for adapter in substrates():
+                    read_extras = getattr(adapter, "read_import_state", None)
+                    if callable(read_extras):
+                        extras = read_extras(zf)
+                        if extras is not None:
+                            components.substrate_extras[adapter.kind] = extras
             if options.include_stim_arrays:
                 self.logger.info("  - importing input arrays")
                 components.stim_arrays = load_from_zip("stim_arrays", zf)
         return components
 
-    def apply_import(self, components: ImportedComponents) -> None:
-        """Replace this project's parts with those from :meth:`read_import`."""
+    def apply_import(self, components: ImportedComponents) -> list[str]:
+        """Replace this project's parts with those from :meth:`read_import`.
+        Returns why imported networks were left out (e.g. the project already
+        holds as many of their kind as it may)."""
         # Replacing model/components is a new baseline, not a data command.
         self.history.clear()
-        if components.b2_model is not None:
-            self.b2_model = components.b2_model
+        skipped: list[str] = []
+        #: Imported networks whose id was taken here: old id -> new id.
+        renamed_ids: dict[str, str] = {}
+        for network in components.networks:
+            # An imported model replaces ours where the network can adopt it.
+            existing = self._network_of_kind(network.substrate)
+            adopt = getattr(existing, "adopt", None)
+            if existing is not None and callable(adopt):
+                adopt(network)
+                if existing.id != network.id:
+                    # Its data groups are runs of the network that took it.
+                    renamed_ids[network.id] = existing.id
+                continue
+            old_id = network.id
+            if old_id in self.networks:
+                # The same file imported twice, or a copy of this project.
+                network.id = new_network_id()
+            network.name = unique_name(
+                network.name, (n.name for n in self.networks.values())
+            )
+            try:
+                self.add_network(network)
+            except ValueError as exc:
+                self.logger.warning(f"Network {network.name!r} not imported: {exc}")
+                skipped.append(f"{network.name}: {exc}")
+                continue
+            if network.id != old_id:
+                renamed_ids[old_id] = network.id
+        if components.experiments is not None:
+            # The imported data groups follow their network to its new id.
+            for experiment in components.experiments.values():
+                if experiment.network_id in renamed_ids:
+                    experiment.network_id = renamed_ids[experiment.network_id]
+                for run in experiment.runs:
+                    if run.get("network_id") in renamed_ids:
+                        run["network_id"] = renamed_ids[run["network_id"]]
         if components.experiments is not None:
             self.experiments = components.experiments
             # Data saved without Cellpose data has no ids to match; keep ours.
-            if components.cellpose_data is not None:
-                self.set_cellpose_data(components.cellpose_data)
+            for kind, extras in components.substrate_extras.items():
+                adapter = substrate(kind)
+                apply_extras = getattr(adapter, "apply_import_state", None)
+                if callable(apply_extras):
+                    apply_extras(self, extras)
         if components.stim_arrays is not None:
             self.stim_arrays = components.stim_arrays
         self.update_limits()
         self.mark_dirty()
+        return skipped
 
     def get_data_names(
         self, data_type: type[TraceData | SpikeData | SynapseData]
@@ -933,12 +633,6 @@ class Project:
             List of data names that can be passed to get_data()
         """
         data_names = []
-        if data_type is TraceData:
-            data_names.extend(self.b2_model.get_simulation_trace_names())
-        elif data_type is SpikeData:
-            data_names.extend(self.b2_model.get_simulation_spike_names())
-        elif data_type is SynapseData:
-            data_names.extend(self.b2_model.get_simulation_synapse_names())
         for experiment in self.experiments.values():
             for datum in experiment.data:
                 if isinstance(datum, data_type):
@@ -977,108 +671,83 @@ class Project:
             return None
         self.logger.info(f"Getting '{name}' of type {data_type}")
         experiment_name, data_name = name.split(" :: ")
-        if experiment_name == "Simulation":
-            # The stim array is the authoritative timeline: simulated data past
-            # the longest stim array is windowed out so trimming a stim also
-            # trims its traces/spikes/synapses. This is non-destructive (the
-            # Brian2 monitors keep the full recording), so undoing the trim
-            # restores the simulated data along with the stim length.
-            if data_type is TraceData:
-                return self._clip_trace_to_timeline(
-                    self.b2_model.get_simulation_trace_data(
-                        name, self.max_ram_trace_plot_matrix
-                    )
-                )
-            if data_type is SpikeData:
-                return self._clip_spike_to_timeline(
-                    self.b2_model.get_simulation_spike_data(name)
-                )
-            if data_type is SynapseData:
-                return self._clip_synapse_to_timeline(
-                    self.b2_model.get_simulation_synapse_data(
-                        name, self.max_ram_synapse_plot_matrix
-                    )
-                )
-        if experiment_name not in self.experiments:
+        return self._find_data(experiment_name, data_name, data_type, plot_budget=True)
+
+    def _find_data(
+        self,
+        experiment_name: str,
+        data_name: str,
+        data_type: type[Data],
+        *,
+        plot_budget: bool,
+    ) -> Data | None:
+        experiment = self.experiments.get(experiment_name)
+        if experiment is None:
             self.logger.info(f"  - experiment '{experiment_name}' not found")
             return None
-        for data in self.experiments[experiment_name].data:
+        for data in experiment.data:
             if data.name == data_name and isinstance(data, data_type):
+                if plot_budget and experiment.network_id is not None:
+                    # Data a network produced keeps the plotting RAM budget the
+                    # live simulation view had (imported data never had one).
+                    return self._within_plot_budget(data)
                 return data
         self.logger.info(f"  - data '{data_name}' not found")
         return None
 
-    def get_full_resolution_trace(self, name: str) -> TraceData | None:
-        """Like ``get_data(name, TraceData)``, but a simulated trace is not
-        downsampled to the plotting RAM limit (for exporting it)."""
-        if split_data_name(name)[0] == SIMULATION_GROUP:
-            return self._clip_trace_to_timeline(
-                self.b2_model.get_simulation_trace_data(name)
+    def _within_plot_budget(self, data: Data) -> Data:
+        """A time-downsampled copy if ``data`` exceeds its plotting RAM budget."""
+        if isinstance(data, TraceData):
+            factor = get_downsample_factor(
+                int(data.traces.size), self.max_ram_trace_plot_matrix, bits_per_float=32
             )
-        return self.get_data(name, TraceData)
+            if factor > 1:
+                return TraceData(
+                    data.name,
+                    np.ascontiguousarray(data.traces[:, ::factor]),
+                    data.indices,
+                    data.units,
+                    float(data.dt) * factor,
+                    data.raw_roi_ids,
+                )
+        elif isinstance(data, SynapseData):
+            factor = get_downsample_factor(
+                int(data.values.size),
+                self.max_ram_synapse_plot_matrix,
+                bits_per_float=32,
+            )
+            if factor > 1:
+                return SynapseData(
+                    data.name,
+                    np.ascontiguousarray(data.values[:, :, ::factor]),
+                    data.timestamps[::factor],
+                )
+        return data
+
+    def get_full_resolution_trace(self, name: str) -> TraceData | None:
+        """Like ``get_data(name, TraceData)``, but without the plotting RAM
+        budget (for exporting it)."""
+        if not name:
+            return None
+        group, data_name = split_data_name(name)
+        found = self._find_data(group, data_name, TraceData, plot_budget=False)
+        return found if isinstance(found, TraceData) else None
 
     def data_duration_seconds(self, name: str) -> float:
-        """Duration of the data group (or simulation) holding the data ``name``."""
+        """Duration of the data group holding the data ``name``."""
         group = split_data_name(name)[0]
-        if group == SIMULATION_GROUP:
-            return float(self.b2_model.get_sim_time_secs())
         experiment = self.experiments.get(group)
         return float(experiment.duration) if experiment is not None else 0.0
 
     def simulation_timeline_seconds(self) -> float:
-        """Duration of the authoritative stim timeline in seconds.
-
-        The longest stim array defines the project's timeline; simulated data
-        is windowed to this length (see :meth:`get_data`) so trimming a stim
-        array also trims the simulated traces/spikes/synapses that extend past
-        it. Returns ``0.0`` when there are no stim arrays, in which case
-        simulated data is returned unclipped (there is no timeline to clip to).
-        """
+        """Duration of the stim timeline (the longest stim array) in seconds,
+        ``0.0`` without stim arrays."""
         longest = 0.0
         for stim_array in self.stim_arrays.values():
             longest = max(
                 longest, float(stim_array.dt) * float(stim_array.values.shape[0])
             )
         return longest
-
-    def _clip_trace_to_timeline(self, data: TraceData | None) -> TraceData | None:
-        """Window a simulated trace to the stim timeline (non-destructive)."""
-        if data is None:
-            return None
-        timeline = self.simulation_timeline_seconds()
-        if timeline <= 0.0 or data.dt <= 0.0:
-            return data
-        n_time = int(data.traces.shape[1])
-        n_keep = seconds_to_samples_nearest(timeline, data.dt)
-        if 1 <= n_keep < n_time:
-            data.traces = data.traces[:, :n_keep]
-        return data
-
-    def _clip_spike_to_timeline(self, data: SpikeData | None) -> SpikeData | None:
-        """Window simulated spikes to the stim timeline (non-destructive)."""
-        if data is None:
-            return None
-        timeline = self.simulation_timeline_seconds()
-        if timeline <= 0.0:
-            return data
-        keep = data.spike_times <= timeline + _TIMELINE_CLIP_EPS_SECONDS
-        if not bool(np.all(keep)):
-            data.spike_times = data.spike_times[keep]
-            data.spike_indices = data.spike_indices[keep]
-        return data
-
-    def _clip_synapse_to_timeline(self, data: SynapseData | None) -> SynapseData | None:
-        """Window simulated synapse data to the stim timeline (non-destructive)."""
-        if data is None:
-            return None
-        timeline = self.simulation_timeline_seconds()
-        if timeline <= 0.0:
-            return data
-        keep = data.timestamps <= timeline + _TIMELINE_CLIP_EPS_SECONDS
-        if not bool(np.all(keep)):
-            data.timestamps = data.timestamps[keep]
-            data.values = data.values[:, :, keep]
-        return data
 
     def add_stim_array(self, stim_array: StimArray):
         stim_dt = validate_stim_dt_seconds(stim_array.dt)
@@ -1121,7 +790,7 @@ class Project:
                 f"{n_neurons} - trimming the rest of the project to match "
                 "(same behavior as Trim to Mapped Neurons)"
             )
-            self._trim_to_neuron_ids(list(range(n_neurons)))
+            self.trim_to_neuron_ids(list(range(n_neurons)))
         elif n_neurons > current_n_neurons:
             self.logger.info(
                 f"Increasing neurons in StimArray {name} from {current_n_neurons} to {n_neurons}"
@@ -1181,8 +850,13 @@ class Project:
         self.mark_dirty()
 
     def update_limits(self):
-        self.max_time_secs = _to_seconds(self.b2_model.get_sim_time_secs())
-        self.max_neurons = int(self.b2_model.get_max_neurons())
+        self.max_time_secs = max(
+            (_to_seconds(network.clock_s()) for network in self.networks.values()),
+            default=0.0,
+        )
+        self.max_neurons = max(
+            (len(network.neurons()) for network in self.networks.values()), default=0
+        )
         for experiment in self.experiments.values():
             self.max_time_secs = max(
                 self.max_time_secs, _to_seconds(experiment.duration)
@@ -1202,10 +876,8 @@ class Project:
             )
             n_stim_neurons = int(stim_array.values.shape[1])
             self.max_neurons = max(self.max_neurons, n_stim_neurons)
-        self.max_neurons = max(
-            self.max_neurons,
-            _cellpose_neuron_count(self.cellpose_data),
-        )
+        for hint in self._substrate_hooks("neuron_count_hint"):
+            self.max_neurons = max(self.max_neurons, int(hint(self)))
 
     def issues_with_appending_experimental_data(
         self,
@@ -1287,7 +959,10 @@ class Project:
         duration_seconds: float,
         new_data: Sequence[TraceData | SpikeData | SynapseData],
         time_offset_seconds: float,
-        calcium_videos: Sequence[CalciumVideoSpec] = (),
+        *,
+        alongside: Callable[[], None] | None = None,
+        tracker: Callable[[], tuple[Callable[[], None], Callable[[], None]]]
+        | None = None,
     ):
         """
         Append new experimental data to an existing experiment
@@ -1302,8 +977,9 @@ class Project:
             List of data objects to append to the experiment
         time_offset_seconds : float
             Time in seconds at which to insert the new data.
-        calcium_videos : Sequence[CalciumVideoSpec]
-            Movies to add (and select) in the same undoable edit
+        alongside, tracker
+            Other changes made in the same undoable edit, and their undo
+            tracker (see edit_experiments), e.g. calcium videos
         """
         if experiment_name not in self.experiments:
             self.logger.warning(
@@ -1316,9 +992,10 @@ class Project:
         with self.edit_experiments(
             [experiment_name],
             "Append experimental data",
-            calcium_videos=bool(calcium_videos),
+            tracker=tracker,
         ):
-            self._add_calcium_video_specs(calcium_videos)
+            if alongside is not None:
+                alongside()
             existing_experiment = self.experiments[experiment_name]
             if time_offset_seconds is None:
                 time_offset_seconds = existing_experiment.duration
@@ -1354,64 +1031,7 @@ class Project:
             self.update_limits()
             self.mark_dirty()
 
-    def set_cellpose_data(self, cellpose_data: CellposeImportResult | None) -> None:
-        """Replace (or with ``None`` remove) the project's Cellpose data."""
-        self.cellpose_data = cellpose_data
-        self.update_limits()
-        self.mark_dirty()
-
-    def cellpose_neuron_count(self) -> int:
-        """Neuron/stimulus-index-space count implied by the Cellpose data."""
-        return _cellpose_neuron_count(self.cellpose_data)
-
-    def remap_cellpose_indices(self) -> list[str]:
-        """
-        Re-resolve ``TraceData.indices``/``SpikeData.spike_indices`` for every
-        Suite2p-imported experiment against the current ``cellpose_data`` mapping.
-
-        Trace/spike data carries its raw, pre-mapping Cellpose ROI id
-        (``raw_cellpose_ids``) alongside the already-resolved ``indices``/
-        ``spike_indices``. Whenever ``cellpose_data``'s mapping changes, call this to
-        keep them in sync instead of leaving the old resolution in place.
-
-        Returns
-        -------
-        list[str]
-            Names of experiments whose data could not be remapped (e.g. the current
-            mapping collides for their raw ids) - those are left unchanged rather than
-            raising, so the caller can surface a warning.
-        """
-        self.history.clear()
-        mapping = resolve_stimulus_to_cellpose_mapping(self.cellpose_data)
-        failed: list[str] = []
-        for name, experiment in self.experiments.items():
-            for datum in experiment.data:
-                if not isinstance(datum, TraceData | SpikeData):
-                    continue
-                if datum.raw_cellpose_ids is None:
-                    continue
-                try:
-                    new_ids = remap_raw_cellpose_ids(datum.raw_cellpose_ids, mapping)
-                except ValueError:
-                    self.logger.warning(
-                        f"Could not remap trace/spike indices for experiment "
-                        f"'{name}' under the current Cellpose mapping",
-                        exc_info=True,
-                    )
-                    failed.append(name)
-                    continue
-                if isinstance(datum, TraceData):
-                    datum.indices = new_ids
-                else:
-                    datum.spike_indices = new_ids
-        self.mark_dirty()
-        return failed
-
-    def add_experiment(
-        self,
-        experiment: Experiment,
-        calcium_videos: Sequence[CalciumVideoSpec] = (),
-    ):
+    def add_experiment(self, experiment: Experiment):
         """
         Add a new experiment to the model as one undoable edit
 
@@ -1419,24 +1039,26 @@ class Project:
         ----------
         experiment : Experiment
             Experiment object to add
-        calcium_videos : Sequence[CalciumVideoSpec]
-            Movies to add (and select) in the same undoable edit
 
         Raises
         ------
         ValueError
             If an experiment with the same name already exists
         """
-        self.add_experiments([experiment], calcium_videos, label="Add data group")
+        self.add_experiments([experiment], label="Add data group")
 
     def add_experiments(
         self,
         experiments: Sequence[Experiment],
-        calcium_videos: Sequence[CalciumVideoSpec] = (),
         label: str = "Add data groups",
+        *,
+        alongside: Callable[[], None] | None = None,
+        tracker: Callable[[], tuple[Callable[[], None], Callable[[], None]]]
+        | None = None,
     ) -> None:
-        """Add several data groups, and their calcium videos, as one undoable
-        edit (e.g. a batch import): undo removes them all, movies included.
+        """Add several data groups as one undoable edit (e.g. a batch
+        import): undo removes them all, with what ``alongside`` changed when
+        ``tracker`` tracks it (see edit_experiments).
 
         Raises ``ValueError`` (adding nothing) if a name is already used, by an
         existing group or twice among ``experiments``.
@@ -1448,9 +1070,9 @@ class Project:
                     f"Add requested but experiment '{name}' already exists"
                 )
                 raise ValueError(f"Experiment '{name}' already exists")
-        if not experiments and not calcium_videos:
+        if not experiments and alongside is None:
             return
-        with self.edit_experiments(names, label, calcium_videos=bool(calcium_videos)):
+        with self.edit_experiments(names, label, tracker=tracker):
             for experiment in experiments:
                 self.logger.info(
                     f"Adding experimental data for experiment '{experiment.name}'"
@@ -1459,7 +1081,8 @@ class Project:
                     if t not in experiment.timepoints:
                         experiment.timepoints.append(t)
                 self.experiments[experiment.name] = experiment
-            self._add_calcium_video_specs(calcium_videos)
+            if alongside is not None:
+                alongside()
             self.update_limits()
             self.mark_dirty()
 
@@ -1564,6 +1187,8 @@ class Project:
                     )
                 elif isinstance(datum, TraceData):
                     _place_block_trace(experiment, datum, offset_seconds)
+                elif isinstance(datum, SynapseData):
+                    _place_block_synapse(experiment, datum, offset_seconds)
                 else:
                     raise TypeError(f"Cannot place {type(datum).__name__} data.")
             end = offset_seconds + duration_seconds
@@ -1683,26 +1308,22 @@ class Project:
         self.update_limits()
         self.mark_dirty()
 
-    def _trim_to_neuron_ids(self, kept_ids: list[int]) -> None:
+    def trim_to_neuron_ids(self, kept_ids: list[int]) -> None:
         """Keep only the given neuron/stim ids across every StimArray and
         every experiment's TraceData/SpikeData/SynapseData in the project,
         re-indexing the kept ones to a contiguous ``0..n_kept-1`` numbering
-        (in the order given). Also drops/renumbers any
-        ``cellpose_data.stimulus_to_cellpose_mapping`` entry the same way,
-        so a neuron dropped here can't leave a dangling mapping entry
-        behind. Does not call `update_limits()` - callers do that once
+        (in the order given); substrates renumber what refers to neuron ids
+        (``neurons_trimmed`` hook, e.g. a segmentation's mapping). Does not call `update_limits()` - callers do that once
         they're done (e.g. after also renaming/resizing the array that
         triggered the trim).
 
-        Shared core behind `trim_to_mapped_neurons()` (kept_ids = the
-        Cellpose-mapped stim ids) and `update_stim_array_properties()`'s
+        Shared core behind trimming to the mapped neurons (slice) and `update_stim_array_properties()`'s
         neuron-count decrease (kept_ids = ``range(new_n_neurons)``) - both
         need the same project-wide consistency, not just a resize of the
         one array/dataset that triggered it.
         """
         self.history.clear()
         old_to_new = {old_id: new_id for new_id, old_id in enumerate(kept_ids)}
-        kept_ids_set = set(kept_ids)
 
         for name, stim_array in self.stim_arrays.items():
             n_neurons = int(stim_array.values.shape[1])
@@ -1730,8 +1351,8 @@ class Project:
                         [old_to_new[int(i)] for i in datum.indices[keep_mask]],
                         dtype=np.uint32,
                     )
-                    if datum.raw_cellpose_ids is not None:
-                        datum.raw_cellpose_ids = datum.raw_cellpose_ids[keep_mask]
+                    if datum.raw_roi_ids is not None:
+                        datum.raw_roi_ids = datum.raw_roi_ids[keep_mask]
                 elif isinstance(datum, SpikeData):
                     keep_mask = np.isin(datum.spike_indices, kept_ids)
                     if keep_mask.all():
@@ -1745,8 +1366,8 @@ class Project:
                         [old_to_new[int(i)] for i in datum.spike_indices[keep_mask]],
                         dtype=np.uint32,
                     )
-                    if datum.raw_cellpose_ids is not None:
-                        datum.raw_cellpose_ids = datum.raw_cellpose_ids[keep_mask]
+                    if datum.raw_roi_ids is not None:
+                        datum.raw_roi_ids = datum.raw_roi_ids[keep_mask]
                 elif isinstance(datum, SynapseData):
                     if datum.values.ndim < 2:
                         continue
@@ -1769,50 +1390,8 @@ class Project:
                     datum.values = datum.values[
                         np.ix_(valid_ids_arr, valid_ids_arr, np.arange(n_timesteps))
                     ]
-
-        if (
-            self.cellpose_data is not None
-            and self.cellpose_data.stimulus_to_cellpose_mapping
-        ):
-            self.cellpose_data.stimulus_to_cellpose_mapping = {
-                old_to_new[old_stim_id]: cellpose_id
-                for old_stim_id, cellpose_id in (
-                    self.cellpose_data.stimulus_to_cellpose_mapping.items()
-                )
-                if old_stim_id in kept_ids_set
-            }
-
-    def trim_to_mapped_neurons(self) -> None:
-        """
-        Permanently keep only the neurons that have a Cellpose cell mapped to
-        them (per ``cellpose_data.stimulus_to_cellpose_mapping``), discarding
-        every other neuron from every StimArray and every experiment's
-        TraceData/SpikeData/SynapseData. The kept neurons are re-indexed to a
-        contiguous ``0..n_kept-1`` numbering (in mapping order), and
-        ``stimulus_to_cellpose_mapping`` is rewritten to match.
-
-        This is a one-way, in-memory change - the caller is responsible for
-        having the result saved under a new file name rather than silently
-        overwriting anything the trim discarded data from.
-
-        Raises
-        ------
-        ValueError
-            If there is no Cellpose data, or its stimulus mapping is empty
-            (nothing to trim to).
-        """
-        if (
-            self.cellpose_data is None
-            or not self.cellpose_data.stimulus_to_cellpose_mapping
-        ):
-            raise ValueError(
-                "No Cellpose input mapping to trim to - import Cellpose "
-                "data with a mapping first."
-            )
-        kept_stim_ids = sorted(self.cellpose_data.stimulus_to_cellpose_mapping.keys())
-        self._trim_to_neuron_ids(kept_stim_ids)
-        self.update_limits()
-        self.mark_dirty()
+        for trimmed in self._substrate_hooks("neurons_trimmed"):
+            trimmed(self, kept_ids)
 
     def loop_stim_arrays(self, n_loops: int) -> None:
         """Tile every stim array's values along the time axis."""
@@ -1890,109 +1469,859 @@ class Project:
                 return True
         return False
 
-    def load_NN(self) -> None:
-        """Resolve `external_simulate_path` into `external_simulate_function`.
+    def new_network(
+        self,
+        kind: str,
+        config: Mapping[str, Any] | None = None,
+        *,
+        name: str | None = None,
+        activate: bool = False,
+    ) -> NeuralNetwork:
+        """Create a network of substrate ``kind`` and add it (see add_network).
 
-        `external_simulate_path` is either a filesystem path to a `.py` file
-        (loaded via `runpy.run_path`) or a `neuroseq:<module_name>` sentinel
-        resolving to `neuroseq.example_models.<module_name>.simulate`.
-        """
-        path = self.external_simulate_path
-        if path is None:
-            self.external_simulator = None
-            self.external_simulate_function = None
-            return
-        if path.startswith("neuroseq:"):
-            module_name = path[len("neuroseq:") :]
-            from neuroseq.private_extensions import simulate_module
-
-            # Models of private packages (given on request) when installed.
-            qualified = simulate_module(module_name) or (
-                f"neuroseq.example_models.{module_name}"
-            )
-            try:
-                module = importlib.import_module(qualified)
-            except ModuleNotFoundError as exc:
-                if exc.name != qualified:
-                    raise
-                raise ModuleNotFoundError(
-                    f"{path} is not part of this NeuroSeq; it may need a private "
-                    "package (available on request).",
-                    name=qualified,
-                ) from None
-
-            simulator = None
-            if hasattr(module, "get_simulator"):
-                simulator = module.get_simulator()
-            elif hasattr(module, "NN"):
-                simulator = module.NN()
-            self.external_simulator = simulator
-
-            if simulator is not None and hasattr(simulator, "simulate"):
-                self.external_simulate_function = simulator.simulate
-            elif hasattr(module, "simulate"):
-                self.external_simulate_function = module.simulate
-            else:
-                raise AttributeError(
-                    f"Module neuroseq.example_models.{module_name} has no simulator entry point"
-                )
-        else:
-            self.external_simulator = None
-            self.external_simulate_function = runpy.run_path(path)["simulate"]
-
-    def external_simulate_params_flat(self) -> dict[str, object]:
-        """Flatten `external_simulate_params` to `{name: value}` for the call site."""
-        return {k: v["value"] for k, v in self.external_simulate_params.items()}
-
-    def prepare_simulation(
-        self, time_seconds: float, stim_array_padding_seconds: float = 0.0
-    ) -> None:
-        """Size the stim arrays for a run of ``time_seconds``.
-
-        :meth:`run_simulation` does this too, but it may clear the undo history,
-        whose listeners update widgets: call it on the GUI thread before running
-        the simulation on a worker, where it then changes nothing.
-        """
-        lengths_before = self._stim_array_lengths()
-        self.pad_stim_arrays(
-            self.b2_model.get_sim_time_secs()
-            + time_seconds
-            + stim_array_padding_seconds
+        ``config`` overrides the adapter's ``default_config()``; ``name``
+        defaults to the substrate's name, made unique in the project.
+        ``activate`` makes it the active network; otherwise it becomes active
+        only when the project has none yet. ``ValueError`` when the substrate
+        is unavailable or the project holds its maximum number."""
+        adapter = substrate(kind)
+        if adapter is None:
+            reason = unavailable_substrates().get(kind)
+            raise ValueError(reason or f"Unknown substrate '{kind}'.")
+        if name is None:
+            base = getattr(adapter, "default_network_name", adapter.display_name)
+            name = unique_name(base, (n.name for n in self.networks.values()))
+        network = adapter.create(
+            {**adapter.default_config(), **(config or {})}, name=name
         )
+        self.add_network(network, activate=activate)
+        return network
+
+    def add_network(self, network: NeuralNetwork, *, activate: bool = False) -> None:
+        """Add a network (of any substrate). Not undoable: clears the history.
+        It becomes the active network when ``activate`` is set, or when there
+        is none yet and blocks can run on it."""
+        adapter = substrate(network.substrate)
+        limit = getattr(adapter, "max_per_project", None) if adapter else None
+        same_kind = [
+            n for n in self.networks.values() if n.substrate == network.substrate
+        ]
+        if limit is not None and len(same_kind) >= limit:
+            raise ValueError(
+                f"A project can hold at most {limit} {network.substrate} network(s)."
+            )
+        if network.id in self.networks:
+            raise ValueError(f"Network id {network.id} is already in the project.")
+        self.networks[network.id] = network
+        if activate or (self.active_network_id is None and _runnable(network)):
+            self.active_network_id = network.id
+        self.history.clear()
+        self.update_limits()
+        self.mark_dirty()
+
+    def remove_network(self, network_id: str) -> None:
+        """Remove a network and its links; its data groups stay."""
+        del self.networks[network_id]
+        self.links = [
+            link
+            for link in self.links
+            if network_id not in (link.source_id, link.target_id)
+        ]
+        self._network_sessions.pop(network_id, None)
+        if self.active_network_id == network_id:
+            self.active_network_id = next(iter(self.networks), None)
+        self.history.clear()
+        self.update_limits()
+        self.mark_dirty()
+
+    def add_link(
+        self,
+        kind: LinkKind,
+        source_id: str,
+        target_id: str,
+        neuron_map: NeuronMap | None = None,
+        note: str = "",
+    ) -> NetworkLink:
+        """Link two networks of the project (not undoable: clears the history)."""
+        if source_id == target_id:
+            raise ValueError("A link joins two different networks.")
+        for network_id in (source_id, target_id):
+            if network_id not in self.networks:
+                raise KeyError(network_id)
+        link = NetworkLink(
+            uuid.uuid4().hex[:12],
+            LinkKind(kind),
+            source_id,
+            target_id,
+            neuron_map or NeuronMap(),
+            note,
+        )
+        self.links.append(link)
+        self.history.clear()
+        self.mark_dirty()
+        return link
+
+    def update_link(self, link: NetworkLink) -> None:
+        index = next(i for i, old in enumerate(self.links) if old.id == link.id)
+        self.links[index] = link
+        self.history.clear()
+        self.mark_dirty()
+
+    def remove_link(self, link_id: str) -> None:
+        self.links = [link for link in self.links if link.id != link_id]
+        self.history.clear()
+        self.mark_dirty()
+
+    def links_of(self, network_id: str) -> list[NetworkLink]:
+        return [
+            link
+            for link in self.links
+            if network_id in (link.source_id, link.target_id)
+        ]
+
+    def unattached_groups(self) -> list[str]:
+        """Data groups no network claims (e.g. imported before networks)."""
+        return [
+            name
+            for name, experiment in self.experiments.items()
+            if experiment.network_id not in self.networks
+        ]
+
+    def attach_group(self, group: str, network_id: str | None) -> None:
+        """Say which network ``group``'s data came from (None: no network).
+
+        Fills in the kinds of its datasets that are not recorded yet (from
+        their units); a recorded network grows to cover the data. One
+        undoable step for the group."""
+        if network_id is not None and network_id not in self.networks:
+            raise KeyError(network_id)
+        experiment = self.experiments[group]
+        inferred = dataset_kinds(experiment.data)
+        with self.edit_experiments([group], f"Attach {group}"):
+            experiment = self.experiments[group]
+            experiment.network_id = network_id
+            experiment.kinds = {**inferred, **experiment.kinds}
+        network = self.networks.get(network_id or "")
+        include = getattr(network, "include_data", None)
+        if callable(include):
+            neurons = max(
+                (_experiment_data_neuron_count(d) for d in experiment.data), default=0
+            )
+            include(neurons, tuple(experiment.kinds.values()))
+            self.update_limits()
+        self.mark_dirty()
+
+    def rename_network(self, network_id: str, name: str) -> None:
+        name = name.strip()
+        if not name:
+            raise ValueError("A network needs a name.")
+        self.networks[network_id].name = name
+        self.mark_dirty()
+
+    def network(self, network_id: str) -> NeuralNetwork:
+        return self.networks[network_id]
+
+    def active_network(self) -> NeuralNetwork | None:
+        if self.active_network_id in self.networks:
+            return self.networks[self.active_network_id]  # type: ignore[index]
+        # Without a choice, the first network blocks can run on.
+        return next(
+            (n for n in self.networks.values() if _runnable(n)),
+            None,
+        )
+
+    def set_active_network(self, network_id: str | None) -> None:
+        if network_id is not None and network_id not in self.networks:
+            raise KeyError(network_id)
+        self.active_network_id = network_id
+
+    def set_execution_mode(self, network_id: str, mode: str) -> None:
+        """Run the network's next blocks directly or hand them off (networks
+        that offer both, e.g. a slice). Saved with the project."""
+        network = self.networks[network_id]
+        setter = getattr(network, "set_execution_mode", None)
+        if setter is None:
+            raise ValueError(f"'{network.name}' has a single execution mode.")
+        if getattr(network, "execution_mode", None) == str(mode):
+            return
+        setter(str(mode))
+        self.mark_dirty()
+
+    def active_clock_s(self) -> float:
+        """Network time of the active network (0 without networks)."""
+        network = self.active_network()
+        return float(network.clock_s()) if network is not None else 0.0
+
+    def network_of_kind(self, kind: str) -> NeuralNetwork | None:
+        """The first network of a substrate kind, if any."""
+        return next((n for n in self.networks.values() if n.substrate == kind), None)
+
+    _network_of_kind = network_of_kind
+
+    def network_clock_s(self, kind: str) -> float:
+        """Clock of the first network of ``kind`` (0 if there is none)."""
+        network = self.network_of_kind(kind)
+        return float(network.clock_s()) if network is not None else 0.0
+
+    def session_group_of_kind(self, kind: str) -> str | None:
+        """Session data group of the first network of ``kind``, if any."""
+        network = self.network_of_kind(kind)
+        return self.session_group_name(network.id) if network is not None else None
+
+    def is_simulated_data(self, name: str) -> bool:
+        """Whether the dataset ``name`` was produced by a network that
+        simulates (a model), not recorded from hardware or tissue."""
+        experiment = self.experiments.get(split_data_name(name)[0])
+        if experiment is None or experiment.network_id is None:
+            return False
+        network = self.networks.get(experiment.network_id)
+        return network is not None and network.capabilities().simulated
+
+    def simulated_until_s(self) -> float:
+        """The furthest any network has run (0 without networks)."""
+        return max((float(n.clock_s()) for n in self.networks.values()), default=0.0)
+
+    def sync_network_inputs(self, network: NeuralNetwork) -> None:
+        """Networks that read port information from the stim arrays get them."""
+        if hasattr(network, "stim_arrays"):
+            network.stim_arrays = self.stim_arrays  # type: ignore[attr-defined]
+
+    def session_group_name(self, network_id: str) -> str:
+        """The data group a network's runs are stored in.
+
+        Remembered per network (and saved). If the user deleted the group
+        the name is reused; if another network's or imported data took the
+        name meanwhile, a fresh unique name is chosen.
+        """
+        name = self._network_sessions.get(network_id)
+        if name is not None:
+            holder = self.experiments.get(name)
+            if holder is None or holder.network_id == network_id:
+                return name
+        name = unique_group_name(self.networks[network_id].name, self.experiments)
+        self._network_sessions[network_id] = name
+        return name
+
+    def prepare_run(
+        self, network_id: str, seconds: float, padding_s: float = 0.0
+    ) -> tuple[float, float]:
+        """Size the stim arrays for a run of ``seconds`` on a network.
+
+        For a continuous network (state carries over, e.g. Brian2) the arrays
+        are padded in time to its clock + ``seconds`` + ``padding_s``; every
+        network gets them at least as wide as its neuron count (trailing zero
+        columns: no stimulation). Padding may clear the undo history, whose
+        listeners update widgets: call this on the GUI thread. Returns the
+        block window (clock, clock + seconds).
+        """
+        network = self.networks[network_id]
+        self.sync_network_inputs(network)
+        clock = float(network.clock_s())
+        lengths_before = self._stim_array_lengths()
+        extension = getattr(network, "input_extension", None)
+        mode = (
+            extension()
+            if callable(extension)
+            else (
+                "pad"
+                if network.capabilities().state_continuity == StateContinuity.CONTINUOUS
+                else "none"
+            )
+        )
+        if mode == "tile":
+            # Some models repeat periodic stimuli rather than pad.
+            self.tile_stim_arrays_to_length(clock + seconds)
+        elif mode == "pad":
+            self.pad_stim_arrays(clock + seconds + padding_s)
         if self._stim_array_lengths() != lengths_before:
             # Padding outside the history would make undoing an earlier
             # length change (Trim/Resize/Pad) slice the wrong rows.
             self.history.clear()
-        # Stim arrays index the neuron axis (e.g. ``stimulus(t, i)``), so they
-        # must be at least as wide as the model's neuron count. Widen with
-        # trailing zero columns (= no stimulation) so increasing the neuron
-        # count in the model editor doesn't crash with an out-of-bounds index.
-        self.pad_stim_arrays_to_neuron_count(self.b2_model.get_defined_neuron_count())
+        self.pad_stim_arrays_to_neuron_count(len(network.neurons()))
+        return clock, clock + seconds
 
-    def run_simulation(
+    def compile_block(
         self,
-        time_seconds: float,
-        report: Callable | None = None,
-        stim_array_padding_seconds: float = 0.0,
+        network_id: str,
+        window_s: tuple[float, float],
+        stim_names: Sequence[str] | None = None,
+        label: str = "",
+    ) -> CompiledBlock:
+        network = self.networks[network_id]
+        self.sync_network_inputs(network)
+        if network.state().value == "defined":
+            network.prepare()
+        names = list(self.stim_arrays) if stim_names is None else list(stim_names)
+        request = BlockRequest(
+            tuple(self.stim_arrays[name] for name in names),
+            (float(window_s[0]), float(window_s[1])),
+            network.default_id_assignment(),
+            label,
+        )
+        return network.compile(request)
+
+    def submit_block(
+        self,
+        block: CompiledBlock,
+        *,
+        accepted_issue_codes: Sequence[str] = (),
+        group: str | None = None,
+        broadcast_id: str | None = None,
+    ) -> RunHandle:
+        """Run a compiled block; its readout is stored when it arrives, in the
+        network's session group or in ``group`` (one group per routine run, or
+        per hardware delivery). ``broadcast_id`` ties the runs of one input
+        broadcast to several networks together in their provenance."""
+        network = self.networks[block.network_id]
+        started_at = _now_iso()
+        handle = network.submit(block)
+
+        def on_done(readout: Readout | None) -> None:
+            if readout is None or readout.stored_group is not None:
+                return  # nothing recorded, or already in its data group
+            if block.network_id not in self.networks:
+                return  # removed meanwhile; nothing to attach the data to
+            provenance = RunProvenance(
+                run_id=handle.run_id,
+                network_id=network.id,
+                network_name=network.name,
+                substrate=network.substrate,
+                adapter_version=network.adapter_version,
+                execution_mode=block.execution_mode,
+                stim_arrays=tuple(stim.name for stim in block.request.stim_arrays),
+                content_hash=block.content_hash,
+                window_s=block.request.window_s,
+                started_at=started_at,
+                finished_at=_now_iso(),
+                accepted_issues=tuple(accepted_issue_codes),
+                time_scale=float(readout.time_scale),
+                broadcast_id=broadcast_id,
+            )
+            self.store_readout(network, readout, provenance, group=group)
+
+        handle.on_done(on_done)
+        return handle
+
+    def attach_import_to_pending_run(
+        self, network_id: str, run_id: str, group: str
     ) -> None:
-        self.prepare_simulation(time_seconds, stim_array_padding_seconds)
-        self.b2_model.run_simulation(time_seconds, self.stim_arrays, report)
+        """The data group ``group`` holds the recording of a block that the
+        network ``network_id`` handed off: record the run's provenance on it
+        and finish the run (one undoable step for the group)."""
+        network = self.networks[network_id]
+        experiment = self.experiments[group]
+        pending = network.pending_run(run_id)  # type: ignore[attr-defined]
+        # The import is the block's readout (a routine measures it), timed from
+        # the block's start like the recording.
+        record = network.complete_pending(  # type: ignore[attr-defined]
+            run_id,
+            Readout(
+                list(experiment.data),
+                {
+                    str(name): ObservableKind(kind)
+                    for name, kind in dict(getattr(experiment, "kinds", {})).items()
+                    if kind in ObservableKind._value2member_map_
+                },
+                float((pending or {}).get("window_s", (0.0,))[0]),
+                stored_group=group,
+            ),
+        )
+        provenance = RunProvenance(
+            run_id=run_id,
+            network_id=network.id,
+            network_name=network.name,
+            substrate=network.substrate,
+            adapter_version=network.adapter_version,
+            execution_mode=ExecutionMode.HANDOFF,
+            stim_arrays=(str(record.get("stim_array", "")),),
+            content_hash=str(record.get("content_hash", "")),
+            window_s=(float(record["window_s"][0]), float(record["window_s"][1])),
+            started_at=str(record.get("written_at", "")),
+            finished_at=_now_iso(),
+        )
+        with self.edit_experiments([group], f"Attach {group} to {record['label']}"):
+            experiment = self.experiments[group]
+            experiment.network_id = network.id
+            experiment.runs = [*experiment.runs, provenance.to_dict()]
+        self.mark_dirty()
+
+    def compile_broadcast(
+        self, network_ids: Sequence[str], seconds: float, padding_s: float = 0.0
+    ) -> list[CompiledBlock]:
+        """Compile the stim arrays for each network (``seconds`` from its own
+        clock), all before any runs, so every report can be shown at once."""
+        blocks = []
+        for network_id in network_ids:
+            window = self.prepare_run(network_id, seconds, padding_s)
+            blocks.append(self.compile_block(network_id, window))
+        return blocks
+
+    def run_broadcast(
+        self, network_ids: Sequence[str], seconds: float, padding_s: float = 0.0
+    ) -> tuple[str, list[RunHandle]]:
+        """Run the same input on several networks, one after another (scripts
+        and tests; the GUI waits for each run). Raises ``ValueError`` with the
+        reports when any block has errors. Returns the broadcast id."""
+        blocks = self.compile_broadcast(network_ids, seconds, padding_s)
+        problems = [
+            f"{self.networks[b.network_id].name}:\n{b.report.summary()}"
+            for b in blocks
+            if not b.report.ok
+        ]
+        if problems:
+            raise ValueError("\n\n".join(problems))
+        broadcast_id = uuid.uuid4().hex[:12]
+        handles = [
+            self.submit_block(
+                block,
+                accepted_issue_codes=[i.code for i in block.report.warnings],
+                broadcast_id=broadcast_id,
+            )
+            for block in blocks
+        ]
+        return broadcast_id, handles
+
+    def run_network(
+        self,
+        seconds: float,
+        network_id: str | None = None,
+        padding_s: float = 0.0,
+    ) -> RunHandle:
+        """Prepare, compile and submit one block (scripts, console, tests).
+
+        Raises ``ValueError`` with the report when the block has errors;
+        warnings are accepted. With the default synchronous executor the
+        returned handle has already finished.
+        """
+        if network_id is None:
+            network = self.active_network()
+            if network is None:
+                raise ValueError("The project has no network to run.")
+            network_id = network.id
+        window = self.prepare_run(network_id, seconds, padding_s)
+        block = self.compile_block(network_id, window)
+        if not block.report.ok:
+            raise ValueError(block.report.summary())
+        return self.submit_block(
+            block, accepted_issue_codes=[i.code for i in block.report.warnings]
+        )
+
+    def store_readout(
+        self,
+        network: NeuralNetwork,
+        readout: Readout,
+        provenance: RunProvenance,
+        *,
+        group: str | None = None,
+    ) -> str:
+        """Put a run's data into the network's session group, or ``group``
+        (one undoable step); returns the group name."""
+        session = group is None
+        group = self.session_group_name(network.id) if group is None else group
+        if not readout.datasets:
+            return group  # nothing recorded: no (empty) data group
+        history_readout = getattr(network, "history_readout", None)
+        if (
+            session
+            and group not in self.experiments
+            and readout.t0_s > 0
+            and history_readout
+        ):
+            # A new session group mid-run (e.g. after its group was deleted):
+            # fill it from t = 0 rather than inventing data before t0.
+            readout = history_readout()
+        start = float(readout.t0_s)
+        stop = float(provenance.window_s[1])
+        self._place_readout(
+            group, network.id, readout, start, max(0.0, stop - start), provenance
+        )
+        return group
+
+    def _place_readout(
+        self,
+        group: str,
+        network_id: str,
+        readout: Readout,
+        offset: float,
+        duration: float,
+        provenance: RunProvenance,
+    ) -> None:
+        label = f"Run on {provenance.network_name}"
+        datasets = [
+            d
+            for d in readout.datasets
+            if isinstance(d, (TraceData, SpikeData, SynapseData))
+        ]
+
+        def annotate(experiment: Experiment) -> None:
+            experiment.network_id = network_id
+            experiment.runs = [*experiment.runs, provenance.to_dict()]
+            experiment.kinds = {
+                **experiment.kinds,
+                **{name: str(kind) for name, kind in readout.kinds.items()},
+            }
+
+        existing = self.experiments.get(group)
+        if existing is not None and not _appends_only(existing, datasets, offset):
+            # Overwrites earlier data (e.g. after a checkpoint restore): the
+            # general path snapshots the group for undo.
+            with self.edit_experiments([group], label):
+                experiment = self.experiments[group]
+                _place_datasets(experiment, datasets, offset, duration)
+                annotate(experiment)
+                self.update_limits()
+                self.mark_dirty()
+            return
+
+        # Appending (the usual case): undo truncates, redo re-places this
+        # block, so the history holds O(block) data, not copies of the group.
+        state_before = None if existing is None else _group_extent(existing)
+
+        def apply() -> None:
+            experiment = self.experiments.get(group)
+            if experiment is None:
+                experiment = Experiment(group, 0.0, [0.0], [])
+                self.experiments[group] = experiment
+            _place_datasets(experiment, datasets, offset, duration)
+            annotate(experiment)
+            self.update_limits()
+
+        def revert() -> None:
+            if state_before is None:
+                self.experiments.pop(group, None)
+            elif group in self.experiments:
+                _truncate_group(self.experiments[group], state_before)
+            self.update_limits()
+
+        apply()
+        self.history.record_applied(
+            ProjectCommand(label, apply, revert, affects_inputs=False)
+        )
+        self.mark_dirty()
+
+    def store_checkpoint(self, checkpoint: str, network_id: str | None = None) -> None:
+        """Store a named checkpoint of a network's state (saved with the project)."""
+        network = self._checkpoint_network(network_id)
+        network.checkpoint(checkpoint)
+        self.mark_dirty()
+
+    def restore_checkpoint(
+        self,
+        checkpoint: str,
+        network_id: str | None = None,
+        *,
+        keep_copy: bool = False,
+    ) -> None:
+        """Restore a network's checkpoint. Later runs overwrite its session
+        group from the restored time on; ``keep_copy`` first keeps the
+        current results as "<group> (before restore)"."""
+        network = self._checkpoint_network(network_id)
+        if keep_copy:
+            group = self._network_sessions.get(network.id)
+            if group is not None and group in self.experiments:
+                original = self.experiments[group]
+                copy_name = unique_group_name(
+                    f"{group} (before restore)", self.experiments
+                )
+                duplicate = Experiment(
+                    copy_name,
+                    original.duration,
+                    list(original.timepoints),
+                    [copy(datum) for datum in original.data],
+                    original.description,
+                    network_id=original.network_id,
+                    runs=list(original.runs),
+                    kinds=dict(original.kinds),
+                )
+                self.add_experiment(duplicate)
+        network.restore(checkpoint)
         self.update_limits()
         self.mark_dirty()
 
-    def store_checkpoint(self, checkpoint: str) -> None:
-        """Store the simulation state as a named checkpoint (saved with the project)."""
-        self.b2_model.store(checkpoint)
-        self.mark_dirty()
+    def _network_payload(
+        self, network: NeuralNetwork, include_state: bool
+    ) -> ArchivePayload:
+        if isinstance(network, UnavailableNetwork):
+            return network.payload
+        adapter = substrate(network.substrate)
+        if adapter is None:
+            raise ValueError(f"No adapter to save the {network.substrate} network.")
+        return adapter.to_archive(network, include_state=include_state)
 
-    def restore_checkpoint(self, checkpoint: str) -> None:
-        """Restore the simulation state of a named checkpoint."""
-        self.b2_model.restore(checkpoint)
-        self.mark_dirty()
+    def _checkpoint_network(self, network_id: str | None) -> NeuralNetwork:
+        if network_id is not None:
+            return self.networks[network_id]
+        active = self.active_network()
+        if active is not None and active.capabilities().checkpointable:
+            return active
+        for network in self.networks.values():
+            if network.capabilities().checkpointable:
+                return network
+        raise ValueError("No network in this project supports checkpoints.")
 
-    def request_cancel_simulation(self) -> None:
-        """Request that an in-progress simulation stop early."""
-        self.b2_model.request_cancel()
+    def _load_networks(
+        self,
+        zf: zipfile.ZipFile,
+        entries: list[dict],
+        report: Callable[[int], None] | None,
+    ) -> None:
+        """Networks of a schema-3 archive: one folder per network. A network
+        whose adapter is missing or fails loads as an UnavailableNetwork that
+        keeps its files byte for byte."""
+        for entry in entries:
+            if entry.get("excluded") or "dir" not in entry:
+                self.logger.info(f"Network {entry.get('name')!r} was not saved.")
+                continue
+            network = self._archived_network(zf, entry, report)
+            self.networks[network.id] = network
+        if self.active_network_id not in self.networks:
+            self.active_network_id = next(
+                (n.id for n in self.networks.values() if _runnable(n)), None
+            )
+
+    def _archived_network(
+        self,
+        zf: zipfile.ZipFile,
+        entry: dict,
+        report: Callable[[int], None] | None,
+    ) -> NeuralNetwork:
+        """One network of a schema-3 archive (its folder ``entry["dir"]``); an
+        UnavailableNetwork when its adapter is missing or fails."""
+        names = zf.namelist()
+        folder = str(entry["dir"])
+        manifest = json.loads(zf.read(folder + "manifest.json"))
+        blobs = {
+            name[len(folder) :]: zf.read(name)
+            for name in names
+            if name.startswith(folder) and name != folder + "manifest.json"
+        }
+        payload = ArchivePayload(manifest, blobs)
+        network_id, name = str(entry["id"]), str(entry.get("name", entry["id"]))
+        kind = str(manifest.get("kind", entry.get("kind")))
+        adapter = substrate(kind)
+        network: NeuralNetwork
+        if adapter is None:
+            reason = f"The '{kind}' substrate is not available on this computer."
+            why = unavailable_substrates().get(kind)
+            if why:
+                reason += f" ({why})"
+            network = UnavailableNetwork(
+                payload, network_id=network_id, name=name, reason=reason
+            )
+        else:
+            try:
+                network = adapter.from_archive(
+                    payload, network_id=network_id, name=name, report=report
+                )
+            except Exception as exc:
+                self.logger.exception(f"Could not load network {name!r}")
+                network = UnavailableNetwork(
+                    payload,
+                    network_id=network_id,
+                    name=name,
+                    reason=f"Loading failed: {type(exc).__name__}: {exc}",
+                )
+        return network
+
+    def _calibrated_consumers(self, stim_name: str) -> list[NeuralNetwork]:
+        """Networks with port calibrations that read ``stim_name``."""
+        return [
+            network
+            for network in self.networks.values()
+            if hasattr(network, "set_port_calibration")
+            and getattr(network, "consumes", lambda name: False)(stim_name)
+        ]
+
+    def _migrate_to_arbitrary(self) -> None:
+        """Express stim arrays in a.u. with per-network calibration (files
+        saved before calibrations existed).
+
+        Values already in [0, 1] keep their numbers (gain 1), so simulations
+        and SysCon2 export power stay identical; arrays above 1 that a model
+        reads are rescaled when float32 round-trips exactly (the gain goes to
+        the model's calibration); negative values (signed currents) and the
+        rest stay in their native units, untouched.
+        """
+        for stim in self.stim_arrays.values():
+            if stim.units == ARBITRARY_UNIT:
+                continue
+            values = np.asarray(stim.values, dtype=np.float32)
+            if values.size and float(np.nanmin(values)) < 0:
+                self.logger.info(
+                    f"'{stim.name}' has negative values; kept in {stim.units!r}."
+                )
+                continue
+            consumers = self._calibrated_consumers(stim.name)
+            modality = modality_for_stim_type(int(stim.stim_type))
+            peak = float(np.nanmax(values)) if values.size else 0.0
+            if peak <= 1.0:
+                gain = 1.0
+                arbitrary = values
+            else:
+                if not consumers:
+                    continue  # no network to hold the gain: keep native
+                gain = peak
+                arbitrary = (values.astype(np.float64) / gain).astype(np.float32)
+                back = ChannelCalibration(modality, stim.units, gain).to_native(
+                    arbitrary
+                )
+                if not np.array_equal(back, values):
+                    self.logger.info(
+                        f"'{stim.name}' does not round-trip exactly in a.u.; kept "
+                        f"in {stim.units!r}."
+                    )
+                    continue
+            for network in consumers:
+                network.set_port_calibration(  # type: ignore[attr-defined]
+                    stim.name, ChannelCalibration(modality, stim.units, gain)
+                )
+            stim.values = arbitrary
+            stim.units = ARBITRARY_UNIT
+        self.history.clear()
+
+    def native_to_arbitrary(self, stim_name: str, values: np.ndarray) -> np.ndarray:
+        """Native-unit values for the stim array ``stim_name`` in a.u., using
+        the calibration of a network that reads it (unchanged for a native
+        array or one no network calibrates)."""
+        stim = self.stim_arrays[stim_name]
+        if stim.units != ARBITRARY_UNIT:
+            return values
+        for network in self._calibrated_consumers(stim_name):
+            calibration = network.port_calibration.get(stim_name)  # type: ignore[attr-defined]
+            if calibration is not None and calibration.native_unit != ARBITRARY_UNIT:
+                return calibration.from_native(values)
+        return values
+
+    def convert_stim_to_arbitrary(self, stim_name: str, gain: float) -> None:
+        """Divide a native stim array by ``gain`` and mark it a.u.; networks
+        reading it get calibration (old unit, gain). One undoable step."""
+        if not gain > 0:
+            raise ValueError("The gain must be positive.")
+        stim = self.stim_arrays[stim_name]
+        if stim.units == ARBITRARY_UNIT:
+            raise ValueError(f"'{stim_name}' is already in a.u.")
+        old_values, old_units = stim.values, stim.units
+        modality = modality_for_stim_type(int(stim.stim_type))
+        consumers = self._calibrated_consumers(stim_name)
+        old_calibrations = [
+            dict(network.port_calibration)  # type: ignore[attr-defined]
+            for network in consumers
+        ]
+        new_values = (old_values.astype(np.float64) / gain).astype(np.float32)
+
+        def apply() -> None:
+            current = self.stim_arrays[stim_name]
+            current.values, current.units = new_values, ARBITRARY_UNIT
+            for network in consumers:
+                network.set_port_calibration(  # type: ignore[attr-defined]
+                    stim_name, ChannelCalibration(modality, old_units, gain)
+                )
+            self.mark_dirty()
+
+        def revert() -> None:
+            current = self.stim_arrays[stim_name]
+            current.values, current.units = old_values, old_units
+            for network, saved in zip(consumers, old_calibrations, strict=True):
+                network.port_calibration = dict(saved)  # type: ignore[attr-defined]
+            self.mark_dirty()
+
+        apply()
+        self.history.record_applied(
+            ProjectCommand(f"Convert {stim_name} to a.u.", apply, revert)
+        )
+
+    def _migrate_networks(self) -> None:
+        """Let substrates take over networks saved as another kind
+        (``adopt``), then let networks adjust the just-loaded project.
+        A failing migration leaves the data as stored."""
+        self._adopt_networks()
+        for network in list(self.networks.values()):
+            migrate = getattr(network, "migrate", None)
+            if not callable(migrate):
+                continue
+            try:
+                migrate(self)
+            except Exception:
+                self.logger.exception(f"Migration of network {network.name!r} failed")
+
+    def _adopt_networks(self) -> None:
+        """A substrate adapter may offer ``adopt(network) -> NeuralNetwork |
+        None``: the network of another kind it now stands for (e.g. a model
+        that used to run as a Python model), with the same id and name."""
+        adopters = [
+            adapter
+            for adapter in substrates()
+            if callable(getattr(adapter, "adopt", None))
+        ]
+        if not adopters:
+            return
+        replaced: dict[str, NeuralNetwork] = {}
+        for network_id, network in self.networks.items():
+            for adapter in adopters:
+                if adapter.kind == network.substrate:
+                    continue
+                try:
+                    replacement = adapter.adopt(network)  # type: ignore[attr-defined]
+                except Exception:
+                    self.logger.exception(
+                        f"{adapter.display_name} could not take over {network.name!r}"
+                    )
+                    continue
+                if replacement is not None:
+                    replacement.id, replacement.name = network.id, network.name
+                    replaced[network_id] = replacement
+                    break
+        if replaced:
+            self.networks = {
+                network_id: replaced.get(network_id, network)
+                for network_id, network in self.networks.items()
+            }
+
+    def unavailable_networks(self) -> list[UnavailableNetwork]:
+        return [n for n in self.networks.values() if isinstance(n, UnavailableNetwork)]
+
+    def _load_v2_networks(
+        self,
+        zf: zipfile.ZipFile,
+        metadata: dict,
+        entries: list[dict],
+        report: Callable[[int], None] | None,
+    ) -> None:
+        """Networks of a version-2 archive, as each substrate reads them
+        (``read_v2_archive``)."""
+        for adapter in substrates():
+            read = getattr(adapter, "read_v2_archive", None)
+            if not callable(read):
+                continue
+            for legacy in read(zf, metadata, entries, report):
+                self.networks[legacy.network.id] = legacy.network
+                if legacy.activate:
+                    self.active_network_id = legacy.network.id
+                if legacy.store_history:
+                    self._migrate_v2_simulation(legacy.network)
+        if self.active_network_id not in self.networks:
+            self.active_network_id = next(
+                (n.id for n in self.networks.values() if _runnable(n)), None
+            )
+
+    def _migrate_v2_simulation(self, network: NeuralNetwork) -> None:
+        """Pre-refactor archives showed Brian2's monitors as a live
+        "Simulation" view; store that data once, as a normal data group."""
+        readout = network.history_readout()  # type: ignore[attr-defined]
+        provenance = RunProvenance(
+            run_id="migrated-v2",
+            network_id=network.id,
+            network_name=network.name,
+            substrate=network.substrate,
+            adapter_version=network.adapter_version,
+            execution_mode=ExecutionMode.DIRECT,
+            stim_arrays=(),
+            content_hash="",
+            window_s=(0.0, float(network.clock_s())),
+            started_at="",
+        )
+        self.store_readout(network, readout, provenance)
+        self.history.clear()
 
     def save(
         self,
@@ -2002,8 +2331,8 @@ class Project:
         """
         Saves the project to a zipfile which contains
             - and optional stim_arrays.json file representing the StimArrays
-            - an optional b2_model.json file representing the B2Model
-            - an optional pickle file for the stored_state containing the B2Model simulation checkpoints
+            - an optional b2_model.json file representing the Brian2 network's model
+            - an optional pickle file with that network's stored state (checkpoints)
             - an optional experimental_data.json file representing the experimental data
             - npy files for each numpy array in any TimedArray, StimArray or TraceData/SpikeData/SynapseData objects
 
@@ -2047,75 +2376,59 @@ class Project:
         self, filepath: pathlib.Path, options: SaveLoadOptions
     ) -> None:
         with zipfile.ZipFile(filepath, "w", zipfile.ZIP_DEFLATED) as zf:
-            metadata: dict = {"schema_version": 2}
-            if self.external_simulate_path is not None:
-                metadata["external_simulate_path"] = self.external_simulate_path
-            if self.external_simulate_params:
-                metadata["external_simulate_params"] = self.external_simulate_params
-            if self.power_luts:
-                metadata["power_luts"] = {
-                    str(wavelength_nm): lut.to_serializable()
-                    for wavelength_nm, lut in self.power_luts.items()
-                }
-            if self.calcium_videos:
-                metadata["calcium_videos"] = self.calcium_videos
-                metadata["selected_calcium_video_id"] = self.selected_calcium_video_id
-            if self.calcium_video_paths:
-                # Lets earlier NeuroSeq versions still open the selected video.
-                metadata["calcium_video_paths"] = [
-                    str(path) for path in self.calcium_video_paths
-                ]
-                metadata["calcium_video_fps"] = self.calcium_video_fps
-            if self.imaging_acquisitions:
-                metadata["imaging_acquisitions"] = self.imaging_acquisitions
-            if self.syscon_export_settings is not None:
-                metadata["syscon_export_settings"] = export_settings_to_dict(
-                    self.syscon_export_settings
-                )
-            if self.device_folders:
-                metadata["device_folders"] = self.device_folders
+            metadata: dict = {"schema_version": 3}
+            # What substrates keep outside networks.
+            for save in self._substrate_hooks("save_project_state"):
+                save(self, zf, metadata, options)
             if self.import_file_lists:
                 metadata["import_file_lists"] = self.import_file_lists
-            if self.syscon2_export_template_text is not None:
-                metadata["syscon2_export_template_text"] = (
-                    self.syscon2_export_template_text
+            entries: list[dict] = []
+            for network in self.networks.values():
+                entry = {
+                    "id": network.id,
+                    "name": network.name,
+                    "kind": network.substrate,
+                }
+                adapter = substrate(network.substrate)
+                always_saved = bool(getattr(adapter, "always_saved", False))
+                if not options.include_model and not always_saved:
+                    entries.append({**entry, "excluded": True})
+                    continue
+                payload = self._network_payload(
+                    network,
+                    options.include_experimental_data
+                    if always_saved
+                    else options.include_simulation_data,
                 )
+                folder = f"networks/{network.id}/"
+                zf.writestr(folder + "manifest.json", json.dumps(payload.manifest))
+                for blob_name, data in payload.blobs.items():
+                    zf.writestr(folder + blob_name, data)
+                entries.append({**entry, "dir": folder})
+            metadata["networks"] = entries
+            saved = {entry["id"] for entry in entries if "dir" in entry}
+            metadata["links"] = [
+                link.to_dict()
+                for link in self.links
+                if link.source_id in saved and link.target_id in saved
+            ]
+            # Stim arrays were migrated to a.u. on load; never again.
+            metadata["arbitrary_unit_migration"] = 1
+            if self.active_network_id is not None:
+                metadata["active_network_id"] = self.active_network_id
+            if self._network_sessions:
+                metadata["network_sessions"] = self._network_sessions
+            colors = {i: c for i, c in self.network_colors.items() if i in saved}
+            if colors:
+                metadata["network_colors"] = colors
             zf.writestr(
                 "project_metadata.json",
                 json.dumps(metadata, default=_metadata_json_default),
             )
-            include_simulation_data = (
-                options.include_simulation_data and self.b2_model.has_simulation_data()
-            )
             if options.include_stim_arrays:
                 append_to_zip(self.stim_arrays, "stim_arrays", zf)
-            if options.include_model:
-                append_to_zip(
-                    self.b2_model.to_dict(include_simulation_data), "b2_model", zf
-                )
-            if include_simulation_data:
-                # store the current simulation data state to a temporary checkpoint to be able to restore it on load
-                self.b2_model.network.store(save_store_name)
-                stored_state = self.b2_model.network._stored_state
-                try:
-                    zf.writestr(
-                        "b2_stored_state.pkl",
-                        pickle.dumps(stored_state, protocol=4),
-                    )
-                finally:
-                    # The save checkpoint only belongs in the file; keeping it
-                    # in the live network would let a later copy (e.g. the
-                    # model editor) restore this stale state.
-                    stored_state.pop(save_store_name, None)
-            elif options.include_simulation_data:
-                self.logger.info("Skipping simulation data save: no simulation data")
-            # Todo: We could consider another option for cellpose data. I originally leaned towards that, but after merging  #388 and #390 this cellpose data may be in experimental data anyway, and seems inextricably related to it.
             if options.include_experimental_data:
                 append_to_zip(self.experiments, "experimental_data", zf)
-                if self.cellpose_data is not None:
-                    append_to_zip(
-                        {"cellpose_import": self.cellpose_data}, "cellpose_data_v2", zf
-                    )
 
 
 def _place_block_spikes(
@@ -2129,7 +2442,7 @@ def _place_block_spikes(
     if existing is None:
         experiment.data.append(
             SpikeData(
-                spikes.name, spikes.spike_indices.copy(), times, spikes.raw_cellpose_ids
+                spikes.name, spikes.spike_indices.copy(), times, spikes.raw_roi_ids
             )
         )
         return
@@ -2143,14 +2456,14 @@ def _place_block_spikes(
     all_times = np.concatenate([old_times[keep], times])
     order = np.argsort(all_times, kind="stable")
     existing.spike_indices = indices[order]
-    existing.spike_times = all_times[order]
+    existing.spike_times = all_times[order].astype(np.float32)
     # Raw Cellpose ids follow their spikes; one side without them drops them all.
-    if existing.raw_cellpose_ids is not None and spikes.raw_cellpose_ids is not None:
-        existing.raw_cellpose_ids = np.concatenate(
-            [existing.raw_cellpose_ids[keep], spikes.raw_cellpose_ids]
+    if existing.raw_roi_ids is not None and spikes.raw_roi_ids is not None:
+        existing.raw_roi_ids = np.concatenate(
+            [existing.raw_roi_ids[keep], spikes.raw_roi_ids]
         )[order]
     else:
-        existing.raw_cellpose_ids = None
+        existing.raw_roi_ids = None
 
 
 def _place_block_trace(
@@ -2177,7 +2490,7 @@ def _place_block_trace(
                 trace.indices.copy(),
                 trace.units,
                 dt,
-                trace.raw_cellpose_ids,
+                trace.raw_roi_ids,
             )
         )
         return
@@ -2194,3 +2507,128 @@ def _place_block_trace(
         return
     stop = start + values.shape[1]
     existing.traces = np.concatenate([old[:, :start], values, old[:, stop:]], axis=1)
+
+
+def _now_iso() -> str:
+    return datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
+
+
+def _place_datasets(
+    experiment: Experiment,
+    datasets: Sequence[TraceData | SpikeData | SynapseData],
+    offset: float,
+    duration: float,
+) -> None:
+    for datum in datasets:
+        if isinstance(datum, SpikeData):
+            _place_block_spikes(experiment, datum, offset, duration)
+        elif isinstance(datum, TraceData):
+            _place_block_trace(experiment, datum, offset)
+        elif isinstance(datum, SynapseData):
+            _place_block_synapse(experiment, datum, offset)
+    end = offset + duration
+    experiment.duration = max(experiment.duration, end)
+    experiment.timepoints = sorted(set(experiment.timepoints) | {offset, end})
+
+
+def _appends_only(
+    experiment: Experiment,
+    datasets: Sequence[TraceData | SpikeData | SynapseData],
+    offset: float,
+) -> bool:
+    """Whether placing ``datasets`` at ``offset`` only extends the group."""
+    eps = 1e-9
+    for datum in datasets:
+        existing = find_by_name_and_type(experiment.data, datum.name, type(datum))
+        if isinstance(existing, TraceData):
+            start = seconds_to_samples_nearest(offset, existing.dt)
+            overlaps = start < existing.traces.shape[1]
+        elif isinstance(existing, SpikeData):
+            times = existing.spike_times
+            overlaps = bool(times.size) and float(np.max(times)) >= offset - eps
+        elif isinstance(existing, SynapseData):
+            times = existing.timestamps
+            overlaps = bool(times.size) and float(np.max(times)) >= offset - eps
+        else:
+            overlaps = False
+        if overlaps:
+            return False
+    return True
+
+
+def _group_extent(experiment: Experiment) -> dict:
+    """What undoing an append needs to cut the group back to."""
+    return {
+        "duration": experiment.duration,
+        "timepoints": list(experiment.timepoints),
+        "runs": list(experiment.runs),
+        "kinds": dict(experiment.kinds),
+        "network_id": experiment.network_id,
+        "data": {
+            id(datum): (
+                datum.traces.shape[1]
+                if isinstance(datum, TraceData)
+                else datum.spike_times.size
+                if isinstance(datum, SpikeData)
+                else datum.timestamps.size
+            )
+            for datum in experiment.data
+        },
+        "order": [id(datum) for datum in experiment.data],
+    }
+
+
+def _truncate_group(experiment: Experiment, extent: dict) -> None:
+    sizes = extent["data"]
+    kept = []
+    for datum in experiment.data:
+        size = sizes.get(id(datum))
+        if size is None:
+            continue  # added by the undone block
+        # New buffers, never in place: redo/other history entries keep the old.
+        if isinstance(datum, TraceData):
+            datum.traces = datum.traces[:, :size].copy()
+        elif isinstance(datum, SpikeData):
+            datum.spike_times = datum.spike_times[:size].copy()
+            datum.spike_indices = datum.spike_indices[:size].copy()
+            if datum.raw_roi_ids is not None:
+                datum.raw_roi_ids = datum.raw_roi_ids[:size].copy()
+        elif isinstance(datum, SynapseData):
+            datum.values = datum.values[:, :, :size].copy()
+            datum.timestamps = datum.timestamps[:size].copy()
+        kept.append(datum)
+    experiment.data = kept
+    experiment.duration = extent["duration"]
+    experiment.timepoints = list(extent["timepoints"])
+    experiment.runs = list(extent["runs"])
+    experiment.kinds = dict(extent["kinds"])
+    experiment.network_id = extent["network_id"]
+
+
+def _place_block_synapse(
+    experiment: Experiment, synapse: SynapseData, offset_seconds: float
+) -> None:
+    """Synapse data of a block, timed from its start, placed at the offset;
+    it replaces what an earlier block left from the offset on."""
+    if synapse.timestamps.size == 0:
+        return
+    timestamps = np.asarray(synapse.timestamps, dtype=np.float64) + offset_seconds
+    existing = find_by_name_and_type(experiment.data, synapse.name, SynapseData)
+    if existing is None:
+        experiment.data.append(
+            SynapseData(
+                synapse.name, synapse.values.copy(), timestamps.astype(np.float32)
+            )
+        )
+        return
+    if existing.values.shape[:2] != synapse.values.shape[:2]:
+        raise ValueError(
+            f"Synapse data '{synapse.name}' has another shape than the data group's."
+        )
+    keep = np.asarray(existing.timestamps, dtype=np.float64) < offset_seconds - 1e-9
+    existing.values = np.concatenate(
+        [existing.values[:, :, keep], synapse.values], axis=2
+    )
+    existing.timestamps = np.concatenate(
+        [np.asarray(existing.timestamps, dtype=np.float64)[keep], timestamps]
+    ).astype(np.float32)

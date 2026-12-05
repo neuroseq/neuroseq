@@ -6,7 +6,7 @@ from pathlib import Path
 from types import MethodType
 from typing import TYPE_CHECKING
 
-import brian2.numpy_ as np
+import numpy as np
 from pyqtgraph.widgets.MatplotlibWidget import MatplotlibWidget
 from qtpy import QtCore
 from qtpy import QtGui
@@ -896,7 +896,7 @@ class PatchClampDataOutputImportDialog(QtWidgets.QDialog):
                 order = np.argsort(times, kind="stable")
                 existing.spike_indices = indices[order]
                 existing.spike_times = times[order]
-                existing.raw_cellpose_ids = None
+                existing.raw_roi_ids = None
                 self.project.update_limits()
                 self.project.mark_dirty()
         return int(len(spike_data.spike_times))

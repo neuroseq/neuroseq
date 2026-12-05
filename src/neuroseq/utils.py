@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import functools
-import logging
 import math
 import re
 from collections.abc import Callable
@@ -10,8 +9,7 @@ from collections.abc import Sequence
 from enum import Enum
 from typing import Any
 
-import brian2 as b2
-import brian2.numpy_ as np
+import numpy as np
 from cmap import Colormap
 from qtpy import QtCore
 from qtpy import QtGui
@@ -65,42 +63,6 @@ def detect_period(values: np.ndarray) -> int | None:
     return None
 
 
-def construct_synapse_matrix(
-    monitor: b2.StateMonitor, variable: str, max_ram_mb: int
-) -> tuple[np.ndarray, np.ndarray]:
-    """Constructs n x n x t timeseries of synapse matrices and timestamps from a Brian2 StateMonitor of synapse variables.
-
-    Where n is the largest index of any source or target neuron + 1, and t is the number of timestamps.
-
-    Automatically downsamples the data if it exceeds the maximum RAM limit.
-    """
-    synapse_group = monitor.source
-    values = monitor.variables[variable].get_value().T
-    n = int(max(np.max(synapse_group.i), np.max(synapse_group.j)) + 1)
-    n_timestamps = int(values.shape[1])
-    if n_timestamps == 0:
-        return np.array([]), np.array([])
-    n_floats = n * n * n_timestamps
-    downsample_factor = get_downsample_factor(n_floats, max_ram_mb, bits_per_float=32)
-    if downsample_factor > 1:
-        logging.info(
-            f"Downsampling {n}x{n}x{n_timestamps} matrix by factor {downsample_factor} due to max RAM limit of {max_ram_mb} MB"
-        )
-    matrix = np.zeros(
-        (n, n, values[0, ::downsample_factor].shape[0]),
-        dtype=np.float32,
-    )
-    for i, j, value in zip(
-        synapse_group.i,
-        synapse_group.j,
-        values[:, ::downsample_factor],
-        strict=True,
-    ):
-        matrix[i, j, :] = value
-    timestamps = (monitor.t / b2.second)[::downsample_factor]
-    return matrix, timestamps
-
-
 def neuron_indices_to_colors(indices: np.ndarray) -> np.ndarray:
     """Transform the supplied neuron indices to colors in a fixed but psuedo-random order.
     Such that a given index always maps to the same color, but nearby indices map to different colors.
@@ -110,28 +72,6 @@ def neuron_indices_to_colors(indices: np.ndarray) -> np.ndarray:
     a = 23234
     m = 32749
     return colormap(np.mod(np.asarray(indices) * a, m) / m).astype(np.float32)
-
-
-def init_brian2_logging(log_level: str = "ERROR") -> None:
-    b2.prefs["logging"]["console_log_level"] = log_level
-    b2.prefs["logging"]["display_brian_error_message"] = False
-    b2.prefs["logging"]["file_log"] = False
-    b2.prefs["logging"]["save_script"] = False
-    b2.prefs["logging"]["std_redirection"] = False
-    # The numpy codegen target's special functions (e.g. exprel, used by this
-    # project's HH-neuron rate equations) register their numpy implementation
-    # lazily, on the network's first assembly - and with the default
-    # discard_units=False, every call thereafter routes through a
-    # unit-checking wrapper that is roughly an order of magnitude slower than
-    # the raw numpy call. That's invisible for a single one-off "Simulate"
-    # click, but devastating for a dynamic-input routine's closed loop, which
-    # can call run() hundreds of times in a row after that one rebuild.
-    # discard_units=True only skips the redundant runtime unit-consistency
-    # check inside these special-function wrappers - Brian2 always converts
-    # to plain (already-unit-correct) floats before calling into numpy-target
-    # generated code regardless of this setting, so it changes no results.
-    b2.prefs["codegen.runtime.numpy.discard_units"] = True
-    b2.BrianLogger.initialize()
 
 
 def with_wait_cursor(func: Callable) -> Callable:
@@ -279,8 +219,8 @@ def _sort_spikes_by_time(data: SpikeData) -> None:
         order = np.argsort(data.spike_times)
         data.spike_times = data.spike_times[order]
         data.spike_indices = data.spike_indices[order]
-        if data.raw_cellpose_ids is not None:
-            data.raw_cellpose_ids = data.raw_cellpose_ids[order]
+        if data.raw_roi_ids is not None:
+            data.raw_roi_ids = data.raw_roi_ids[order]
 
 
 def append_data(
@@ -334,14 +274,12 @@ def append_data(
                 raise ValueError(
                     "Cannot merge TraceData with non-overlapping neuron IDs unless the timelines fully overlap (offset 0, equal duration)."
                 )
-            existing_data.raw_cellpose_ids = _concat_raw_ids(
+            existing_data.raw_roi_ids = _concat_raw_ids(
                 [
                     _aligned_raw_ids(
-                        existing_data.raw_cellpose_ids, existing_data.traces.shape[0]
+                        existing_data.raw_roi_ids, existing_data.traces.shape[0]
                     ),
-                    _aligned_raw_ids(
-                        new_data.raw_cellpose_ids, new_data.traces.shape[0]
-                    ),
+                    _aligned_raw_ids(new_data.raw_roi_ids, new_data.traces.shape[0]),
                 ]
             )
             existing_data.traces = safe_concat(
@@ -394,12 +332,12 @@ def append_data(
                     new_index_map[neuron_id], :
                 ]
             new_raw_ids = _aligned_raw_ids(
-                new_data.raw_cellpose_ids, new_data.traces.shape[0]
+                new_data.raw_roi_ids, new_data.traces.shape[0]
             )
-            existing_data.raw_cellpose_ids = _concat_raw_ids(
+            existing_data.raw_roi_ids = _concat_raw_ids(
                 [
                     _aligned_raw_ids(
-                        existing_data.raw_cellpose_ids, existing_data.traces.shape[0]
+                        existing_data.raw_roi_ids, existing_data.traces.shape[0]
                     ),
                     None
                     if new_raw_ids is None
@@ -415,18 +353,18 @@ def append_data(
                 axis=0,
             )
     elif isinstance(existing_data, SpikeData) and isinstance(new_data, SpikeData):
-        existing_ids = set(map(int, existing_data.spike_indices))
-        new_ids = set(map(int, new_data.spike_indices))
-        overlap_ids = existing_ids.intersection(new_ids)
+        existing_spike_ids = set(map(int, existing_data.spike_indices))
+        new_spike_ids = set(map(int, new_data.spike_indices))
+        overlap_spike_ids = existing_spike_ids.intersection(new_spike_ids)
 
         existing_raw_ids = _aligned_raw_ids(
-            existing_data.raw_cellpose_ids, existing_data.spike_indices.size
+            existing_data.raw_roi_ids, existing_data.spike_indices.size
         )
         new_raw_ids = _aligned_raw_ids(
-            new_data.raw_cellpose_ids, new_data.spike_indices.size
+            new_data.raw_roi_ids, new_data.spike_indices.size
         )
 
-        if not overlap_ids:
+        if not overlap_spike_ids:
             existing_data.spike_indices = safe_concat(
                 [existing_data.spike_indices, new_data.spike_indices], axis=0
             )
@@ -437,15 +375,15 @@ def append_data(
                 ],
                 axis=0,
             )
-            existing_data.raw_cellpose_ids = _concat_raw_ids(
-                [existing_raw_ids, new_raw_ids]
-            )
+            existing_data.raw_roi_ids = _concat_raw_ids([existing_raw_ids, new_raw_ids])
             _sort_spikes_by_time(existing_data)
             return
 
         overlap_id_mask = np.isin(
             existing_data.spike_indices,
-            np.array(sorted(overlap_ids), dtype=existing_data.spike_indices.dtype),
+            np.array(
+                sorted(overlap_spike_ids), dtype=existing_data.spike_indices.dtype
+            ),
         )
         replace_window_mask = (existing_data.spike_times >= time_offset_seconds) & (
             existing_data.spike_times < time_offset_seconds + data_duration_seconds
@@ -463,7 +401,7 @@ def append_data(
             ],
             axis=0,
         )
-        existing_data.raw_cellpose_ids = _concat_raw_ids(
+        existing_data.raw_roi_ids = _concat_raw_ids(
             [
                 None
                 if existing_raw_ids is None
@@ -474,14 +412,16 @@ def append_data(
         _sort_spikes_by_time(existing_data)
     elif isinstance(existing_data, SynapseData) and isinstance(new_data, SynapseData):
         # find the index of the last timestamp in the existing data before the time offset
-        idx0 = np.searchsorted(
-            existing_data.timestamps, time_offset_seconds, side="left"
+        idx0 = int(
+            np.searchsorted(existing_data.timestamps, time_offset_seconds, side="left")
         )
         # find the index of the first timestamp in the existing data after the time offset + duration
-        idx1 = np.searchsorted(
-            existing_data.timestamps,
-            time_offset_seconds + data_duration_seconds,
-            side="left",
+        idx1 = int(
+            np.searchsorted(
+                existing_data.timestamps,
+                time_offset_seconds + data_duration_seconds,
+                side="left",
+            )
         )
         existing_data.values = safe_concat(
             [

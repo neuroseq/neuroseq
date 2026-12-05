@@ -2,19 +2,16 @@ from __future__ import annotations
 
 import contextlib
 import gc
-import inspect
 import logging
 import pathlib
 import threading
+import uuid
 from collections.abc import Callable
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
 from typing import Any
 from typing import Literal
 
-import brian2 as b2
-import brian2.numpy_ as np
-import qtawesome as qta
+import numpy as np
 from qtpy import QtCore
 from qtpy import QtGui
 from qtpy import QtWidgets
@@ -23,54 +20,72 @@ from qtpy.compat import getsavefilename
 
 from neuroseq import __version__
 from neuroseq import console_art
-from neuroseq import private_extensions
 from neuroseq import theme as theme_module
+from neuroseq import workspace_menus
+from neuroseq.add_experiment_data_dialog import NEW_RECORDED_NETWORK
 from neuroseq.add_experiment_data_dialog import AddExperimentDataDialog
 from neuroseq.analysis_plugins import AnalysisPlugin
+from neuroseq.analysis_plugins import kind_problem
 from neuroseq.background_jobs import BackgroundIOWorker
 from neuroseq.background_jobs import BackgroundJob
-from neuroseq.background_jobs import EliseProtocolWorker
-from neuroseq.background_jobs import ExternalSimWorker
+from neuroseq.background_jobs import ProgressWorker
 from neuroseq.background_jobs import SimulationGuard
 from neuroseq.background_jobs import wait_for_jobs
 from neuroseq.console_widget import ConsoleWidget
+from neuroseq.core.capabilities import ObservableKind
+from neuroseq.core.devices import DeviceRole
+from neuroseq.core.devices import device as device_adapter
+from neuroseq.core.network import NeuralNetwork
+from neuroseq.core.processing import ProcessingRole
+from neuroseq.core.processing import default_tool
+from neuroseq.core.substrates import imaging_ops
+from neuroseq.core.substrates import imported_data_substrate
+from neuroseq.core.substrates import substrates
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
-from neuroseq.data_manager_dialog import DataManagerDialog
-from neuroseq.device_control.stimulation_setup_widget import SCANIMAGE_TAB_TITLE
-from neuroseq.device_control.stimulation_setup_widget import SYSCON2_TAB_TITLE
-from neuroseq.device_control.stimulation_setup_widget import StimulationSetupWidget
-from neuroseq.device_control.syscon2_panel import SysCon2Panel
+from neuroseq.data_kinds import infer_kind
+from neuroseq.data_views_controller import DataViewsController
+from neuroseq.detached_panels import build_detached_widget
+from neuroseq.device_control.device_status import DeviceStatusBar
+from neuroseq.device_control.workspace_devices import WorkspaceDevices
 from neuroseq.example_projects import default_project
-from neuroseq.example_projects import example_projects
 from neuroseq.export.stimulus_export_dialog import show_stimulus_export_dialog
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.icon_manager import icons
-from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
 from neuroseq.importers.import_folders import ImportFolders
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_cellpose import clone_cellpose_result
-from neuroseq.importers.importer_cellpose import resolve_stimulus_to_cellpose_mapping
 from neuroseq.importers.importer_tif import DEFAULT_FS
 from neuroseq.importers.patch_clamp_data_input_import_dialog import (
     PatchClampDataInputImportDialog,
 )
-from neuroseq.importers.suite2p_import_dialog import Suite2pImportDialog
-from neuroseq.importers.syscon2_import_dialog import Syscon2ImportDialog
 from neuroseq.llm.chat_widget import ChatWidget
 from neuroseq.llm.chat_widget import notify_llm_settings_changed
 from neuroseq.llm.llm_settings_dialog import LLMSettingsDialog
 from neuroseq.main_scroll import WorkspaceZoom
 from neuroseq.main_scroll import ZoomControl
 from neuroseq.main_scroll import make_main_scroll_area
-from neuroseq.model_editor import ModelEditorDialog
-from neuroseq.project import CalciumVideoSpec
+from neuroseq.network_calibration_dialog import NetworkCalibrationDialog
+from neuroseq.network_gui_registry import NetworkPanelContext
+from neuroseq.network_gui_registry import PluginAction
+from neuroseq.network_gui_registry import ToolContext
+from neuroseq.network_gui_registry import plugin_actions
+from neuroseq.network_gui_registry import plugin_gui_of
+from neuroseq.network_gui_registry import substrate_guis
+from neuroseq.network_panel import NetworkPanel
 from neuroseq.project import ImportedComponents
 from neuroseq.project import Project
+from neuroseq.project_tree import ProjectTree
+from neuroseq.project_tree_model import SECTION_NETWORKS
+from neuroseq.run_bar_state import RunBarState
+from neuroseq.run_controller import RunController
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.save_load_options import SaveLoadOptionsDialog
+from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import clone_segmentation
+from neuroseq.settings_dialog import SettingsDialog
+from neuroseq.slice_views_controller import SliceViewsController
+from neuroseq.startup_dialog import new_project_with
 from neuroseq.stimulation.dynamic_input.dynamic_input_controller import (
     DynamicInputController,
 )
@@ -81,8 +96,6 @@ from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim_editor import StimEditor
 from neuroseq.synthetic_data_dialog import SyntheticDataDialog
 from neuroseq.utils import add_action
-from neuroseq.utils import add_items_to_combobox
-from neuroseq.utils import getSimulationTime
 from neuroseq.utils import with_wait_cursor
 from neuroseq.visualization.calcium_video_widget import CalciumVideoWidget
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisType
@@ -90,6 +103,7 @@ from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWidget
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWindow
 from neuroseq.visualization.data_widget import DataWidget
 from neuroseq.visualization.heatmap_widget import HeatmapWidget
+from neuroseq.visualization.network_structure_view import NetworkStructureView
 from neuroseq.visualization.spatial_footprint_widget import SpatialFootprintWidget
 from neuroseq.visualization.spike_widget import SpikeWidget
 from neuroseq.visualization.time_slider_widget import TimeSliderWidget
@@ -101,14 +115,9 @@ from neuroseq.visualization_support.constrained_pan_zoom_controller import (
 )
 from neuroseq.visualization_support.spatial_footprint_state import SpatialFootprintState
 from neuroseq.visualization_support.trace_widget_state import TraceWidgetState
-from neuroseq.workspace_acquisition_controller import WorkspaceAcquisitionController
-from neuroseq.workspace_devices import WorkspaceDevices
-
-if TYPE_CHECKING:
-    from neuroseq.importers.patch_clamp_data_output_import_dialog import (
-        PatchClampDataOutputImportDialog,
-    )
-    from neuroseq.importers.tif_import_dialog import TifImportDialog
+from neuroseq.workspace_selection import DATA_FIELDS
+from neuroseq.workspace_selection import WorkspaceSelection
+from neuroseq.workspace_selection import split_any_data
 
 
 class DetachedPanelWindow(QtWidgets.QWidget):
@@ -255,21 +264,6 @@ class ToolbarProgressWidget(QtWidgets.QWidget):
         self.hide()
 
 
-def _external_simulator_accepts_progress(simulate_fn: Callable) -> bool:
-    """True if ``simulate_fn`` advertises a ``progress`` keyword argument.
-
-    Used so old-style third-party simulators (``simulate(stims_dict,
-    simulation_time, params=None)``) keep working unchanged, while the
-    bundled :class:`NN`-based backends receive the progress callback the
-    main window's progress dialog needs.
-    """
-    try:
-        sig = inspect.signature(simulate_fn)
-    except (TypeError, ValueError):
-        return False
-    return "progress" in sig.parameters
-
-
 # File drops (issue #597): imaging files and what can be done with them.
 DROP_IMAGE_SUFFIXES = {
     ".tif",
@@ -282,7 +276,7 @@ DROP_IMAGE_SUFFIXES = {
     ".mkv",
     ".webm",
 }
-DROP_SEGMENT = "Segment cells with Cellpose"
+DROP_SEGMENT = "Segment cells"
 DROP_TRACES = "Extract calcium traces"
 DROP_VIDEO = "Add as imaging data (video)"
 
@@ -428,18 +422,18 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.logger.info("starting ProjectWorkspace")
         self.settings = settings if settings is not None else GuiSettings()
         self.project = Project()
+        #: Runs blocks on the networks (Run menu, run bar, routines).
+        self.run_controller = RunController(self)
+        self.run_controller.changed.connect(self._on_networks_changed)
+        #: Run is refused while a job runs (the run bar says why).
+        self._run_busy = False
         # Start folder of the import file dialogs, per project (#646).
         self.import_folders = ImportFolders(lambda: self.project, self.settings)
         self._unsubscribe_project_history: Callable[[], None] | None = None
         self.setWindowTitle("NeuroSeq")
-        self.cmb_trace = QtWidgets.QComboBox()
-        self.cmb_trace.setMinimumWidth(120)
-        self.cmb_spike = QtWidgets.QComboBox()
-        self.cmb_spike.setMinimumWidth(120)
-        self.cmb_synapse = QtWidgets.QComboBox()
-        self.cmb_synapse.setMinimumWidth(120)
-        self.cmb_data = QtWidgets.QComboBox()
-        self.cmb_data.setMinimumWidth(120)
+        #: What the workspace shows (input, data sets, network); the Project
+        #: tree writes it, the input editor and the data views follow it.
+        self.selection = WorkspaceSelection()
         self.controller = ConstrainedPanZoomController()
         self.trace_controller = ConstrainedPanZoomController()
         self.spike_controller = ConstrainedPanZoomController()
@@ -461,15 +455,20 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self._spatial_footprint_state.set_hovered_stim_id
         )
         self.heatmap_widget = HeatmapWidget(parent=self)
+        # The heatmap is the Connectivity tab of the Network structure view.
+        self.network_structure_view = NetworkStructureView(
+            self.heatmap_widget, parent=self
+        )
         self.spatial_footprint_widget = SpatialFootprintWidget(
             parent=self, state=self._spatial_footprint_state
         )
         self.spatial_footprint_widget.import_requested.connect(
-            self.btn_import_cellpose_data_clicked
+            self.btn_import_segmentation_clicked
         )
         self.spatial_footprint_widget.neurons_greyed_out_changed.connect(
             self._on_neurons_greyed_out_changed
         )
+        self.network_structure_view.neuron_clicked.connect(self._focus_traces_on_neuron)
         self.spatial_footprint_widget.neuron_focus_requested.connect(
             self._focus_traces_on_neuron
         )
@@ -477,48 +476,42 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         # keep this attribute as a compatibility handle for timeline and
         # project synchronization code.
         self.calcium_video_widget = self.spatial_footprint_widget.calcium_video_widget
+        #: Feeds the slice views from the focused slice network.
+        self.slice_views = SliceViewsController(self)
         self.calcium_video_widget.import_requested.connect(
             self._on_calcium_video_import_requested
         )
         self.calcium_video_widget.remove_requested.connect(
-            self._on_calcium_video_remove_requested
+            self.slice_views.remove_video
         )
         self.calcium_video_widget.locate_requested.connect(
-            self._on_calcium_video_locate_requested
+            self.slice_views.locate_video
         )
         self.calcium_video_widget.channels_changed.connect(
-            self._on_calcium_video_channels_changed
+            self.slice_views.set_channels
         )
-        self.acquisition_controller = WorkspaceAcquisitionController(
-            self.devices.scanimage,
-            self.settings,
-            project=lambda: self.project,
-            current_stim=self._current_stim_array,
-            export_settings=lambda: self.syscon2_panel.export_settings,
-            video_widgets=lambda: self.findChildren(CalciumVideoWidget),
-            parent=self,
-        )
-        self.acquisition_controller.recording_added.connect(self._on_recording_added)
-        self.acquisition_controller.block_recorded.connect(self._on_block_recorded)
         #: The block whose trace extraction the toolbar progress bar shows.
         self._extraction_progress_run: str | None = None
-        self.acquisition_controller.block_extraction_progress.connect(
-            self._on_block_extraction_progress
+        #: The lab devices' tools of this tab (e.g. the stimulator's panel and
+        #: the imager's acquisition controller), by device key
+        #: (LabDevice.workspace_tool); wired by role in _connect_device_tools.
+        self.device_tools: dict[str, Any] = {}
+        device_context = ToolContext(
+            self.devices,
+            self.settings,
+            self,
+            self._current_stim_array,
+            project=lambda: self.project,
+            video_widgets=lambda: self.findChildren(CalciumVideoWidget),
+            stimulator_record=self._stimulator_record,
         )
-        self.acquisition_controller.block_extraction_ended.connect(
-            self._on_block_extraction_ended
-        )
-        # "Grab FOV" in the ScanImage tab: segment the averaged field of view.
-        self.acquisition_controller.fov_ready.connect(
-            lambda path: self.btn_import_cellpose_data_clicked(
-                segment=pathlib.Path(path),
-                auto_brightness=self.settings.fov_auto_brightness,
-            )
-        )
-        # Compatibility handles for integrations using the workspace directly.
-        self.scanimage_connection = self.acquisition_controller.connection
-        self.scanimage_controls = self.acquisition_controller.controls
-        self._create_menus_and_toolbars()
+        for key, device in self.devices.contributed.items():
+            if device.workspace_tool is not None:
+                self.device_tools[key] = device.workspace_tool(device_context)
+        self._connect_device_tools()
+        #: Plugins' menu/toolbar entries and their QActions (PluginAction).
+        self.plugin_qactions: list[tuple[Any, QtWidgets.QAction]] = []
+        workspace_menus.create_menus_and_toolbars(self)
         self.setWindowIcon(QtGui.QIcon(str(console_art.app_icon_path())))
         main_horizontal_layout = QtWidgets.QHBoxLayout()
         central_widget = QtWidgets.QWidget()
@@ -527,7 +520,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.toolbar_stim_editor = QtWidgets.QToolBar()
         self.toolbar_stim_editor.setOrientation(QtCore.Qt.Orientation.Vertical)
         self._configure_toolbar_icon_style(self.toolbar_stim_editor)
-        main_horizontal_layout.addWidget(self.toolbar_stim_editor)
         # left/right splitters between custom analysis and console
         split_left_right = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
         self.custom_analysis_widget = CustomAnalysisWidget(parent=self)
@@ -539,41 +531,50 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.chat_widget.request_settings_dialog.connect(self.open_llm_settings)
         self.chat_widget.set_busy_check(self._background_job_busy)
         split_left_right.addWidget(self.chat_widget)
-        self.syscon2_panel = SysCon2Panel(
+        #: The substrates' tools of this tab (e.g. the BrainScaleS-2 panel),
+        #: by substrate kind (SubstrateGui.workspace_tool).
+        self.substrate_tools: dict[str, Any] = {}
+        tool_context = ToolContext(
+            self.devices, self.settings, self, self._current_stim_array
+        )
+        for kind, gui in substrate_guis().items():
+            if gui.workspace_tool is None:
+                continue
+            missing = [d.key for d in gui.devices if d.key in self.devices.unavailable]
+            if missing:
+                self.logger.warning(
+                    f"{kind} tools left out: device(s) {', '.join(missing)} unavailable"
+                )
+                continue
+            tool = gui.workspace_tool(tool_context)
+            added = getattr(tool, "experiment_added", None)
+            if added is not None:
+                added.connect(self._on_tool_experiment_added)
+            if isinstance(tool, QtWidgets.QWidget):
+                tool.hide()
+            self.substrate_tools[kind] = tool
+        # Lab devices are app-level: indicators in the status bar open their
+        # controls (a tool's other controls, e.g. BrainScaleS-2 delivery, go
+        # to its networks' setup panels).
+        self.device_status = DeviceStatusBar(
+            self.devices,
+            self.statusBar(),
+            holder_id=self.lease_holder,
+            contents={
+                tool.device_key: tool.connection_widget
+                for tool in (
+                    *self.device_tools.values(),
+                    *self.substrate_tools.values(),
+                )
+                if getattr(tool, "device_key", None)
+            },
             parent=self,
-            settings=self.settings,
-            manager=self.devices.syscon_session(self),
         )
-        # Mark, with a cross in the Spatial Footprints panel, every neuron
-        # targeted by the preview whose import SysCon2 most recently confirmed -
-        # see SysCon2Panel.targets_changed's docstring for why this can't be
-        # a live hardware readout.
-        self.syscon2_panel.targets_changed.connect(
-            self._spatial_footprint_state.set_targeted_stim_ids
-        )
-        self.syscon2_panel.set_current_stim_provider(self._current_stim_array)
-        # One pane, one tab per stimulus-delivery target.
-        self.stimulation_setup = StimulationSetupWidget(parent=self)
-        self.stimulation_setup.add_setup(self.syscon2_panel, SYSCON2_TAB_TITLE)
-        #: The BrainScaleS-2 tab, when its private package is installed.
-        self.bss2_panel: Any = None
-        for extension_module in private_extensions.extensions():
-            install = getattr(extension_module, "install_workspace", None)
-            if callable(install):
-                install(self)
-        # Acquisition sits beside stimulation, not in a window of its own (#651).
-        self.stimulation_setup.add_setup(
-            self.acquisition_controller.controls, SCANIMAGE_TAB_TITLE
-        )
-        # Dynamic input routines record their SysCon2 blocks with ScanImage.
-        self.syscon2_panel.stimulation_host.set_acquisition(self.acquisition_controller)
-        self.stimulation_setup.setVisible(False)
-        split_left_right.addWidget(self.stimulation_setup)
-        split_left_right.setSizes([1000, 1000, 1000, 1000])
+        split_left_right.setSizes([1000, 1000, 1000])
         # synapses (heatmap) and cell segmentation (spatial footprint) stacked
         # to the right of the stim editor
         self.split_stim_right = QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
-        self.split_stim_right.addWidget(self.heatmap_widget)
+        self.split_stim_right.addWidget(self.network_structure_view)
         self.split_stim_right.addWidget(self.spatial_footprint_widget)
         self.split_stim_right.setSizes([1000, 1400])
         self.split_stim_right.setHandleWidth(3)
@@ -591,7 +592,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         split_timeseries.setChildrenCollapsible(False)
         self.stim_editor = StimEditor(
             controller=self.controller,
-            cmb_stim=self.cmb_stim,
+            selection=self.selection,
             toolbar=self.toolbar_stim_editor,
             parent=self,
         )
@@ -619,17 +620,17 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.stim_editor.context_menu.insertAction(
             self.stim_editor.action_show_all_stim_arrays, dynamic_input_action
         )
-        self.dynamic_input_controller.simulation_requested.connect(
-            self._do_brian2_simulation_threaded
+        self.dynamic_input_controller.change_network_requested.connect(
+            self._focus_network_picker
+        )
+        self.dynamic_input_controller.routine_running_changed.connect(
+            self._on_routine_running_changed
         )
         self.stim_editor.time_range_focus_requested.connect(
             self.trace_controller.focus_time_range
         )
         self.stim_editor.current_stim_changed.connect(self._on_current_stim_changed)
-        self.stim_editor.stimulation_host = self.syscon2_panel.stimulation_host
-        self.stim_editor.bss2_host = (
-            self.bss2_panel.stimulation_host if self.bss2_panel is not None else None
-        )
+        self.stim_editor.stimulation_host = self.stimulator_host()
         self.stim_editor.trim_to_mapped_neurons_requested.connect(
             self.btn_trim_to_mapped_neurons_clicked
         )
@@ -689,14 +690,40 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.data_widget.setVisible(False)
         self.trace_widget.setVisible(False)
         self.spike_widget.setVisible(False)
-        self.heatmap_widget.setVisible(False)
+        self.network_structure_view.setVisible(False)
         self.spatial_footprint_widget.setVisible(True)
         self.custom_analysis_widget.setVisible(False)
         # heatmap / custom analysis widget / console
         split_vertical.addWidget(split_left_right)
         # Reserve 25% of the initial workspace height for the console row.
         split_vertical.setSizes([750, 250])
-        main_horizontal_layout.addWidget(split_vertical)
+        # The Project tree sits left of everything else (inputs, networks,
+        # data and links); the rest keeps its layout.
+        self.project_tree = ProjectTree(self.selection, parent=self)
+        self.project_tree.input_menu = self.stim_array_ops_menu
+        self.project_tree.project_changed.connect(self._on_project_tree_changed)
+        self.project_tree.networks_changed.connect(self._on_networks_changed)
+        self.project_tree.message.connect(self._show_status_message)
+        self.project_tree.active_lock = self.active_network_lock
+        #: Badges, input header, broadcast comparison and structure view.
+        self.data_views = DataViewsController(self)
+        self.project_tree.compare_broadcast_requested.connect(
+            self.data_views.compare_broadcast
+        )
+        content = QtWidgets.QWidget()
+        content_layout = QtWidgets.QHBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.addWidget(self.toolbar_stim_editor)
+        content_layout.addWidget(split_vertical)
+        self.split_tree = self.project_tree.dock_beside(content, self.settings)
+        # The selected network's panel, right of the plots (U2).
+        self.network_panel = NetworkPanel(self.selection, self._network_panel_context)
+        self.network_panel.add_requested.connect(self.project_tree.add_network)
+        self.network_panel.setMinimumWidth(240)
+        self.split_tree.addWidget(self.network_panel)
+        self.split_tree.setSizes([self.settings.project_tree_width, 1400, 320])
+        self.network_panel.setVisible(self.settings.network_panel_visible)
+        main_horizontal_layout.addWidget(self.split_tree)
         outer_widget = QtWidgets.QWidget()
         outer_layout = QtWidgets.QVBoxLayout(outer_widget)
         outer_layout.setContentsMargins(0, 0, 0, 0)
@@ -716,7 +743,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self._workspace_zoom = WorkspaceZoom(central_widget, 1500, 950)
         self.zoom_control.zoom_changed.connect(self._workspace_zoom.apply)
         self.setCentralWidget(outer_widget)
-        self._create_actions()
+        workspace_menus.create_actions(self)
         for action in self.findChildren(QtGui.QAction):
             if not action.shortcut().isEmpty():
                 action.setShortcutContext(
@@ -755,10 +782,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self._custom_analysis
         )
         self._install_detach_context_menus()
-        self.cmb_trace.currentTextChanged.connect(self.set_neuron)
-        self.cmb_synapse.currentTextChanged.connect(self.set_synapse)
-        self.cmb_spike.currentTextChanged.connect(self.set_spike)
-        self.cmb_data.currentTextChanged.connect(self.set_data)
+        self.selection.subscribe(self._on_selection_changed)
         self.stim_editor.limits_modified.connect(self.update_limits)
         self.stim_editor.limits_modified.connect(self._rewindow_simulation_views)
         # Longest stim length last used to window simulated data; lets
@@ -766,7 +790,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         # edit actually changed the timeline (e.g. trim/undo), not on every
         # pixel drawn.
         self._last_sim_timeline_secs: float | None = None
-        self.last_cellpose_import: CellposeImportResult | None = None
+        self.last_segmentation_import: Segmentation | None = None
         self._last_custom_analysis: (
             tuple[
                 TraceData | SpikeData | SynapseData,
@@ -802,7 +826,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return pathlib.Path(project.filepath).name
         if project.project_section and project.project_name:
             return f"{project.project_section} / {project.project_name}"
-        return project.b2_model.name or "Untitled"
+        return _networks_title(project) or "Untitled"
 
     def _popup_title(self, title: str) -> str:
         return f"{title} - {self._tab_label_for(self.project)}"
@@ -836,6 +860,18 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 set_limits(max_time_secs, max_neurons)
         self.time_slider.set_max_time_secs(max_time_secs)
 
+    def _kind_of(self, data: object) -> ObservableKind | None:
+        """The stored kind of a dataset of the project, else inferred."""
+        for experiment in self.project.experiments.values():
+            if any(d is data for d in experiment.data):
+                stored = experiment.kinds.get(getattr(data, "name", ""))
+                if stored:
+                    try:
+                        return ObservableKind(stored)
+                    except ValueError:
+                        return None
+        return infer_kind(data)
+
     def _custom_analysis(
         self,
         data: TraceData | SpikeData | SynapseData,
@@ -844,6 +880,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         neuron_slice: slice | Sequence[int] | None,
         time_slice: slice | None,
     ):
+        if isinstance(analysis_type, AnalysisPlugin):
+            problem = kind_problem(analysis_type, self._kind_of(data))
+            if problem is not None:
+                QtWidgets.QMessageBox.information(self, analysis_type.label, problem)
+                return
         if isinstance(analysis_type, AnalysisPlugin) and analysis_type.open_dialog:
             analysis_type.open_dialog(
                 self,
@@ -898,56 +939,66 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def _update_data(
         self, keep_undo_history: bool = False, refresh_stim_editor: bool = True
     ) -> None:
-        if self.project.b2_model.network.t > 0:
-            self.continue_simulation_action.setText("&Continue simulation")
-        else:
-            self.continue_simulation_action.setText("&Run simulation")
+        self._refresh_run_bar()
         if refresh_stim_editor:
             self.stim_editor.set_project(self.project, keep_undo_history)
         self.update_limits()
-        self._update_combo_boxes()
-        self._refresh_elise_replay_action()
-        if hasattr(self, "spatial_footprint_widget"):
-            self.spatial_footprint_widget.set_data(self.project.cellpose_data)
-            self.calcium_video_widget.set_cellpose_data(self.project.cellpose_data)
-            self.calcium_video_widget.set_stim_arrays(self.project.stim_arrays)
-            self.calcium_video_widget.set_video_paths(
-                self.project.calcium_video_paths,
-                self.project.calcium_video_fps,
-                scanimage_index=self.project.calcium_scanimage_index,
-                channel=self._recorded_scanimage_channel(
-                    self.project.calcium_scanimage_index,
-                    self.scanimage_controls.channel_spin.value(),
-                ),
-                channels=self.project.calcium_video_channels[0],
-                shown_channel=self.project.calcium_video_channels[1],
-            )
+        self._update_data_selection()
+        self.refresh_plugin_actions()
+        self.slice_views.refresh()
 
-    def _update_combo_box(
-        self,
-        cmb: QtWidgets.QComboBox,
-        data_type: type[TraceData | SpikeData | SynapseData],
-    ) -> None:
-        cmb_text = cmb.currentText()
-        cmb.clear()
-        if self.project is not None:
-            add_items_to_combobox(cmb, self.project.get_data_names(data_type))
-            cmb.setCurrentText(cmb_text)
+    def _on_selection_changed(self, field: str, value: str | None) -> None:
+        if field in DATA_FIELDS:
+            self._show_selected_data(field)
+        elif field == "network_id" and hasattr(self, "data_views"):
+            self.data_views.show_network_structure()
+        if field == "network_id" and value in self.project.networks:
+            # The slice views and slice imports follow the selected slice.
+            network = self.project.networks[value]
+            if (
+                hasattr(network, "slice_state")
+                and imaging_ops().focused_network_id(self.project) != value
+            ):
+                imaging_ops().focus_slice(self.project, value)
+                self.slice_views.refresh()
+            self.slice_views.show_source()
 
-    def _update_combo_boxes(self) -> None:
-        self._update_combo_box(self.cmb_trace, TraceData)
-        self._update_combo_box(self.cmb_spike, SpikeData)
-        self._update_combo_box(self.cmb_synapse, SynapseData)
-        cmb_data_text = self.cmb_data.currentText()
-        self.cmb_data.clear()
-        if self.project is not None:
-            add_items_to_combobox(
-                self.cmb_data,
-                [f"{d} [trace]" for d in self.project.get_data_names(TraceData)]
-                + [f"{d} [spike]" for d in self.project.get_data_names(SpikeData)]
-                + [f"{d} [synapse]" for d in self.project.get_data_names(SynapseData)],
-            )
-            self.cmb_data.setCurrentText(cmb_data_text)
+    def _show_selected_data(self, field: str) -> None:
+        name = getattr(self.selection, field) or ""
+        {
+            "trace": self.set_neuron,
+            "spike": self.set_spike,
+            "synapse": self.set_synapse,
+            "any_data": self.set_data,
+        }[field](name)
+        if hasattr(self, "data_views"):
+            self.data_views.show_badges()
+
+    def _update_data_selection(self) -> None:
+        """Refresh the Project tree and the data views after the project's
+        data changed: names that vanished fall back to the first one left,
+        and every view re-reads the data it shows."""
+        changed: set[str] = set()
+        unsubscribe = self.selection.subscribe(lambda f, _v: changed.add(f))
+        try:
+            self.selection.reconcile(self.project, (*DATA_FIELDS, "network_id"))
+        finally:
+            unsubscribe()
+        self.project_tree.set_project(self.project)
+        for field in DATA_FIELDS:
+            if field not in changed and getattr(self.selection, field):
+                self._show_selected_data(field)
+        self.data_views.show_network_structure()
+        self.data_views.show_badges()
+        self.data_views.show_input_header()
+
+    def _on_project_tree_changed(self) -> None:
+        self.update_project(self.project, preserve_dynamic_input=True)
+
+    def _show_status_message(self, text: str) -> None:
+        status_bar = self.statusBar()
+        if status_bar is not None:
+            status_bar.showMessage(text, 5000)
 
     def _prompt_save_before_action(
         self, title: str, message: str, proceed: Callable[[], None]
@@ -1092,8 +1143,14 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         def _on_imported(components: object) -> None:
             # Applied here: it clears the undo history, whose listeners are widgets.
             assert isinstance(components, ImportedComponents)
-            project.apply_import(components)
+            skipped = project.apply_import(components)
             self.update_project(self.project)
+            if skipped:
+                QtWidgets.QMessageBox.information(
+                    self,
+                    "Some networks were not imported",
+                    "\n".join(skipped),
+                )
 
         self._dispatch_io_task(
             _import_task,
@@ -1106,7 +1163,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         dialog.exec()
         # Refresh combo boxes if new data was added
         if dialog.data_added:
-            self._update_combo_boxes()
+            self._update_data_selection()
 
     def btn_save_clicked(self) -> None:
         self._save_project()
@@ -1188,35 +1245,41 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         return True
 
     def btn_edit_clicked(self) -> None:
-        old_neuron_count = self.project.b2_model.get_defined_neuron_count()
-        mdiag = ModelEditorDialog(
-            self.project.b2_model, parent=self, project=self.project
-        )
-        if mdiag.exec():
-            self.project.mark_dirty()
-            if mdiag.external_simulate_params is not None:
-                self.project.external_simulate_params = mdiag.external_simulate_params
-            else:
-                self.project.b2_model = mdiag.b2model
-                # keep the stim arrays in step with the (possibly changed)
-                # neuron count: grow to cover more neurons, or trim back when
-                # the count is reduced. Grow-only on increase/unchanged edits
-                # so a deliberately wider stim (e.g. from Cellpose) isn't lost.
-                new_neuron_count = self.project.b2_model.get_defined_neuron_count()
-                if 0 < new_neuron_count < old_neuron_count:
-                    self.project.resize_stim_arrays_to_neuron_count(new_neuron_count)
-                else:
-                    self.project.pad_stim_arrays_to_neuron_count(new_neuron_count)
-                self._warn_if_cellpose_model_mismatch()
+        """Network ▸ Edit… (Ctrl+E): edit the network the Network menu acts
+        on (the selected one, else the active one)."""
+        network = self.project.networks.get(self.selection.network_id or "")
+        self.edit_network(network or self.project.active_network())
+
+    def edit_network(self, network: NeuralNetwork | None) -> None:
+        """Open ``network``'s configuration editor. Without a network, the
+        editor of the substrate new projects start with (``in_new_projects``)
+        creates one."""
+        guis = substrate_guis()
+        if network is not None:
+            gui = guis.get(network.substrate)
+        else:
+            kind = next(
+                (a.kind for a in substrates() if getattr(a, "in_new_projects", False)),
+                None,
+            )
+            gui = guis.get(kind) if kind is not None else None
+        if gui is None or gui.edit is None:
+            return
+        if gui.edit(network, self.project, self):
+            self.run_controller.attach_executors()
+            self._warn_if_segmentation_model_mismatch()
             self.project.update_limits()
             self.update_project(self.project)
 
     def btn_manage_data_clicked(self) -> None:
-        dialog = DataManagerDialog(self.project, parent=self)
-        # Each deletion refreshes the GUI; closing the dialog changes nothing,
-        # so no extra refresh (it would reset the saved vertical views).
-        dialog.data_changed.connect(lambda: self.update_project(self.project))
-        dialog.exec()
+        """Data is managed in the Project tree: show its Data branch."""
+        self._show_project_tree()
+        self.project_tree.focus_data()
+
+    def _show_project_tree(self) -> None:
+        action = self._view_actions.get(self.project_tree)
+        if action is not None and not action.isChecked():
+            action.trigger()
 
     def load_project(
         self, project: str | pathlib.Path | Project, new_tab: bool = True
@@ -1238,8 +1301,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
         if isinstance(project, Project):
             self.logger.info("Project loaded from Project object")
-            self.last_cellpose_import = clone_cellpose_result(project.cellpose_data)
-            project.cellpose_data = self.last_cellpose_import
+            self.last_segmentation_import = clone_segmentation(
+                imaging_ops().slice_state(project).cell_segmentation
+            )
+            imaging_ops().set_slice_field(
+                project, "cell_segmentation", self.last_segmentation_import
+            )
             _place(project)
             return
 
@@ -1260,11 +1327,31 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 return
             self.logger.info(f"Project loaded from {filename}")
             self.settings.add_recent_project(str(filename))
-            self.last_cellpose_import = clone_cellpose_result(result.cellpose_data)
-            result.cellpose_data = self.last_cellpose_import
+            self.last_segmentation_import = clone_segmentation(
+                imaging_ops().slice_state(result).cell_segmentation
+            )
+            imaging_ops().set_slice_field(
+                result, "cell_segmentation", self.last_segmentation_import
+            )
             _place(result)
+            self._warn_about_unavailable_networks(result)
 
         self._dispatch_io_task(_load_task, f"Loading {filename.name}…", _on_loaded)
+
+    def _warn_about_unavailable_networks(self, project: Project) -> None:
+        """Networks whose software is missing here are kept, not dropped."""
+        unavailable = project.unavailable_networks()
+        if not unavailable:
+            return
+        lines = "\n".join(
+            f"• {network.name}: {network.reason}" for network in unavailable
+        )
+        QtWidgets.QMessageBox.warning(
+            self,
+            "Networks unavailable",
+            "These networks cannot run on this computer. Their data and "
+            f"settings are kept and saved unchanged:\n\n{lines}",
+        )
 
     def _update_window_title(self) -> None:
         title_context: str | None = None
@@ -1274,7 +1361,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                     f"{self.project.project_section} / {self.project.project_name}"
                 )
             else:
-                title_context = self.project.b2_model.name
+                title_context = _networks_title(self.project)
         model_suffix = f" [{title_context}]" if title_context else ""
         if self.project.filepath is not None:
             self.setWindowTitle(f"{self.project.filepath}{model_suffix} - Neuroseq")
@@ -1309,16 +1396,17 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.controller.reset()
             self.trace_controller.reset()
             self.spike_controller.reset()
-        self.continue_simulation_action.setText("&Run simulation")
         for widget in self.plot_widgets:
             widget.clear_data()
         self.custom_analysis_widget.clear_data()
         self._last_custom_analysis = None
         if self.project is not None:
-            self.last_cellpose_import = clone_cellpose_result(
-                self.project.cellpose_data
+            self.last_segmentation_import = clone_segmentation(
+                imaging_ops().slice_state(self.project).cell_segmentation
             )
-            self.project.cellpose_data = self.last_cellpose_import
+            imaging_ops().set_slice_field(
+                self.project, "cell_segmentation", self.last_segmentation_import
+            )
 
         # A replaced project must not inherit the previous run's Design dynamic
         # input state (plots, log, EPSP history) or static pattern designer;
@@ -1333,28 +1421,13 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.static_input_controller.discard_dialog()
         self.console_widget.set_project(self.project)
         self.chat_widget.set_project(self.project)
-        self.syscon2_panel.set_project(self.project)
-        if self.bss2_panel is not None:
-            self.bss2_panel.set_project(self.project)
-        self.acquisition_controller.project_changed()
-        self._refresh_video_selector()
-        self._update_combo_boxes()
-        self._refresh_elise_replay_action()
-        if hasattr(self, "spatial_footprint_widget"):
-            self.spatial_footprint_widget.set_data(self.project.cellpose_data)
-            self.calcium_video_widget.set_cellpose_data(self.project.cellpose_data)
-            self.calcium_video_widget.set_stim_arrays(self.project.stim_arrays)
-            self.calcium_video_widget.set_video_paths(
-                self.project.calcium_video_paths,
-                self.project.calcium_video_fps,
-                scanimage_index=self.project.calcium_scanimage_index,
-                channel=self._recorded_scanimage_channel(
-                    self.project.calcium_scanimage_index,
-                    self.scanimage_controls.channel_spin.value(),
-                ),
-                channels=self.project.calcium_video_channels[0],
-                shown_channel=self.project.calcium_video_channels[1],
-            )
+        for tool in (*self.device_tools.values(), *self.substrate_tools.values()):
+            tool.set_project(self.project)
+        self.network_panel.set_project(self.project)
+        self._update_data_selection()
+        self._refresh_run_bar()
+        self.refresh_plugin_actions()
+        self.slice_views.refresh()
         self.time_slider.set_current_time_ms(self.time_slider.t_ms)
 
     def _project_history_changed(self, event: str) -> None:
@@ -1365,9 +1438,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             # The stim editor rebuilds itself from its own history listener.
             self._update_data(keep_undo_history=True, refresh_stim_editor=False)
             self._update_window_title()
-            if self._calcium_videos_state() != videos_before:
+            if self.slice_views.videos_state() != videos_before:
                 # Imported data and its movies are undone/redone together.
-                self._refresh_calcium_video_widgets()
+                self.slice_views.refresh_videos()
         # An edit, undo or redo of an input array may have changed the
         # values the trace views overlay (issue #663); other edits (data
         # groups) and clearing the history cannot.
@@ -1376,20 +1449,31 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             # Forced: slice edits change the values in place.
             self._refresh_stim_overlays(self._current_stim_array(), force=True)
 
-    def _warn_if_cellpose_model_mismatch(self) -> None:
+    def _warn_if_segmentation_model_mismatch(self) -> None:
         """Warn when Cellpose data is present but its cell count differs from the
         model's neuron count (the two must agree for neuron-to-cell mapping,
         e.g. holographic stimulation export)."""
-        if self.project is None or self.project.cellpose_data is None:
+        if (
+            self.project is None
+            or imaging_ops().slice_state(self.project).cell_segmentation is None
+        ):
             return
-        cellpose_count = self.project.cellpose_neuron_count()
-        model_count = self.project.b2_model.get_defined_neuron_count()
-        if cellpose_count > 0 and model_count > 0 and cellpose_count != model_count:
+        cell_count = imaging_ops().segmentation_cell_count(self.project)
+        # The models (networks that simulate) map their neurons to the cells.
+        model_count = next(
+            (
+                len(network.neurons())
+                for network in self.project.networks.values()
+                if network.capabilities().simulated and len(network.neurons()) > 0
+            ),
+            0,
+        )
+        if cell_count > 0 and model_count > 0 and cell_count != model_count:
             QtWidgets.QMessageBox.warning(
                 self,
                 "Cellpose / model size mismatch",
                 f"The model has {model_count} neuron(s) but the Cellpose "
-                f"segmentation has {cellpose_count} cell(s).\n\n"
+                f"segmentation has {cell_count} cell(s).\n\n"
                 "These counts should match so that model neurons map one-to-one "
                 "onto segmented cells (e.g. for holographic input export).",
             )
@@ -1413,19 +1497,19 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             resized_names.append(name)
         return resized_names
 
-    def _apply_cellpose_import_result(
+    def _apply_segmentation_import(
         self,
-        imported: CellposeImportResult,
+        imported: Segmentation,
     ) -> list[str]:
-        imported_copy = clone_cellpose_result(imported)
+        imported_copy = clone_segmentation(imported)
         if imported_copy is None:
             return []
-        self.last_cellpose_import = imported_copy
+        self.last_segmentation_import = imported_copy
         if self.project is None:
             return []
 
-        self.project.set_cellpose_data(imported_copy)
-        failed_remaps = self.project.remap_cellpose_indices()
+        imaging_ops().set_segmentation(self.project, imported_copy)
+        failed_remaps = imaging_ops().remap_segmentation_indices(self.project)
         if failed_remaps:
             QtWidgets.QMessageBox.warning(
                 self,
@@ -1437,7 +1521,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 "duplicate or out-of-range IDs); their displayed indices were left "
                 "unchanged.",
             )
-        detected_neurons = self.project.cellpose_neuron_count()
+        detected_neurons = imaging_ops().segmentation_cell_count(self.project)
         resized_names: list[str] = []
         if detected_neurons > 0 and self.project.stim_arrays:
             current_max_neurons = max(
@@ -1467,7 +1551,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.project.update_limits()
         self.update_limits()
         if hasattr(self, "spatial_footprint_widget"):
-            self.spatial_footprint_widget.set_data(self.project.cellpose_data)
+            self.spatial_footprint_widget.set_data(
+                imaging_ops().slice_state(self.project).cell_segmentation
+            )
         return resized_names
 
     def _focus_neuron_range(self, n_neurons: int) -> None:
@@ -1499,18 +1585,18 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         # not a new user selection. While the project is being replaced the
         # selectors can still name the previous project's data (issue #595),
         # which this project may not have; those are refilled right after.
-        trace_name = self._current_data_name(self.cmb_trace, TraceData)
+        trace_name = self.selection.existing(self.project, "trace")
         if trace_name:
             self.project.max_ram_trace_plot_matrix = (
                 self.settings.max_ram_trace_plot_matrix
             )
             self.trace_widget.set_data(self.project.get_data(trace_name, TraceData))
             self._keep_cell_selection(self.trace_widget)
-        spike_name = self._current_data_name(self.cmb_spike, SpikeData)
+        spike_name = self.selection.existing(self.project, "spike")
         if spike_name:
             self.spike_widget.set_data(self.project.get_data(spike_name, SpikeData))
             self._keep_cell_selection(self.spike_widget)
-        synapse_name = self._current_data_name(self.cmb_synapse, SynapseData)
+        synapse_name = self.selection.existing(self.project, "synapse")
         if synapse_name:
             self.project.max_ram_synapse_plot_matrix = (
                 self.settings.max_ram_synapse_plot_matrix
@@ -1518,25 +1604,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.heatmap_widget.set_data(
                 self.project.get_data(synapse_name, SynapseData)
             )
-        data_name = self.cmb_data.currentText()
-        for data_type, suffix in (
-            (TraceData, " [trace]"),
-            (SpikeData, " [spike]"),
-            (SynapseData, " [synapse]"),
-        ):
-            if data_name.endswith(suffix) and data_name[: -len(suffix)] in (
-                self.project.get_data_names(data_type)
-            ):
-                self._apply_data_selection(data_name)
-
-    def _current_data_name(
-        self,
-        combo: QtWidgets.QComboBox,
-        data_type: type[TraceData | SpikeData | SynapseData],
-    ) -> str:
-        """The combo's selection, or "" if this project has no such data."""
-        name = combo.currentText()
-        return name if name in self.project.get_data_names(data_type) else ""
+        if self.selection.existing(self.project, "any_data"):
+            self._apply_data_selection(self.selection.any_data or "")
 
     def _keep_cell_selection(self, widget: TimeseriesWidget | DataWidget) -> None:
         """New data shows every neuron; hide again those that the cells
@@ -1565,6 +1634,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
         data = self.project.get_data(cmb_name, SynapseData)
         self.heatmap_widget.set_data(data)
+        self.data_views.show_network_structure()
         # set_data() itself treats a shapeless/zero-length SynapseData (e.g. a
         # model that defines synapses but was never simulated) as empty and
         # leaves self.data unset - check that, not the pre-fetch value, so an
@@ -1620,6 +1690,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
     def _on_current_stim_changed(self, stim_array: StimArray | None) -> None:
         self._refresh_stim_overlays(stim_array)
+        if hasattr(self, "data_views"):
+            self.data_views.show_input_header()
         self._on_time_changed(self.time_slider.t_ms)
 
     def _stim_overlay_trace_widgets(self) -> list[TraceWidget]:
@@ -1728,15 +1800,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self._apply_spike_selection(cmb_name)
 
     def _apply_data_selection(self, cmb_name: str) -> None:
-        data: TraceData | SpikeData | SynapseData | None = None
-        if cmb_name.endswith(" [trace]") and not self.data_widget.isVisible():
+        name, data_type = split_any_data(cmb_name)
+        if data_type is TraceData and not self.data_widget.isVisible():
             return
-        if cmb_name.endswith(" [trace]"):
-            data = self.project.get_data(cmb_name[:-8], TraceData)
-        elif cmb_name.endswith(" [spike]"):
-            data = self.project.get_data(cmb_name[:-8], SpikeData)
-        elif cmb_name.endswith(" [synapse]"):
-            data = self.project.get_data(cmb_name[:-10], SynapseData)
+        data = self.project.get_data(name, data_type) if data_type else None
         self.data_widget.set_data(data)
         self._keep_cell_selection(self.data_widget)
         if isinstance(data, TraceData):
@@ -1754,61 +1821,59 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         else:
             self.close()
 
-    def btn_store_checkpoint_clicked(self) -> None:
-        checkpoint, ok = QtWidgets.QInputDialog.getItem(
-            self,
-            "Store simulation checkpoint",
-            "Store the current simulation state as a named checkpoint.\nEnter a new name, or select an existing checkpoint to overwrite:",
-            [f"Checkpoint {len(self.project.b2_model.checkpoints) + 1}"]
-            + self.project.b2_model.checkpoints,
-            current=0,
-            editable=True,
-        )
-        if not ok:
-            return
-        self.project.store_checkpoint(checkpoint)
+    def show_networks(self) -> None:
+        """Show the Networks branch of the Project tree."""
+        self._show_project_tree()
+        index = self.project_tree.index_of(SECTION_NETWORKS)
+        if index.isValid():
+            self.project_tree.view.setExpanded(index, True)
+            self.project_tree.view.setCurrentIndex(index)
+        self.project_tree.view.setFocus()
 
-    def btn_restore_checkpoint_clicked(self) -> None:
-        if len(self.project.b2_model.checkpoints) == 0:
-            QtWidgets.QMessageBox.information(
-                self,
-                "No simulation checkpoints",
-                "No simulation checkpoints available to restore - try running a simulation first.",
-            )
-            return
-        checkpoint, ok = QtWidgets.QInputDialog.getItem(
-            self,
-            "Restore simulation checkpoint",
-            "Restore simulation checkpoint",
-            self.project.b2_model.checkpoints,
-            current=0,
-            editable=False,
-        )
-        if not ok:
-            return
-        try:
-            self.project.restore_checkpoint(checkpoint)
-            self._update_data(keep_undo_history=False)
-        except ValueError as error:
-            QtWidgets.QMessageBox.critical(self, "Error", f"{error}")
-            return
+    def _on_routine_running_changed(self, running: bool) -> None:
+        """A routine runs its blocks on the active network: on this tab's
+        background job and delivery host."""
+        if running:
+            self.run_controller.attach_executors()
+        self._refresh_run_bar()
 
-    def btn_continue_simulation_clicked(self) -> None:
-        simulation_time = getSimulationTime(
-            self,
-            default_seconds=self.project.suggested_simulation_time_seconds(),
+    def _on_networks_changed(self) -> None:
+        self.run_controller.attach_executors()
+        self.update_project(self.project, preserve_dynamic_input=True)
+
+    def _refresh_run_bar(self) -> None:
+        run_bar = getattr(self, "run_bar", None)
+        if run_bar is None:
+            return
+        run_bar.set_state(RunBarState.from_project(self.project, busy=self._run_busy))
+        run_bar.set_busy(self._run_busy)
+        locked = self.active_network_lock()
+        run_bar.cmb_network.setEnabled(
+            locked is None and run_bar.cmb_network.count() > 0
         )
-        if simulation_time is None:
-            return
-        if self.project.external_simulate_path is not None:
-            self._do_external_simulation(simulation_time)
-            return
-        self._do_brian2_simulation_threaded(simulation_time)
+        if locked is not None:
+            run_bar.cmb_network.setToolTip(locked)
+
+    def active_network_lock(self) -> str | None:
+        """Why the active network cannot change now (a routine runs on it)."""
+        if not self.stim_editor.routine_running:
+            return None
+        active = self.project.active_network()
+        name = active.name if active is not None else "the active network"
+        return f"A routine is running on {name}; stop it to change the active network."
+
+    def _focus_network_picker(self) -> None:
+        """A routine's "change…": open the run bar's network picker."""
+        picker = self.run_bar.cmb_network
+        self.activateWindow()
+        picker.setFocus()
+        if picker.isEnabled():
+            picker.showPopup()
 
     def _append_experimental_data(
         self,
         experiment: Experiment,
-        calcium_videos: Sequence[CalciumVideoSpec] = (),
+        calcium_videos: Sequence[Any] = (),
     ) -> None:
         """Ask whether to add ``experiment`` as a new data group or append it
         to one, then do so as one undoable step together with its
@@ -1818,17 +1883,27 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             if not dialog.exec():
                 return
             if dialog.append_to_experiment:
-                self.project.append_experimental_data(
+                imaging_ops().append_experimental_data_with_videos(
+                    self.project,
                     dialog.append_experiment_name,
                     dialog.experiment.duration,
                     dialog.experiment.data,
                     dialog.offset,
-                    calcium_videos=calcium_videos,
+                    calcium_videos,
                 )
             else:
-                self.project.add_experiment(experiment, calcium_videos)
+                imaging_ops().add_experiments_with_videos(
+                    self.project, [experiment], calcium_videos, "Add data group"
+                )
             self.update_project(self.project, preserve_dynamic_input=True)
             self._select_experiment_data(experiment.name)
+            group = (
+                dialog.append_experiment_name
+                if dialog.append_to_experiment
+                else experiment.name
+            )
+            self._attach_imported_group(group, dialog.network_choice)
+            self._offer_pending_run_attachment(group)
         except Exception as e:
             QtWidgets.QMessageBox.critical(
                 self,
@@ -1838,101 +1913,55 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.logger.exception(e)
             return
 
-    def _do_external_simulation(self, simulation_time: float) -> None:
-        if self.project.external_simulate_function is None:
+    def _attach_imported_group(self, group: str, choice: str | None) -> None:
+        """Attach an imported data group to the network chosen in the import
+        dialog (a new recorded network when asked)."""
+        if choice is None or group not in self.project.experiments:
             return
-        if self._background_job.busy:
-            self.logger.warning(
-                "External simulation dispatch ignored - another background job is running."
-            )
+        if choice == NEW_RECORDED_NETWORK:
+            adapter = imported_data_substrate()
+            if adapter is None:
+                return
+            choice = self.project.new_network(adapter.kind, name=group).id
+        self.project.attach_group(group, choice)
+        self.project_tree.refresh()
+
+    def _offer_pending_run_attachment(self, group: str) -> None:
+        """Offer to attach the just-imported data group to a block a slice
+        network handed off (its .seq was run by hand and recorded)."""
+        if group not in self.project.experiments:
             return
-        # External simulators are arbitrary code and may drive Brian2 (e.g.
-        # run_brian2_externally.py, the PyNN brian2 backend).
-        if not self._acquire_simulation_guard():
+        choices: list[tuple[str, str, str]] = []
+        for network in self.project.networks.values():
+            for run in getattr(network, "pending_runs", lambda: [])():
+                seq = pathlib.Path(run["seq_path"]).name
+                choices.append(
+                    (
+                        f"{network.name}: {run['label']} ({seq})",
+                        network.id,
+                        run["run_id"],
+                    )
+                )
+        if not choices:
             return
-
-        cumulative_so_far = 0.0
-        sim = getattr(self.project, "external_simulator", None)
-        if sim is not None and hasattr(sim, "simulated_time_seconds"):
-            cumulative_so_far = float(sim.simulated_time_seconds)
-        target_seconds = cumulative_so_far + simulation_time
-        self.project.tile_stim_arrays_to_length(target_seconds)
-        self.stim_editor.set_project(self.project)
-        stims_dict = {
-            k: {"array": v.stim_array.values, "dt": v.stim_array.dt}
-            for k, v in self.stim_editor.stims_dict.items()
-        }
-        params = self.project.external_simulate_params_flat()
-        accepts_progress = _external_simulator_accepts_progress(
-            self.project.external_simulate_function
-        )
-
-        cancel_event = threading.Event()
-        self._prepare_background_job("Simulating...", cancellable=True)
-
-        worker = ExternalSimWorker(
-            simulate_fn=self.project.external_simulate_function,
-            stims_dict=stims_dict,
-            simulation_time=simulation_time,
-            params=params,
-            accepts_progress=accepts_progress,
-            cancel_event=cancel_event,
-        )
-        self._background_job.start(
-            worker,
-            on_progress=self._on_external_sim_progress,
-            on_finished=self._on_external_sim_finished,
-            on_failed=self._on_external_sim_failed,
-            on_cancelled=self._on_external_sim_cancelled,
-            cancel=cancel_event.set,
-        )
-
-    def _teardown_external_sim(self) -> None:
-        self._teardown_background_job()
-
-    @QtCore.Slot(float)
-    def _on_external_sim_progress(self, fraction: float) -> None:
-        clamped = max(0.0, min(1.0, float(fraction)))
-        self.progress_dialog.setValue(int(round(clamped * 100)))
-
-    @QtCore.Slot(object)
-    def _on_external_sim_finished(self, experiment: Experiment) -> None:
-        self._teardown_external_sim()
-        self.progress_dialog.setValue(100)
-        self.progress_dialog.reset()
-        self.logger.info(
-            f"External simulation complete: '{experiment.name}' "
-            f"{experiment.duration}s, {len(experiment.data)} data objects"
-        )
-        self._append_experimental_data(experiment)
-
-    @QtCore.Slot()
-    def _on_external_sim_cancelled(self) -> None:
-        self._teardown_external_sim()
-        self.progress_dialog.reset()
-        self.logger.info("External simulation cancelled by user.")
-        QtWidgets.QMessageBox.information(
+        keep = "Do not attach"
+        item, ok = QtWidgets.QInputDialog.getItem(
             self,
-            "Simulation cancelled",
-            "Simulation cancelled - no data was added to the project.",
+            "Attach to a handed-off run?",
+            f"Is '{group}' the recording of one of these blocks?",
+            [label for label, _network, _run in choices] + [keep],
+            0,
+            False,
         )
-
-    @QtCore.Slot(str)
-    def _on_external_sim_failed(self, message: str) -> None:
-        self._teardown_external_sim()
-        self.progress_dialog.reset()
-        self.logger.error(f"External simulation failed: {message}")
-        QtWidgets.QMessageBox.critical(
-            self,
-            "External Simulation error",
-            f"Could not run external simulation: {message}",
-        )
+        if not ok or item == keep:
+            return
+        _label, network_id, run_id = next(c for c in choices if c[0] == item)
+        self.project.attach_import_to_pending_run(network_id, run_id, group)
+        self.update_project(self.project, preserve_dynamic_input=True)
 
     def _set_simulation_actions_enabled(self, enabled: bool) -> None:
-        for attr in ("continue_simulation_action", "_do_external_simulation_action"):
-            action = getattr(self, attr, None)
-            if action is not None:
-                action.setEnabled(bool(enabled))
+        self._run_busy = not enabled
+        self._refresh_run_bar()
         self.stim_editor.history_enabled = bool(enabled)
         self.stim_editor._stim_values_updated()
 
@@ -2056,100 +2085,27 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if on_failure is not None:
             on_failure(message)
 
-    def _do_brian2_simulation_threaded(self, simulation_time: float) -> None:
-        if self._background_job.busy:
+    def acquire_simulation_guard(self) -> bool:
+        return self._acquire_simulation_guard()
+
+    def release_simulation_guard(self) -> None:
+        SimulationGuard.release(self)
+
+    def edit_network_calibration(self) -> None:
+        """Edit a.u. -> native calibration of the active network's inputs."""
+        network = self.project.active_network()
+        if network is None or not hasattr(network, "port_calibration"):
             QtWidgets.QMessageBox.information(
                 self,
-                "Busy",
-                "Another operation is already in progress.",
-            )
-            # If Design dynamic input requested this run, tell it the request
-            # was dropped so its closed loop stops instead of stalling forever
-            # waiting for a completion callback that will never arrive. This is
-            # a no-op when no routine is awaiting a simulation.
-            self.dynamic_input_controller.dynamic_input_simulation_failed(
-                "another operation is already in progress"
+                "Network calibration",
+                "The active network has no input calibration to edit.",
             )
             return
-        if not self._acquire_simulation_guard():
-            self.dynamic_input_controller.dynamic_input_simulation_failed(
-                "another project is simulating"
-            )
+        dialog = NetworkCalibrationDialog(network, self.project.stim_arrays, self)
+        if not dialog.exec():
             return
-
-        project = self.project
-        padding_secs = self.settings.stim_padding_secs
-        try:
-            # On this thread: padding may clear the undo history, which
-            # notifies widgets.
-            project.prepare_simulation(simulation_time, padding_secs)
-        except Exception as exc:
-            SimulationGuard.release(self)
-            self.logger.exception("Could not prepare the Brian2 simulation")
-            QtWidgets.QMessageBox.critical(
-                self, "Simulation error", f"Could not run simulation: {exc}"
-            )
-            self.dynamic_input_controller.dynamic_input_simulation_failed(str(exc))
-            return
-
-        def _request_brian2_cancel() -> None:
-            self.logger.info("Brian2 simulation cancellation requested by user.")
-            project.request_cancel_simulation()
-
-        def _brian2_task(report: Callable[[int], None]) -> None:
-            first_report_seen: list[bool] = []
-
-            def _brian2_report(
-                elapsed: b2.Quantity,
-                completed: b2.Quantity,
-                start: b2.Quantity,
-                duration: b2.Quantity,
-            ) -> None:
-                completed_percent = int(100 * completed)
-                self.logger.info(
-                    f"simulating {start} -> {duration} :: "
-                    f"{completed_percent}% complete in {elapsed}"
-                )
-                if not first_report_seen:
-                    first_report_seen.append(True)
-                    QtCore.QMetaObject.invokeMethod(
-                        self.progress_dialog,
-                        "setLabelText",
-                        QtCore.Qt.ConnectionType.QueuedConnection,
-                        QtCore.Q_ARG(str, "Simulating Brian2..."),
-                    )
-                report(int(100 * float(completed)))
-
-            project.run_simulation(
-                simulation_time,
-                report=_brian2_report,
-                stim_array_padding_seconds=padding_secs,
-            )
-            return None
-
-        def _on_brian2_finished(_result: object) -> None:
-            self.logger.info("Brian2 simulation finished.")
-            visible_time_range = self.controller.current_time_range()
-            self._update_data(keep_undo_history=True)
-            if visible_time_range is not None:
-                self.controller.focus_time_range(*visible_time_range)
-                self.trace_controller.focus_time_range(*visible_time_range)
-            # Let Qt paint the newly refreshed trace before Design dynamic input
-            # appends and focuses the next stimulation block.
-            QtCore.QTimer.singleShot(
-                0, self.dynamic_input_controller.dynamic_input_simulation_finished
-            )
-
-        if not self._dispatch_io_task(
-            _brian2_task,
-            "Preparing Brian2 simulation…",
-            _on_brian2_finished,
-            failure_title="Simulation error",
-            failure_prefix="Could not run simulation:",
-            cancel_callback=_request_brian2_cancel,
-            on_failure=self.dynamic_input_controller.dynamic_input_simulation_failed,
-        ):
-            SimulationGuard.release(self)
+        network.port_calibration = dict(dialog.calibrations)  # type: ignore[attr-defined]
+        self.project.mark_dirty()
 
     def _acquire_simulation_guard(self) -> bool:
         """Take the application-wide simulation guard, or explain who holds it.
@@ -2168,22 +2124,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             "one simulation can run at a time. Wait for it to finish or cancel it.",
         )
         return False
-
-    def btn_do_external_simulation_clicked(self) -> None:
-        if self.project.external_simulate_function is None:
-            QtWidgets.QMessageBox.information(
-                self,
-                "No external simulation function",
-                "No external simulation function loaded - please load one first.",
-            )
-            return
-        simulation_time = getSimulationTime(
-            self,
-            default_seconds=self.project.suggested_simulation_time_seconds(),
-        )
-        if simulation_time is None:
-            return
-        self._do_external_simulation(simulation_time)
 
     def btn_playback_speed_clicked(self) -> None:
         new_speed, ok = QtWidgets.QInputDialog.getText(
@@ -2231,87 +2171,31 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def toggle_minimum_stimulus_size(self, is_visible: bool) -> None:
         self.stim_editor.stim_widget.set_keep_short_stimuli_visible(is_visible)
 
-    def choose_max_ram_synapse_plot_matrix(self) -> None:
-        self._choose_plot_ram_limit(
-            "max_ram_synapse_plot_matrix", "synapse matrix plot"
-        )
-
-    def choose_max_ram_trace_plot_matrix(self) -> None:
-        self._choose_plot_ram_limit("max_ram_trace_plot_matrix", "trace plot")
-
-    def _choose_plot_ram_limit(self, setting: str, label: str) -> None:
-        new_max_ram, ok = QtWidgets.QInputDialog.getText(
-            self,
-            "RAM limit",
-            f"RAM limit in MB for {label} (0 for no limit)",
-            QtWidgets.QLineEdit.EchoMode.Normal,
-            str(getattr(self.settings, setting)),
-        )
-        if not ok:
-            return
-        try:
-            limit = max(0, int(new_max_ram))
-        except ValueError:
-            QtWidgets.QMessageBox.critical(
-                self,
-                "Invalid input",
-                f"Could not parse RAM limit '{new_max_ram}' as a number",
-            )
-            return
-        setattr(self.settings, setting, limit)
-        self._update_data(keep_undo_history=True)
-
-    def connect_external_simulation_function(self) -> None:
-        filename, _ = getopenfilename(
-            self,
-            "load external simulate.py",
-            "simulate.py",
-            "Python file (*.py)",
-        )
-        self._load_external_simulation_function(filename)
-
-    def _select_experiment_data(self, experiment_name):
+    def _select_experiment_data(self, experiment_name: str) -> None:
         """Select the experiment within the GUI, for example after an import."""
-        for cmb in (self.cmb_trace, self.cmb_spike, self.cmb_synapse, self.cmb_data):
-            for i in range(cmb.count()):
-                if cmb.itemText(i).startswith(f"{experiment_name} ::"):
-                    cmb.setCurrentIndex(i)
-                    break
-
-    def btn_import_suite2p_data_clicked(self) -> None:
-        """Open dialog to import experimental traces/spikes from Suite2p/CSV data"""
-        dialog = Suite2pImportDialog(
-            self,
-            stimulus_to_cellpose_mapping=resolve_stimulus_to_cellpose_mapping(
-                self.project.cellpose_data
-            ),
-            import_folders=self.import_folders,
-        )
-        if dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
-            self._append_experimental_data(
-                Experiment(
-                    dialog.experiment_name,
-                    dialog.experiment_duration,
-                    [],
-                    dialog.imported_data,
-                )
-            )
+        self.selection.select_group(self.project, experiment_name)
 
     def btn_import_tif_clicked(
         self, *, paths: list[pathlib.Path] | None = None
     ) -> None:
-        """Open dialog to run the Suite2p pipeline on raw 2-photon TIFFs,
+        """Open the trace extractor's dialog for raw imaging stacks (TIFFs),
         optionally with ``paths`` already listed."""
-        from neuroseq.importers.tif_import_dialog import TifImportDialog
-
-        dialog = TifImportDialog(
+        extractor = default_tool(ProcessingRole.TRACE_EXTRACTOR)
+        make_dialog = getattr(plugin_gui_of(extractor), "raw_movie_dialog", None)
+        if make_dialog is None:
+            QtWidgets.QMessageBox.information(
+                self, "Calcium imaging", "No trace extraction tool is available."
+            )
+            return
+        if not self.slice_views.choose_slice_for_import("this recording"):
+            return
+        dialog = make_dialog(
             self,
-            cellpose_import=self.last_cellpose_import,
+            segmentation=self.last_segmentation_import,
             stim_arrays=self.project.stim_arrays,
             import_folders=self.import_folders,
+            paths=paths,
         )
-        if paths:
-            dialog.add_tif_paths(paths)
         if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
             return
         if dialog.batch_imports:
@@ -2320,7 +2204,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             # The movie is added with the data, in the same undo step.
             videos = (
                 [
-                    CalciumVideoSpec(
+                    imaging_ops().CalciumVideoSpec(
                         list(dialog.imported_tif_paths),
                         dialog.imported_fps,
                         name=dialog.experiment_name,
@@ -2340,21 +2224,21 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 ),
                 videos,
             )
-        if dialog.new_cellpose_result is not None:
-            self._apply_cellpose_import_result(dialog.new_cellpose_result)
+        if dialog.new_segmentation is not None:
+            self._apply_segmentation_import(dialog.new_segmentation)
             if hasattr(self, "_auto_show_widget"):
                 self._auto_show_widget(self.spatial_footprint_widget)
         if dialog.imported_tif_paths or dialog.batch_imports:
-            self._refresh_calcium_video_widgets()
+            self.slice_views.refresh_videos()
             if hasattr(self, "_auto_show_widget"):
                 self._auto_show_widget(self.calcium_video_widget)
 
-    def _add_batch_tif_imports(self, dialog: TifImportDialog) -> None:
+    def _add_batch_tif_imports(self, dialog: Any) -> None:
         """Add each file of a batch TIFF import (#643) as its own data group,
         named after the file, with its movie in the Imaging tab - all as one
         undoable step."""
         experiments: list[Experiment] = []
-        videos: list[CalciumVideoSpec] = []
+        videos: list[Any] = []
         for item in dialog.batch_imports:
             if item.status != "imported":
                 continue
@@ -2363,7 +2247,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             )
             experiments.append(Experiment(name, item.duration, [], item.data))
             videos.append(
-                CalciumVideoSpec(
+                imaging_ops().CalciumVideoSpec(
                     [item.path],
                     dialog.imported_fps,
                     name=name,
@@ -2372,8 +2256,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 )
             )
         if experiments:
-            self.project.add_experiments(
-                experiments, videos, label="Import calcium imaging files"
+            imaging_ops().add_experiments_with_videos(
+                self.project, experiments, videos, label="Import calcium imaging files"
             )
             self.update_project(self.project, preserve_dynamic_input=True)
             self._select_experiment_data(experiments[-1].name)
@@ -2401,89 +2285,13 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if not ok:
             return
         tif_paths = [pathlib.Path(path) for path in paths]
-        self.project.add_calcium_video(tif_paths, fps)
-        self._refresh_calcium_video_widgets()
+        imaging_ops().add_calcium_video(self.project, tif_paths, fps)
+        self.slice_views.refresh_videos()
         self._auto_show_widget(self.calcium_video_widget)
 
-    def _on_calcium_video_remove_requested(self) -> None:
-        self.project.remove_calcium_video()
-        self._refresh_calcium_video_widgets()
-
-    def _on_calcium_video_locate_requested(
-        self, *, path: pathlib.Path | None = None
-    ) -> None:
-        """Let the user point the selected video at its files' new place, e.g.
-        after opening the project on another computer."""
-        video = self.project.selected_calcium_video
-        if video is None or not video["paths"]:
-            return
-        missing = [p for p in video["paths"] if not pathlib.Path(p).is_file()]
-        if path is None:
-            first_missing = pathlib.Path(missing[0] if missing else video["paths"][0])
-            start = (
-                self.project.filepath.parent
-                if self.project.filepath is not None
-                else pathlib.Path.home()
-            )
-            suffix = first_missing.suffix or ".tif"
-            chosen, _ = QtWidgets.QFileDialog.getOpenFileName(
-                self,
-                f"Locate {first_missing.name}",
-                str(start / first_missing.name),
-                f"{first_missing.name} (*{suffix});;All files (*)",
-            )
-            if not chosen:
-                return
-            path = pathlib.Path(chosen)
-        try:
-            still_missing = self.project.relocate_calcium_video(video["id"], path)
-        except ValueError as error:
-            QtWidgets.QMessageBox.warning(self, "Wrong imaging file", str(error))
-            return
-        self._refresh_calcium_video_widgets()
-        if still_missing:
-            QtWidgets.QMessageBox.warning(
-                self,
-                "Imaging files missing",
-                "These files of the imaging data were not found next to the chosen "
-                "one:\n" + "\n".join(str(p) for p in still_missing),
-            )
-
-    def _on_calcium_video_channels_changed(
-        self, channels: int, shown_channel: int
-    ) -> None:
-        self.project.set_calcium_video_channels(channels, shown_channel)
-        for widget in self.findChildren(CalciumVideoWidget):
-            widget.set_channels(channels, shown_channel)
-
-    def _calcium_videos_state(self) -> tuple:
-        """Which movies the project lists and which one is selected."""
-        return (
-            tuple(video["id"] for video in self.project.calcium_videos),
-            self.project.selected_calcium_video_id,
-        )
-
-    def _refresh_calcium_video_widgets(self) -> None:
-        self._calcium_videos_shown = self._calcium_videos_state()
-        self._refresh_video_selector()
-        for widget in self.findChildren(CalciumVideoWidget):
-            widget.set_cellpose_data(self.project.cellpose_data)
-            widget.set_stim_arrays(self.project.stim_arrays)
-            widget.set_video_paths(
-                self.project.calcium_video_paths,
-                self.project.calcium_video_fps,
-                scanimage_index=self.project.calcium_scanimage_index,
-                channel=self._recorded_scanimage_channel(
-                    self.project.calcium_scanimage_index,
-                    self.scanimage_controls.channel_spin.value(),
-                ),
-                channels=self.project.calcium_video_channels[0],
-                shown_channel=self.project.calcium_video_channels[1],
-            )
-
     def _on_recording_added(self) -> None:
-        self._refresh_calcium_video_widgets()
-        self._update_combo_boxes()
+        self.slice_views.refresh_videos()
+        self._update_data_selection()
         self.update_limits()
 
     def _on_block_recorded(self, _run_id: str, payload: object) -> None:
@@ -2527,55 +2335,105 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             if self._shows_extraction():
                 self.progress_dialog.reset()
 
-    def _on_bss2_experiment_added(self, name: str) -> None:
-        self._update_combo_boxes()
+    def _on_tool_experiment_added(self, name: str) -> None:
+        self._update_data_selection()
         self.update_limits()
         self._select_experiment_data(name)
 
-    def _refresh_video_selector(self) -> None:
-        if not hasattr(self, "cmb_video"):
-            return
-        self.cmb_video.blockSignals(True)
-        self.cmb_video.clear()
-        for video in self.project.calcium_videos:
-            label = video["name"]
-            run_id = video.get("run_id")
-            record = next(
-                (r for r in self.project.imaging_acquisitions if r["run_id"] == run_id),
-                None,
-            )
-            if record is not None and record.get("status") != "completed":
-                label = f"{label} · {record.get('status')}"
-            self.cmb_video.addItem(label, video["id"])
-        if not self.project.calcium_videos:
-            self.cmb_video.addItem("No imaging data", None)
-        self.cmb_video.setEnabled(bool(self.project.calcium_videos))
-        self.cmb_video.setCurrentIndex(
-            max(0, self.cmb_video.findData(self.project.selected_calcium_video_id))
+    # Lab device tools ----------------------------------------------------
+    def _device_tool(self, role: DeviceRole) -> Any:
+        """This tab's tool of the first device with ``role``, if any."""
+        for key, tool in self.device_tools.items():
+            adapter = device_adapter(key)
+            if adapter is not None and role in adapter.roles:
+                return tool
+        return None
+
+    def stimulator_tool(self) -> Any:
+        return self._device_tool(DeviceRole.STIMULATOR)
+
+    def imager_tool(self) -> Any:
+        return self._device_tool(DeviceRole.IMAGER)
+
+    def stimulator_host(self) -> Any:
+        """What delivers stimulation blocks for this tab (direct runs, the
+        stim editor's sends), or None without a stimulator."""
+        return getattr(self.stimulator_tool(), "stimulation_host", None)
+
+    @property
+    def imaging_controls(self) -> Any:
+        """The imager's controls (its channel, for videos of recordings)."""
+        return getattr(self.imager_tool(), "connection_widget", None)
+
+    @property
+    def lease_holder(self) -> str:
+        """This tab's identity for device leases."""
+        holder = getattr(self.stimulator_tool(), "lease_holder", None)
+        if holder is None:
+            holder = self.__dict__.setdefault("_lease_holder", uuid.uuid4().hex)
+        return holder
+
+    def _stimulator_record(self) -> dict:
+        record = getattr(self.stimulator_tool(), "recording_metadata", None)
+        return record() if callable(record) else {}
+
+    def _open_stimulator_export_settings(self) -> None:
+        open_settings = getattr(self.stimulator_tool(), "open_export_settings", None)
+        if callable(open_settings):
+            open_settings()
+
+    def _connect_device_tools(self) -> None:
+        """Wire the device tools by what they offer: the imager records the
+        stimulator's blocks; their signals reach the workspace."""
+        imager = self.imager_tool()
+        host = self.stimulator_host()
+        if imager is not None and host is not None:
+            host.set_acquisition(imager.acquisition)
+        for tool in self.device_tools.values():
+            for signal, slot in (
+                ("recording_added", self._on_recording_added),
+                ("block_recorded", self._on_block_recorded),
+                ("block_extraction_progress", self._on_block_extraction_progress),
+                ("block_extraction_ended", self._on_block_extraction_ended),
+                ("fov_ready", self._segment_field_of_view),
+                (
+                    "targets_changed",
+                    self._spatial_footprint_state.set_targeted_stim_ids,
+                ),
+                ("experiment_added", self._on_tool_experiment_added),
+            ):
+                bound = getattr(tool, signal, None)
+                if bound is not None:
+                    bound.connect(slot)
+            if isinstance(tool, QtWidgets.QWidget):
+                tool.hide()
+
+    def _segment_field_of_view(self, path: str) -> None:
+        """An imager grabbed the field of view: segment it."""
+        self.btn_import_segmentation_clicked(
+            segment=pathlib.Path(path),
+            auto_brightness=self.settings.fov_auto_brightness,
         )
-        self.cmb_video.blockSignals(False)
 
-    def _on_video_selected(self, index: int) -> None:
-        video_id = self.cmb_video.itemData(index)
-        if video_id is None or video_id == self.project.selected_calcium_video_id:
-            return
-        # Missing files are shown in the video panel with a "Locate file…" button.
-        self.project.select_calcium_video(video_id)
-        self._refresh_calcium_video_widgets()
-        self._auto_show_widget(self.calcium_video_widget)
+    def selected_imaging_channel(self) -> int:
+        """The functional channel chosen in the imager's controls (1 when
+        this tab has no imager, e.g. its device could not be connected)."""
+        controls = self.imaging_controls
+        spin = getattr(controls, "channel_spin", None)
+        return int(spin.value()) if spin is not None else 1
 
-    def _recorded_scanimage_channel(self, index: dict | None, channel: int) -> int:
-        return self.acquisition_controller.recorded_scanimage_channel(index, channel)
+    def _recorded_imaging_channel(self, index: dict | None, channel: int) -> int:
+        imager = self.imager_tool()
+        return (
+            imager.recorded_imaging_channel(index, channel)
+            if imager is not None
+            else channel
+        )
 
     def btn_open_fiji_clicked(self) -> None:
         from neuroseq.external_tools import launch_fiji
 
         launch_fiji(self)
-
-    def btn_open_cellpose_clicked(self) -> None:
-        from neuroseq.external_tools import launch_cellpose
-
-        launch_cellpose(self)
 
     def choose_fiji_path(self) -> None:
         """Let the user pick/correct the Fiji executable path from Settings."""
@@ -2583,7 +2441,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
         resolve_fiji_path(self, force_prompt=True)
 
-    def btn_import_cellpose_data_clicked(
+    def btn_import_segmentation_clicked(
         self,
         *,
         segment: pathlib.Path | None = None,
@@ -2594,32 +2452,31 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         that image right away, after automatic brightness/contrast (Fiji's
         Enhance Contrast) if ``auto_brightness``; with ``prefill`` the image
         waits there to be segmented with the options the user picks."""
-        dialog = CellposeImportDialog(
-            self,
-            existing_data=self.last_cellpose_import,
-            delete_handler=self._delete_cellpose_data,
-            import_folders=self.import_folders,
-        )
-        if prefill is not None:
-            dialog.prefill_segmentation_file(str(prefill))
-        if segment is not None:
-            # Once the dialog is shown, so it is there while Cellpose runs.
-            QtCore.QTimer.singleShot(
-                0,
-                lambda: dialog.segment_file(
-                    str(segment), auto_brightness=auto_brightness
-                ),
+        if not self.slice_views.choose_slice_for_import("this segmentation"):
+            return
+        segmenter = default_tool(ProcessingRole.SEGMENTER)
+        run_import = getattr(plugin_gui_of(segmenter), "import_segmentation", None)
+        if run_import is None:
+            QtWidgets.QMessageBox.information(
+                self, "Cell segmentation", "No cell segmentation tool is available."
             )
-        if dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
-            imported = dialog.get_imported_data()
-            if imported is None:
-                return
-            resized_names = self._apply_cellpose_import_result(imported)
+            return
+        imported = run_import(
+            self,
+            existing=self.last_segmentation_import,
+            delete_handler=self._delete_segmentation,
+            import_folders=self.import_folders,
+            segment=segment,
+            auto_brightness=auto_brightness,
+            prefill=prefill,
+        )
+        if imported is not None:
+            resized_names = self._apply_segmentation_import(imported)
             if hasattr(self, "_auto_show_widget"):
                 self._auto_show_widget(self.spatial_footprint_widget)
             message = "Cell spatial footprints loaded."
             if resized_names:
-                detected_neurons = self.project.cellpose_neuron_count()
+                detected_neurons = imaging_ops().segmentation_cell_count(self.project)
                 message += (
                     "\n\nExpanded "
                     f"{len(resized_names)} input array(s) to {detected_neurons} neurons."
@@ -2629,13 +2486,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 "Cell spatial footprint import",
                 message,
             )
-            self._warn_if_cellpose_model_mismatch()
+            self._warn_if_segmentation_model_mismatch()
 
     def _complete_import(
         self,
-        dialog: Syscon2ImportDialog
-        | PatchClampDataInputImportDialog
-        | PatchClampDataOutputImportDialog,
+        dialog: Any,
         path: pathlib.Path | None = None,
     ) -> bool:
         """Load an optional file into an import dialog, run it, and refresh the
@@ -2656,22 +2511,14 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         finally:
             dialog.deleteLater()
 
-    def _complete_stimulus_import(
+    def complete_stimulus_import(
         self,
-        dialog: Syscon2ImportDialog | PatchClampDataInputImportDialog,
+        dialog: Any,
         path: pathlib.Path | None = None,
     ) -> None:
         """Run a stimulus import dialog and select the imported stim array."""
         if self._complete_import(dialog, path) and dialog.selected_stim_name:
-            self.cmb_stim.setCurrentText(dialog.selected_stim_name)
-
-    def btn_import_syscon2_seq_clicked(
-        self, *, path: pathlib.Path | None = None
-    ) -> None:
-        dialog = Syscon2ImportDialog(
-            self.project, parent=self, import_folders=self.import_folders
-        )
-        self._complete_stimulus_import(dialog, path)
+            self.selection.set_input(dialog.selected_stim_name)
 
     def btn_import_patch_clamp_input_clicked(
         self, *, path: pathlib.Path | None = None
@@ -2679,7 +2526,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         dialog = PatchClampDataInputImportDialog(
             self.project, parent=self, import_folders=self.import_folders
         )
-        self._complete_stimulus_import(dialog, path)
+        self.complete_stimulus_import(dialog, path)
 
     def btn_import_patch_clamp_output_clicked(
         self, *, path: pathlib.Path | None = None
@@ -2696,41 +2543,44 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         combo_label = (
             f"{dialog.selected_experiment_name} :: {dialog.selected_trace_name}"
         )
-        self.cmb_trace.setCurrentText(combo_label)
-        # update_project() clears the trace widget; if the combo label did not
+        # update_project() clears the trace widget; if the selection did not
         # change (for example importing into the currently selected TraceData),
-        # currentTextChanged will not fire, so refresh explicitly.
-        self._apply_trace_selection(combo_label)
+        # nothing is notified, so refresh explicitly.
+        if not self.selection.set_trace(combo_label):
+            self._apply_trace_selection(combo_label)
 
-    def _delete_cellpose_data(self) -> None:
+    def _delete_segmentation(self) -> None:
         """Remove stored cellpose data from both GUI and project."""
-        self.last_cellpose_import = None
+        self.last_segmentation_import = None
         if self.project is not None:
-            self.project.set_cellpose_data(None)
+            imaging_ops().set_segmentation(self.project, None)
             self.update_limits()
         if hasattr(self, "spatial_footprint_widget"):
             self.spatial_footprint_widget.set_data(None)
-            self.calcium_video_widget.set_cellpose_data(None)
+            self.calcium_video_widget.set_cell_segmentation(None)
 
     def _on_spatial_footprint_data_changed_for_trim_action(self) -> None:
         """Keep the left toolbar's "Trim to Mapped Neurons…" action enabled
         only once there's an actual mapping to trim to - it lives in
         stim_editor.py's toolbar, not the Spatial Footprints panel itself,
         so it can't gate its own enabled state off the panel's own data."""
-        cellpose_data = self._spatial_footprint_state.cellpose_data
+        cell_segmentation = self._spatial_footprint_state.cell_segmentation
         self.stim_editor.action_trim_to_mapped_neurons.setEnabled(
-            bool(
-                cellpose_data is not None and cellpose_data.stimulus_to_cellpose_mapping
-            )
+            bool(cell_segmentation is not None and cell_segmentation.stimulus_to_roi)
         )
 
     def btn_trim_to_mapped_neurons_clicked(self) -> None:
         """Permanently keep only Cellpose-mapped neurons across the whole
         project, then require the result to be saved under a new file (never
         silently overwriting the currently-open one)."""
-        if self.project is None or self.project.cellpose_data is None:
+        if (
+            self.project is None
+            or imaging_ops().slice_state(self.project).cell_segmentation is None
+        ):
             return
-        mapping = self.project.cellpose_data.stimulus_to_cellpose_mapping
+        mapping = (
+            imaging_ops().slice_state(self.project).cell_segmentation.stimulus_to_roi
+        )
         if not mapping:
             QtWidgets.QMessageBox.information(
                 self,
@@ -2764,7 +2614,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
         if reply != QtWidgets.QMessageBox.StandardButton.Yes:
             return
-        self.project.trim_to_mapped_neurons()
+        imaging_ops().trim_to_mapped_neurons(self.project)
         self.update_project(self.project)
         if not self._save_project(force_dialog=True):
             QtWidgets.QMessageBox.information(
@@ -2774,35 +2624,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 "saved yet - use Save Project As to keep it.",
             )
 
-    def connect_external_simulation_function_with_brian2(self) -> None:
-        self._load_external_simulation_function(
-            "./external_simulation_example/run_brian2_externally.py"
-        )
-
-    def _load_external_simulation_function(self, filename: str) -> None:
-        if filename == "":
-            return
-        path = pathlib.Path(filename).resolve()
-        try:
-            self.project.external_simulate_path = str(path)
-            self.project.load_NN()
-            self.logger.info(f"Loaded custom simulate function from {path}")
-            QtWidgets.QMessageBox.information(
-                self,
-                "Custom simulate function loaded",
-                f"Custom simulate function loaded from {path}. You can run this simulation using the Experiment → Run External Input Function menu item.",
-            )
-        except Exception as e:
-            self.project.external_simulate_path = None
-            self.project.external_simulator = None
-            self.project.external_simulate_function = None
-            QtWidgets.QMessageBox.critical(
-                self,
-                "Error loading simulate function",
-                f"Could not load simulate function from {path}: {e}",
-            )
-            self.logger.exception(e)
-
     # Export wrappers
 
     def btn_export_patch_clamp_stim_clicked(self) -> None:
@@ -2810,7 +2631,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.project,
             "patch-clamp",
             parent=self,
-            current_stim_name=self.cmb_stim.currentText(),
+            current_stim_name=self.selection.input or "",
         )
 
     def btn_export_light_stimulus_clicked(self) -> None:
@@ -2818,72 +2639,22 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.project,
             "light",
             parent=self,
-            current_stim_name=self.cmb_stim.currentText(),
-            open_syscon2_generator=lambda: self.syscon2_panel.open_generator_dialog(
-                send_to_syscon=False
-            ),
+            current_stim_name=self.selection.input or "",
+            open_stimulator_export=self._open_stimulator_export_settings,
         )
 
     def btn_export_numpy_clicked(self, kind: Literal["traces", "spikes"]) -> None:
         """File > Export > Traces/Spikes as NumPy array, preselecting the shown data."""
         from neuroseq.export.numpy_export_dialog import NumpyExportDialog
 
-        current = self.cmb_trace if kind == "traces" else self.cmb_spike
+        current = self.selection.trace if kind == "traces" else self.selection.spike
         dialog = NumpyExportDialog(
-            self.project, kind, current_name=current.currentText(), parent=self
+            self.project, kind, current_name=current or "", parent=self
         )
         try:
             dialog.exec()
         finally:
             dialog.deleteLater()
-
-    def choose_brian2_backend(self) -> None:
-        backends = ["cython", "numpy"]
-        try:
-            current_backend_index = backends.index(self.settings.brian2_backend)
-        except ValueError:
-            current_backend_index = 0
-        new_backend, ok = QtWidgets.QInputDialog.getItem(
-            self,
-            "Brian2 backend",
-            "Choose the Brian2 backend for simulations",
-            backends,
-            current_backend_index,
-            editable=False,
-        )
-        if not ok:
-            return
-        if SimulationGuard.held_by() is not None:
-            QtWidgets.QMessageBox.information(
-                self,
-                "Brian2 backend",
-                "A simulation is running; change the backend once it has finished.",
-            )
-            return
-        self.logger.info(f"Setting Brian2 backend to {new_backend}")
-        b2.prefs.codegen.target = new_backend
-        self.settings.brian2_backend = new_backend
-
-    def choose_stim_padding_secs(self) -> None:
-        new_padding_secs, ok = QtWidgets.QInputDialog.getText(
-            self,
-            "Input padding",
-            "Number of seconds of padding for inputs beyond simulation time",
-            QtWidgets.QLineEdit.EchoMode.Normal,
-            f"{self.settings.stim_padding_secs}",
-        )
-        if not ok:
-            return
-        try:
-            self.settings.stim_padding_secs = max(0, int(new_padding_secs))
-        except ValueError:
-            QtWidgets.QMessageBox.critical(
-                self,
-                "Invalid input",
-                f"Could not parse padding '{new_padding_secs}' as a number",
-            )
-            return
-        self.logger.info(f"Setting input padding to {self.settings.stim_padding_secs}s")
 
     def apply_theme(self, theme: str) -> None:
         """Apply a light/dark/retro theme to the whole application and all plots."""
@@ -2892,6 +2663,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         theme_module.apply_app_theme(QtWidgets.QApplication.instance(), theme)
         self._apply_right_splitter_style(theme)
         icons.apply_theme(theme)
+        self.project_tree.set_theme(theme)
         for widget in self.plot_widgets:
             widget.apply_theme(theme)
         self.custom_analysis_widget.apply_theme(theme)
@@ -2916,14 +2688,37 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             )
 
     def open_llm_settings(self) -> None:
-        if self._llm_settings_dialog is None:
-            self._llm_settings_dialog = LLMSettingsDialog()
-            self._llm_settings_dialog.settings_changed.connect(
-                notify_llm_settings_changed
-            )
-        self._llm_settings_dialog.show()
-        self._llm_settings_dialog.raise_()
-        self._llm_settings_dialog.activateWindow()
+        self.open_settings("Assistant")
+
+    def open_settings(self, page: str | None = None) -> SettingsDialog:
+        """Settings…: General, Assistant and one page per kind of network."""
+
+        def assistant() -> QtWidgets.QWidget:
+            llm = LLMSettingsDialog()
+            llm.setWindowFlags(QtCore.Qt.WindowType.Widget)
+            llm.close_button.hide()  # the Settings dialog closes it
+            llm.settings_changed.connect(notify_llm_settings_changed)
+            return llm
+
+        dialog = SettingsDialog(
+            self.settings,
+            apply_theme=self.apply_theme,
+            assistant_page=assistant,
+            parent=self,
+        )
+        # Plot RAM limits apply to the data shown once the dialog closes.
+        dialog.finished.connect(lambda _r: self._update_data(keep_undo_history=True))
+        if page is not None:
+            dialog.show_page(page)
+        dialog.exec()
+        return dialog
+
+    def new_project_with(self, kind: str) -> None:
+        """File ▸ New project with ▸ <kind>: a blank project with one network
+        of ``kind``, in a new tab."""
+        project = new_project_with(kind, self)
+        if project is not None:
+            self.load_project(project)
 
     def about(self) -> None:
         QtWidgets.QMessageBox.about(
@@ -2990,450 +2785,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         assert action is not None
         self.progress_dialog.set_toolbar_action(action)
 
-    def _create_menus_and_toolbars(self) -> None:
-        menu = self.menuBar()
-        assert menu is not None
-        menu.setStyleSheet("QMenuBar::item { padding: 3px 6px; margin: 0px; }")
-        self.menu_file = menu.addMenu("&File")
-        assert self.menu_file is not None
-        self.toolbar_file = QtWidgets.QToolBar("File")
-        self._configure_toolbar_icon_style(self.toolbar_file)
-        self.addToolBar(self.toolbar_file)
-        self.menu_simulate = menu.addMenu("&Simulate")
-        assert self.menu_simulate is not None
-        self.toolbar_simulate = QtWidgets.QToolBar("Simulate")
-        self._configure_toolbar_icon_style(self.toolbar_simulate)
-        self.addToolBar(self.toolbar_simulate)
-
-        self.menu_playback = menu.addMenu("&Playback")
-        assert self.menu_playback is not None
-        self.toolbar_playback = QtWidgets.QToolBar("Playback")
-        self._configure_toolbar_icon_style(self.toolbar_playback)
-        self.addToolBar(self.toolbar_playback)
-        self.menu_view = menu.addMenu("&View")
-        assert self.menu_view is not None
-        self.toolbar_view = QtWidgets.QToolBar("View")
-        self.toolbar_data = QtWidgets.QToolBar("Data")
-        self._configure_toolbar_icon_style(self.toolbar_view)
-        self._configure_toolbar_icon_style(self.toolbar_data)
-        self.addToolBar(self.toolbar_data)
-
-        self.menu_experiment = menu.addMenu("&Experiment")
-        assert self.menu_experiment is not None
-        self.addToolBarBreak()
-        self.addToolBar(self.toolbar_view)
-
-        self.menu_settings = menu.addMenu("Se&ttings")
-        assert self.menu_settings is not None
-        self.menu_tools = menu.addMenu("&Tools")
-        assert self.menu_tools is not None
-        self.menu_help = menu.addMenu("&Help")
-        assert self.menu_help is not None
-        self._create_actions_data(toolbar=self.toolbar_data, menu=None)
-
-    def _create_actions(self) -> None:
-        assert self.menu_file is not None
-        assert self.menu_simulate is not None
-        assert self.menu_playback is not None
-        assert self.menu_view is not None
-        assert self.menu_settings is not None
-        assert self.menu_tools is not None
-        assert self.menu_help is not None
-        assert self.menu_experiment is not None
-        self._create_actions_file(self.menu_file, self.toolbar_file)
-        self._create_actions_simulate(self.menu_simulate, self.toolbar_simulate)
-        self._create_actions_playback(self.menu_playback, self.toolbar_playback)
-        self._create_actions_view(self.menu_view, self.toolbar_view)
-        self._create_actions_settings(menu=self.menu_settings, toolbar=None)
-        self._create_actions_tools(menu=self.menu_tools)
-        self._create_actions_help(menu=self.menu_help, toolbar=None)
-        self._create_action_experiment(self.menu_experiment, toolbar=None)
-        self._create_actions_replay_analysis()
-
-    def _create_actions_file(
-        self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar
-    ) -> None:
-        add_action(
-            "&New",
-            self.btn_new_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+N",
-            icon="mdi6.file",
-        )
-        # add "open example project" item to the file menu which opens a sub-menu containing the example projects from src/neuroseq/example_projects
-        open_example_project_menu = menu.addMenu("Open example &project")
-        assert open_example_project_menu is not None
-        for section, section_projects in example_projects.items():
-            section_menu = open_example_project_menu.addMenu(section)
-            assert section_menu is not None
-            for name, generator in section_projects.items():
-                add_action(
-                    name,
-                    lambda checked=False, _generator=generator: (
-                        self._load_example_project(_generator)
-                    ),
-                    section_menu,
-                    None,
-                )
-        add_action(
-            "&Open Project",
-            self.btn_open_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+O",
-            icon="mdi6.folder-open",
-        )
-        add_action(
-            "Import &from Project",
-            self.btn_import_clicked,
-            menu,
-            toolbar,
-            shortcut="None",
-            icon="mdi6.file-import",
-        )
-        add_action(
-            "Cell &segmentation",
-            self.btn_import_cellpose_data_clicked,
-            menu,
-            None,
-            icon="mdi6.image-edit-outline",
-        )
-        toolbar.addSeparator()
-        add_action(
-            "&Save Project",
-            self.btn_save_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+S",
-            icon="mdi6.content-save",
-        )
-        add_action(
-            "Save Project &As...",
-            self.btn_save_as_clicked,
-            menu,
-            None,
-            icon="mdi6.content-save-edit",
-        )
-
-        import_data_menu = menu.addMenu("&Import data")
-        assert import_data_menu is not None
-
-        import_stimulus_menu = import_data_menu.addMenu("&Input")
-        assert import_stimulus_menu is not None
-        add_action(
-            "&Optogenetics",
-            self.btn_import_syscon2_seq_clicked,
-            import_stimulus_menu,
-            None,
-            icon="mdi6.file-import-outline",
-        )
-        add_action(
-            "&Patch Clamp",
-            self.btn_import_patch_clamp_input_clicked,
-            import_stimulus_menu,
-            None,
-            icon="mdi6.waveform",
-        )
-
-        import_trace_menu = import_data_menu.addMenu("&Output")
-        assert import_trace_menu is not None
-        add_action(
-            "&Calcium Imaging (raw .tif)",
-            self.btn_import_tif_clicked,
-            import_trace_menu,
-            None,
-            icon="mdi.waves",
-        )
-        add_action(
-            "Calcium Imaging (&Suite2p outputs)",
-            self.btn_import_suite2p_data_clicked,
-            import_trace_menu,
-            None,
-            icon="mdi.waves",
-        )
-        add_action(
-            "&Patch Clamp",
-            self.btn_import_patch_clamp_output_clicked,
-            import_trace_menu,
-            None,
-            icon="mdi6.waveform",
-        )
-
-        export_data_menu = menu.addMenu("E&xport")
-        assert export_data_menu is not None
-
-        add_action(
-            "&Patch Clamp Input",
-            self.btn_export_patch_clamp_stim_clicked,
-            export_data_menu,
-            None,
-            icon="mdi6.waveform",
-        )
-        add_action(
-            "&Optogenetic Input",
-            self.btn_export_light_stimulus_clicked,
-            export_data_menu,
-            None,
-            icon="mdi6.file-code",
-        )
-        export_data_menu.addSeparator()
-        add_action(
-            "&Traces as NumPy Array…",
-            lambda: self.btn_export_numpy_clicked("traces"),
-            export_data_menu,
-            None,
-            icon="mdi6.chart-line",
-        )
-        add_action(
-            "&Spikes as NumPy Array…",
-            lambda: self.btn_export_numpy_clicked("spikes"),
-            export_data_menu,
-            None,
-            icon="mdi6.chart-scatter-plot",
-        )
-
-        toolbar.addSeparator()
-        add_action(
-            "&Edit Model",
-            self.btn_edit_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+E",
-            icon="ph.polygon-light",
-        )
-        menu.addSeparator()
-        toolbar.addSeparator()
-        add_action(
-            "Generate Synthetic &Data...",
-            self.btn_generate_synthetic_data_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+G",
-            icon="mdi6.microsoft-xbox-controller-view"
-            if hasattr(qta, "icon")
-            else None,
-        )
-        add_action(
-            "&Manage Data",
-            self.btn_manage_data_clicked,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.beaker",
-        )
-        menu.addSeparator()
-        add_action(
-            "E&xit",
-            self.btn_exit_clicked,
-            menu,
-            None,
-            shortcut=None,
-            icon="mdi6.exit-to-app",
-        )
-
-    def _create_actions_simulate(
-        self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar
-    ) -> None:
-        self.continue_simulation_action = add_action(
-            "&Run Simulation",
-            self.btn_continue_simulation_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+R",
-            icon="mdi6.rocket-launch-outline",
-        )
-        add_action(
-            "&Store Simulation Checkpoint",
-            self.btn_store_checkpoint_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+Shift+S",
-            icon="mdi6.timeline-check-outline",
-        )
-        add_action(
-            "&Restore Simulation Checkpoint",
-            self.btn_restore_checkpoint_clicked,
-            menu,
-            toolbar,
-            shortcut="Ctrl+Shift+R",
-            icon="mdi.ray-start-arrow",
-        )
-
-    def _create_actions_playback(
-        self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar
-    ) -> None:
-        add_action(
-            "&Set Playback Speed",
-            self.btn_playback_speed_clicked,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.speedometer",
-        )
-        menu.addSeparator()
-        toolbar.addSeparator()
-        add_action(
-            "&Skip to Start",
-            self.time_slider.skip_to_start,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.skip-previous",
-        )
-        add_action(
-            "&Stop",
-            self.time_slider.stop,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.stop",
-        )
-        add_action(
-            "&Play / Pause",
-            self.time_slider.toggle_pause,
-            menu,
-            toolbar,
-            shortcut="Space",
-            icon="mdi6.play-pause",
-        )
-        add_action(
-            "&Skip to End",
-            self.time_slider.skip_to_end,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.skip-next",
-        )
-
-    def _create_actions_view(
-        self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar
-    ) -> None:
-        self._view_actions: dict[QtWidgets.QWidget, QtWidgets.QAction] = {}
-        for name, widget, icon, is_checked in [
-            ("&Input", self.stim_editor, "mdi6.chart-timeline", True),
-            ("&Traces", self.trace_widget, "mdi.waves", False),
-            ("&Spikes", self.spike_widget, "ph.barcode-light", False),
-            ("&Data", self.data_widget, "mdi6.chart-donut", False),
-            ("&Heatmap", self.heatmap_widget, "mdi6.data-matrix", False),
-            (
-                "&Spatial Footprints",
-                self.spatial_footprint_widget,
-                "mdi6.movie-open",
-                True,
-            ),
-            (
-                "&Custom Analysis",
-                self.custom_analysis_widget,
-                "mdi6.chart-histogram",
-                False,
-            ),
-            ("&Console", self.console_widget, "mdi6.console", True),
-            ("&Chat", self.chat_widget, "mdi6.robot-happy-outline", False),
-            (
-                "&Stimulation setup",
-                self.stimulation_setup,
-                "mdi6.laser-pointer",
-                False,
-            ),
-        ]:
-            w: QtWidgets.QWidget = widget  # type: ignore[assignment]
-            self._view_actions[w] = add_action(
-                f"Show {name}",
-                lambda toggled, w=w: self._set_widget_visible(w, toggled),
-                menu,
-                toolbar,
-                icon=icon,
-                checkable=True,
-                is_checked=is_checked,
-            )
-        # Keep the child handle addressable for existing integrations and
-        # detach requests; both imaging tabs belong to the same panel action.
-        self._view_actions[self.calcium_video_widget] = self._view_actions[
-            self.spatial_footprint_widget
-        ]
-        menu.addSeparator()
-        toolbar.addSeparator()
-        add_action(
-            "Toggle Selection Text",
-            self.toggle_selection_text,
-            menu,
-            toolbar,
-            icon="mdi6.format-text",
-            checkable=True,
-            is_checked=True,
-        )
-        add_action(
-            "Toggle Grid",
-            self.toggle_grid,
-            menu,
-            toolbar,
-            icon="mdi6.grid",
-            checkable=True,
-            is_checked=True,
-        )
-        add_action(
-            "Keep Short Inputs Visible (4 px)",
-            self.toggle_minimum_stimulus_size,
-            menu,
-            toolbar,
-            icon="mdi6.square-medium",
-            checkable=True,
-            is_checked=True,
-        )
-        menu.addSeparator()
-        toolbar.addSeparator()
-        # A genuine toggle, so it joins the other view actions directly
-        # (reused by reference - see stim_editor.py's comment on the action).
-        menu.addAction(self.stim_editor.action_show_all_stim_arrays)
-        toolbar.addAction(self.stim_editor.action_show_all_stim_arrays)
-        self._add_stim_design_buttons_to_view_toolbar(toolbar)
-
-    def _add_stim_design_buttons_to_view_toolbar(
-        self, toolbar: QtWidgets.QToolBar
-    ) -> None:
-        """Add the Design static/dynamic input buttons here (issue #535).
-
-        Unlike every other button in this toolbar, these carry a text label
-        beside their icon: a plain icon glyph for "start designing a
-        stimulus" isn't self-explanatory the way e.g. a grid icon is for
-        "toggle grid", so they stay rectangular QPushButtons instead of
-        collapsing to icon-only QToolButtons like their neighbors.
-        """
-        self.btn_design_static_input = QtWidgets.QPushButton("Design static input")
-        self.btn_design_static_input.setToolTip(
-            "Draw a static input pattern across neurons and time"
-        )
-        icons.set_widget_icon(self.btn_design_static_input, "mdi6.pencil-box-outline")
-        self.btn_design_static_input.clicked.connect(
-            self.static_input_controller.open_pattern_designer
-        )
-        toolbar.addWidget(self.btn_design_static_input)
-        self.btn_design_dynamic_input = QtWidgets.QPushButton("Design dynamic input")
-        self.btn_design_dynamic_input.setToolTip(
-            "Design a dynamic input routine (e.g. STDP, rheobase)"
-        )
-        icons.set_widget_icon(
-            self.btn_design_dynamic_input, "mdi6.pencil-box-multiple-outline"
-        )
-        self.btn_design_dynamic_input.clicked.connect(
-            self.dynamic_input_controller.open_dynamic_input_designer
-        )
-        toolbar.addWidget(self.btn_design_dynamic_input)
-        toolbar.addSeparator()
-        self.btn_image_acquisition = QtWidgets.QPushButton("Image acquisition")
-        self.btn_image_acquisition.setToolTip(
-            "Show the ScanImage controls in the Stimulation setup pane"
-        )
-        icons.set_widget_icon(self.btn_image_acquisition, "mdi6.microscope")
-        self.btn_image_acquisition.clicked.connect(self.show_image_acquisition)
-        toolbar.addWidget(self.btn_image_acquisition)
-        self.cmb_video = QtWidgets.QComboBox()
-        self.cmb_video.setMinimumWidth(160)
-        self.cmb_video.setToolTip("Imaging data shown in the Imaging tab")
-        self.cmb_video.activated.connect(self._on_video_selected)
-        toolbar.addWidget(self.cmb_video)
-        self._refresh_video_selector()
+    def _set_project_tree_visible(self, toggled: bool) -> None:
+        self._set_widget_visible(self.project_tree, toggled)
+        self.project_tree.remember_visible(toggled)
 
     def _set_widget_visible(self, widget: QtWidgets.QWidget, toggled: bool) -> None:
         if toggled:
@@ -3446,14 +2800,35 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 detached_window.close()
         widget.setVisible(toggled)
         if toggled and widget is self.data_widget:
-            self.set_data(self.cmb_data.currentText())
+            self.set_data(self.selection.any_data or "")
 
     def show_image_acquisition(self) -> None:
-        """Bring the ScanImage tab of the Stimulation setup pane to the front."""
-        self._auto_show_widget(self.stimulation_setup)
-        self.stimulation_setup.show_setup(SCANIMAGE_TAB_TITLE)
+        """Open the imager's controls (its status-bar popover)."""
+        imager = self.imager_tool()
+        if imager is not None:
+            self.device_status.show_device(imager.device_key)
+
+    def _network_panel_context(self) -> NetworkPanelContext:
+        return NetworkPanelContext(
+            devices=self.devices,
+            selection=self.selection,
+            refresh=lambda: self.update_project(
+                self.project, preserve_dynamic_input=True
+            ),
+            edit_network=self.edit_network,
+            store_checkpoint=self.run_controller.store_checkpoint,
+            restore_checkpoint=self.run_controller.restore_checkpoint,
+            tools=self.substrate_tools,
+            acquisition=self.imager_tool(),
+            segment=self.btn_import_segmentation_clicked,
+            select_video=self.slice_views.select_video,
+            show_device=self.device_status.show_device,
+            open_export_settings=self._open_stimulator_export_settings,
+        )
 
     def _auto_show_widget(self, widget: QtWidgets.QWidget) -> None:
+        if widget is self.heatmap_widget:
+            self.network_structure_view.show_connectivity()
         if widget is self.calcium_video_widget:
             self.spatial_footprint_widget.tabs.setCurrentWidget(widget)
         elif widget is self.spatial_footprint_widget:
@@ -3545,42 +2920,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return self.spatial_footprint_widget
         return widget
 
-    def _current_data_selection(self) -> TraceData | SpikeData | SynapseData | None:
-        cmb_name = self.cmb_data.currentText()
-        if cmb_name.endswith(" [trace]"):
-            return self.project.get_data(cmb_name[:-8], TraceData)
-        if cmb_name.endswith(" [spike]"):
-            return self.project.get_data(cmb_name[:-8], SpikeData)
-        if cmb_name.endswith(" [synapse]"):
-            return self.project.get_data(cmb_name[:-10], SynapseData)
-        return None
-
-    def _build_detached_widget(
-        self,
-        source: QtWidgets.QWidget,
-    ) -> QtWidgets.QWidget | None:
-        source = self._detachable_panel_source(source)
-        if source is self.trace_widget:
-            return self._build_fresh_trace_widget()
-        if source is self.spike_widget:
-            return self._build_fresh_spike_widget()
-        if source is self.data_widget:
-            return self._build_fresh_data_widget()
-        if source is self.heatmap_widget:
-            return self._build_fresh_heatmap_widget()
-        if source is self.spatial_footprint_widget:
-            return self._build_fresh_spatial_footprint_widget()
-        if source is self.custom_analysis_widget:
-            return self._build_fresh_custom_analysis_widget()
-        if source is self.console_widget:
-            return self._build_fresh_console_widget()
-        if source is self.chat_widget:
-            return self._build_fresh_chat_widget()
-        return None
-
     def detach_panel(self, source: QtWidgets.QWidget, *, keep_original: bool) -> None:
         source = self._detachable_panel_source(source)
-        widget = self._build_detached_widget(source)
+        widget = build_detached_widget(self, source)
         if widget is None:
             QtWidgets.QMessageBox.information(
                 self,
@@ -3626,21 +2968,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             if action is not None and action.isChecked():
                 action.trigger()
 
-    def _build_fresh_trace_widget(self) -> TraceWidget:
-        widget = TraceWidget(
-            ConstrainedPanZoomController(),
-            parent=None,
-            default_controller=self.controller,
-            show_axis_link_controls=True,
-            state=self._trace_state,
-        )
-        widget.set_limits(*self._plot_limits())
-        widget.custom_analysis_requested.connect(self._custom_analysis)
-        widget.neuron_hovered.connect(self._spatial_footprint_state.set_hovered_stim_id)
-        widget.compare_traces_requested.connect(self._compare_traces)
-        self._copy_stim_overlay_setting(self.trace_widget, widget)
-        return widget
-
     def _copy_stim_overlay_setting(
         self, source: TraceWidget, target: TraceWidget
     ) -> None:
@@ -3649,412 +2976,74 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         target.set_stim_overlay_data(self._current_stim_array())
         target.set_stim_overlay_enabled(source.stim_overlay_enabled)
 
-    def _build_fresh_spike_widget(self) -> SpikeWidget:
-        widget = SpikeWidget(
-            ConstrainedPanZoomController(),
-            parent=None,
-            default_controller=self.controller,
-            show_axis_link_controls=True,
-        )
-        # Before set_data(): the row count includes silent neurons up to the limit.
-        widget.set_limits(*self._plot_limits())
-        widget.set_data(self.project.get_data(self.cmb_spike.currentText(), SpikeData))
-        widget.custom_analysis_requested.connect(self._custom_analysis)
-        return widget
-
-    def _build_fresh_data_widget(self) -> DataWidget:
-        widget = DataWidget(self.controller, parent=None)
-        widget.set_limits(*self._plot_limits())
-        widget.set_data(self._current_data_selection())
-        widget.trace_widget.custom_analysis_requested.connect(self._custom_analysis)
-        widget.trace_widget.compare_traces_requested.connect(self._compare_traces)
-        widget.spike_widget.custom_analysis_requested.connect(self._custom_analysis)
-        self._copy_stim_overlay_setting(
-            self.data_widget.trace_widget, widget.trace_widget
-        )
-        return widget
-
-    def _build_fresh_heatmap_widget(self) -> HeatmapWidget:
-        widget = HeatmapWidget(parent=None)
-        widget.set_data(
-            self.project.get_data(self.cmb_synapse.currentText(), SynapseData)
-        )
-        return widget
-
-    def _build_fresh_spatial_footprint_widget(self) -> SpatialFootprintWidget:
-        widget = SpatialFootprintWidget(
-            parent=None, state=self._spatial_footprint_state
-        )
-        widget.import_requested.connect(self.btn_import_cellpose_data_clicked)
-        widget.neuron_focus_requested.connect(self._focus_traces_on_neuron)
-        widget.calcium_video_widget.import_requested.connect(
-            self._on_calcium_video_import_requested
-        )
-        widget.calcium_video_widget.remove_requested.connect(
-            self._on_calcium_video_remove_requested
-        )
-        widget.calcium_video_widget.locate_requested.connect(
-            self._on_calcium_video_locate_requested
-        )
-        widget.calcium_video_widget.channels_changed.connect(
-            self._on_calcium_video_channels_changed
-        )
-        widget.calcium_video_widget.set_cellpose_data(self.project.cellpose_data)
-        widget.calcium_video_widget.set_stim_arrays(self.project.stim_arrays)
-        widget.calcium_video_widget.set_video_paths(
-            self.project.calcium_video_paths,
-            self.project.calcium_video_fps,
-            scanimage_index=self.project.calcium_scanimage_index,
-            channel=self._recorded_scanimage_channel(
-                self.project.calcium_scanimage_index,
-                self.scanimage_controls.channel_spin.value(),
-            ),
-            channels=self.project.calcium_video_channels[0],
-            shown_channel=self.project.calcium_video_channels[1],
-            warn_if_missing_cellpose=False,
-        )
-        return widget
-
-    def _build_fresh_custom_analysis_widget(self) -> CustomAnalysisWidget | None:
-        if self._last_custom_analysis is None:
-            return None
-        widget = CustomAnalysisWidget(parent=None)
-        data, analysis_type, neuron_slice, time_slice = self._last_custom_analysis
-        widget.set_data(data, analysis_type, neuron_slice, time_slice)
-        return widget
-
-    def _build_fresh_console_widget(self) -> ConsoleWidget:
-        widget = ConsoleWidget(parent=None)
-        widget.set_project(self.project)
-        widget.output.setPlainText(self.console_widget.output.toPlainText())
-        widget.input.history = list(self.console_widget.input.history)
-        widget.console_command_entered.connect(self._update_data)
-        # close_requested is wired generically in detach_panel() to close
-        # this widget's own detached window, not the original docked panel.
-        return widget
-
     def _background_job_busy(self) -> bool:
         job = getattr(self, "_background_job", None)
         return job is not None and job.busy
 
-    def _build_fresh_chat_widget(self) -> ChatWidget:
-        widget = ChatWidget(parent=None)
-        widget.set_project(self.project)
-        widget.copy_conversation_from(self.chat_widget)
-        widget.request_settings_dialog.connect(self.open_llm_settings)
-        widget.set_busy_check(self._background_job_busy)
-        return widget
+    def refresh_plugin_actions(self) -> None:
+        """Show and enable the plugins' menu and toolbar entries as their
+        ``visible`` / ``enabled`` say (see PluginAction)."""
+        busy = self._background_job_busy()
+        for action, qaction in getattr(self, "plugin_qactions", ()):
+            try:
+                visible = action.visible is None or bool(action.visible(self))
+                enabled = action.enabled is None or bool(action.enabled(self))
+            except Exception:
+                self.logger.exception(f"Plugin action {action.label!r} failed")
+                visible, enabled = True, False
+            qaction.setVisible(visible)
+            qaction.setEnabled(enabled and not (action.idle_only and busy))
 
-    def _create_actions_settings(
-        self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar | None
-    ) -> None:
-        add_action("&Brian2 Simulation Backend", self.choose_brian2_backend, menu)
-        add_action("&Input Automatic Padding", self.choose_stim_padding_secs, menu)
-        add_action("&LLM Assistant", self.open_llm_settings, menu)
-        add_action(
-            "&Synapse Matrix RAM Limit", self.choose_max_ram_synapse_plot_matrix, menu
-        )
-        add_action("&Trace Plot RAM Limit", self.choose_max_ram_trace_plot_matrix, menu)
-        self._create_theme_menu(menu)
-
-    def _create_theme_menu(self, menu: QtWidgets.QMenu) -> None:
-        theme_menu = menu.addMenu("&Theme")
-        assert theme_menu is not None
-        self._theme_action_group = QtGui.QActionGroup(self)
-        self._theme_action_group.setExclusive(True)
-        current = theme_module.normalize_theme(self.settings.theme)
-        self._theme_actions: dict[str, QtWidgets.QAction] = {}
-        for label, name in (
-            ("&Light", theme_module.LIGHT),
-            ("&Dark", theme_module.DARK),
-            ("&Retro light theme (beta)", theme_module.RETRO),
-        ):
-            action = add_action(
-                label,
-                lambda _checked=False, theme=name: self.apply_theme(theme),
-                theme_menu,
-                checkable=True,
-                is_checked=(name == current),
-            )
-            self._theme_action_group.addAction(action)
-            self._theme_actions[name] = action
-
-    def _create_actions_tools(self, menu: QtWidgets.QMenu) -> None:
-        add_action(
-            "&Open Fiji",
-            self.btn_open_fiji_clicked,
-            menu,
-            icon="mdi6.microscope",
-        )
-        add_action(
-            "Open &Cellpose",
-            self.btn_open_cellpose_clicked,
-            menu,
-            icon="mdi6.dots-hexagon",
-        )
-        menu.addSeparator()
-        add_action("&Change Fiji Path…", self.choose_fiji_path, menu)
-
-    def _create_actions_help(
-        self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar | None
-    ) -> None:
-        add_action(
-            "&Documentation",
-            self.open_documentation,
-            menu,
-            shortcut="F1",
-            icon="mdi6.book-open-variant",
-        )
-        add_action("&Source Code", self.open_source_code, menu, icon="mdi6.code-braces")
-        menu.addSeparator()
-        add_action("&About", self.about, menu)
-
-    def _create_actions_data(
-        self, menu: QtWidgets.QMenu | None, toolbar: QtWidgets.QToolBar | None
-    ) -> None:
-        if toolbar is None:
-            return
-        self.cmb_stim = QtWidgets.QComboBox()
-        toolbar.addWidget(QtWidgets.QLabel("  Input data: "))
-        toolbar.addWidget(self.cmb_stim)
-        # The stim array ops button is inserted here once self.stim_editor
-        # exists - see _add_stim_array_ops_button_to_data_toolbar().
-        self._stim_array_ops_anchor_action = toolbar.addWidget(
-            QtWidgets.QLabel("  Neuron data: ")
-        )
-        toolbar.addWidget(self.cmb_trace)
-        self.action_overlay_stim_on_traces = add_action(
-            "Overlay input on traces",
-            self._toggle_stim_trace_overlay,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.layers-outline",
-            checkable=True,
-            is_checked=False,
-        )
-        toolbar.addSeparator()
-        toolbar.addWidget(QtWidgets.QLabel("  Spike data: "))
-        toolbar.addWidget(self.cmb_spike)
-        toolbar.addWidget(QtWidgets.QLabel("  Synapse data: "))
-        toolbar.addWidget(self.cmb_synapse)
-        toolbar.addSeparator()
-        toolbar.addWidget(QtWidgets.QLabel("  All data: "))
-        toolbar.addWidget(self.cmb_data)
-        self.action_overlay_stim_on_data_traces = add_action(
-            "Overlay input on All data traces",
-            self._toggle_data_stim_trace_overlay,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.layers-outline",
-            checkable=True,
-            is_checked=False,
-        )
-
-    def _create_action_experiment(
-        self, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolBar | None
-    ) -> None:
-        add_action(
-            "&Connect External Input Function",
-            self.connect_external_simulation_function,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.code-braces",
-        )
-        add_action(
-            "&Connect Brian2 External Input Function",
-            self.connect_external_simulation_function_with_brian2,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.function",
-        )
-        self._do_external_simulation_action = add_action(
-            "&Run External Input Function",
-            self.btn_do_external_simulation_clicked,
-            menu,
-            toolbar,
-            shortcut=None,
-            icon="mdi6.rocket-launch-outline",
-        )
-
-    def _create_actions_replay_analysis(self) -> None:
-        """Left-toolbar one-click ELiSe target MSE."""
-        self.elise_replay_action = add_action(
-            "Analyse ELiSe Replay (target MSE)",
-            self._analyse_elise_replay,
-            menu=None,
-            toolbar=self.toolbar_stim_editor,
-            shortcut=None,
-            icon="mdi6.delta",
-        )
-        self.elise_replay_action.setToolTip(
-            "Compute the paper-style replay MSE and correlation against "
-            "the binary teaching pattern, on the output-neuron firing "
-            "rate. Requires an ELiSe project with a completed simulation."
-        )
-        self.elise_protocol_action = add_action(
-            "Run ELiSe Protocol (learning curves)",
-            self._run_elise_protocol,
-            menu=None,
-            toolbar=self.toolbar_stim_editor,
-            shortcut=None,
-            icon="mdi6.school-outline",
-        )
-        self.elise_protocol_action.setToolTip(
-            "Train the ELiSe network on the teaching pattern and measure the "
-            "paper's train + replay learning curves (Kriener et al. 2024, "
-            "Fig. 2b/c). Requires an ELiSe project with 'opsin_exc' and "
-            "'opsin_inh' inputs."
-        )
-        self._refresh_elise_replay_action()
-
-    def _refresh_elise_replay_action(self) -> None:
-        """Show the ELiSe toolbar actions only for ELiSe projects.
-
-        Neither button is relevant to any other project, so they're hidden
-        entirely rather than merely disabled (issue #535) - enabled only
-        once their specific inputs are actually ready.
-        """
-        # ELiSe's code is a private package (given on request).
-        is_elise_project = (
-            private_extensions.extension("elise") is not None
-            and self.project.external_simulate_path == "neuroseq:elise"
-        )
-        replay_action = getattr(self, "elise_replay_action", None)
-        if replay_action is not None:
-            replay_action.setVisible(is_elise_project)
-            replay_action.setEnabled(self._elise_replay_inputs() is not None)
-        protocol_action = getattr(self, "elise_protocol_action", None)
-        if protocol_action is not None:
-            protocol_action.setVisible(is_elise_project)
-            protocol_action.setEnabled(
-                self._elise_protocol_inputs() is not None
-                and not self._background_job.busy
-            )
-
-    def _elise_replay_inputs(
+    def run_progress_task(
         self,
-    ) -> tuple[TraceData, np.ndarray, float] | None:
-        if not self._elise_installed():
-            return None
-        from neuroseq_elise import workflows
-
-        return workflows.replay_inputs(self.project)
-
-    @staticmethod
-    def _elise_installed() -> bool:
-        return private_extensions.extension("elise") is not None
-
-    def _analyse_elise_replay(self) -> None:
-        if not self._elise_installed():
-            return
-        from neuroseq_elise import workflows
-
-        workflows.analyse_replay(self)
-
-    def _elise_protocol_inputs(
-        self,
-    ) -> tuple[np.ndarray, np.ndarray, float] | None:
-        if not self._elise_installed():
-            return None
-        from neuroseq_elise import workflows
-
-        return workflows.protocol_inputs(self.project)
-
-    def _run_elise_protocol(self) -> None:
-        inputs = self._elise_protocol_inputs()
-        if inputs is None:
-            QtWidgets.QMessageBox.information(
-                self,
-                "Run ELiSe protocol",
-                "This action requires an ELiSe project with 'opsin_exc' and "
-                "'opsin_inh' input arrays.",
-            )
-            return
+        title: str,
+        label: str,
+        run_fn: Callable[..., Any],
+        kwargs: dict,
+        on_finished: Callable[[Any], None],
+    ) -> bool:
+        """Run ``run_fn(progress=..., **kwargs)`` on the background job with a
+        cancellable progress dialog (for plugins' long tasks). ``on_finished``
+        gets the result; cancelling and failures are reported under
+        ``title``. False when another background job is running."""
         if self._background_job.busy:
             QtWidgets.QMessageBox.warning(
-                self,
-                "Run ELiSe protocol",
-                "Another background operation is already in progress.",
+                self, title, "Another background operation is already in progress."
             )
-            return
-
-        from neuroseq_elise.model import run_protocol as elise_run_protocol
-        from neuroseq_elise.protocol_dialog import EliseProtocolDialog
-
-        dialog = EliseProtocolDialog(self)
-        if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
-            return
-        opsin_exc, opsin_inh, stim_dt_s = inputs
-        kwargs = {
-            "opsin_exc": opsin_exc.astype(float),
-            "opsin_inh": opsin_inh.astype(float),
-            "stim_dt_s": stim_dt_s,
-            "base_params": self.project.external_simulate_params_flat(),
-            **dialog.get_values(),
-        }
-
+            return False
         cancel_event = threading.Event()
-        self._prepare_background_job("Running ELiSe protocol...", cancellable=True)
+        self._prepare_background_job(label, cancellable=True)
+
+        def progress(fraction: float) -> None:
+            clamped = max(0.0, min(1.0, float(fraction)))
+            self.progress_dialog.setValue(int(round(clamped * 100)))
+
+        def finished(result: Any) -> None:
+            self._teardown_background_job()
+            self.progress_dialog.setValue(100)
+            self.progress_dialog.reset()
+            on_finished(result)
+
+        def cancelled() -> None:
+            self._teardown_background_job()
+            self.progress_dialog.reset()
+            QtWidgets.QMessageBox.information(self, title, f"{title}: cancelled.")
+
+        def failed(message: str) -> None:
+            self._teardown_background_job()
+            self.progress_dialog.reset()
+            self.logger.error(f"{title} failed: {message}")
+            QtWidgets.QMessageBox.critical(self, title, f"{title} failed: {message}")
 
         self._background_job.start(
-            EliseProtocolWorker(
-                run_fn=elise_run_protocol,
-                kwargs=kwargs,
-                cancel_event=cancel_event,
-            ),
-            on_progress=self._on_elise_protocol_progress,
-            on_finished=self._on_elise_protocol_finished,
-            on_failed=self._on_elise_protocol_failed,
-            on_cancelled=self._on_elise_protocol_cancelled,
+            ProgressWorker(run_fn=run_fn, kwargs=kwargs, cancel_event=cancel_event),
+            on_progress=progress,
+            on_finished=finished,
+            on_failed=failed,
+            on_cancelled=cancelled,
             cancel=cancel_event.set,
         )
-
-    def _teardown_elise_protocol(self) -> None:
-        self._teardown_background_job()
-
-    @QtCore.Slot(float)
-    def _on_elise_protocol_progress(self, fraction: float) -> None:
-        clamped = max(0.0, min(1.0, float(fraction)))
-        self.progress_dialog.setValue(int(round(clamped * 100)))
-
-    def _update_elise_stim_arrays(self, result: dict) -> None:
-        from neuroseq_elise import workflows
-
-        workflows.update_stim_arrays(self, result)
-
-    @QtCore.Slot(object)
-    def _on_elise_protocol_finished(self, result: dict) -> None:
-        self._teardown_elise_protocol()
-        self.progress_dialog.setValue(100)
-        self.progress_dialog.reset()
-        from neuroseq_elise import workflows
-
-        workflows.finish_protocol(self, result)
-
-    @QtCore.Slot()
-    def _on_elise_protocol_cancelled(self) -> None:
-        self._teardown_elise_protocol()
-        self.progress_dialog.reset()
-        QtWidgets.QMessageBox.information(
-            self,
-            "Run ELiSe protocol",
-            "ELiSe protocol cancelled - no learning curves were produced.",
-        )
-
-    @QtCore.Slot(str)
-    def _on_elise_protocol_failed(self, message: str) -> None:
-        self._teardown_elise_protocol()
-        self.progress_dialog.reset()
-        self.logger.error(f"ELiSe protocol failed: {message}")
-        QtWidgets.QMessageBox.critical(
-            self,
-            "Run ELiSe protocol",
-            f"Could not run the ELiSe protocol: {message}",
-        )
+        return True
 
     def _prepare_background_job(
         self, label: str, cancellable: bool, *, block_io: bool = False
@@ -4079,8 +3068,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self._set_io_actions_enabled(False)
         else:
             self._set_simulation_actions_enabled(False)
-        if getattr(self, "elise_protocol_action", None) is not None:
-            self.elise_protocol_action.setEnabled(False)
+        for action, qaction in getattr(self, "plugin_qactions", ()):
+            if action.idle_only:
+                qaction.setEnabled(False)
 
     def _cancel_background_job(self) -> None:
         if not self._background_job.busy or not self._background_job.cancellable:
@@ -4103,7 +3093,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.progress_dialog.setCancelButton(None)
         self.progress_dialog.reset()
         self._set_io_actions_enabled(True)
-        self._refresh_elise_replay_action()
+        self.refresh_plugin_actions()
 
     @staticmethod
     def _dropped_paths(
@@ -4168,13 +3158,23 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         opens its usual dialog with the file already loaded, so the data can
         be named and checked before it is added."""
         images = [p for p in paths if p.suffix.lower() in DROP_IMAGE_SUFFIXES]
+        file_actions = {
+            suffix: action
+            for action in plugin_actions()
+            for suffix in action.file_suffixes
+        }
         unsupported = []
+        unavailable: list[str] = []
         for path in paths:
             suffix = path.suffix.lower()
             if suffix == ".nseq":
                 self.load_project(path)
-            elif suffix == ".seq":
-                self.btn_import_syscon2_seq_clicked(path=path)
+            elif suffix in file_actions:
+                why_not = self._plugin_action_unavailable(file_actions[suffix])
+                if why_not:
+                    unavailable.append(f"{path.name}: {why_not}")
+                else:
+                    file_actions[suffix].run(self, path=path)
             elif suffix in {".ibw", ".pxp", ".csv", ".txt"}:
                 if target == "input":
                     self.btn_import_patch_clamp_input_clicked(path=path)
@@ -4190,10 +3190,34 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 "Cannot import these files",
                 "NeuroSeq does not know how to import:\n"
                 + "\n".join(unsupported)
-                + "\n\nDrop projects (.nseq), SysCon2 sequences (.seq), "
-                "patch-clamp waves (.ibw, .pxp, .csv, .txt), or imaging data "
+                + "\n\nDrop projects (.nseq), "
+                + "".join(
+                    f"{a.file_description}, "
+                    for a in plugin_actions()
+                    if a.file_description
+                )
+                + "patch-clamp waves (.ibw, .pxp, .csv, .txt), or imaging data "
                 "(TIFF, PNG, GIF, movies).",
             )
+        if unavailable:
+            QtWidgets.QMessageBox.information(
+                self, "Cannot import these files now", "\n".join(unavailable)
+            )
+
+    def _plugin_action_unavailable(self, action: PluginAction) -> str | None:
+        """Why ``action`` cannot run now (as its menu entry would be hidden
+        or disabled), or None."""
+        try:
+            if action.visible is not None and not action.visible(self):
+                return f"{action.label} is not available for this project."
+            if action.enabled is not None and not action.enabled(self):
+                return f"{action.label} is not available right now."
+        except Exception:
+            self.logger.exception(f"Plugin action {action.label!r} failed")
+            return f"{action.label} failed."
+        if action.idle_only and self._background_job_busy():
+            return f"{action.label} waits until the running operation finishes."
+        return None
 
     def _import_dropped_images(
         self, paths: list[pathlib.Path], target: str | None
@@ -4232,7 +3256,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if action == DROP_SEGMENT:
             # The usual dialog with the file waiting, so its model and
             # brightness options apply (issue #658).
-            self.btn_import_cellpose_data_clicked(prefill=segmentable[0])
+            self.btn_import_segmentation_clicked(prefill=segmentable[0])
         elif action == DROP_TRACES:
             self.btn_import_tif_clicked(paths=tiffs)
         else:
@@ -4245,20 +3269,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         background jobs are not blockers; closing cancels them.
         """
         blockers = []
-        if self.acquisition_controller.acquisition_in_progress:
-            blockers.append(
-                "An image acquisition is in progress. Finish or abort it first."
-            )
-        if self.syscon2_panel.execution_in_progress:
-            blockers.append(
-                "A HOLO4D sequence upload or run is in progress. Wait for it to "
-                "finish or press Stop in the stimulation setup."
-            )
-        if self.bss2_panel is not None and self.bss2_panel.run_in_progress:
-            blockers.append(
-                "A BrainScaleS-2 run is in progress. Wait for it to finish or "
-                "press Stop in the stimulation setup."
-            )
+        for tool in (*self.device_tools.values(), *self.substrate_tools.values()):
+            reason = getattr(tool, "busy_reason", None)
+            if reason:
+                blockers.append(reason)
         if self._background_job.busy and not self._background_job.cancellable:
             label = self._background_job_label.rstrip(".…") or "A background task"
             blockers.append(
@@ -4306,10 +3320,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self._unsubscribe_project_history = None
         self.stim_editor.disconnect_history()
         self.set_active(False)
-        self.syscon2_panel.shutdown()
-        if self.bss2_panel is not None:
-            self.bss2_panel.shutdown()
-        self.acquisition_controller.dispose()
+        for tool in (*self.device_tools.values(), *self.substrate_tools.values()):
+            tool.shutdown()
         if self._owns_devices:
             self.devices.shutdown()
         self.time_slider.close()
@@ -4342,3 +3354,13 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         self.dispose()
         super().closeEvent(event)
+
+
+def _networks_title(project: Project) -> str:
+    """What the networks suggest as a window and tab title (a network's
+    ``title_hint``, e.g. a Brian2 model's name), or ""."""
+    for network in project.networks.values():
+        hint = str(getattr(network, "title_hint", "") or "")
+        if hint:
+            return hint
+    return ""

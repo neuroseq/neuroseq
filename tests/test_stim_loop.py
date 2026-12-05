@@ -16,6 +16,7 @@ from neuroseq.utils import detect_period
 from neuroseq.visualization_support.constrained_pan_zoom_controller import (
     ConstrainedPanZoomController,
 )
+from neuroseq.workspace_selection import WorkspaceSelection
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -144,10 +145,10 @@ def test_stim_editor_loop_stim_array_accepts_and_tiles(
     project = _make_project(
         _make_stim("stim", np.arange(12, dtype=np.float32).reshape(4, 3))
     )
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.show()
     qtbot.waitUntil(stim_editor.isVisible, timeout=WAIT_TIMEOUT_MS)
@@ -177,10 +178,10 @@ def test_stim_editor_loop_stim_array_rejected_refreshes_trim(
     project = _make_project(
         _make_stim("stim", np.arange(12, dtype=np.float32).reshape(4, 3))
     )
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.show()
     qtbot.waitUntil(stim_editor.isVisible, timeout=WAIT_TIMEOUT_MS)

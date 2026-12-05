@@ -7,6 +7,7 @@ import numpy as np
 from neuroseq.data import TraceData
 from neuroseq.example_projects import _build_sinus_offset_pattern
 from neuroseq.example_projects import example_projects
+from neuroseq.substrates.python_model.adapter import require_python_model_network
 
 
 def test_sinus_offset_example_project_registered() -> None:
@@ -20,8 +21,8 @@ def test_sinus_offset_example_project_builds() -> None:
 
     assert project.project_name == "Sinus Offset External Simulator"
     assert project.project_section == "Network"
-    assert project.external_simulate_path == "neuroseq:sinus_offset"
-    assert callable(project.external_simulate_function)
+    assert require_python_model_network(project).source == "neuroseq:sinus_offset"
+    assert callable(require_python_model_network(project).simulate_function)
     assert "offset" in project.stim_arrays
 
     stim = project.stim_arrays["offset"]
@@ -33,13 +34,14 @@ def test_sinus_offset_example_simulate_runs() -> None:
     factory = example_projects["Network"]["Sinus Offset External Simulator"]
     project = factory()
     stim = project.stim_arrays["offset"]
-    assert project.external_simulate_function is not None
+    simulate = require_python_model_network(project).simulate_function
+    assert simulate is not None
 
     stims_dict = {"offset": {"array": stim.values, "dt": stim.dt}}
-    exp = project.external_simulate_function(
+    exp = simulate(
         stims_dict,
         simulation_time=0.2,
-        params=project.external_simulate_params_flat(),
+        params=require_python_model_network(project).params_flat(),
     )
 
     by_name = {d.name: d for d in exp.data}

@@ -3,9 +3,8 @@ from __future__ import annotations
 import random
 from typing import Any
 
-import brian2 as b2
-import brian2.numpy_ as np
 import matplotlib.pyplot as plt
+import numpy as np
 from pyqtgraph.console.repl_widget import ReplWidget
 from qtpy import QtCore
 from qtpy import QtGui
@@ -79,7 +78,7 @@ exp.data                             # list of TraceData / SpikeData objects
 
 # ── Utilities ─────────────────────────────────────────────────
 np                                   # numpy (already imported)
-b2                                   # brian2 (already imported)
+b2, model                            # brian2 and the Brian2 model (if the project has one)
 plt                                  # matplotlib.pyplot (already imported)
 """
 
@@ -95,7 +94,6 @@ class ConsoleWidget(ReplWidget):
         super().__init__(globals=self.namespace, locals=self.namespace, parent=parent)
         self.namespace_dict: dict[str, Any] = {
             "np": np,
-            "b2": b2,
             "plt": plt,
             "project": None,
         }
@@ -154,7 +152,7 @@ class ConsoleWidget(ReplWidget):
             style="command",
         )
         self.output.insertPlainText(
-            "\n\nNumpy is available as np, brian2 as b2, and indentation can be done with a single space.\n\n\n"
+            "\n\nNumpy is available as np (and, with a Brian2 model, brian2 as b2 and the model as model), and indentation can be done with a single space.\n\n\n"
         )
         self.output.insertPlainText(
             "\n\nClick 'Sample Python Code' for more information and examples.\n\n\n"
@@ -290,6 +288,13 @@ class ConsoleWidget(ReplWidget):
 
     def set_project(self, project: Project) -> None:
         self.namespace_dict["project"] = project
+        # Each network may offer console names (Brian2: b2 and model).
+        for key in ("b2", "model"):
+            self.namespace_dict.pop(key, None)
+        for network in project.networks.values():
+            contribute = getattr(network, "console_namespace", None)
+            if contribute is not None:
+                self.namespace_dict.update(contribute())
 
     def namespace(self) -> dict[str, Any]:
         return self.namespace_dict

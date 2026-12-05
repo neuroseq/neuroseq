@@ -18,26 +18,24 @@ from qtpy import QtCore
 from qtpy import QtWidgets
 
 import neuroseq
-import neuroseq.device_control.syscon2_panel as syscon2_panel_module
+import neuroseq.devices.syscon2.gui.panel as syscon2_panel_module
 import neuroseq.export.stimulus_export_dialog as stimulus_export_dialog_module
 import neuroseq.stimulation.stim
 import neuroseq.stimulation.stim_editor
+from neuroseq import detached_panels
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
-from neuroseq.data_manager_dialog import DataManagerDialog
 from neuroseq.example_projects import default_project
 from neuroseq.example_projects import example_projects
 from neuroseq.gui import Gui
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.model_editor import EditableSynapseTree
-from neuroseq.model_editor import ModelEditorDialog
 from neuroseq.project import Project
 from neuroseq.project_workspace import DetachedPanelWindow
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.project_workspace import ToolbarProgressWidget
 from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.dynamic_input.dynamic_input_controller import (
     DynamicInputController,
 )
@@ -48,12 +46,17 @@ from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.stimulation.stim_editor import DrawMode
 from neuroseq.stimulation.stim_editor import StimEditor
+from neuroseq.substrates.brian2.adapter import require_brian2_network
+from neuroseq.substrates.brian2.model_editor import EditableSynapseTree
+from neuroseq.substrates.brian2.model_editor import ModelEditorDialog
+from neuroseq.substrates.slice import project_ops as slice_ops
 from neuroseq.utils import InteractMode
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisType
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWidget
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWindow
 from neuroseq.visualization.data_widget import DataWidget
 from neuroseq.visualization.trace_widget import TraceWidget
+from neuroseq.workspace_selection import WorkspaceSelection
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -61,66 +64,26 @@ def _wait_for_brian2_simulation(qtbot: QtBot, gui: ProjectWorkspace) -> None:
     qtbot.waitUntil(lambda: gui._background_job.worker is None, timeout=WAIT_TIMEOUT_MS)
 
 
-@pytest.mark.parametrize(
-    ("handler", "setting", "label"),
-    [
-        (
-            "choose_max_ram_synapse_plot_matrix",
-            "max_ram_synapse_plot_matrix",
-            "synapse matrix plot",
-        ),
-        ("choose_max_ram_trace_plot_matrix", "max_ram_trace_plot_matrix", "trace plot"),
-    ],
-)
-@pytest.mark.parametrize(
-    ("text", "accepted", "expected", "error"),
-    [
-        ("512", True, 512, False),
-        ("0", True, 0, False),
-        ("-1", True, 0, False),
-        ("invalid", True, 256, True),
-        ("512", False, 256, False),
-    ],
-)
-def test_plot_ram_limit_dialog(
-    monkeypatch, handler, setting, label, text, accepted, expected, error
-):
-    from unittest.mock import Mock
+def _settings_page(gui: ProjectWorkspace, title: str) -> tuple[Any, Any]:
+    """Open Settings… on ``title`` (exec shows it in tests)."""
+    dialog = gui.open_settings(title)
+    return dialog, dialog.page_widgets[title]
 
-    settings = SimpleNamespace(
-        max_ram_synapse_plot_matrix=256, max_ram_trace_plot_matrix=256
-    )
-    refresh = Mock()
-    window = SimpleNamespace(settings=settings, _update_data=refresh)
-    window._choose_plot_ram_limit = lambda *args: (
-        ProjectWorkspace._choose_plot_ram_limit(window, *args)
-    )
-    chooser = Mock(return_value=(text, accepted))
-    critical = Mock()
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", chooser)
-    monkeypatch.setattr(QtWidgets.QMessageBox, "critical", critical)
 
-    getattr(ProjectWorkspace, handler)(window)
-
-    chooser.assert_called_once_with(
-        window,
-        "RAM limit",
-        f"RAM limit in MB for {label} (0 for no limit)",
-        QtWidgets.QLineEdit.EchoMode.Normal,
-        "256",
-    )
-    assert getattr(settings, setting) == expected
-    other_setting = (
-        "max_ram_trace_plot_matrix"
-        if setting == "max_ram_synapse_plot_matrix"
-        else "max_ram_synapse_plot_matrix"
-    )
-    assert getattr(settings, other_setting) == 256
-    if accepted and not error:
-        refresh.assert_called_once_with(keep_undo_history=True)
-    else:
-        refresh.assert_not_called()
-    assert critical.called == error
+def test_plot_ram_limits_are_set_in_the_settings_dialog(qtbot: QtBot) -> None:
+    gui = ProjectWorkspace()
+    qtbot.addWidget(gui)
+    refreshed: list[bool] = []
+    gui._update_data = lambda **_kwargs: refreshed.append(True)  # type: ignore[method-assign]
+    dialog, general = _settings_page(gui, "General")
+    general.spn_trace_ram.setValue(512)
+    assert gui.settings.max_ram_trace_plot_matrix == 512
+    brian2 = dialog.page_widgets["Brian2 model"]
+    brian2.spn_synapse_ram.setValue(0)
+    assert gui.settings.max_ram_synapse_plot_matrix == 0
+    assert brian2.spn_synapse_ram.text() == "no limit"
+    dialog.accept()
+    assert refreshed  # the shown data follows the new limits
 
 
 def test_gui_click_exit(qtbot: QtBot) -> None:
@@ -144,7 +107,7 @@ def test_syscon2_panel_targets_drive_spatial_footprint_crosses(qtbot: QtBot) -> 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
-    gui.syscon2_panel.targets_changed.emit(frozenset({2, 5}))
+    gui.device_tools["syscon2"].targets_changed.emit(frozenset({2, 5}))
 
     assert gui._spatial_footprint_state.targeted_stim_ids == frozenset({2, 5})
 
@@ -153,6 +116,7 @@ def test_gui_open_fiji_and_cellpose_buttons(
     qtbot: QtBot, monkeypatch: MonkeyPatch
 ) -> None:
     import neuroseq.external_tools as external_tools
+    import neuroseq.processing.cellpose.gui.launch as cellpose_launch
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
@@ -166,7 +130,7 @@ def test_gui_open_fiji_and_cellpose_buttons(
         external_tools, "launch_fiji", lambda parent: fiji_calls.append(parent)
     )
     monkeypatch.setattr(
-        external_tools, "launch_cellpose", lambda parent: cellpose_calls.append(parent)
+        cellpose_launch, "launch_cellpose", lambda parent: cellpose_calls.append(parent)
     )
 
     fiji_action.trigger()
@@ -204,24 +168,22 @@ def test_tools_menu_holds_fiji_cellpose_and_change_fiji_path(
     assert "Change Fiji Path…" not in settings_texts
 
 
-def test_stim_array_ops_button_sits_next_to_stim_data_combobox_with_full_menu(
+def test_stim_array_ops_button_opens_data_toolbar_with_full_menu(
     qtbot: QtBot,
 ) -> None:
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
     actions = gui.toolbar_data.actions()
-    stim_combo_index = next(
-        i
-        for i, action in enumerate(actions)
-        if gui.toolbar_data.widgetForAction(action) is gui.cmb_stim
-    )
+    # The data pickers moved into the Project tree; the button opens the
+    # toolbar and also serves as the tree's menu for input arrays.
     ops_button_index = next(
         i
         for i, action in enumerate(actions)
         if gui.toolbar_data.widgetForAction(action) is gui.btn_stim_array_ops
     )
-    assert ops_button_index == stim_combo_index + 1
+    assert ops_button_index == 0
+    assert gui.project_tree.input_menu is gui.stim_array_ops_menu
 
     menu_actions = gui.stim_array_ops_menu.actions()
     assert menu_actions[0] is gui.stim_editor.action_create_stim_array
@@ -317,22 +279,16 @@ def test_design_static_and_dynamic_buttons_are_in_the_view_toolbar(
     assert dynamic_calls == [1, 1]
 
 
-def test_file_toolbar_groups_actions_with_separators(qtbot: QtBot) -> None:
+def test_file_toolbar_holds_only_project_file_actions(qtbot: QtBot) -> None:
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
     actions = gui.toolbar_file.actions()
-    texts = [a.text().replace("&", "") for a in actions]
-
-    def index_of(text: str) -> int:
-        return texts.index(text)
-
-    # {New, Open Project, Import from Project} | {Save Project} |
-    # {Edit Model} | {Generate Synthetic Data, Manage Data}
-    assert actions[index_of("Save Project") - 1].isSeparator()
-    assert actions[index_of("Edit Model") - 1].isSeparator()
-    assert actions[index_of("Generate Synthetic Data...") - 1].isSeparator()
-    assert texts[index_of("Generate Synthetic Data...") + 1] == "Manage Data"
+    texts = [a.text().replace("&", "") for a in actions if not a.isSeparator()]
+    assert texts == ["New", "Open Project", "Import from Project", "Save Project"]
+    assert actions[[a.text() for a in actions].index("&Save Project") - 1].isSeparator()
+    data_texts = [a.text().replace("&", "") for a in gui.toolbar_data.actions()]
+    assert data_texts[-2:] == ["Generate Synthetic Data...", "Manage Data"]
 
 
 def test_playback_toolbar_separates_speed_from_transport_controls(
@@ -348,49 +304,37 @@ def test_playback_toolbar_separates_speed_from_transport_controls(
     assert actions[index - 1].isSeparator()
 
 
-def test_data_toolbar_groups_dataset_pairs_with_separators(qtbot: QtBot) -> None:
+def test_data_toolbar_has_no_data_pickers(qtbot: QtBot) -> None:
+    """The Project tree replaced the toolbar's data combos (UI phase 01)."""
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-
     toolbar = gui.toolbar_data
-    actions = toolbar.actions()
-
-    def label_indices(text: str) -> list[int]:
-        return [
-            i
-            for i, a in enumerate(actions)
-            if isinstance(toolbar.widgetForAction(a), QtWidgets.QLabel)
-            and toolbar.widgetForAction(a).text().strip() == text
-        ]
-
-    spike_index = label_indices("Spike data:")[0]
-    all_data_index = label_indices("All data:")[0]
-    assert actions[spike_index - 1].isSeparator()
-    assert actions[all_data_index - 1].isSeparator()
+    widgets = [toolbar.widgetForAction(a) for a in toolbar.actions()]
+    assert not any(
+        isinstance(w, QtWidgets.QComboBox | QtWidgets.QLabel) for w in widgets
+    )
+    assert gui.project_tree.isVisibleTo(gui)
 
 
-def test_manage_data_action_sits_next_to_generate_synthetic_data(
+def test_manage_data_action_is_in_the_data_menu(
     qtbot: QtBot,
 ) -> None:
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
-    actions = gui.menu_file.actions()
-    generate_index = next(
-        i
-        for i, action in enumerate(actions)
-        if action.text().replace("&", "") == "Generate Synthetic Data..."
+    actions = gui.menu_data.actions()
+    manage = next(a for a in actions if a.text().replace("&", "") == "Manage Data")
+    manage.trigger()
+    # Data is managed in the Project tree now: the action shows its Data branch.
+    assert gui.project_tree.isVisibleTo(gui)
+    assert gui.project_tree.view.currentIndex() == gui.project_tree.index_of(
+        "section:data"
     )
-    assert actions[generate_index + 1].text().replace("&", "") == "Manage Data"
-    actions[generate_index + 1].trigger()
-    dialog = gui.findChild(DataManagerDialog)
-    assert dialog is not None
-    assert dialog.windowTitle() == "Manage Data"
 
 
 def _make_gui_cellpose_result(
     mapping: dict[int, int] | None = None,
-) -> CellposeImportResult:
+) -> Segmentation:
     segmentation = np.array(
         [
             [0, 0, 1],
@@ -399,14 +343,14 @@ def _make_gui_cellpose_result(
         ],
         dtype=np.int32,
     )
-    return CellposeImportResult(
+    return Segmentation(
         image_path=Path("cellpose.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=np.zeros((3, 3, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.array([0, 1, 2], dtype=np.int32),
-        stimulus_to_cellpose_mapping=mapping,
+        roi_ids=np.array([0, 1, 2], dtype=np.int32),
+        stimulus_to_roi=mapping,
     )
 
 
@@ -424,12 +368,18 @@ def test_trim_to_mapped_neurons_action_lives_in_the_stim_array_ops_menu(
     assert not action.isEnabled()
 
     project = Project()
-    project.cellpose_data = _make_gui_cellpose_result(mapping=None)
+    slice_ops.set_slice_field(
+        project, "cell_segmentation", _make_gui_cellpose_result(mapping=None)
+    )
     gui.update_project(project)
     assert not action.isEnabled()
 
-    project.cellpose_data = _make_gui_cellpose_result(mapping={0: 0})
-    gui.spatial_footprint_widget.set_data(project.cellpose_data)
+    slice_ops.set_slice_field(
+        project, "cell_segmentation", _make_gui_cellpose_result(mapping={0: 0})
+    )
+    gui.spatial_footprint_widget.set_data(
+        slice_ops.slice_state(project).cell_segmentation
+    )
     assert action.isEnabled()
 
     gui.spatial_footprint_widget.set_data(None)
@@ -442,7 +392,9 @@ def test_trim_to_mapped_neurons_action_triggers_the_trim_handler(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project = Project()
-    project.cellpose_data = _make_gui_cellpose_result(mapping={0: 0})
+    slice_ops.set_slice_field(
+        project, "cell_segmentation", _make_gui_cellpose_result(mapping={0: 0})
+    )
     gui.update_project(project)
     assert gui.stim_editor.action_trim_to_mapped_neurons.isEnabled()
     calls: list[int] = []
@@ -460,7 +412,9 @@ def test_trim_to_mapped_neurons_reports_nothing_to_trim_without_mapping(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project = Project()
-    project.cellpose_data = _make_gui_cellpose_result(mapping=None)
+    slice_ops.set_slice_field(
+        project, "cell_segmentation", _make_gui_cellpose_result(mapping=None)
+    )
     gui.update_project(project)
 
     gui.btn_trim_to_mapped_neurons_clicked()
@@ -477,7 +431,11 @@ def test_trim_to_mapped_neurons_reports_nothing_to_trim_when_fully_mapped(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project = Project()
-    project.cellpose_data = _make_gui_cellpose_result(mapping={0: 0, 1: 1, 2: 2})
+    slice_ops.set_slice_field(
+        project,
+        "cell_segmentation",
+        _make_gui_cellpose_result(mapping={0: 0, 1: 1, 2: 2}),
+    )
     gui.update_project(project)
 
     gui.btn_trim_to_mapped_neurons_clicked()
@@ -503,7 +461,9 @@ def test_trim_to_mapped_neurons_cancelled_confirm_makes_no_changes(
             0.001,
         )
     )
-    project.cellpose_data = _make_gui_cellpose_result(mapping={0: 0, 1: 1})
+    slice_ops.set_slice_field(
+        project, "cell_segmentation", _make_gui_cellpose_result(mapping={0: 0, 1: 1})
+    )
     gui.update_project(project)
     monkeypatch.setattr(
         QtWidgets.QMessageBox,
@@ -533,7 +493,9 @@ def test_trim_to_mapped_neurons_confirmed_trims_and_forces_save_as(
             0.001,
         )
     )
-    project.cellpose_data = _make_gui_cellpose_result(mapping={0: 0, 1: 1})
+    slice_ops.set_slice_field(
+        project, "cell_segmentation", _make_gui_cellpose_result(mapping={0: 0, 1: 1})
+    )
     gui.update_project(project)
     monkeypatch.setattr(
         QtWidgets.QMessageBox,
@@ -587,15 +549,15 @@ def _add_detach_panel_test_data(
             data=[trace_data, spike_data, synapse_data],
         )
     )
-    project.cellpose_data = _make_gui_cellpose_result()
+    slice_ops.set_slice_field(project, "cell_segmentation", _make_gui_cellpose_result())
     gui.update_project(project)
-    gui.cmb_trace.setCurrentText("Experiment :: trace")
+    gui.selection.set_trace("Experiment :: trace")
     gui._apply_trace_selection("Experiment :: trace")
-    gui.cmb_spike.setCurrentText("Experiment :: spikes")
+    gui.selection.set_spike("Experiment :: spikes")
     gui._apply_spike_selection("Experiment :: spikes")
-    gui.cmb_synapse.setCurrentText("Experiment :: synapses")
+    gui.selection.set_synapse("Experiment :: synapses")
     gui.set_synapse("Experiment :: synapses")
-    gui.cmb_data.setCurrentText("Experiment :: trace [trace]")
+    gui.selection.set_any_data("Experiment :: trace [trace]")
     gui.console_widget.input.history = ["project"]
     gui.console_widget.output.setPlainText(">>> project\n<Project>")
     return trace_data, spike_data, synapse_data
@@ -606,7 +568,7 @@ def test_spatial_footprint_panel_toggle_shows_and_hides(qtbot: QtBot) -> None:
     qtbot.addWidget(gui)
     action = gui._view_actions[gui.spatial_footprint_widget]
 
-    assert action.text() == "Show &Spatial Footprints"
+    assert action.text() == "Show &Slice views"
     assert action.isChecked()
     assert gui.spatial_footprint_widget.isVisible()
 
@@ -791,14 +753,14 @@ def test_detached_spatial_footprint_copy_shares_state_with_original(
     # clicking a neuron in the detached view selects it in the docked one
     # too, including the downstream trace/stim rows the docked panel drives
     detached_widget.overlay_widget.neuron_clicked.emit(1)
-    assert gui.spatial_footprint_widget._greyed_cellpose_ids == {0, 2}
+    assert gui.spatial_footprint_widget._greyed_cell_ids == {0, 2}
     assert not gui.trace_widget.is_neuron_greyed(1)
     assert gui.trace_widget.is_neuron_greyed(0)
     assert gui.trace_widget.is_neuron_greyed(2)
 
     # clicking it again from the docked view deselects it, un-greying both
     gui.spatial_footprint_widget.overlay_widget.neuron_clicked.emit(1)
-    assert detached_widget._greyed_cellpose_ids == set()
+    assert detached_widget._greyed_cell_ids == set()
     assert not gui.trace_widget.is_neuron_greyed(0)
     assert not gui.trace_widget.is_neuron_greyed(2)
 
@@ -890,17 +852,12 @@ def test_switching_project_ignores_the_previous_projects_data_names(
     previous project's simulation monitors, which this project lacks."""
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    # As while update_project() runs: the selectors are not refilled yet,
-    # and their own change handlers have not run.
-    for combo in (gui.cmb_trace, gui.cmb_spike, gui.cmb_synapse):
-        combo.blockSignals(True)
-        combo.addItem("Simulation :: P")
-        combo.setCurrentText("Simulation :: P")
-        combo.blockSignals(False)
-    gui.cmb_data.blockSignals(True)
-    gui.cmb_data.addItem("Simulation :: P [spike]")
-    gui.cmb_data.setCurrentText("Simulation :: P [spike]")
-    gui.cmb_data.blockSignals(False)
+    # As while update_project() runs: the selection is not reconciled yet,
+    # and its subscribers have not run.
+    gui.selection.trace = "Simulation :: P"
+    gui.selection.spike = "Simulation :: P"
+    gui.selection.synapse = "Simulation :: P"
+    gui.selection.any_data = "Simulation :: P [spike]"
     gui._last_sim_timeline_secs = None
 
     gui._rewindow_simulation_views()  # raised KeyError: 'Simulation :: P'
@@ -920,8 +877,8 @@ def test_cell_selection_applies_to_every_trace_view(qtbot: QtBot) -> None:
     for view in views:
         assert [n for n in range(3) if view.is_neuron_greyed(n)] == [0, 2]
 
-    gui.set_neuron(gui.cmb_trace.currentText())
-    gui.set_spike(gui.cmb_spike.currentText())
+    gui.set_neuron(gui.selection.trace or "")
+    gui.set_spike(gui.selection.spike or "")
     gui._apply_data_selection("Experiment :: spikes [spike]")
     views[2] = gui.data_widget.spike_widget
     for view in views:
@@ -993,7 +950,7 @@ def test_detached_chat_continues_the_docked_conversation(qtbot: QtBot) -> None:
     qtbot.addWidget(gui)
     gui.chat_widget._history = [Message(Role.USER, "hi"), Message(Role.ASSISTANT, "yo")]
 
-    detached = gui._build_fresh_chat_widget()
+    detached = detached_panels.build_fresh_chat_widget(gui)
     qtbot.addWidget(detached)
 
     assert detached._history == gui.chat_widget._history
@@ -1232,8 +1189,8 @@ def test_closing_a_tab_shows_the_next_projects_own_data(
     _add_detach_panel_test_data(gui.active_workspace)
     movie = tmp_path / "movie.tif"
     tifffile.imwrite(movie, np.zeros((3, 4, 4), dtype=np.uint16))
-    gui.project.add_calcium_video([movie], 10.0)
-    gui._refresh_calcium_video_widgets()
+    slice_ops.add_calcium_video(gui.project, [movie], 10.0)
+    gui.slice_views.refresh_videos()
     closed = gui.project
     gui._add_workspace(Project())
     blank = gui.project
@@ -1245,10 +1202,13 @@ def test_closing_a_tab_shows_the_next_projects_own_data(
     assert gui.active_workspace.project is blank
     assert gui.project_tabs.currentIndex() == 0
     assert gui.calcium_video_widget._paths == []
-    assert gui.spatial_footprint_widget._cellpose_data is None
+    assert gui.spatial_footprint_widget._cell_segmentation is None
     assert gui.trace_widget.data is None
-    assert gui.cmb_trace.count() == 0
-    assert blank.calcium_videos == [] and blank.cellpose_data is None
+    assert len(gui.selection.options(gui.project, "trace")) == 0
+    assert (
+        slice_ops.slice_state(blank).calcium_videos == []
+        and slice_ops.slice_state(blank).cell_segmentation is None
+    )
     assert all(w.project is not closed for w in gui.workspaces)
 
 
@@ -1259,28 +1219,32 @@ def test_switching_project_tabs_restores_each_tabs_own_spatial_footprint_selecti
     gui = Gui()
     qtbot.addWidget(gui)
     tab0_project = gui.project
-    tab0_project.cellpose_data = _make_gui_cellpose_result(mapping=None)
+    slice_ops.set_slice_field(
+        tab0_project, "cell_segmentation", _make_gui_cellpose_result(mapping=None)
+    )
     gui.update_project(tab0_project)
 
     tab1_project = Project()
-    tab1_project.cellpose_data = _make_gui_cellpose_result(mapping=None)
+    slice_ops.set_slice_field(
+        tab1_project, "cell_segmentation", _make_gui_cellpose_result(mapping=None)
+    )
     gui._add_workspace(tab1_project)
-    assert gui._spatial_footprint_state.selected_cellpose_ids == set()
+    assert gui._spatial_footprint_state.selected_cell_ids == set()
 
     gui.spatial_footprint_widget.overlay_widget.neuron_clicked.emit(2)
-    assert gui._spatial_footprint_state.selected_cellpose_ids == {2}
+    assert gui._spatial_footprint_state.selected_cell_ids == {2}
 
     gui.project_tabs.setCurrentIndex(0)
-    assert gui._spatial_footprint_state.selected_cellpose_ids == set()
+    assert gui._spatial_footprint_state.selected_cell_ids == set()
 
     gui.spatial_footprint_widget.overlay_widget.neuron_clicked.emit(1)
-    assert gui._spatial_footprint_state.selected_cellpose_ids == {1}
+    assert gui._spatial_footprint_state.selected_cell_ids == {1}
 
     gui.project_tabs.setCurrentIndex(1)
-    assert gui._spatial_footprint_state.selected_cellpose_ids == {2}  # restored
+    assert gui._spatial_footprint_state.selected_cell_ids == {2}  # restored
 
     gui.project_tabs.setCurrentIndex(0)
-    assert gui._spatial_footprint_state.selected_cellpose_ids == {1}  # restored
+    assert gui._spatial_footprint_state.selected_cell_ids == {1}  # restored
 
 
 def test_closing_gui_with_open_detached_windows_does_not_crash(qtbot: QtBot) -> None:
@@ -1331,7 +1295,11 @@ def test_clicking_neuron_in_spatial_footprint_greys_trace_and_stim_rows(
             data=[trace_data, spike_data],
         )
     )
-    project.cellpose_data = _make_gui_cellpose_result(mapping={0: 2, 1: 1, 2: 0})
+    slice_ops.set_slice_field(
+        project,
+        "cell_segmentation",
+        _make_gui_cellpose_result(mapping={0: 2, 1: 1, 2: 0}),
+    )
 
     gui.update_project(project)
     gui._apply_trace_selection("Experiment :: traces")
@@ -1460,7 +1428,7 @@ def test_stim_trace_overlay_updates_when_selected_stim_changes(qtbot: QtBot) -> 
     gui.action_overlay_stim_on_traces.trigger()
     assert gui.trace_widget._stim_overlay_array is project.stim_arrays["stim"]
 
-    gui.cmb_stim.setCurrentText("stim2")
+    gui.selection.set_input("stim2")
 
     assert gui.trace_widget._stim_overlay_array is project.stim_arrays["stim2"]
 
@@ -1477,7 +1445,7 @@ def _all_data_trace_overlay_gui(qtbot: QtBot) -> tuple[ProjectWorkspace, Project
     project.stim_arrays["stim"].values[2:4, 1] = 3.0
     gui.update_project(project)
     gui._apply_trace_selection("Experiment :: traces")
-    gui.cmb_data.setCurrentText("Experiment :: traces [trace]")
+    gui.selection.set_any_data("Experiment :: traces [trace]")
     gui._view_actions[gui.data_widget].trigger()  # show the All data panel
     assert gui.data_widget.trace_widget.n_neurons == 3
     return gui, project
@@ -1619,10 +1587,10 @@ def test_all_data_trace_overlay_follows_selected_stim(qtbot: QtBot) -> None:
         )
     )
     gui.update_project(project)
-    gui.cmb_data.setCurrentText("Experiment :: traces [trace]")
+    gui.selection.set_any_data("Experiment :: traces [trace]")
     gui.action_overlay_stim_on_data_traces.trigger()
 
-    gui.cmb_stim.setCurrentText("stim2")
+    gui.selection.set_input("stim2")
 
     assert (
         gui.data_widget.trace_widget._stim_overlay_array is project.stim_arrays["stim2"]
@@ -1665,7 +1633,7 @@ def test_time_slider_highlights_stimulated_neurons_in_spatial_footprints(
     qtbot.addWidget(gui)
     project, _ = _stim_trace_overlay_project()
     project.stim_arrays["stim"].values[5, 1] = 3.0  # neuron 1 stimulated at t=5ms
-    project.cellpose_data = _make_gui_cellpose_result()
+    slice_ops.set_slice_field(project, "cell_segmentation", _make_gui_cellpose_result())
     gui.update_project(project)
 
     gui.time_slider.set_current_time_ms(5)
@@ -1686,11 +1654,11 @@ def test_switching_current_stim_array_refreshes_active_stim_highlight(
     project.add_stim_array(
         StimArray("stim2", StimType.Excitation, other_values, "mV", 0.001)
     )
-    project.cellpose_data = _make_gui_cellpose_result()
+    slice_ops.set_slice_field(project, "cell_segmentation", _make_gui_cellpose_result())
     gui.update_project(project)
     assert gui._spatial_footprint_state.active_stim_ids == frozenset()
 
-    gui.cmb_stim.setCurrentText("stim2")
+    gui.selection.set_input("stim2")
 
     assert gui._spatial_footprint_state.active_stim_ids == frozenset({2})
 
@@ -1708,14 +1676,17 @@ def test_import_cellpose_data_populates_and_shows_spatial_footprint_panel(
         def exec(self) -> QtWidgets.QDialog.DialogCode:
             return QtWidgets.QDialog.DialogCode.Accepted
 
-        def get_imported_data(self) -> CellposeImportResult:
+        def get_imported_data(self) -> Segmentation:
             return imported
 
-    monkeypatch.setattr("neuroseq.project_workspace.CellposeImportDialog", _FakeDialog)
+    monkeypatch.setattr(
+        "neuroseq.processing.cellpose.gui.import_dialog.CellposeImportDialog",
+        _FakeDialog,
+    )
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
-    gui.btn_import_cellpose_data_clicked()
+    gui.btn_import_segmentation_clicked()
 
     assert gui.spatial_footprint_widget.overlay_widget.segmentation is not None
     assert gui.spatial_footprint_widget.empty_state_widget.isHidden()
@@ -1733,7 +1704,7 @@ def test_import_tif_with_new_segmentation_populates_spatial_footprint_panel(
         experiment_name = "fake"
         experiment_duration = 1.0
         imported_data: list[Any] = []
-        new_cellpose_result = imported
+        new_segmentation = imported
         imported_tif_paths: list[Any] = []
         imported_fps = 30.0
         batch_imports: list[Any] = []
@@ -1745,15 +1716,18 @@ def test_import_tif_with_new_segmentation_populates_spatial_footprint_panel(
             return QtWidgets.QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(
-        "neuroseq.importers.tif_import_dialog.TifImportDialog", _FakeDialog
+        "neuroseq.processing.suite2p.gui.tif_dialog.TifImportDialog", _FakeDialog
     )
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
     gui.btn_import_tif_clicked()
 
-    assert gui.project.cellpose_data is not None
-    assert gui.project.cellpose_data.image_path == imported.image_path
+    assert slice_ops.slice_state(gui.project).cell_segmentation is not None
+    assert (
+        slice_ops.slice_state(gui.project).cell_segmentation.image_path
+        == imported.image_path
+    )
     assert gui.spatial_footprint_widget.overlay_widget.segmentation is not None
     assert gui.spatial_footprint_widget.empty_state_widget.isHidden()
     assert not gui.spatial_footprint_widget.overlay_widget.isHidden()
@@ -1770,7 +1744,7 @@ def test_import_tif_reusing_loaded_segmentation_does_not_reset_spatial_footprint
         experiment_name = "fake"
         experiment_duration = 1.0
         imported_data: list[Any] = []
-        new_cellpose_result = None
+        new_segmentation = None
         imported_tif_paths: list[Any] = []
         imported_fps = 30.0
         batch_imports: list[Any] = []
@@ -1782,25 +1756,28 @@ def test_import_tif_reusing_loaded_segmentation_does_not_reset_spatial_footprint
             return QtWidgets.QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(
-        "neuroseq.importers.tif_import_dialog.TifImportDialog", _FakeDialog
+        "neuroseq.processing.suite2p.gui.tif_dialog.TifImportDialog", _FakeDialog
     )
 
     class _FakeGui:
         def __init__(self) -> None:
             self.project = Project()
-            self.project.cellpose_data = existing
-            self.last_cellpose_import = existing
+            slice_ops.set_slice_field(self.project, "cell_segmentation", existing)
+            self.last_segmentation_import = existing
             self.spatial_footprint_widget = SimpleNamespace()
             self.import_folders = None
+            self.slice_views = SimpleNamespace(
+                choose_slice_for_import=lambda _what: True
+            )
 
         def _append_experimental_data(
             self, experiment: Experiment, *_videos: Any
         ) -> None:
             appended.append(experiment)
 
-        def _apply_cellpose_import_result(
+        def _apply_segmentation_import(
             self,
-            imported: CellposeImportResult,
+            imported: Segmentation,
         ) -> list[str]:
             raise AssertionError(f"unexpected Cellpose propagation: {imported}")
 
@@ -1809,9 +1786,11 @@ def test_import_tif_reusing_loaded_segmentation_does_not_reset_spatial_footprint
     ProjectWorkspace.btn_import_tif_clicked(fake_gui)  # type: ignore[arg-type]
 
     assert len(appended) == 1
-    assert fake_gui.project.cellpose_data is existing
-    assert fake_gui.last_cellpose_import is existing
-    assert fake_gui.project.cellpose_data.stimulus_to_cellpose_mapping == {
+    assert slice_ops.slice_state(fake_gui.project).cell_segmentation is existing
+    assert fake_gui.last_segmentation_import is existing
+    assert slice_ops.slice_state(
+        fake_gui.project
+    ).cell_segmentation.stimulus_to_roi == {
         0: 2,
         1: 1,
         2: 0,
@@ -1824,7 +1803,7 @@ def test_batch_tif_import_adds_one_data_group_per_file(
     """#643: each imported file becomes its own data group (named after the
     file, made unique and valid) with its own movie; failed files add
     nothing. The whole batch, movies included, is one undo step."""
-    from neuroseq.importers.tif_import_dialog import TifBatchImport
+    from neuroseq.processing.suite2p.gui.tif_dialog import TifBatchImport
 
     def _trace() -> TraceData:
         return TraceData(
@@ -1839,7 +1818,7 @@ def test_batch_tif_import_adds_one_data_group_per_file(
         experiment_name = "unused"
         experiment_duration = 0.0
         imported_data: list[Any] = []
-        new_cellpose_result = None
+        new_segmentation = None
         imported_tif_paths: list[Any] = []
         imported_fps = 30.0
         imported_channels = 1
@@ -1860,7 +1839,7 @@ def test_batch_tif_import_adds_one_data_group_per_file(
             return QtWidgets.QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(
-        "neuroseq.importers.tif_import_dialog.TifImportDialog", _FakeDialog
+        "neuroseq.processing.suite2p.gui.tif_dialog.TifImportDialog", _FakeDialog
     )
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
@@ -1870,30 +1849,38 @@ def test_batch_tif_import_adds_one_data_group_per_file(
 
     added = set(gui.project.experiments) - before
     assert added == {"a", "a (2)", "Simulation (2)"}
-    videos = {video["name"]: video["paths"] for video in gui.project.calcium_videos}
+    videos = {
+        video["name"]: video["paths"]
+        for video in slice_ops.slice_state(gui.project).calcium_videos
+    }
     assert videos["a"] == [str(tmp_path / "a.tif")]
     assert videos["a (2)"] == [str(tmp_path / "sub" / "a.tif")]
-    assert gui.cmb_trace.currentText().startswith("Simulation (2) ::")
+    assert (gui.selection.trace or "").startswith("Simulation (2) ::")
     assert gui.project.get_data(
         "Simulation (2) :: Simply averaged ROI traces", TraceData
     )
-    assert gui.cmb_video.count() == 3
+    assert len(slice_ops.slice_state(gui.project).calcium_videos) == 3
 
     gui.project.history.undo()
     assert set(gui.project.experiments) == before
-    assert gui.project.calcium_videos == []
-    assert gui.project.selected_calcium_video_id is None
-    assert gui.cmb_video.itemData(0) is None  # "No imaging data"
+    assert slice_ops.slice_state(gui.project).calcium_videos == []
+    assert slice_ops.slice_state(gui.project).selected_calcium_video_id is None
+    assert slice_ops.slice_state(gui.project).selected_calcium_video_id is None
 
     gui.project.history.redo()
     assert set(gui.project.experiments) - before == added
-    assert [video["name"] for video in gui.project.calcium_videos] == [
+    assert [
+        video["name"] for video in slice_ops.slice_state(gui.project).calcium_videos
+    ] == [
         "a",
         "a (2)",
         "Simulation (2)",
     ]
-    assert gui.cmb_video.count() == 3
-    assert gui.cmb_video.currentData() == gui.project.calcium_videos[-1]["id"]
+    assert len(slice_ops.slice_state(gui.project).calcium_videos) == 3
+    assert (
+        slice_ops.slice_state(gui.project).selected_calcium_video_id
+        == slice_ops.slice_state(gui.project).calcium_videos[-1]["id"]
+    )
 
 
 def test_single_tif_import_adds_its_movie_in_the_same_undo_step(
@@ -1913,7 +1900,7 @@ def test_single_tif_import_adds_its_movie_in_the_same_undo_step(
         experiment_name = "rec"
         experiment_duration = 1.0
         imported_data = [trace]
-        new_cellpose_result = None
+        new_segmentation = None
         imported_tif_paths = [tmp_path / "rec.tif"]
         imported_fps = 30.0
         imported_channels = 1
@@ -1938,7 +1925,7 @@ def test_single_tif_import_adds_its_movie_in_the_same_undo_step(
             return accept["value"]
 
     monkeypatch.setattr(
-        "neuroseq.importers.tif_import_dialog.TifImportDialog", _FakeDialog
+        "neuroseq.processing.suite2p.gui.tif_dialog.TifImportDialog", _FakeDialog
     )
     monkeypatch.setattr(
         "neuroseq.project_workspace.AddExperimentDataDialog", _FakeAddDialog
@@ -1949,23 +1936,30 @@ def test_single_tif_import_adds_its_movie_in_the_same_undo_step(
     accept["value"] = False
     gui.btn_import_tif_clicked()
     assert "rec" not in gui.project.experiments
-    assert gui.project.calcium_videos == []
+    assert slice_ops.slice_state(gui.project).calcium_videos == []
 
     accept["value"] = True
     gui.btn_import_tif_clicked()
     assert "rec" in gui.project.experiments
-    assert [video["name"] for video in gui.project.calcium_videos] == ["rec"]
+    assert [
+        video["name"] for video in slice_ops.slice_state(gui.project).calcium_videos
+    ] == ["rec"]
     assert gui.project.history.undo_label == "Add data group"
 
     gui.project.history.undo()
     assert "rec" not in gui.project.experiments
-    assert gui.project.calcium_videos == []
-    assert gui.cmb_video.itemData(0) is None
+    assert slice_ops.slice_state(gui.project).calcium_videos == []
+    assert slice_ops.slice_state(gui.project).selected_calcium_video_id is None
 
     gui.project.history.redo()
     assert "rec" in gui.project.experiments
-    assert [video["name"] for video in gui.project.calcium_videos] == ["rec"]
-    assert gui.cmb_video.currentData() == gui.project.calcium_videos[0]["id"]
+    assert [
+        video["name"] for video in slice_ops.slice_state(gui.project).calcium_videos
+    ] == ["rec"]
+    assert (
+        slice_ops.slice_state(gui.project).selected_calcium_video_id
+        == slice_ops.slice_state(gui.project).calcium_videos[0]["id"]
+    )
 
 
 def test_spatial_footprint_empty_button_opens_cellpose_import(
@@ -1981,17 +1975,23 @@ def test_spatial_footprint_empty_button_opens_cellpose_import(
         def exec(self) -> QtWidgets.QDialog.DialogCode:
             return QtWidgets.QDialog.DialogCode.Accepted
 
-        def get_imported_data(self) -> CellposeImportResult:
+        def get_imported_data(self) -> Segmentation:
             return imported
 
-    monkeypatch.setattr("neuroseq.project_workspace.CellposeImportDialog", _FakeDialog)
+    monkeypatch.setattr(
+        "neuroseq.processing.cellpose.gui.import_dialog.CellposeImportDialog",
+        _FakeDialog,
+    )
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
     gui.spatial_footprint_widget.import_button.click()
 
-    assert gui.project.cellpose_data is not None
-    assert gui.project.cellpose_data.image_path == imported.image_path
+    assert slice_ops.slice_state(gui.project).cell_segmentation is not None
+    assert (
+        slice_ops.slice_state(gui.project).cell_segmentation.image_path
+        == imported.image_path
+    )
     assert gui.spatial_footprint_widget.overlay_widget.segmentation is not None
     assert gui.spatial_footprint_widget.empty_state_widget.isHidden()
     assert not gui.spatial_footprint_widget.overlay_widget.isHidden()
@@ -2000,15 +2000,19 @@ def test_spatial_footprint_empty_button_opens_cellpose_import(
 def test_deleting_cellpose_data_clears_spatial_footprint_panel(qtbot: QtBot) -> None:
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    gui.project.cellpose_data = _make_gui_cellpose_result()
-    gui.spatial_footprint_widget.set_data(gui.project.cellpose_data)
+    slice_ops.set_slice_field(
+        gui.project, "cell_segmentation", _make_gui_cellpose_result()
+    )
+    gui.spatial_footprint_widget.set_data(
+        slice_ops.slice_state(gui.project).cell_segmentation
+    )
 
     gui.project.update_limits()
     gui.project.dirty = False
 
-    gui._delete_cellpose_data()
+    gui._delete_segmentation()
 
-    assert gui.project.cellpose_data is None
+    assert slice_ops.slice_state(gui.project).cell_segmentation is None
     # Removing the data is an unsaved project change.
     assert gui.project.dirty
     assert gui.spatial_footprint_widget.overlay_widget.overlay_image is None
@@ -2186,6 +2190,7 @@ def test_gui_open_example_project_menu_has_subsections(qtbot: QtBot) -> None:
         action.text().replace("&", ""): action.menu()
         for action in example_menu.actions()
         if action.menu() is not None
+        and action.text().replace("&", "") != "By network kind"
     }
     assert list(section_menus) == list(example_projects)
     assert sum(len(menu.actions()) for menu in section_menus.values()) == sum(
@@ -2196,31 +2201,24 @@ def test_gui_open_example_project_menu_has_subsections(qtbot: QtBot) -> None:
     )
 
 
-def test_gui_cellpose_import_action_moved_to_file_menu(qtbot: QtBot) -> None:
+def test_gui_cellpose_import_action_is_in_the_data_menu(qtbot: QtBot) -> None:
+    """Data coming in (imports, segmentation) lives in the Data menu (UI 02)."""
     gui = ProjectWorkspace()
-    gui.show()
     qtbot.addWidget(gui)
-    qtbot.waitUntil(lambda: gui.isVisible(), timeout=WAIT_TIMEOUT_MS)
 
-    file_action_texts = [action.text() for action in gui.menu_file.actions()]
-    assert "Cell &segmentation" in file_action_texts
-
-    import_data_action = next(
-        (
-            action
-            for action in gui.menu_file.actions()
-            if action.menu() is not None and action.text() == "&Import data"
-        ),
-        None,
+    data_action_texts = [action.text() for action in gui.menu_data.actions()]
+    assert "Cell &segmentation" in data_action_texts
+    import_menu = next(
+        action.menu()
+        for action in gui.menu_data.actions()
+        if action.menu() is not None and action.text() == "&Import"
     )
-    assert import_data_action is not None
-    import_data_menu = import_data_action.menu()
-    assert import_data_menu is not None
-    import_data_action_texts = [action.text() for action in import_data_menu.actions()]
-    assert "&Output" in import_data_action_texts
-    assert "&Trace" not in import_data_action_texts
-    assert "Import cell &segmentation" not in import_data_action_texts
-    assert "Cell &segmentation" not in import_data_action_texts
+    assert import_menu is not None
+    import_texts = [action.text() for action in import_menu.actions()]
+    assert "&Input" in import_texts and "&Output" in import_texts
+    assert "Cell &segmentation" not in import_texts
+    file_texts = [action.text() for action in gui.menu_file.actions()]
+    assert "&Import data" not in file_texts
 
 
 def test_gui_has_no_export_graphics_menu(qtbot: QtBot) -> None:
@@ -2254,22 +2252,23 @@ def test_gui_simulate_and_playback(
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
         gui.show()
     assert gui.heatmap_widget.idx == 0
-    assert "run" in gui.continue_simulation_action.text().lower()
-    assert "continue" not in gui.continue_simulation_action.text().lower()
+    # The run bar shows the active network\'s clock (no "Continue" wording).
+    assert gui.run_bar.state.clock_s == 0
+    assert gui.run_bar.action_run.text() == "Run"
     simulation_time_s = 0.2
     # mock getText to return the desired simulation time
     monkeypatch.setattr(
         QtWidgets.QInputDialog, "getText", lambda *args: (f"{simulation_time_s}", True)
     )
     simulation_time_ms = simulation_time_s * 1000
-    gui.btn_continue_simulation_clicked()
+    gui.run_controller.run_for()
     _wait_for_brian2_simulation(qtbot, gui)
-    assert gui.cmb_synapse.count() == 1
-    assert gui.cmb_synapse.itemText(0) == "Simulation :: Ce / we"
-    assert gui.cmb_trace.count() == 1
-    assert gui.cmb_trace.itemText(0) == "Simulation :: P / v"
-    assert gui.cmb_spike.count() == 1
-    assert gui.cmb_spike.itemText(0) == "Simulation :: P"
+    assert len(gui.selection.options(gui.project, "synapse")) == 1
+    assert gui.selection.options(gui.project, "synapse")[0] == "Brian2 model :: Ce / we"
+    assert len(gui.selection.options(gui.project, "trace")) == 1
+    assert gui.selection.options(gui.project, "trace")[0] == "Brian2 model :: P / v"
+    assert len(gui.selection.options(gui.project, "spike")) == 1
+    assert gui.selection.options(gui.project, "spike")[0] == "Brian2 model :: P"
     assert gui.heatmap_widget.data is not None
     assert gui.heatmap_widget.timestamps is not None
     n_timesteps = gui.heatmap_widget.timestamps.size
@@ -2282,8 +2281,8 @@ def test_gui_simulate_and_playback(
         lambda: gui.heatmap_widget.idx == n_timesteps - 1,
         timeout=WAIT_TIMEOUT_MS,
     )
-    assert "run" not in gui.continue_simulation_action.text().lower()
-    assert "continue" in gui.continue_simulation_action.text().lower()
+    assert gui.run_bar.state.clock_s > 0
+    assert gui.run_bar.lbl_clock.text().startswith("clock ")
     assert gui.trace_widget.timeline is not None
     assert gui.stim_editor.stim_widget.timeline.t == approx(simulation_time_ms, rel=2)
     assert gui.trace_widget.timeline.t == approx(simulation_time_ms, rel=2)
@@ -2345,7 +2344,7 @@ def test_gui_simulate_and_cancel(
         gui.show()
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("1.0", True))
 
-    gui.btn_continue_simulation_clicked()
+    gui.run_controller.run_for()
     assert gui._background_job.worker is not None
     # cancel simulation on first progress update
     cancel_trigger = _MainThreadCancelTrigger(gui.progress_dialog)
@@ -2353,7 +2352,7 @@ def test_gui_simulate_and_cancel(
 
     _wait_for_brian2_simulation(qtbot, gui)
 
-    assert gui.project.b2_model.cancel_requested is True
+    assert require_brian2_network(gui.project).model.cancel_requested is True
     assert gui._background_job.worker is None
     # isHidden() (this widget's own state) is the reliable signal that
     # cancel()/hide() worked - see the comment in
@@ -2400,13 +2399,13 @@ def test_brian2_simulation_finish_updates_only_its_workspace(
     qtbot.addWidget(gui)
     workspace = gui.active_workspace
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("0.2", True))
-    workspace.btn_continue_simulation_clicked()
+    workspace.run_controller.run_for()
     other = gui._add_workspace(default_project())
     _wait_for_brian2_simulation(qtbot, workspace)
-    assert float(test_project.b2_model.network.t) > 0
-    assert workspace.cmb_trace.count() > 0
+    assert float(require_brian2_network(test_project).model.network.t) > 0
+    assert len(workspace.selection.options(workspace.project, "trace")) > 0
     assert gui.active_workspace is other
-    assert other.cmb_trace.count() == 0
+    assert len(other.selection.options(other.project, "trace")) == 0
     test_project.dirty = False
 
 
@@ -2455,20 +2454,40 @@ def test_gui_new(tmp_path: Path, monkeypatch: MonkeyPatch, qtbot: QtBot) -> None
     qtbot.waitUntil(lambda: gui.isVisible(), timeout=WAIT_TIMEOUT_MS)
     project = default_project()
     # GUI loads default model if no model file is provided:
-    assert gui.project.b2_model.parameters.keys() == project.b2_model.parameters.keys()
     assert (
-        gui.project.b2_model.neurongroups.keys() == project.b2_model.neurongroups.keys()
+        require_brian2_network(gui.project).model.parameters.keys()
+        == require_brian2_network(project).model.parameters.keys()
     )
-    assert gui.project.b2_model.synapses.keys() == project.b2_model.synapses.keys()
-    assert gui.project.b2_model.monitors.keys() == project.b2_model.monitors.keys()
+    assert (
+        require_brian2_network(gui.project).model.neurongroups.keys()
+        == require_brian2_network(project).model.neurongroups.keys()
+    )
+    assert (
+        require_brian2_network(gui.project).model.synapses.keys()
+        == require_brian2_network(project).model.synapses.keys()
+    )
+    assert (
+        require_brian2_network(gui.project).model.monitors.keys()
+        == require_brian2_network(project).model.monitors.keys()
+    )
     # File -> New also loads the default model:
     gui.btn_new_clicked()
-    assert gui.project.b2_model.parameters.keys() == project.b2_model.parameters.keys()
     assert (
-        gui.project.b2_model.neurongroups.keys() == project.b2_model.neurongroups.keys()
+        require_brian2_network(gui.project).model.parameters.keys()
+        == require_brian2_network(project).model.parameters.keys()
     )
-    assert gui.project.b2_model.synapses.keys() == project.b2_model.synapses.keys()
-    assert gui.project.b2_model.monitors.keys() == project.b2_model.monitors.keys()
+    assert (
+        require_brian2_network(gui.project).model.neurongroups.keys()
+        == require_brian2_network(project).model.neurongroups.keys()
+    )
+    assert (
+        require_brian2_network(gui.project).model.synapses.keys()
+        == require_brian2_network(project).model.synapses.keys()
+    )
+    assert (
+        require_brian2_network(gui.project).model.monitors.keys()
+        == require_brian2_network(project).model.monitors.keys()
+    )
 
 
 def test_create_new_project_calls_gc_collect(monkeypatch: MonkeyPatch) -> None:
@@ -2514,10 +2533,8 @@ def test_prompt_save_before_action_branches(monkeypatch: MonkeyPatch) -> None:
             return True
 
         fake: Any = SimpleNamespace(_save_project=fake_save, project=project)
-        fake._prompt_save_before_action = (
-            lambda title, message, proceed: ProjectWorkspace._prompt_save_before_action(
-                fake, title, message, proceed
-            )
+        fake._prompt_save_before_action = lambda title, message, proceed: (
+            ProjectWorkspace._prompt_save_before_action(fake, title, message, proceed)
         )
         return fake
 
@@ -2570,10 +2587,8 @@ def test_prompt_save_before_action_asks_again_after_edits_during_save(
         return True
 
     fake: Any = SimpleNamespace(project=project, _save_project=save_while_editing)
-    fake._prompt_save_before_action = (
-        lambda title, message, proceed: ProjectWorkspace._prompt_save_before_action(
-            fake, title, message, proceed
-        )
+    fake._prompt_save_before_action = lambda title, message, proceed: (
+        ProjectWorkspace._prompt_save_before_action(fake, title, message, proceed)
     )
     proceeded = [0]
 
@@ -2765,18 +2780,18 @@ def test_gui_open(
     gui.btn_open_clicked()
     qtbot.waitUntil(lambda: gui._background_job.worker is None, timeout=WAIT_TIMEOUT_MS)
 
-    assert gui.project.b2_model.parameters is not None
-    assert list(gui.project.b2_model.parameters.keys()) == list(
-        project.b2_model.parameters.keys()
+    assert require_brian2_network(gui.project).model.parameters is not None
+    assert list(require_brian2_network(gui.project).model.parameters.keys()) == list(
+        require_brian2_network(project).model.parameters.keys()
     )
-    assert list(gui.project.b2_model.neurongroups.keys()) == list(
-        project.b2_model.neurongroups.keys()
+    assert list(require_brian2_network(gui.project).model.neurongroups.keys()) == list(
+        require_brian2_network(project).model.neurongroups.keys()
     )
-    assert list(gui.project.b2_model.synapses.keys()) == list(
-        project.b2_model.synapses.keys()
+    assert list(require_brian2_network(gui.project).model.synapses.keys()) == list(
+        require_brian2_network(project).model.synapses.keys()
     )
-    assert list(gui.project.b2_model.monitors.keys()) == list(
-        project.b2_model.monitors.keys()
+    assert list(require_brian2_network(gui.project).model.monitors.keys()) == list(
+        require_brian2_network(project).model.monitors.keys()
     )
 
 
@@ -2907,16 +2922,16 @@ def test_gui_save(
     loaded_model = Project(filename)
     assert loaded_model.filepath == gui.project.filepath
     assert (
-        project_ornstein.b2_model.neurongroups.keys()
-        == loaded_model.b2_model.neurongroups.keys()
+        require_brian2_network(project_ornstein).model.neurongroups.keys()
+        == require_brian2_network(loaded_model).model.neurongroups.keys()
     )
     assert (
-        project_ornstein.b2_model.synapses.keys()
-        == loaded_model.b2_model.synapses.keys()
+        require_brian2_network(project_ornstein).model.synapses.keys()
+        == require_brian2_network(loaded_model).model.synapses.keys()
     )
     assert (
-        project_ornstein.b2_model.monitors.keys()
-        == loaded_model.b2_model.monitors.keys()
+        require_brian2_network(project_ornstein).model.monitors.keys()
+        == require_brian2_network(loaded_model).model.monitors.keys()
     )
 
 
@@ -3030,16 +3045,16 @@ def test_gui_import(
     qtbot.waitUntil(lambda: gui._background_job.worker is None, timeout=WAIT_TIMEOUT_MS)
     # b2model is not modified
     assert (
-        project_ornstein.b2_model.neurongroups.keys()
-        == gui.project.b2_model.neurongroups.keys()
+        require_brian2_network(project_ornstein).model.neurongroups.keys()
+        == require_brian2_network(gui.project).model.neurongroups.keys()
     )
     assert (
-        project_ornstein.b2_model.synapses.keys()
-        == gui.project.b2_model.synapses.keys()
+        require_brian2_network(project_ornstein).model.synapses.keys()
+        == require_brian2_network(gui.project).model.synapses.keys()
     )
     assert (
-        project_ornstein.b2_model.monitors.keys()
-        == gui.project.b2_model.monitors.keys()
+        require_brian2_network(project_ornstein).model.monitors.keys()
+        == require_brian2_network(gui.project).model.monitors.keys()
     )
     # but stim arrays are imported
     assert gui.project.stim_arrays.keys() == project.stim_arrays.keys()
@@ -3088,7 +3103,7 @@ def test_gui_export_igor2_single_wave_csv(
 
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_stim=SimpleNamespace(currentText=lambda: "stim"),
+        selection=SimpleNamespace(input="stim"),
         logger=logging.getLogger("test_gui_export_igor2_single_wave_csv"),
     )
 
@@ -3096,7 +3111,7 @@ def test_gui_export_igor2_single_wave_csv(
         fake_gui.project,
         "igor-single",
         parent=fake_gui,
-        current_stim_name=fake_gui.cmb_stim.currentText(),
+        current_stim_name=fake_gui.selection.input,
     )
 
     assert output_path.exists()
@@ -3153,7 +3168,7 @@ def test_gui_export_igor2_single_wave_ibw(
 
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_stim=SimpleNamespace(currentText=lambda: "stim"),
+        selection=SimpleNamespace(input="stim"),
         logger=logging.getLogger("test_gui_export_ibw"),
     )
 
@@ -3161,7 +3176,7 @@ def test_gui_export_igor2_single_wave_ibw(
         fake_gui.project,
         "igor-single",
         parent=fake_gui,
-        current_stim_name=fake_gui.cmb_stim.currentText(),
+        current_stim_name=fake_gui.selection.input,
     )
 
     assert output_path.exists()
@@ -3215,7 +3230,7 @@ def test_gui_export_igor2_single_wave_ibw_with_as_sweeps_succeeds(
 
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_stim=SimpleNamespace(currentText=lambda: "stim"),
+        selection=SimpleNamespace(input="stim"),
         logger=logging.getLogger("test_gui_export_ibw_sweeps"),
     )
 
@@ -3223,7 +3238,7 @@ def test_gui_export_igor2_single_wave_ibw_with_as_sweeps_succeeds(
         fake_gui.project,
         "igor-single",
         parent=fake_gui,
-        current_stim_name=fake_gui.cmb_stim.currentText(),
+        current_stim_name=fake_gui.selection.input,
     )
 
     loaded = binarywave.load(output_path)
@@ -3273,7 +3288,7 @@ def test_gui_export_igor2_single_wave_ibw_as_sweeps_falls_back_for_non_periodic(
     )
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_stim=SimpleNamespace(currentText=lambda: "stim"),
+        selection=SimpleNamespace(input="stim"),
         logger=SimpleNamespace(
             info=lambda message, *args: info_messages.append(message % args)
         ),
@@ -3283,7 +3298,7 @@ def test_gui_export_igor2_single_wave_ibw_as_sweeps_falls_back_for_non_periodic(
         fake_gui.project,
         "igor-single",
         parent=fake_gui,
-        current_stim_name=fake_gui.cmb_stim.currentText(),
+        current_stim_name=fake_gui.selection.input,
     )
 
     loaded = binarywave.load(output_path)
@@ -3297,7 +3312,7 @@ def test_gui_export_igor2_single_wave_requires_stim_data(
 ) -> None:
     fake_gui: Any = SimpleNamespace(
         project=Project(),
-        cmb_stim=SimpleNamespace(currentText=lambda: ""),
+        selection=SimpleNamespace(input=""),
         logger=logging.getLogger(
             "test_gui_export_igor2_single_wave_requires_stim_data"
         ),
@@ -3307,7 +3322,7 @@ def test_gui_export_igor2_single_wave_requires_stim_data(
         fake_gui.project,
         "igor-single",
         parent=fake_gui,
-        current_stim_name=fake_gui.cmb_stim.currentText(),
+        current_stim_name=fake_gui.selection.input,
     )
 
     assert len(qmessagebox_calls) == 1
@@ -3426,8 +3441,10 @@ def test_gui_stimulus_export_delegates_format_selection(monkeypatch, handler, mo
     panel = SimpleNamespace(open_generator_dialog=Mock())
     window = SimpleNamespace(
         project=project,
-        cmb_stim=SimpleNamespace(currentText=lambda: "selected"),
-        syscon2_panel=panel,
+        selection=SimpleNamespace(input="selected"),
+        _open_stimulator_export_settings=lambda: panel.open_generator_dialog(
+            send_to_syscon=False
+        ),
     )
 
     getattr(ProjectWorkspace, handler)(window)
@@ -3438,7 +3455,7 @@ def test_gui_stimulus_export_delegates_format_selection(monkeypatch, handler, mo
     assert kwargs.pop("current_stim_name") == "selected"
     if mode == "light":
         # The menu export writes files only; it never uploads to SysCon2.
-        kwargs.pop("open_syscon2_generator")()
+        kwargs.pop("open_stimulator_export")()
         panel.open_generator_dialog.assert_called_once_with(send_to_syscon=False)
     assert kwargs == {}
 
@@ -3484,7 +3501,7 @@ def test_gui_export_igor2_single_wave_ibw_passes_unit_and_scaling(
 
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_stim=SimpleNamespace(currentText=lambda: "stim"),
+        selection=SimpleNamespace(input="stim"),
         logger=logging.getLogger("test_gui_export_ibw_extras"),
     )
 
@@ -3492,7 +3509,7 @@ def test_gui_export_igor2_single_wave_ibw_passes_unit_and_scaling(
         fake_gui.project,
         "igor-single",
         parent=fake_gui,
-        current_stim_name=fake_gui.cmb_stim.currentText(),
+        current_stim_name=fake_gui.selection.input,
     )
 
     loaded = binarywave.load(output_path)
@@ -3570,8 +3587,8 @@ def _bind_import_helpers(fake_gui: Any) -> Any:
     if not hasattr(fake_gui, "import_folders"):
         fake_gui.import_folders = None
     fake_gui._complete_import = MethodType(ProjectWorkspace._complete_import, fake_gui)
-    fake_gui._complete_stimulus_import = MethodType(
-        ProjectWorkspace._complete_stimulus_import, fake_gui
+    fake_gui.complete_stimulus_import = MethodType(
+        ProjectWorkspace.complete_stimulus_import, fake_gui
     )
     return fake_gui
 
@@ -3579,8 +3596,14 @@ def _bind_import_helpers(fake_gui: Any) -> Any:
 @pytest.mark.parametrize(
     ("handler", "dialog_name"),
     [
-        ("btn_import_syscon2_seq_clicked", "Syscon2ImportDialog"),
-        ("btn_import_patch_clamp_input_clicked", "PatchClampDataInputImportDialog"),
+        (
+            "syscon2",
+            "neuroseq.devices.syscon2.gui.import_dialog.Syscon2ImportDialog",
+        ),
+        (
+            "btn_import_patch_clamp_input_clicked",
+            "neuroseq.project_workspace.PatchClampDataInputImportDialog",
+        ),
     ],
 )
 @pytest.mark.parametrize("with_path", [False, True])
@@ -3599,7 +3622,7 @@ def test_stimulus_import_completion(
         SimpleNamespace(
             project=project,
             update_project=events.refresh,
-            cmb_stim=SimpleNamespace(setCurrentText=events.select),
+            selection=SimpleNamespace(set_input=events.select),
         )
     )
     dialog = Mock(selected_stim_name=selection, had_successful_import=False)
@@ -3611,10 +3634,15 @@ def test_stimulus_import_completion(
         else QtWidgets.QDialog.DialogCode.Rejected
     )
     factory = Mock(return_value=dialog)
-    monkeypatch.setattr(neuroseq.project_workspace, dialog_name, factory)
+    monkeypatch.setattr(dialog_name, factory)
     path = tmp_path / "stimulus.csv" if with_path else None
 
-    getattr(ProjectWorkspace, handler)(window, path=path)
+    if handler == "syscon2":  # the SysCon2 plugin's Import ▸ Input entry
+        from neuroseq.devices.syscon2.gui import import_sequence
+
+        import_sequence(window, path=path)
+    else:
+        getattr(ProjectWorkspace, handler)(window, path=path)
 
     factory.assert_called_once_with(project, parent=window, import_folders=None)
     dialog.deleteLater.assert_called_once_with()
@@ -3681,7 +3709,7 @@ def test_gui_import_igor2_wave_updates_selected_stim(
 
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_stim=stim_combo,
+        selection=WorkspaceSelection(),
         update_project=_update_project,
     )
 
@@ -3693,7 +3721,7 @@ def test_gui_import_igor2_wave_updates_selected_stim(
     _bind_import_helpers(fake_gui)
     ProjectWorkspace.btn_import_patch_clamp_input_clicked(fake_gui)
 
-    assert fake_gui.cmb_stim.currentText() == "igor_wave"
+    assert fake_gui.selection.input == "igor_wave"
     assert "igor_wave" in project.stim_arrays
 
 
@@ -3767,9 +3795,10 @@ def test_gui_import_igor2_trace_updates_selected_trace(
         trace_combo.clear()
         trace_combo.addItems(updated_project.get_data_names(TraceData))
 
+    selection = WorkspaceSelection()
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_trace=trace_combo,
+        selection=selection,
         trace_widget=trace_widget,
         update_project=_update_project,
         _focus_neuron_range=lambda n_neurons: None,
@@ -3778,6 +3807,12 @@ def test_gui_import_igor2_trace_updates_selected_trace(
     fake_gui._apply_trace_selection = lambda cmb_name: (
         ProjectWorkspace._apply_trace_selection(  # type: ignore[attr-defined]
             fake_gui, cmb_name
+        )
+    )
+    # As the workspace does: a new trace selection is shown.
+    selection.subscribe(
+        lambda field, value: (
+            fake_gui._apply_trace_selection(value) if field == "trace" else None
         )
     )
 
@@ -3789,7 +3824,7 @@ def test_gui_import_igor2_trace_updates_selected_trace(
     _bind_import_helpers(fake_gui)
     ProjectWorkspace.btn_import_patch_clamp_output_clicked(fake_gui)
 
-    assert fake_gui.cmb_trace.currentText() == "Experiment A :: Igor Trace"
+    assert (fake_gui.selection.trace or "") == "Experiment A :: Igor Trace"
     assert "Experiment A" in project.experiments
     assert project.stim_arrays == {}
     assert captured_data[-1] is not None
@@ -3861,6 +3896,8 @@ def test_gui_import_igor2_trace_refreshes_existing_selected_trace_plot(
     captured_data: list[TraceData | None] = []
     focus_calls: list[int] = []
     trace_combo = FakeComboBox("Experiment A :: Igor Trace")
+    selection = WorkspaceSelection()
+    selection.set_trace("Experiment A :: Igor Trace")
     trace_widget = SimpleNamespace(n_neurons=0)
 
     def _set_trace_data_2(data: TraceData | None) -> None:
@@ -3875,7 +3912,7 @@ def test_gui_import_igor2_trace_refreshes_existing_selected_trace_plot(
 
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_trace=trace_combo,
+        selection=selection,
         trace_widget=trace_widget,
         update_project=_update_project,
         _focus_neuron_range=lambda n_neurons: focus_calls.append(n_neurons),
@@ -3896,7 +3933,7 @@ def test_gui_import_igor2_trace_refreshes_existing_selected_trace_plot(
     _bind_import_helpers(fake_gui)
     ProjectWorkspace.btn_import_patch_clamp_output_clicked(fake_gui)
 
-    assert fake_gui.cmb_trace.currentText() == "Experiment A :: Igor Trace"
+    assert (fake_gui.selection.trace or "") == "Experiment A :: Igor Trace"
     assert captured_data[-1] is not None
     assert captured_data[-1].traces.shape == (2, 2)
     np.testing.assert_array_equal(
@@ -3990,7 +4027,7 @@ def test_gui_imported_igor_stim_can_be_edited_by_click(
 
     fake_gui: Any = SimpleNamespace(
         project=project,
-        cmb_stim=stim_combo,
+        selection=WorkspaceSelection(),
         update_project=_update_project,
     )
     monkeypatch.setattr(
@@ -4004,7 +4041,7 @@ def test_gui_imported_igor_stim_can_be_edited_by_click(
 
     assert fake_editor.current_stim_modifier is not None
     assert fake_editor.current_stim_modifier.stim_array.name == "igor_wave"
-    assert fake_gui.cmb_stim.currentText() == "igor_wave"
+    assert fake_gui.selection.input == "igor_wave"
 
     StimEditor.stim_widget_mouse_clicked(fake_editor, 0, 0, 1)  # type: ignore[arg-type]
 
@@ -4138,6 +4175,7 @@ def test_set_synapse_does_not_auto_show_for_a_never_simulated_monitor() -> None:
         ),
         heatmap_widget=heatmap_widget,
         _auto_show_widget=lambda widget: auto_show_calls.append(widget),
+        data_views=SimpleNamespace(show_network_structure=lambda: None),
     )
 
     # set_synapse is @with_wait_cursor-wrapped, which touches the live
@@ -4211,7 +4249,7 @@ def test_gui_apply_cellpose_import_result_expands_stim_arrays(
     class _FakeGui:
         def __init__(self, project: Project) -> None:
             self.project = project
-            self.last_cellpose_import: CellposeImportResult | None = None
+            self.last_segmentation_import: Segmentation | None = None
             self.updated_projects: list[Project] = []
             self.update_limits_calls = 0
 
@@ -4236,20 +4274,20 @@ def test_gui_apply_cellpose_import_result_expands_stim_arrays(
         lambda *args, **kwargs: QtWidgets.QMessageBox.StandardButton.Yes,
     )
     fake_gui = _FakeGui(project)
-    imported = CellposeImportResult(
+    imported = Segmentation(
         image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
+        label_image=np.zeros((2, 2), dtype=np.int32),
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.arange(100, dtype=np.int32),
-        stimulus_to_cellpose_mapping=None,
+        roi_ids=np.arange(100, dtype=np.int32),
+        stimulus_to_roi=None,
     )
 
-    resized_names = ProjectWorkspace._apply_cellpose_import_result(fake_gui, imported)  # type: ignore[arg-type]
+    resized_names = ProjectWorkspace._apply_segmentation_import(fake_gui, imported)  # type: ignore[arg-type]
 
     assert resized_names == ["stim"]
-    assert fake_gui.last_cellpose_import is not None
+    assert fake_gui.last_segmentation_import is not None
     assert project.stim_arrays["stim"].values.shape[1] == 100
     assert fake_gui.updated_projects == [project]
     assert fake_gui.update_limits_calls == 0
@@ -4258,7 +4296,7 @@ def test_gui_apply_cellpose_import_result_expands_stim_arrays(
 class _RemapFakeGui:
     def __init__(self, project: Project) -> None:
         self.project = project
-        self.last_cellpose_import: CellposeImportResult | None = None
+        self.last_segmentation_import: Segmentation | None = None
 
     def update_limits(self) -> None:
         pass
@@ -4266,14 +4304,14 @@ class _RemapFakeGui:
 
 def _cellpose_result_with_mapping(
     mapping: dict[int, int] | None,
-) -> CellposeImportResult:
-    return CellposeImportResult(
+) -> Segmentation:
+    return Segmentation(
         image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
+        label_image=np.zeros((2, 2), dtype=np.int32),
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        stimulus_to_cellpose_mapping=mapping,
+        stimulus_to_roi=mapping,
     )
 
 
@@ -4282,7 +4320,9 @@ def test_gui_apply_cellpose_import_result_remaps_existing_trace_data() -> None:
     mapping, then re-run the Cellpose import with a different mapping - the
     already-imported trace's displayed indices must follow the new mapping."""
     project = Project()
-    project.cellpose_data = _cellpose_result_with_mapping({4: 0, 7: 1})
+    slice_ops.set_slice_field(
+        project, "cell_segmentation", _cellpose_result_with_mapping({4: 0, 7: 1})
+    )
     trace_data = TraceData(
         "traces",
         np.zeros((2, 10), dtype=np.float32),
@@ -4294,7 +4334,7 @@ def test_gui_apply_cellpose_import_result_remaps_existing_trace_data() -> None:
     project.add_experiment(Experiment("exp", 1.0, [0.0, 1.0], [trace_data]))
     fake_gui = _RemapFakeGui(project)
 
-    ProjectWorkspace._apply_cellpose_import_result(
+    ProjectWorkspace._apply_segmentation_import(
         fake_gui,  # type: ignore[arg-type]
         _cellpose_result_with_mapping({9: 0, 2: 1}),
     )
@@ -4306,7 +4346,9 @@ def test_gui_apply_cellpose_import_result_warns_on_remap_conflict(
     qmessagebox_calls: list,
 ) -> None:
     project = Project()
-    project.cellpose_data = _cellpose_result_with_mapping({4: 0, 7: 1})
+    slice_ops.set_slice_field(
+        project, "cell_segmentation", _cellpose_result_with_mapping({4: 0, 7: 1})
+    )
     trace_data = TraceData(
         "traces",
         np.zeros((2, 10), dtype=np.float32),
@@ -4319,7 +4361,7 @@ def test_gui_apply_cellpose_import_result_warns_on_remap_conflict(
     fake_gui = _RemapFakeGui(project)
 
     # Two stimulus IDs target Cellpose id 0 - a mapping that cannot be resolved.
-    ProjectWorkspace._apply_cellpose_import_result(
+    ProjectWorkspace._apply_segmentation_import(
         fake_gui,  # type: ignore[arg-type]
         _cellpose_result_with_mapping({0: 0, 1: 0}),
     )
@@ -4341,35 +4383,45 @@ def test_gui_checkpoints(
     gui.show()
     qtbot.addWidget(gui)
     qtbot.waitUntil(lambda: gui.isVisible(), timeout=WAIT_TIMEOUT_MS)
-    assert "run" in gui.continue_simulation_action.text().lower()
-    assert "continue" not in gui.continue_simulation_action.text().lower()
+    # The run bar shows the active network\'s clock (no "Continue" wording).
+    assert gui.run_bar.state.clock_s == 0
+    assert gui.run_bar.action_run.text() == "Run"
     assert len(qmessagebox_calls) == 0
-    gui.btn_restore_checkpoint_clicked()
+    gui.run_controller.restore_checkpoint()
     assert len(qmessagebox_calls) == 1
     assert qmessagebox_calls[0]["name"] == "information"
-    assert "no simulation checkpoints" in qmessagebox_calls[0]["title"].lower()
+    assert "no checkpoints" in qmessagebox_calls[0]["title"].lower()
     # create a checkpoint - mock getItem to return the desired checkpoint name
     monkeypatch.setattr(
         QtWidgets.QInputDialog, "getItem", lambda *args, **kwargs: ("test", True)
     )
     gui.update_project(project_ornstein)
-    gui.btn_store_checkpoint_clicked()
-    assert "test" in gui.project.b2_model.checkpoints
+    gui.run_controller.store_checkpoint()
+    assert "test" in require_brian2_network(gui.project).model.checkpoints
     # simulate
     simulation_time = 0.1
     monkeypatch.setattr(
         QtWidgets.QInputDialog, "getText", lambda *args: (f"{simulation_time}", True)
     )
-    gui.btn_continue_simulation_clicked()
+    gui.run_controller.run_for()
     _wait_for_brian2_simulation(qtbot, gui)
-    assert "run" not in gui.continue_simulation_action.text().lower()
-    assert "continue" in gui.continue_simulation_action.text().lower()
-    assert gui.project.b2_model.network["M"].t[-1] == approx(simulation_time, rel=1e-2)
-    # restore checkpoint
-    gui.btn_restore_checkpoint_clicked()
-    assert "run" in gui.continue_simulation_action.text().lower()
-    assert "continue" not in gui.continue_simulation_action.text().lower()
-    assert len(gui.project.b2_model.network["M"].t) == 0
+    assert gui.run_bar.state.clock_s > 0
+    assert gui.run_bar.lbl_clock.text().startswith("clock ")
+    assert require_brian2_network(gui.project).model.network["M"].t[-1] == approx(
+        simulation_time, rel=1e-2
+    )
+    # restore checkpoint, keeping a copy of the results it will overwrite
+    monkeypatch.setattr(
+        QtWidgets.QMessageBox,
+        "question",
+        lambda *args, **kwargs: QtWidgets.QMessageBox.StandardButton.Yes,
+    )
+    gui.run_controller.restore_checkpoint()
+    assert "Brian2 model (before restore)" in gui.project.experiments
+    # The run bar shows the active network\'s clock (no "Continue" wording).
+    assert gui.run_bar.state.clock_s == 0
+    assert gui.run_bar.action_run.text() == "Run"
+    assert len(require_brian2_network(gui.project).model.network["M"].t) == 0
 
 
 def test_gui_edit_stim_with_console(qtbot: QtBot, project_ornstein: Project) -> None:
@@ -4422,38 +4474,17 @@ def test_gui_synapse_ram_limit(
     monkeypatch.setattr(
         QtWidgets.QInputDialog, "getText", lambda *args: (f"{simulation_time}", True)
     )
-    gui.btn_continue_simulation_clicked()
+    gui.run_controller.run_for()
     _wait_for_brian2_simulation(qtbot, gui)
     assert gui.heatmap_widget.data is not None
     assert gui.heatmap_widget.timestamps is not None
     n_timesteps = gui.heatmap_widget.timestamps.size
     assert n_timesteps == 1000
-    # 1 MB RAM limit
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("1", True))
-    gui.choose_max_ram_synapse_plot_matrix()
-    n_timesteps = gui.heatmap_widget.timestamps.size
-    assert n_timesteps == 334
-    # 2 MB RAM limit
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("2", True))
-    gui.choose_max_ram_synapse_plot_matrix()
-    n_timesteps = gui.heatmap_widget.timestamps.size
-    assert n_timesteps == 500
-    # 0 MB RAM limit == unlimited
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("0", True))
-    gui.choose_max_ram_synapse_plot_matrix()
-    n_timesteps = gui.heatmap_widget.timestamps.size
-    assert n_timesteps == 1000
-    # invalid string displays error message
-    assert len(qmessagebox_calls) == 0
-    monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getText", lambda *args: ("imnotanumber!", True)
-    )
-    gui.choose_max_ram_synapse_plot_matrix()
-    n_timesteps = gui.heatmap_widget.timestamps.size
-    assert n_timesteps == 1000
-    assert len(qmessagebox_calls) == 1
-    assert qmessagebox_calls[0]["name"] == "critical"
-    assert "invalid input" in qmessagebox_calls[0]["title"].lower()
+    for limit_mb, expected in ((1, 334), (2, 500), (0, 1000)):  # 0: no limit
+        dialog, page = _settings_page(gui, "Brian2 model")
+        page.spn_synapse_ram.setValue(limit_mb)
+        dialog.accept()
+        assert gui.heatmap_widget.timestamps.size == expected
 
 
 def test_gui_brian2_backend(
@@ -4464,21 +4495,18 @@ def test_gui_brian2_backend(
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
         gui.show()
     assert b2.prefs.codegen.target == "numpy"
-    # mock getItem to return the desired backend choice
-    monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getItem", lambda *args, **kwargs: ("cython", True)
-    )
-    gui.choose_brian2_backend()
+    dialog, page = _settings_page(gui, "Brian2 model")
+    page.cmb_backend.activated.emit(page.cmb_backend.findText("cython"))
     assert b2.prefs.codegen.target == "cython"
-    monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getItem", lambda *args, **kwargs: ("numpy", True)
-    )
-    gui.choose_brian2_backend()
+    page.cmb_backend.activated.emit(page.cmb_backend.findText("numpy"))
     assert b2.prefs.codegen.target == "numpy"
-    # check it also works if the initial value is somehow invalid
-    gui.settings.brian2_backend = "invalid"
-    gui.choose_brian2_backend()
+    dialog.accept()
+    # it also opens if the stored value is somehow invalid
+    gui.settings.plugin_settings = {"brian2": {"codegen_target": "invalid"}}
+    dialog, page = _settings_page(gui, "Brian2 model")
+    page.cmb_backend.activated.emit(page.cmb_backend.findText("numpy"))
     assert b2.prefs.codegen.target == "numpy"
+    dialog.accept()
 
 
 def test_gui_stim_padding(
@@ -4493,11 +4521,12 @@ def test_gui_stim_padding(
         gui.show()
     assert gui.heatmap_widget.idx == 0
     # set 10secs of stim padding
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("10", True))
-    gui.choose_stim_padding_secs()
+    dialog, general = _settings_page(gui, "General")
+    general.spn_padding.setValue(10)
+    dialog.accept()
     # simulate 0.1s
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("0.1", True))
-    gui.btn_continue_simulation_clicked()
+    gui.run_controller.run_for()
     _wait_for_brian2_simulation(qtbot, gui)
     # should have ~0.1 secs of simulation data, and ~10.1 secs of stim array data with dt=0.1ms
     assert gui.heatmap_widget.data is not None
@@ -4514,14 +4543,11 @@ def test_gui_restore_settings_on_restart(
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
         gui.show()
     # change all settings
-    monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getItem", lambda *args, **kwargs: ("cython", True)
-    )
-    gui.choose_brian2_backend()
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("512", True))
-    gui.choose_max_ram_synapse_plot_matrix()
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("6", True))
-    gui.choose_stim_padding_secs()
+    dialog, brian2 = _settings_page(gui, "Brian2 model")
+    brian2.cmb_backend.activated.emit(brian2.cmb_backend.findText("cython"))
+    brian2.spn_synapse_ram.setValue(512)
+    dialog.page_widgets["General"].spn_padding.setValue(6)
+    dialog.accept()
     assert b2.prefs.codegen.target == "cython"
     assert gui.settings.max_ram_synapse_plot_matrix == 512
     assert gui.settings.stim_padding_secs == 6
@@ -4577,6 +4603,7 @@ def test_gui_playback_speed(
 
 class MockAddExperimentDataDialog:
     append_to_experiment = False
+    network_choice = None
 
     def __init__(self, *args, **kwargs) -> None:
         pass
@@ -4604,7 +4631,7 @@ def test_gui_simulate_external_model(
     )
     # simulate for 10 seconds
     simulation_time_secs = 10
-    gui.connect_external_simulation_function()
+    gui.project_tree.add_network("python_model")  # Network ▸ Add ▸ Python model
     monkeypatch.setattr(
         QtWidgets.QInputDialog,
         "getText",
@@ -4615,7 +4642,7 @@ def test_gui_simulate_external_model(
         "AddExperimentDataDialog",
         MockAddExperimentDataDialog,
     )
-    gui.btn_do_external_simulation_clicked()
+    gui.run_controller.run_for()  # the loaded model is active
     qtbot.waitUntil(lambda: not gui._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     simulation_time_ms = simulation_time_secs * 1000
     # stim array should be padded to simulation time + default padding of 5 secs
@@ -4624,9 +4651,9 @@ def test_gui_simulate_external_model(
         == approx(simulation_time_ms + 5000, rel=2)
     )
     # select the newly added simulation data in the dropdowns
-    gui.set_neuron(gui.cmb_trace.itemText(gui.cmb_trace.count() - 1))
-    gui.set_spike(gui.cmb_spike.itemText(gui.cmb_spike.count() - 1))
-    gui.set_synapse(gui.cmb_synapse.itemText(gui.cmb_synapse.count() - 1))
+    gui.set_neuron(gui.selection.options(gui.project, "trace")[-1])
+    gui.set_spike(gui.selection.options(gui.project, "spike")[-1])
+    gui.set_synapse(gui.selection.options(gui.project, "synapse")[-1])
     assert gui.trace_widget.n_neurons == 32
     assert gui.trace_widget.n_timestamps == 2000
     assert gui.spike_widget.n_neurons == 32
@@ -4652,7 +4679,7 @@ def test_integration_modeleditor_delete_restore(
     qtbot.addWidget(modeleditor)
     qtbot.waitUntil(modeleditor.isVisible, timeout=WAIT_TIMEOUT_MS)
 
-    assert gui.project.b2_model is not modeleditor.b2model
+    assert require_brian2_network(gui.project).model is not modeleditor.b2model
 
     # find synapse tree
     synapsetree = modeleditor.findChild(EditableSynapseTree)
@@ -4673,7 +4700,7 @@ def test_integration_modeleditor_delete_restore(
 
     # assert Ce is gone from the model in the model editor, but still in the GUI model
     assert "Ce" not in modeleditor.b2model.synapses
-    assert "Ce" in gui.project.b2_model.synapses
+    assert "Ce" in require_brian2_network(gui.project).model.synapses
 
     # accept: the rebuild now succeeds by pruning the monitor / initial
     # condition that depended on the deleted Ce synapse (this previously raised
@@ -4705,30 +4732,30 @@ def test_warn_if_cellpose_model_mismatch(qmessagebox_calls: list) -> None:
 
     fake = _FakeGui(project)
 
-    def _cellpose_with(n_cells: int) -> CellposeImportResult:
-        return CellposeImportResult(
+    def _cellpose_with(n_cells: int) -> Segmentation:
+        return Segmentation(
             image_path=Path("dummy.png"),
-            segmentation_array=np.zeros((2, 2), dtype=np.int32),
+            label_image=np.zeros((2, 2), dtype=np.int32),
             overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
             trace_data=None,
             spike_data=None,
-            original_cellpose_ids=np.arange(n_cells, dtype=np.int32),
-            stimulus_to_cellpose_mapping=None,
+            roi_ids=np.arange(n_cells, dtype=np.int32),
+            stimulus_to_roi=None,
         )
 
     # no cellpose data -> no warning
-    project.cellpose_data = None
-    ProjectWorkspace._warn_if_cellpose_model_mismatch(fake)  # type: ignore[arg-type]
+    slice_ops.set_slice_field(project, "cell_segmentation", None)
+    ProjectWorkspace._warn_if_segmentation_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 0
 
     # matching counts (10 cells, 10 neurons) -> no warning
-    project.cellpose_data = _cellpose_with(10)
-    ProjectWorkspace._warn_if_cellpose_model_mismatch(fake)  # type: ignore[arg-type]
+    slice_ops.set_slice_field(project, "cell_segmentation", _cellpose_with(10))
+    ProjectWorkspace._warn_if_segmentation_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 0
 
     # mismatch (25 cells vs 10 neurons) -> warning
-    project.cellpose_data = _cellpose_with(25)
-    ProjectWorkspace._warn_if_cellpose_model_mismatch(fake)  # type: ignore[arg-type]
+    slice_ops.set_slice_field(project, "cell_segmentation", _cellpose_with(25))
+    ProjectWorkspace._warn_if_segmentation_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 1
     assert qmessagebox_calls[0]["name"] == "warning"
     assert "mismatch" in qmessagebox_calls[0]["title"].lower()
@@ -4738,15 +4765,19 @@ def test_warn_if_cellpose_model_mismatch(qmessagebox_calls: list) -> None:
     # 25 segmented ROIs but a mapping that picks 10 of them as neurons -> the
     # neuron count is the mapping's size, so no warning
     mapped = _cellpose_with(25)
-    mapped.stimulus_to_cellpose_mapping = {i: i for i in range(10)}
-    project.cellpose_data = mapped
-    ProjectWorkspace._warn_if_cellpose_model_mismatch(fake)  # type: ignore[arg-type]
+    mapped.stimulus_to_roi = {i: i for i in range(10)}
+    slice_ops.set_slice_field(project, "cell_segmentation", mapped)
+    ProjectWorkspace._warn_if_segmentation_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 1
 
 
-def test_brian2_busy_notifies_dynamic_input(
-    qtbot: QtBot, monkeypatch: MonkeyPatch
+def test_a_routine_block_on_a_busy_tab_fails_instead_of_stalling(
+    qtbot: QtBot,
 ) -> None:
+    """Routine blocks run on the tab's background job: when it is busy the
+    block fails with the reason (the routine stops instead of stalling)."""
+    from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
+
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     gui.show()
@@ -4755,17 +4786,16 @@ def test_brian2_busy_notifies_dynamic_input(
     gui._dispatch_io_task(
         lambda report: release.wait(WAIT_TIMEOUT_MS / 1000), "Busy", lambda _: None
     )
-    dropped: list[str] = []
-    monkeypatch.setattr(
-        gui.dynamic_input_controller,
-        "dynamic_input_simulation_failed",
-        lambda message: dropped.append(message),
-    )
+    gui.run_controller.attach_executors()
+    network = gui.project.active_network()
+    assert network is not None
+    session = RoutineSession(gui.project, network.id, group="routine")
+    stim_name = next(iter(gui.project.stim_arrays))
+    failures: list[str] = []
+    handle = session.run_next(stim_name, 0.01)
+    handle.on_failed(failures.append)
 
-    gui._do_brian2_simulation_threaded(0.1)
-
-    # The dropped request is reported to the designer instead of stalling it.
-    assert dropped
+    assert failures == ["another operation is already in progress"]
     release.set()
     qtbot.waitUntil(lambda: not gui._background_job.busy, timeout=WAIT_TIMEOUT_MS)
 
@@ -4808,7 +4838,7 @@ def test_gui_export_dialog_opens_on_the_current_input_array(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     gui.load_project(test_project)
-    gui.stim_editor.cmb_stim.setCurrentText("second_stim")
+    gui.stim_editor.selection.set_input("second_stim")
     opened: list[str] = []
 
     class RecordingDialog(syscon2_panel_module.StimulationGeneratorDialog):
@@ -4828,8 +4858,8 @@ def test_gui_export_dialog_opens_on_the_current_input_array(
     assert opened == ["second_stim"]
 
 
-def test_import_keeps_syscon_routine_settings_and_selected_stim(qtbot, monkeypatch):
-    from neuroseq.export.syscon2_export_service import SysconExportSettings
+def test_import_keeps_a_running_routine_settings_and_selected_stim(qtbot, monkeypatch):
+    from neuroseq.devices.syscon2.export_service import SysconExportSettings
     from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
 
     gui = ProjectWorkspace()
@@ -4849,13 +4879,10 @@ def test_import_keeps_syscon_routine_settings_and_selected_stim(qtbot, monkeypat
     gui.stim_editor.set_project(project, stim_to_select=selected.name)
     dialog = RheobaseDialog(gui.stim_editor)
     gui.dynamic_input_controller._rheobase_dialog = dialog
-    dialog.cmb_target.setCurrentText(dialog.SYSCON2_TARGET)
     dialog._running = True
     dialog._awaiting_simulation = True
-    host = gui.syscon2_panel.stimulation_host
-    host.phase = "awaiting_acquisition"
     settings = SysconExportSettings(config_text="config")
-    gui.syscon2_panel._export_settings = settings
+    gui.device_tools["syscon2"]._export_settings = settings
     monkeypatch.setattr(
         neuroseq.project_workspace,
         "AddExperimentDataDialog",
@@ -4868,13 +4895,11 @@ def test_import_keeps_syscon_routine_settings_and_selected_stim(qtbot, monkeypat
     assert "new_recording" in project.experiments
     assert gui.dynamic_input_controller._rheobase_dialog is dialog
     assert dialog._running and dialog._awaiting_simulation
-    assert host.phase == "awaiting_acquisition"
-    assert gui.syscon2_panel.export_settings is settings
+    assert gui.device_tools["syscon2"].export_settings is settings
     assert gui.stim_editor.current_stim_modifier.stim_array is selected
-    assert dialog.cmb_spikes.findText("new_recording :: spikes") >= 0
     gui.update_project(default_project())
     assert gui.dynamic_input_controller._rheobase_dialog is None
-    assert gui.syscon2_panel.export_settings is None
+    assert gui.device_tools["syscon2"].export_settings is None
     gui._close_confirmed = True
 
 
@@ -4902,24 +4927,24 @@ def test_main_menu_export_updates_setup_preview_without_import(
         QtWidgets.QInputDialog, "getItem", lambda *args, **kwargs: ("SysCon2", True)
     )
     gui.btn_export_light_stimulus_clicked()
-    assert not gui.syscon2_panel.preview_label.pixmap().isNull()
-    assert "not imported" in gui.syscon2_panel.preview_status_label.text()
-    assert gui.syscon2_panel.export_settings is not None
+    assert not gui.device_tools["syscon2"].preview_label.pixmap().isNull()
+    assert "not imported" in gui.device_tools["syscon2"].preview_status_label.text()
+    assert gui.device_tools["syscon2"].export_settings is not None
 
 
 def test_main_menu_export_uses_stored_folder_and_settings(qtbot, monkeypatch, tmp_path):
     """The menu SysCon2 export opens the same generator as the panel's "Export with settings…":
     last-used folder, remembered settings and target power, and it stores
     the chosen folder for next time."""
-    from neuroseq.export.syscon2_export_service import SysconExportSettings
+    from neuroseq.devices.syscon2.export_service import SysconExportSettings
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     gui.load_project(default_project())
-    panel = gui.syscon2_panel
+    panel = gui.device_tools["syscon2"]
     stored = tmp_path / "stored"
     chosen = tmp_path / "chosen"
-    monkeypatch.setattr(panel._settings, "syscon_export_directory", str(stored))
+    panel._settings.set_plugin_setting("syscon2", "export_directory", str(stored))
     settings = SysconExportSettings(config_text="config", target_power_mw=12.0)
     panel._show_export_settings(settings)
     seen: dict[str, object] = {}
@@ -4944,15 +4969,30 @@ def test_main_menu_export_uses_stored_folder_and_settings(qtbot, monkeypatch, tm
     gui.btn_export_light_stimulus_clicked()
 
     assert seen == {"settings": settings, "folder": stored, "power": 12.0}
-    assert panel._settings.syscon_export_directory == str(chosen)
+    assert panel._settings.plugin_setting("syscon2", "export_directory") == str(chosen)
     gui._close_confirmed = True
 
 
+def _gui_chip(project):
+    """A fake spiking network standing in for a neuromorphic chip (refactor 09)."""
+    from tests.fake_network import FakeNetwork
+    from tests.fake_network import spiking_capabilities
+    from tests.fake_network import threshold_readout
+
+    network = FakeNetwork(
+        n_neurons=2,
+        name="Chip",
+        capabilities=spiking_capabilities(),
+        readout_factory=threshold_readout(0.5),
+    )
+    project.add_network(network)
+    return network
+
+
 def test_hardware_rheobase_keeps_its_delivered_pulses_in_the_stim_array(qtbot):
-    """The probes delivered to BrainScaleS-2 stay in the input array when the
+    """The probes delivered to a network stay in the input array when the
     sweep ends; only the padding after the last delivered probe goes."""
     from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
-    from tests.fake_stimulation_host import FakeBss2Host
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
@@ -4960,12 +5000,13 @@ def test_hardware_rheobase_keeps_its_delivered_pulses_in_the_stim_array(qtbot):
     gui.update_project(project)
     stim = gui.stim_editor.current_stim_modifier.stim_array
     gui.stim_editor.zero_current_stim_array()
-    host = FakeBss2Host()
-    gui.stim_editor.bss2_host = host  # type: ignore[assignment]
+    network = _gui_chip(project)
+    # Routines run on the active network (UI phase 07).
+    project.set_active_network(network.id)
     dialog = RheobaseDialog(gui.stim_editor)
     qtbot.addWidget(dialog)
     dialog.refresh()
-    dialog.cmb_target.setCurrentText(dialog.BSS2_TARGET)
+    assert dialog.runs_on.label.text() == "Chip (fake)"
     dialog.cmb_sweeping_strategy.setCurrentText(
         dialog.FIXED_DURATION_VARYING_AMPLITUDE_STRATEGY
     )
@@ -4975,11 +5016,7 @@ def test_hardware_rheobase_keeps_its_delivered_pulses_in_the_stim_array(qtbot):
     for _ in range(20):
         if not dialog._running:
             break
-        onset = dialog._pulse_onset_seconds - dialog._block_range[0] * float(stim.dt)
-        times = [onset + 0.002] if dialog._pending_amplitude >= 0.5 else []
-        host.complete(
-            {"block_spikes": SpikeData("s", np.zeros(len(times)), np.array(times))}
-        )
+        network.complete()
     assert not dialog._running
     stim = gui.stim_editor.current_stim_modifier.stim_array
     last_block_end = dialog._delivered_end_sample
@@ -4993,21 +5030,21 @@ def test_hardware_rheobase_keeps_its_delivered_pulses_in_the_stim_array(qtbot):
 
 def test_hardware_rheobase_drops_a_probe_that_was_never_delivered(qtbot):
     from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
-    from tests.fake_stimulation_host import FakeBss2Host
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project = default_project()
     gui.update_project(project)
     gui.stim_editor.zero_current_stim_array()
-    host = FakeBss2Host()
-    gui.stim_editor.bss2_host = host  # type: ignore[assignment]
+    network = _gui_chip(project)
+    # Routines run on the active network (UI phase 07).
+    project.set_active_network(network.id)
     dialog = RheobaseDialog(gui.stim_editor)
     qtbot.addWidget(dialog)
     dialog.refresh()
-    dialog.cmb_target.setCurrentText(dialog.BSS2_TARGET)
+    assert dialog.runs_on.label.text() == "Chip (fake)"
     dialog.start()
-    dialog.stop()  # before the chip ran the first probe
+    dialog.stop()  # before the network ran the first probe
     stim = gui.stim_editor.current_stim_modifier.stim_array
     assert not np.any(stim.values)
     project.dirty = False
@@ -5016,7 +5053,6 @@ def test_hardware_rheobase_drops_a_probe_that_was_never_delivered(qtbot):
 def test_refused_hardware_rheobase_keeps_the_existing_input(qtbot, monkeypatch):
     from neuroseq.stimulation.dynamic_input import rheobase_dialog
     from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
-    from tests.fake_stimulation_host import FakeBss2Host
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
@@ -5024,16 +5060,18 @@ def test_refused_hardware_rheobase_keeps_the_existing_input(qtbot, monkeypatch):
     gui.update_project(project)
     before = gui.stim_editor.current_stim_modifier.stim_array.values.copy()
     assert np.any(before)
-    gui.stim_editor.bss2_host = FakeBss2Host()  # type: ignore[assignment]
+    network = _gui_chip(project)
     # The start prompt is answered "continue after the last stimulus".
     monkeypatch.setattr(
         rheobase_dialog, "confirm_start_routine", lambda *_args, **_kwargs: "continue"
     )
+    # Routines run on the active network (UI phase 07).
+    project.set_active_network(network.id)
     dialog = RheobaseDialog(gui.stim_editor)
     qtbot.addWidget(dialog)
     dialog.refresh()
-    dialog.cmb_target.setCurrentText(dialog.BSS2_TARGET)
-    dialog.spn_max_amplitude.setValue(5.0)  # refused: above 1
+    assert dialog.runs_on.label.text() == "Chip (fake)"
+    dialog.spn_min_amplitude.setValue(0.0)  # refused: a probe needs amplitude > 0
     dialog.start()
     assert not dialog._running
     after = gui.stim_editor.current_stim_modifier.stim_array.values
@@ -5066,34 +5104,31 @@ def test_file_export_offers_traces_and_spikes_as_numpy_arrays(
     assert opened.call_count == 2
 
 
-def test_renaming_a_data_group_in_manage_data_updates_the_data_selectors(
-    qtbot: QtBot, test_experiments: list[Experiment]
+def test_renaming_a_data_group_in_the_tree_updates_the_selection(
+    qtbot: QtBot, test_experiments: list[Experiment], monkeypatch: MonkeyPatch
 ) -> None:
-    """#654: a rename in Manage Data shows up in the Data toolbar selectors."""
+    """#654: a rename in the Project tree shows up in the shown data names."""
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     gui.project.add_experiment(test_experiments[0])
     gui.update_project(gui.project)
     trace_name = test_experiments[0].data[0].name
     gui.btn_manage_data_clicked()
-    dialog = gui.findChild(DataManagerDialog)
-    assert dialog is not None
-
-    def items(combo: QtWidgets.QComboBox) -> list[str]:
-        return [combo.itemText(i) for i in range(combo.count())]
-
-    dialog.group_item("e1").setText(0, "Calcium")
-    qtbot.waitUntil(
-        lambda: f"Calcium :: {trace_name}" in items(gui.cmb_trace),
-        timeout=WAIT_TIMEOUT_MS,
+    assert gui.project_tree.isVisibleTo(gui)
+    monkeypatch.setattr(
+        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Calcium", True)
     )
-    assert all(not item.startswith("e1 ::") for item in items(gui.cmb_trace))
+    gui.project_tree.rename(gui.project_tree.require_node("group:e1"))
+    names = lambda: gui.selection.options(gui.project, "trace")  # noqa: E731
+    assert f"Calcium :: {trace_name}" in names()
+    assert gui.selection.trace == f"Calcium :: {trace_name}"
+    assert all(not item.startswith("e1 ::") for item in names())
     gui.project.history.undo()
     qtbot.waitUntil(
-        lambda: f"e1 :: {trace_name}" in items(gui.cmb_trace),
+        lambda: gui.project_tree.node("group:e1") is not None,
         timeout=WAIT_TIMEOUT_MS,
     )
-    dialog.close()
+    assert f"e1 :: {trace_name}" in names()
     gui._close_confirmed = True
 
 
@@ -5142,7 +5177,7 @@ def _open_getting_started_from_file(qtbot, tmp_path, monkeypatch) -> ProjectWork
 
 
 def _calcium_recording(project: Project) -> Experiment:
-    n_cells = project.cellpose_neuron_count()
+    n_cells = slice_ops.segmentation_cell_count(project)
     traces = np.random.default_rng(0).random((n_cells, 300))
     return Experiment(
         "calcium",
@@ -5197,11 +5232,10 @@ def _import_patch_clamp(gui, tmp_path, monkeypatch, *, pxp_then_escape: bool):
 
 def _assert_inputs_and_data_shown(gui: ProjectWorkspace, *groups: str) -> None:
     editor = gui.stim_editor
-    assert [editor.cmb_stim.itemText(i) for i in range(editor.cmb_stim.count())] == [
-        "stimulus"
-    ]
+    assert gui.selection.options(gui.project, "input") == ["stimulus"]
+    assert gui.selection.input == "stimulus"
     assert editor.stim_widget.graphic is not None
-    traces = [gui.cmb_trace.itemText(i) for i in range(gui.cmb_trace.count())]
+    traces = gui.selection.options(gui.project, "trace")
     for group in groups:
         assert any(label.startswith(f"{group} ::") for label in traces), traces
 
@@ -5234,5 +5268,5 @@ def test_patch_clamp_import_dismissed_after_import_still_refreshes(
 
     assert "patch" in gui.project.experiments
     _assert_inputs_and_data_shown(gui, "patch")
-    assert gui.cmb_trace.currentText() == "patch :: vm"
+    assert gui.selection.trace == "patch :: vm"
     gui._close_confirmed = True

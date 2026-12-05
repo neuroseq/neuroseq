@@ -1,0 +1,218 @@
+"""What a slice field of view knows: segmentation, movies, device settings.
+
+Generic: the devices that stimulate and image the slice are named by key
+(``stimulator``, ``imager``; empty: the first available device of that
+role) and keep their own settings in ``device_settings[key]``, which only
+they read and write (core.devices adapters)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from dataclasses import field
+from typing import Any
+
+
+@dataclass
+class SliceState:
+    """State of one slice field of view (Qt-free).
+
+    Field names match the Project properties that expose the active slice
+    network's state (``project.cellpose_data`` and so on).
+    """
+
+    cell_segmentation: Any = None  # CellposeImportResult | None
+    #: Each video: {"id", "name", "paths", "fps"} plus "run_id" for a ScanImage
+    #: recording, whose index lives in imaging_acquisitions.
+    calcium_videos: list[dict] = field(default_factory=list)
+    selected_calcium_video_id: str | None = None
+    imaging_acquisitions: list[dict] = field(default_factory=list)
+    #: Folders last used by device workflows, by purpose.
+    device_folders: dict[str, str] = field(default_factory=dict)
+    #: Biological metadata: slice id, DIV, indicator, opsin(s), FOV, notes.
+    preparation: dict[str, Any] = field(default_factory=dict)
+    #: How Run delivers blocks: "handoff" (write the stimulator's files; a
+    #: person runs them and the recording is imported) or "direct" (the
+    #: stimulator delivers, the imager records).
+    execution_mode: str = "handoff"
+    #: Recording options of direct runs (see BlockRecording).
+    direct_options: dict[str, Any] = field(default_factory=dict)
+    #: Protocol time up to which blocks were delivered.
+    clock_s: float = 0.0
+    #: Handed-off blocks whose recording has not been imported yet.
+    pending_runs: list[dict] = field(default_factory=list)
+    #: Device keys of the stimulator and the imager ("": the default one).
+    stimulator: str = ""
+    imager: str = ""
+    #: Each device's own settings for this slice, by device key.
+    device_settings: dict[str, Any] = field(default_factory=dict)
+    #: Saved keys no available device claimed (its plugin is missing on this
+    #: computer): written back unchanged so saving does not drop them.
+    unclaimed_metadata: dict[str, Any] = field(default_factory=dict)
+
+    def is_empty(self) -> bool:
+        return not (
+            self.cell_segmentation is not None
+            or self.calcium_videos
+            or self.imaging_acquisitions
+            or any(
+                not getattr(settings, "is_empty", lambda: False)()
+                for settings in self.device_settings.values()
+            )
+            or self.device_folders
+            or self.preparation
+            or self.pending_runs
+            or self.unclaimed_metadata
+        )
+
+
+#: Names of the SliceState fields Project exposes as properties.
+PROJECT_FIELDS = (
+    "cell_segmentation",
+    "calcium_videos",
+    "selected_calcium_video_id",
+    "imaging_acquisitions",
+    "device_folders",
+)
+
+
+def _json_clean(value: Any) -> Any:
+    """Plain JSON values (numpy scalars/arrays become numbers/lists)."""
+    import json
+
+    import numpy as np
+
+    def default(obj: object) -> object:
+        if isinstance(obj, np.generic):
+            return obj.item()
+        if isinstance(obj, np.ndarray):
+            return obj.tolist()
+        raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
+
+    return json.loads(json.dumps(value, default=default))
+
+
+def state_to_metadata(state: SliceState) -> dict[str, Any]:
+    """The JSON part of ``state`` (everything but the segmentation), keyed
+    like the version-2 project metadata so both formats share this code."""
+    from neuroseq.core.devices import devices
+
+    # Unclaimed keys first: a device that is available again writes its own.
+    metadata: dict[str, Any] = dict(state.unclaimed_metadata)
+    for device in devices():
+        to_metadata = getattr(device, "state_to_metadata", None)
+        if callable(to_metadata) and device.key in state.device_settings:
+            metadata.update(to_metadata(state.device_settings[device.key]))
+    if state.calcium_videos:
+        metadata["calcium_videos"] = state.calcium_videos
+        metadata["selected_calcium_video_id"] = state.selected_calcium_video_id
+    if state.imaging_acquisitions:
+        metadata["imaging_acquisitions"] = state.imaging_acquisitions
+    if state.device_folders:
+        metadata["device_folders"] = state.device_folders
+    if state.preparation:
+        metadata["preparation"] = state.preparation
+    if state.execution_mode != "handoff":
+        metadata["execution_mode"] = state.execution_mode
+    if state.direct_options:
+        metadata["direct_options"] = state.direct_options
+    if state.clock_s:
+        metadata["clock_s"] = state.clock_s
+    if state.pending_runs:
+        metadata["pending_runs"] = state.pending_runs
+    if state.stimulator:
+        metadata["stimulator"] = state.stimulator
+    if state.imager:
+        metadata["imager"] = state.imager
+    return _json_clean(metadata)
+
+
+#: Keys of state_to_metadata only slice networks know (not version 2).
+NETWORK_ONLY_KEYS = (
+    "preparation",
+    "execution_mode",
+    "direct_options",
+    "clock_s",
+    "pending_runs",
+    "stimulator",
+    "imager",
+)
+
+
+#: Acquisitions still in one of these states when saved were cut short.
+_UNFINISHED_ACQUISITION = frozenset(
+    {"requested", "starting", "recording", "waiting_for_first_frame"}
+)
+
+
+#: Keys state_to_metadata writes itself (not a device's).
+_SLICE_KEYS = frozenset(
+    {
+        "calcium_videos",
+        "selected_calcium_video_id",
+        "imaging_acquisitions",
+        "device_folders",
+        *NETWORK_ONLY_KEYS,
+    }
+)
+
+
+def state_from_metadata(
+    metadata: dict[str, Any], *, keep_unclaimed: bool = False
+) -> SliceState:
+    """Inverse of :func:`state_to_metadata` (version-2 project metadata too,
+    except the pre-multi-video single-video keys, which Project migrates).
+
+    ``keep_unclaimed``: ``metadata`` is one network's state, so keys neither
+    the slice nor an available device writes belong to a device missing on
+    this computer; keep them (not for version-2 project metadata, which
+    holds the whole project's keys)."""
+    from neuroseq.core.devices import DeviceRole
+    from neuroseq.core.devices import default_device
+    from neuroseq.core.devices import device
+    from neuroseq.core.devices import devices
+
+    state = SliceState()
+    state.stimulator = str(metadata.get("stimulator", ""))
+    state.imager = str(metadata.get("imager", ""))
+    for plugin in devices():
+        from_metadata = getattr(plugin, "state_from_metadata", None)
+        if callable(from_metadata):
+            settings = from_metadata(metadata)
+            if settings is not None:
+                state.device_settings[plugin.key] = settings
+    if keep_unclaimed:
+        claimed = set(_SLICE_KEYS)
+        for plugin in devices():
+            # A device claims the keys it writes; one with no settings here
+            # claims the keys it would read (none were saved, or all empty).
+            claims = getattr(plugin, "state_metadata_keys", None)
+            if callable(claims):
+                claimed.update(claims())
+            elif plugin.key in state.device_settings:
+                to_metadata = getattr(plugin, "state_to_metadata", None)
+                if callable(to_metadata):
+                    claimed.update(to_metadata(state.device_settings[plugin.key]))
+        state.unclaimed_metadata = {
+            key: value for key, value in metadata.items() if key not in claimed
+        }
+    state.device_folders = dict(metadata.get("device_folders", {}))
+    imager = device(state.imager) or default_device(DeviceRole.IMAGER)
+    compact_index = getattr(imager, "compact_index", None) or (lambda index: index)
+    state.imaging_acquisitions = list(metadata.get("imaging_acquisitions", []))
+    for acquisition in state.imaging_acquisitions:
+        if "recording" in acquisition:
+            acquisition["recording"] = compact_index(acquisition["recording"])
+        if acquisition.get("status") in _UNFINISHED_ACQUISITION:
+            acquisition["status"] = "interrupted"
+    if "calcium_videos" in metadata:
+        state.calcium_videos = list(metadata["calcium_videos"])
+        for video in state.calcium_videos:
+            if "index" in video:
+                video["index"] = compact_index(video["index"])
+        state.selected_calcium_video_id = metadata.get("selected_calcium_video_id")
+    state.preparation = dict(metadata.get("preparation", {}))
+    state.execution_mode = str(metadata.get("execution_mode", "handoff"))
+    state.direct_options = dict(metadata.get("direct_options", {}))
+    state.clock_s = float(metadata.get("clock_s", 0.0))
+    state.pending_runs = list(metadata.get("pending_runs", []))
+    return state

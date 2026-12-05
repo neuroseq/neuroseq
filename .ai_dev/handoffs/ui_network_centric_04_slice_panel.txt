@@ -1,0 +1,127 @@
+ui_network_centric_04_slice_panel — a slice network's segmentation, imaging and delivery in one place
+====================================================================================================
+
+Read ui_network_centric_00_overview.txt first. Depends on: 03.
+CONTRACT-LEVEL handoff.
+
+
+CONTEXT (verify)
+────────────────────────────────────────────────────────────────────────────────
+
+  visualization/spatial_footprint_widget.SpatialFootprintWidget — a pane
+  with tabs "Cell segmentation" (overlay of the Cellpose result, ROI
+  selection linked to traces, brightness) and "Imaging"
+  (visualization/calcium_video_widget, movie player synced to the time
+  slider), fed from project.cellpose_data / calcium_videos (the CURRENT
+  slice network's state via the Project properties from refactor 08a).
+  Toolbar: "Image acquisition" button and cmb_video (imaging video
+  picker). File ▸ Cell segmentation opens the Cellpose import dialog.
+  SysCon2 per-network settings (export settings, power LUTs, .seq
+  template) live in syscon2_panel today (split in 03).
+  Project keeps the eight slice properties delegating to the current
+  slice network (refactor 08a deviation, to be removed "in phase 10/12").
+
+
+TARGET
+────────────────────────────────────────────────────────────────────────────────
+
+  1. Slice setup panel (substrates/slice/gui/panel.py), sections:
+       Preparation  slice id, DIV, indicator, opsins, notes (today's
+                    SlicePreparationDialog fields, inline)
+       Segmentation summary (ROIs, mapping strategy, mapped neurons) +
+                    "Segment…" (Cellpose import dialog, attaching to THIS
+                    network)
+       Imaging      the network's videos/acquisitions list (replaces
+                    cmb_video), select = shown in the Imaging view;
+                    "Record…" (ScanImage acquisition for this network)
+       Delivery     execution mode, export settings, power LUTs, template,
+                    target folder; pending hand-off runs
+  2. The spatial views follow the SELECTED slice network: the Cell
+     segmentation and Imaging views stay as visualization panes (they are
+     big canvases, not panel content) but show selection.network_id's
+     slice state, and are hidden (with an explanation) when the selected
+     network is not a slice. Rename the pane "Slice views".
+  3. Importers that produce slice state (Cellpose, TIF pipeline, ScanImage
+     recording, Suite2p) attach to the selected slice network, or offer
+     "New slice network…" when none is selected (one shared combo widget
+     in importers/, fed by core types only — R4).
+  4. Remove the eight delegating Project properties: callers take the
+     slice network explicitly (the selected one in GUI code; tests and
+     scripts use substrates/slice helpers). This finishes refactor 08a's
+     deviation. Expect many call sites in importers/visualization/export:
+     pass a SliceState (or the network) in; importers must not import
+     substrates (R4) — they receive the state object from the caller.
+  5. Delete the "Image acquisition" toolbar button and cmb_video.
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • Two slice networks in one project: selecting each shows its own
+    segmentation and videos; importing a segmentation attaches to the
+    selected one only.
+  • All cellpose/imaging/scanimage/syscon2 tests pass after porting.
+  • grep finds no `project.cellpose_data` (or the other seven) outside
+    substrates/slice.
+  • Archive compatibility tests unchanged (state was already per network).
+  • Screenshots: slice panel sections; slice views with two slices.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not merge two fields of view into one network (D1).
+  • Do not let importers import substrates.
+
+
+IMPLEMENTATION NOTE (2026-12-02, branch ui_network_centric)
+────────────────────────────────────────────────────────────────────────────────
+
+  Done:
+  • The eight delegating Project properties are gone. Project.slice_state(
+    network_id=None) and Project.set_slice_field(name, value, network_id=
+    None) replace them (an AST rewrite ported every caller: reads ->
+    slice_state().x, assignments -> set_slice_field so a new slice network
+    still appears at once). Without network_id they act on the FOCUSED slice
+    network: Project.focus_slice(id) (the GUI sets it to the slice selected
+    in the Project tree), else the active one if a slice, else the first.
+    The exporter reads a project's or a slice state's fields (_state_of), so
+    the slice actuator keeps passing its state.
+  • Slice setup panel (substrates/slice/gui/setup_panel.py): Preparation
+    (inline fields), Segmentation (summary + Segment…), Imaging (the
+    network's recordings; click = shown in the Imaging view; Record… opens
+    the ScanImage popover), Delivery (mode, target power, power LUTs,
+    template, export folder, Export settings…, SysCon2…, pending runs).
+  • slice_views_controller.py: the slice views follow the focused slice
+    (selection changes refocus and refresh), the corner of the views' tab
+    bar names the slice shown; video select/remove/locate/channels moved
+    there from the workspace. View ▸ Show Slice views (renamed).
+  • Imports (Cellpose, raw TIFF, Suite2p) go to the selected slice; when
+    the selection is not a slice and there are several slice networks, the
+    shared importers/slice_target.py asks which one (or "New slice
+    network…"); with one or none nothing is asked (none: the first import
+    creates one, as before). ScanImage recordings go to the focused slice.
+  • "Image acquisition" toolbar button and cmb_video deleted.
+  • project_workspace.py: 3552 -> 3448 lines.
+
+  Deviations:
+  • Callers without a network in hand use the focused slice (a project
+    attribute like active_network_id) instead of receiving the network
+    explicitly everywhere; GUI code sets the focus from the selection.
+  • The slice views are NOT hidden when a non-slice network is selected:
+    they keep showing the last focused slice and the corner label's tooltip
+    says the selection is not a slice. Hiding them would break the Brian2 +
+    Cellpose workflow (Getting Started maps model neurons onto cells).
+  • syscon2_panel's widgets are not split: the SysCon2 popover keeps the
+    whole panel, which reads and writes the focused slice's settings; the
+    slice panel shows those settings and opens the export dialog / popover.
+
+  Known pre-existing flake (not from this work): tests/test_stim_editor.py::
+  test_stim_editor_actions fails for some random seeds (e.g. --randomly-seed
+  9 or 12), on the base commit 5c514537 too (np.random selection).
+
+  Docs owed: imaging/segmentation docs (Spatial Footprints -> Slice views;
+  the Imaging video combo and Image acquisition button -> the slice panel's
+  Imaging section; imports asking for the slice network); CLAUDE.md (Project
+  slice API: slice_state/set_slice_field/focus_slice; slice_views_controller,
+  importers/slice_target.py).

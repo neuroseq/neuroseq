@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from neuroseq.importers.importer_cellpose import CircleAOI
-    from neuroseq.importers.importer_cellpose import SquareAOI
+    from neuroseq.segmentation import CircleAOI
+    from neuroseq.segmentation import SquareAOI
 
 
 def square_corners(square: SquareAOI) -> list[tuple[float, float]]:

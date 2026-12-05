@@ -1,0 +1,8 @@
+digraph G { rankdir=TB; bgcolor=white; pad=0.3; nodesep=0.25; ranksep=0.35;
+fontname="Liberation Sans"; node [fontname="Liberation Sans", fontsize=10.5, shape=box, style="rounded,filled", fillcolor="#F4F6F8", color="#5B6770"]; edge [color="#5B6770"];
+p1 [label="01 numpy &\nBrian2 confinement"]; p2 [label="02 core\ndomain model", fillcolor="#FFF4D6"]; p3 [label="03 Brian2\npackage move", fillcolor="#D6E6F7"]; p4 [label="04 Brian2 network\n+ archive v3", fillcolor="#D6E6F7"];
+p5 [label="05 Python model", fillcolor="#D5F0EC"]; p6 [label="06 drive &\ncalibration", fillcolor="#FFF4D6"]; p7 [label="07 BrainScaleS-2", fillcolor="#E7DDF5"]; p8 [label="08 slice", fillcolor="#DDF2D8"];
+p9 [label="09 unified\nroutines"]; p10 [label="10 multi-network\nworkspace", fillcolor="#FFE8CC"]; p11 [label="11 cross-network\nlinks"]; p12 [label="12 recorded\nnetworks & docs"];
+{rank=same; p2; p3} {rank=same; p5; p6} {rank=same; p7; p8} {rank=same; p11; p12}
+p1->p2; p1->p3; p2->p4; p3->p4; p4->p5; p4->p6; p6->p7; p6->p8; p5->p9; p7->p9; p8->p9; p9->p10; p10->p11; p10->p12;
+}

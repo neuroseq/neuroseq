@@ -5,6 +5,7 @@ from neuroseq.example_projects._registry import register_example_project
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.brian2.adapter import add_brian2_network
 
 
 @register_example_project("ChR2 in HEK293", section="Optogenetics")
@@ -14,7 +15,7 @@ def pyrho_6state_chr2_project() -> Project:
     Implements optogenetic stimulation with detailed channelrhodopsin dynamics.
     """
     project = Project()
-    b2_model = project.b2_model
+    b2_model = add_brian2_network(project).model
 
     dt = 0.1 * b2.ms
     tfinal = 1000 * b2.ms

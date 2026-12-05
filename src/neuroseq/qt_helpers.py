@@ -140,3 +140,31 @@ class StableSizeTabWidget(QtWidgets.QTabWidget):
 
     def minimumSizeHint(self) -> QtCore.QSize:
         return self._combined_page_size(lambda w: w.minimumSizeHint())
+
+
+class FloatingBadge(QtWidgets.QLabel):
+    """A small label floating over a widget's top-left corner (outside any
+    layout, so aligned panels keep their geometry): where the shown data
+    came from, or what an input array drives."""
+
+    def __init__(self, host: QtWidgets.QWidget) -> None:
+        super().__init__(host)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+        self.setContentsMargins(4, 1, 4, 1)
+        self.move(6, 4)
+        self.hide()
+
+    def set_badge(self, text: str, color: str = "", tooltip: str = "") -> None:
+        if not text:
+            self.hide()
+            return
+        swatch = f"<span style='color:{color}'>●</span> " if color else ""
+        self.setText(swatch + text)
+        self.setToolTip(tooltip)
+        self.setStyleSheet(
+            "QLabel { background: rgba(255, 255, 255, 190); color: #202020;"
+            " border-radius: 3px; font-size: 11px; }"
+        )
+        self.adjustSize()
+        self.show()
+        self.raise_()

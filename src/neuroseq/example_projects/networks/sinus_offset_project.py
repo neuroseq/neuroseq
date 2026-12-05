@@ -6,6 +6,7 @@ from neuroseq.example_projects._registry import register_example_project
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.python_model.adapter import add_python_model_network
 
 
 def _build_sinus_offset_pattern(
@@ -29,7 +30,9 @@ def _build_sinus_offset_pattern(
     return stim
 
 
-@register_example_project("Sinus Offset External Simulator", section="Network")
+@register_example_project(
+    "Sinus Offset External Simulator", section="Network", kind="Python models"
+)
 def sinus_offset_project() -> Project:
     """Five-unit sinus-wave simulator with additive stimulation offsets.
 
@@ -39,9 +42,12 @@ def sinus_offset_project() -> Project:
     from neuroseq.example_models.sinus_offset import DEFAULT_PARAMS
 
     project = Project()
-    project.external_simulate_path = "neuroseq:sinus_offset"
-    project.external_simulate_params = copy.deepcopy(DEFAULT_PARAMS)
-    project.load_NN()
+    add_python_model_network(
+        project,
+        "neuroseq:sinus_offset",
+        copy.deepcopy(DEFAULT_PARAMS),
+        "Sinus offset model",
+    )
 
     tfinal_ms = 4000
     stim = _build_sinus_offset_pattern(tfinal_ms=tfinal_ms, n_units=5)

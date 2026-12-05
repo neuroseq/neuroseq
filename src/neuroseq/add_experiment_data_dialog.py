@@ -27,6 +27,10 @@ def describe_experiment(experiment: Experiment) -> str:
     return description
 
 
+#: cmb_network data of "New recorded network…".
+NEW_RECORDED_NETWORK = "__new_recorded__"
+
+
 class AddExperimentDataDialog(QtWidgets.QDialog):
     """A dialog that allows the user to import data, either as a new Experiment or appended to an existing one."""
 
@@ -82,6 +86,23 @@ class AddExperimentDataDialog(QtWidgets.QDialog):
         self.layout.addWidget(self.append_box)
         self.append_box.setVisible(False)
 
+        # Which network the data came from (refactor phase 12).
+        network_row = QtWidgets.QHBoxLayout()
+        network_row.addWidget(QtWidgets.QLabel("Recorded from network:"))
+        self.cmb_network = QtWidgets.QComboBox()
+        self.cmb_network.addItem("None", None)
+        for network in getattr(project, "networks", {}).values():
+            self.cmb_network.addItem(
+                f"{network.name} ({network.substrate})", network.id
+            )
+        self.cmb_network.addItem("New recorded network…", NEW_RECORDED_NETWORK)
+        self.cmb_network.setToolTip(
+            "The network this data comes from: a slice imaged in this project, "
+            "or a new 'recorded' network for data NeuroSeq did not control."
+        )
+        network_row.addWidget(self.cmb_network)
+        self.layout.addLayout(network_row)
+
         self.lbl_error = QtWidgets.QLabel("")
         self.lbl_error.setStyleSheet("color: red")
         self.layout.addWidget(self.lbl_error)
@@ -108,6 +129,12 @@ class AddExperimentDataDialog(QtWidgets.QDialog):
         self.cancel_button.clicked.connect(self.reject)
         self._apply_default_selection()
         self.resize(800, 600)
+
+    @property
+    def network_choice(self) -> str | None:
+        """A network id, NEW_RECORDED_NETWORK, or None."""
+        data = self.cmb_network.currentData()
+        return str(data) if data else None
 
     def _apply_default_selection(self) -> None:
         if not self.existing_experiments:

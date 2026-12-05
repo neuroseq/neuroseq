@@ -1,0 +1,92 @@
+"""A registry of plugins of one family (devices, processing tools).
+
+Bundled plugins are the ``adapter`` modules of the subpackages a package
+lists in ``BUILTIN`` (each module exposes ``ADAPTER``); third-party plugins
+register through an entry-point group. A plugin that fails to import is
+recorded in ``unavailable()`` instead of raising. Core names no plugin.
+"""
+
+from __future__ import annotations
+
+import importlib
+import logging
+from importlib import metadata
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+
+class PluginRegistry[T]:
+    def __init__(self, package: str, entry_point_group: str) -> None:
+        #: Package whose ``BUILTIN`` names the bundled plugins (in order).
+        self.package = package
+        self.entry_point_group = entry_point_group
+        self._registry: dict[str, T] = {}
+        self._unavailable: dict[str, str] = {}
+        self._discovered = False
+
+    # ------------------------------------------------------------ discovery
+    def builtin_names(self) -> tuple[str, ...]:
+        return tuple(getattr(importlib.import_module(self.package), "BUILTIN", ()))
+
+    def builtin_modules(self) -> tuple[str, ...]:
+        return tuple(f"{self.package}.{name}.adapter" for name in self.builtin_names())
+
+    def register(self, plugin: T) -> None:
+        key = plugin.key  # type: ignore[attr-defined]
+        if key in self._registry and self._registry[key] is not plugin:
+            raise ValueError(f"A plugin with key {key!r} is already registered.")
+        self._registry[key] = plugin
+
+    def _discover(self) -> None:
+        if self._discovered:
+            return
+        self._discovered = True
+        for module in self.builtin_modules():
+            try:
+                plugin = getattr(importlib.import_module(module), "ADAPTER", None)
+                if plugin is not None:
+                    self.register(plugin)
+            except Exception as exc:
+                self._unavailable[module] = f"{type(exc).__name__}: {exc}"
+                logger.warning("Plugin module %s unavailable: %s", module, exc)
+        try:
+            entry_points = metadata.entry_points(group=self.entry_point_group)
+        except Exception as exc:  # pragma: no cover - broken metadata
+            logger.warning("Could not read plugin entry points: %s", exc)
+            return
+        for entry_point in entry_points:
+            try:
+                loaded = entry_point.load()
+                self.register(loaded() if isinstance(loaded, type) else loaded)
+            except Exception as exc:
+                self._unavailable[entry_point.name] = f"{type(exc).__name__}: {exc}"
+                logger.warning("Plugin %s unavailable: %s", entry_point.name, exc)
+
+    # --------------------------------------------------------------- lookup
+    def get(self, key: str) -> T | None:
+        self._discover()
+        return self._registry.get(key)
+
+    def all(self) -> tuple[T, ...]:
+        """Bundled plugins in ``BUILTIN`` order, then the others."""
+        self._discover()
+        order = {name: k for k, name in enumerate(self.builtin_names())}
+        return tuple(
+            sorted(
+                self._registry.values(),
+                key=lambda p: order.get(p.key, len(order)),  # type: ignore[attr-defined]
+            )
+        )
+
+    def with_role(self, role: Any) -> tuple[T, ...]:
+        return tuple(p for p in self.all() if role in getattr(p, "roles", ()))
+
+    def unavailable(self) -> dict[str, str]:
+        self._discover()
+        return dict(self._unavailable)
+
+    def reset_for_tests(self) -> None:
+        self._registry.clear()
+        self._unavailable.clear()
+        self._discovered = False

@@ -11,6 +11,7 @@ from types import ModuleType
 
 from qtpy import QtCore
 
+from neuroseq.core.capabilities import ObservableKind
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -37,9 +38,38 @@ class AnalysisPlugin:
         ]
         | None
     ) = None
+    #: Kinds of data it can analyse (any of); empty: not declared.
+    requires: frozenset[ObservableKind] = frozenset()
 
     def __str__(self) -> str:
         return self.label
+
+
+def kind_problem(plugin: AnalysisPlugin, kind: ObservableKind | None) -> str | None:
+    """Why ``plugin`` refuses data of ``kind``, or None. Unknown kinds (legacy
+    data) and plugins without REQUIRES are allowed."""
+    if not plugin.requires or kind is None or kind in plugin.requires:
+        return None
+    wanted = " or ".join(sorted(str(k).replace("_", " ") for k in plugin.requires))
+    return (
+        f"'{plugin.label}' analyses {wanted} data; this dataset holds "
+        f"{str(kind).replace('_', ' ')}."
+    )
+
+
+def _requires(module: object, plugin_file: Path) -> frozenset[ObservableKind]:
+    declared = getattr(module, "REQUIRES", None)
+    if not declared:
+        return frozenset()
+    kinds = set()
+    for item in declared:
+        try:
+            kinds.add(ObservableKind(str(item)))
+        except ValueError:
+            logging.getLogger(__name__).warning(
+                f"Analysis plugin {plugin_file}: unknown kind {item!r} in REQUIRES"
+            )
+    return frozenset(kinds)
 
 
 #: Environment variable overriding the per-user plugin folder (used by tests).
@@ -105,6 +135,19 @@ def _load_plugin_module(
     return module
 
 
+def _substrate_plugin_directories() -> list[Path]:
+    """Folders of analysis plugins the available substrates bring."""
+    from neuroseq.core.substrates import substrates
+
+    directories = []
+    for adapter in substrates():
+        for directory in getattr(adapter, "analysis_plugin_dirs", ()):
+            path = Path(directory)
+            if path.is_dir():
+                directories.append(path)
+    return directories
+
+
 def _plugin_files() -> list[tuple[Path, str]]:
     """Built-in plugin files followed by non-shadowing user plugin files."""
     logger = logging.getLogger(__name__)
@@ -117,17 +160,22 @@ def _plugin_files() -> list[tuple[Path, str]]:
             if not path.stem.startswith("_")
         )
     builtin_names = builtin_plugin_names()
-    # Plugins of installed private packages.
-    from neuroseq.private_extensions import extensions
-
-    for module in extensions():
-        directory = getattr(module, "ANALYSIS_PLUGIN_DIR", None)
-        if directory is not None and Path(directory).is_dir():
-            files.extend(
-                (path, "neuroseq.private_analysis_plugin")
-                for path in sorted(Path(directory).glob("*.py"))
-                if not path.stem.startswith("_") and path.stem not in builtin_names
-            )
+    # Plugins that substrate packages bring (``analysis_plugin_dirs`` of
+    # their adapters), e.g. analyses of one model's experiments.
+    # They share one module namespace: the first of a name wins.
+    substrate_names: set[str] = set()
+    for directory in _substrate_plugin_directories():
+        for path in sorted(directory.glob("*.py")):
+            if path.stem.startswith("_") or path.stem in builtin_names:
+                continue
+            if path.stem in substrate_names:
+                logger.warning(
+                    f"Skipping substrate analysis plugin {path}: another substrate "
+                    "brings a plugin of the same name"
+                )
+                continue
+            substrate_names.add(path.stem)
+            files.append((path, "neuroseq.substrate_analysis_plugin"))
     user_dir = user_plugins_directory()
     if user_dir.is_dir() and user_dir.resolve() != plugins_dir.resolve():
         for path in sorted(user_dir.glob("*.py")):
@@ -184,7 +232,11 @@ def _discover_analysis_plugins(files: list[tuple[Path, str]]) -> list[AnalysisPl
     builtin_ids: set[str] = set()
 
     for plugin_file, namespace in files:
-        is_user = namespace != "neuroseq.analysis_plugin"
+        # Plugins substrates bring are part of the installation: checked
+        # against the built-in ids like user plugins, and then reserving
+        # their own ids against user plugins like built-in ones.
+        is_builtin = namespace == "neuroseq.analysis_plugin"
+        is_user = namespace == "neuroseq.user_analysis_plugin"
         module = _load_plugin_module(plugin_file, namespace)
         if module is None:
             continue
@@ -197,10 +249,11 @@ def _discover_analysis_plugins(files: list[tuple[Path, str]]) -> list[AnalysisPl
             continue
 
         plugin_id = str(getattr(module, "PLUGIN_ID", plugin_file.stem))
-        if is_user and plugin_id in builtin_ids:
+        if not is_builtin and plugin_id in builtin_ids:
+            kind = "user" if is_user else "substrate"
             logger.warning(
-                f"Skipping user analysis plugin {plugin_file}: PLUGIN_ID "
-                f"{plugin_id!r} collides with a built-in plugin"
+                f"Skipping {kind} analysis plugin {plugin_file}: PLUGIN_ID "
+                f"{plugin_id!r} collides with an installed plugin"
             )
             continue
         if not is_user:
@@ -222,6 +275,7 @@ def _discover_analysis_plugins(files: list[tuple[Path, str]]) -> list[AnalysisPl
                 icon=str(plugin_icon),
                 render=render,
                 open_dialog=open_dialog,
+                requires=_requires(module, plugin_file),
             )
         )
 

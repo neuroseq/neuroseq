@@ -11,13 +11,14 @@ machine path. The output is committed; do not regenerate it with newer code.
 from qtpy import QtWidgets
 
 from neuroseq.gui import Gui
-from neuroseq.importers.cellpose_import_dialog import CUSTOM_AOI_STRATEGY
-from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
-from neuroseq.importers.importer_cellpose import AOIRole
-from neuroseq.importers.importer_cellpose import AreasOfInterestConfig
-from neuroseq.importers.importer_cellpose import CircleAOI
-from neuroseq.importers.importer_cellpose import SquareAOI
+from neuroseq.processing.cellpose.gui.import_dialog import CUSTOM_AOI_STRATEGY
+from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
 from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.segmentation import AOIRole
+from neuroseq.segmentation import AreasOfInterestConfig
+from neuroseq.segmentation import CircleAOI
+from neuroseq.segmentation import SquareAOI
+from neuroseq.substrates.slice import project_ops as slice_ops
 
 app = QtWidgets.QApplication([])
 # Modal confirmations would block an unattended run.
@@ -38,9 +39,9 @@ dialog._set_aoi_controls(
 )
 dialog._regenerate_aoi_mapping()
 dialog.import_button.click()
-gui._apply_cellpose_import_result(dialog.get_imported_data())
+gui._apply_segmentation_import(dialog.get_imported_data())
 gui.project.save("legacy_aoi_dialog.nseq", SaveLoadOptions(True, True, False, True))
-result = gui.project.cellpose_data
-print(result.mapping_strategy, result.stimulus_to_cellpose_mapping, result.aoi_config)
+result = slice_ops.slice_state(gui.project).cell_segmentation
+print(result.mapping_strategy, result.stimulus_to_roi, result.aoi_config)
 gui._close_confirmed = True
 gui.close()

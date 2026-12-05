@@ -1,0 +1,225 @@
+"""What the workspace shows: the selected input, data sets and network (Qt-free).
+
+One :class:`WorkspaceSelection` per workspace replaces the toolbar data
+combos as the single source of truth. The project tree writes to it; the
+input editor and the data views follow it.
+
+Data fields hold ``"group :: data set"`` names; ``any_data`` (the All data
+view) also carries the kind as a suffix, ``"group :: data set [trace]"``.
+``network_id`` is the network the Network panel and structure view show —
+not the active network, which belongs to the project.
+"""
+
+from __future__ import annotations
+
+import weakref
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+from neuroseq.data import SpikeData
+from neuroseq.data import SynapseData
+from neuroseq.data import TraceData
+from neuroseq.data_names import NAME_SEPARATOR
+
+if TYPE_CHECKING:
+    from neuroseq.project import Project
+
+FIELDS = ("input", "trace", "spike", "synapse", "any_data", "network_id")
+#: The fields the data views (Traces, Spikes, Heatmap, All data) show.
+DATA_FIELDS = ("trace", "spike", "synapse", "any_data")
+
+#: Suffix of ``any_data`` per data class.
+ANY_DATA_SUFFIXES: dict[type, str] = {
+    TraceData: " [trace]",
+    SpikeData: " [spike]",
+    SynapseData: " [synapse]",
+}
+
+Callback = Callable[[str, "str | None"], None]
+
+
+def any_data_names(project: Project) -> list[str]:
+    """Every data set as ``any_data`` names: traces, then spikes, then synapses."""
+    return [
+        f"{name}{suffix}"
+        for data_type, suffix in ANY_DATA_SUFFIXES.items()
+        for name in project.get_data_names(data_type)
+    ]
+
+
+def any_data_name(name: str, data_type: type) -> str:
+    return f"{name}{ANY_DATA_SUFFIXES[data_type]}"
+
+
+def split_any_data(any_data: str | None) -> tuple[str, type | None]:
+    """``"g :: d [spike]"`` -> ``("g :: d", SpikeData)``; no suffix: None."""
+    for data_type, suffix in ANY_DATA_SUFFIXES.items():
+        if any_data and any_data.endswith(suffix):
+            return any_data[: -len(suffix)], data_type
+    return any_data or "", None
+
+
+#: The data class each data field shows.
+FIELD_TYPES: dict[str, type] = {
+    "trace": TraceData,
+    "spike": SpikeData,
+    "synapse": SynapseData,
+}
+
+
+class WorkspaceSelection:
+    def __init__(self) -> None:
+        self.input: str | None = None
+        self.trace: str | None = None
+        self.spike: str | None = None
+        self.synapse: str | None = None
+        self.any_data: str | None = None
+        self.network_id: str | None = None
+        self._subscribers: list[Callback] = []
+        self._locks: dict[str, str] = {}
+
+    # ----------------------------------------------------------- observers
+    def subscribe(self, callback: Callback) -> Callable[[], None]:
+        """Call ``callback(field, value)`` on every change; returns unsubscribe."""
+        self._subscribers.append(callback)
+
+        def unsubscribe() -> None:
+            if callback in self._subscribers:
+                self._subscribers.remove(callback)
+
+        return unsubscribe
+
+    def subscribe_weak(self, method: Callback) -> Callable[[], None]:
+        """Like :meth:`subscribe` for a bound method of a widget, without
+        keeping the widget alive (a deleted widget is dropped)."""
+        ref = weakref.WeakMethod(method)  # type: ignore[arg-type]
+
+        def callback(field: str, value: str | None) -> None:
+            target = ref()
+            if target is None:
+                unsubscribe()
+                return
+            try:
+                target(field, value)
+            except RuntimeError as error:
+                if "deleted" not in str(error):
+                    raise
+                unsubscribe()  # its Qt object is gone
+
+        unsubscribe = self.subscribe(callback)
+        return unsubscribe
+
+    def set(self, field: str, value: str | None) -> bool:
+        """Set ``field``; notify and return True only when it changed."""
+        if field not in FIELDS:
+            raise KeyError(field)
+        value = value or None
+        if getattr(self, field) == value:
+            return False
+        setattr(self, field, value)
+        for callback in list(self._subscribers):
+            callback(field, value)
+        return True
+
+    def set_input(self, value: str | None) -> bool:
+        return self.set("input", value)
+
+    def set_trace(self, value: str | None) -> bool:
+        return self.set("trace", value)
+
+    def set_spike(self, value: str | None) -> bool:
+        return self.set("spike", value)
+
+    def set_synapse(self, value: str | None) -> bool:
+        return self.set("synapse", value)
+
+    def set_any_data(self, value: str | None) -> bool:
+        return self.set("any_data", value)
+
+    def set_network_id(self, value: str | None) -> bool:
+        return self.set("network_id", value)
+
+    # ---------------------------------------------------------------- locks
+    def set_lock(self, field: str, reason: str | None) -> None:
+        """Refuse user changes of ``field`` (see :meth:`request`) while locked."""
+        if reason:
+            self._locks[field] = reason
+        else:
+            self._locks.pop(field, None)
+
+    def lock_reason(self, field: str) -> str | None:
+        return self._locks.get(field)
+
+    def request(self, field: str, value: str | None) -> str | None:
+        """A user asks to change ``field``: set it, or return why not."""
+        reason = self._locks.get(field)
+        if reason is not None and (value or None) != getattr(self, field):
+            return reason
+        self.set(field, value)
+        return None
+
+    # ------------------------------------------------------------ reconcile
+    def options(self, project: Project, field: str) -> list[str]:
+        """The names ``field`` can take in ``project``."""
+        if field == "input":
+            return list(project.stim_arrays)
+        if field == "trace":
+            return project.get_data_names(TraceData)
+        if field == "spike":
+            return project.get_data_names(SpikeData)
+        if field == "synapse":
+            return project.get_data_names(SynapseData)
+        if field == "any_data":
+            return any_data_names(project)
+        if field == "network_id":
+            return list(project.networks)
+        raise KeyError(field)
+
+    def existing(self, project: Project, field: str) -> str:
+        """The selected name of ``field`` if ``project`` has it, else "".
+
+        While a project is replaced the selection can still name the
+        previous project's data (issue #595)."""
+        name = getattr(self, field) or ""
+        return name if name in self.options(project, field) else ""
+
+    def data(self, project: Project, field: str):
+        """The data object ``field`` selects in ``project`` (None if gone)."""
+        if field == "any_data":
+            name, data_type = split_any_data(self.any_data)
+            return project.get_data(name, data_type) if data_type else None
+        return project.get_data(getattr(self, field) or "", FIELD_TYPES[field])
+
+    def select_group(self, project: Project, group: str) -> None:
+        """Show the first data set of ``group`` in every data view (after an
+        import, for example)."""
+        prefix = f"{group}{NAME_SEPARATOR}"
+        for field in DATA_FIELDS:
+            name = next(
+                (n for n in self.options(project, field) if n.startswith(prefix)),
+                None,
+            )
+            if name is not None:
+                self.set(field, name)
+
+    def reconcile(self, project: Project, fields: tuple[str, ...] = FIELDS) -> None:
+        """Replace names ``project`` no longer has by its first one (or None).
+
+        The first name is what the toolbar combos showed after a refill, so
+        views keep showing data after a project is loaded or a group removed.
+        The input field is reconciled by the input editor, which owns it.
+        """
+        for field in fields:
+            options = self.options(project, field)
+            current = getattr(self, field)
+            if current in options:
+                continue
+            if field == "network_id":
+                # The active network, else the first one.
+                active = project.active_network()
+                self.set(
+                    field,
+                    active.id if active is not None else next(iter(options), None),
+                )
+            else:
+                self.set(field, options[0] if options else None)

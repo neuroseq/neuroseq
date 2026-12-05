@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import brian2.numpy_ as np
+import numpy as np
 from qtpy import QtWidgets
 
 from neuroseq.data import SynapseData
@@ -13,6 +13,8 @@ from neuroseq.epsp_detection import to_mv as _to_mv
 PLUGIN_ID = "epsp_amplitudes"
 PLUGIN_NAME = "EPSP amplitudes"
 PLUGIN_ICON = "mdi6.chart-scatter-plot"
+#: Membrane-potential recordings (patch clamp or a model's voltage).
+REQUIRES = {"membrane_voltage"}
 
 _CONTROLS_ATTR = "_epsp_amplitude_controls"
 _NEURON_MARKERS = ("+", "x", "o", "s", "^", "v", "D", "P", "*", "<", ">")

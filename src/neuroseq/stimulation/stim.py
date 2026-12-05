@@ -3,8 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import IntEnum
 
-import brian2.numpy_ as np
+import numpy as np
 from numpy.typing import NDArray
+
+from neuroseq.core.calibration import ARBITRARY_UNIT
+from neuroseq.core.calibration import normalized_unit
 
 
 class StimType(IntEnum):
@@ -30,12 +33,20 @@ class StimArray:
 
     name: str
     stim_type: StimType
-    values: NDArray[np.float32]
+    values: NDArray[np.floating]  # stored as float32 by __post_init__
     units: str
     dt: float
 
     def __post_init__(self) -> None:
         self.values = np.asarray(self.values, dtype=np.float32)
+        self.units = normalized_unit(self.units)
+
+    @property
+    def portable(self) -> bool:
+        """Whether the values are in arbitrary units (a.u.), which every
+        network translates through its own calibration; otherwise they are in
+        ``units`` and only run where that unit is native."""
+        return self.units == ARBITRARY_UNIT
 
 
 class DrawStimType(IntEnum):
