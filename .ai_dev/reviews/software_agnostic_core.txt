@@ -39,3 +39,25 @@ substrate reason; import ids and limit), test_plugin_hooks (CLI modules,
 plugin name collision), test_device_status (failing device), test_drop_import
 (drop gating). Full suite with and without the private packages: 3114 passed;
 private tests: 215 passed.
+
+RE-REVIEW of a8e35dc9 (same reviewer, 2026-12-05): 2, 3, 5, 7, 9 closed.
+1, 4 and 8 partly; new from the fix of 4:
+- A device left out after a failed connection was still offered by the slice
+  Setup panel; show_device raised KeyError. FIXED: show_device says the
+  device is unavailable and why (WorkspaceDevices.unavailable, now shown).
+  Also found while testing: with no imager the Imaging views read
+  imaging_controls.channel_spin of None. FIXED: selected_imaging_channel()
+  (1 without an imager). Both devices tested failing on a whole tab.
+- A substrate's workspace tool was built although its device failed (it may
+  ask for the connection). FIXED: left out, logged.
+- 1, version-2 flat keys still read without keeping unclaimed ones. NOT
+  FIXED (accepted): those keys sit among all project keys; an allowlist
+  would name lab software in slice/core code (R6). They only come from the
+  built-in SysCon2 plugin, so this needs a broken installation.
+- 4, the reason of an unavailable device was only logged. FIXED with the
+  show_device message.
+- 8, a user plugin could take a substrate plugin's PLUGIN_ID. FIXED:
+  substrate plugins count as built in for id collisions.
+- 2, a network given a fresh id kept a clashing name and its imported data
+  groups still pointed to the old id. FIXED: unique name; the imported data
+  groups' network_id follow the new id.

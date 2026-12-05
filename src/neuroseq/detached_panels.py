@@ -120,7 +120,7 @@ def build_fresh_spatial_footprint_widget(
         recording_index=imaging_ops().calcium_recording_index(ws.project),
         channel=ws._recorded_imaging_channel(
             imaging_ops().calcium_recording_index(ws.project),
-            ws.imaging_controls.channel_spin.value(),
+            ws.selected_imaging_channel(),
         ),
         channels=imaging_ops().calcium_video_channels(ws.project)[0],
         shown_channel=imaging_ops().calcium_video_channels(ws.project)[1],

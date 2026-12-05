@@ -107,8 +107,17 @@ def _alive(widget) -> bool:
     return True
 
 
+@pytest.mark.parametrize(
+    ("failing", "other", "name"),
+    [(SCANIMAGE, SYSCON2, "ScanImage"), (SYSCON2, SCANIMAGE, "SysCon2")],
+)
 def test_a_device_failing_to_connect_does_not_stop_the_window(
-    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+    qmessagebox_calls,
+    failing: str,
+    other: str,
+    name: str,
 ) -> None:
     import dataclasses
 
@@ -122,13 +131,26 @@ def test_a_device_failing_to_connect_does_not_stop_the_window(
         workspace_devices,
         "lab_devices",
         lambda: [
-            dataclasses.replace(d, create=broken) if d.key == SCANIMAGE else d
+            dataclasses.replace(d, create=broken) if d.key == failing else d
             for d in real
         ],
     )
     devices = WorkspaceDevices()
-    assert SCANIMAGE not in devices.connections
-    assert SCANIMAGE not in devices.contributed
-    assert "no driver" in devices.unavailable[SCANIMAGE]
-    assert SYSCON2 in devices.connections
+    assert failing not in devices.connections
+    assert failing not in devices.contributed
+    assert "no driver" in devices.unavailable[failing]
+    assert other in devices.connections
+    assert devices.device_name(failing) == name
     devices.shutdown()
+
+    # A whole tab opens; asking for the device's controls says why not.
+    ws = ProjectWorkspace()
+    qtbot.addWidget(ws)
+    try:
+        assert failing not in ws.device_status.popovers
+        assert ws.device_status.show_device(failing) is None
+        assert qmessagebox_calls[-1]["title"] == "Device unavailable"
+        assert "no driver" in qmessagebox_calls[-1]["text"]
+    finally:
+        ws._close_confirmed = True
+        ws.close()

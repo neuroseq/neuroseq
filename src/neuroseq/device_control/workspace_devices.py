@@ -56,6 +56,7 @@ class WorkspaceDevices(QtCore.QObject):
         #: Devices whose connection could not be created, with the reason
         #: (the window opens without them).
         self.unavailable: dict[str, str] = {}
+        self._unavailable_names: dict[str, str] = {}
         for device in lab_devices():
             try:
                 connection = device.create(self)
@@ -64,6 +65,7 @@ class WorkspaceDevices(QtCore.QObject):
                     f"Device {device.key!r} unavailable"
                 )
                 self.unavailable[device.key] = f"{type(exc).__name__}: {exc}"
+                self._unavailable_names[device.key] = device.short_name
                 continue
             self.contributed[device.key] = device
             self.connections[device.key] = connection
@@ -85,7 +87,9 @@ class WorkspaceDevices(QtCore.QObject):
     def device_name(self, kind: str) -> str:
         """The device's short name (status bar, "… is busy" messages)."""
         device = self.contributed.get(kind)
-        return device.short_name if device is not None else kind
+        if device is not None:
+            return device.short_name
+        return self._unavailable_names.get(kind, kind)
 
     def connection(self, key: str) -> Any:
         """The app-level connection of the device ``key``."""

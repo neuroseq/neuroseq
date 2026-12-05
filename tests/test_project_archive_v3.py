@@ -12,6 +12,7 @@ from neuroseq.core import substrates
 from neuroseq.core.network import NetworkState
 from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.unavailable import UnavailableNetwork
+from neuroseq.data import Experiment
 from neuroseq.example_projects import default_project
 from neuroseq.io import load_from_zip
 from neuroseq.project import ImportedComponents
@@ -184,11 +185,14 @@ def test_imported_networks_get_fresh_ids_and_respect_the_limit() -> None:
 
     project = Project()
     project.add_network(FakeNetwork(n_neurons=2, name="ours", network_id="n1"))
+    imported = Experiment("imported run", 1.0, [0.0], [], network_id="n1")
     project.apply_import(
         ImportedComponents(
-            networks=[FakeNetwork(n_neurons=2, name="copy", network_id="n1")]
+            networks=[FakeNetwork(n_neurons=2, name="ours", network_id="n1")],
+            experiments={"imported run": imported},
         )
     )
-    names = sorted(n.name for n in project.networks.values())
-    assert names == ["copy", "ours"]
-    assert project.networks["n1"].name == "ours"
+    copy = next(n for n in project.networks.values() if n.id != "n1")
+    # Same name as ours: made unique; its data groups follow it.
+    assert copy.name != "ours" and project.networks["n1"].name == "ours"
+    assert project.experiments["imported run"].network_id == copy.id

@@ -166,7 +166,7 @@ class SliceViewsController(QtCore.QObject):
                 recording_index=imaging_ops().calcium_recording_index(self.ws.project),
                 channel=self.ws._recorded_imaging_channel(
                     imaging_ops().calcium_recording_index(self.ws.project),
-                    self.ws.imaging_controls.channel_spin.value(),
+                    self.ws.selected_imaging_channel(),
                 ),
                 channels=imaging_ops().calcium_video_channels(self.ws.project)[0],
                 shown_channel=imaging_ops().calcium_video_channels(self.ws.project)[1],

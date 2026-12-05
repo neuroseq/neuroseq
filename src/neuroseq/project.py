@@ -567,6 +567,8 @@ class Project:
         # Replacing model/components is a new baseline, not a data command.
         self.history.clear()
         skipped: list[str] = []
+        #: Imported networks whose id was taken here: old id -> new id.
+        renamed_ids: dict[str, str] = {}
         for network in components.networks:
             # An imported model replaces ours where the network can adopt it.
             existing = self._network_of_kind(network.substrate)
@@ -574,14 +576,26 @@ class Project:
             if existing is not None and callable(adopt):
                 adopt(network)
                 continue
-            if network.id in self.networks:
+            old_id = network.id
+            if old_id in self.networks:
                 # The same file imported twice, or a copy of this project.
                 network.id = new_network_id()
+            network.name = unique_name(
+                network.name, (n.name for n in self.networks.values())
+            )
             try:
                 self.add_network(network)
             except ValueError as exc:
                 self.logger.warning(f"Network {network.name!r} not imported: {exc}")
                 skipped.append(f"{network.name}: {exc}")
+                continue
+            if network.id != old_id:
+                renamed_ids[old_id] = network.id
+        if components.experiments is not None:
+            # The imported data groups follow their network to its new id.
+            for experiment in components.experiments.values():
+                if experiment.network_id in renamed_ids:
+                    experiment.network_id = renamed_ids[experiment.network_id]
         if components.experiments is not None:
             self.experiments = components.experiments
             # Data saved without Cellpose data has no ids to match; keep ours.

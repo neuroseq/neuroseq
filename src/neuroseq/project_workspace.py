@@ -540,6 +540,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         for kind, gui in substrate_guis().items():
             if gui.workspace_tool is None:
                 continue
+            missing = [d.key for d in gui.devices if d.key in self.devices.unavailable]
+            if missing:
+                self.logger.warning(
+                    f"{kind} tools left out: device(s) {', '.join(missing)} unavailable"
+                )
+                continue
             tool = gui.workspace_tool(tool_context)
             added = getattr(tool, "experiment_added", None)
             if added is not None:
@@ -2408,6 +2414,13 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             segment=pathlib.Path(path),
             auto_brightness=self.settings.fov_auto_brightness,
         )
+
+    def selected_imaging_channel(self) -> int:
+        """The functional channel chosen in the imager's controls (1 when
+        this tab has no imager, e.g. its device could not be connected)."""
+        controls = self.imaging_controls
+        spin = getattr(controls, "channel_spin", None)
+        return int(spin.value()) if spin is not None else 1
 
     def _recorded_imaging_channel(self, index: dict | None, channel: int) -> int:
         imager = self.imager_tool()

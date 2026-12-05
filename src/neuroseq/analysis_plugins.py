@@ -232,7 +232,9 @@ def _discover_analysis_plugins(files: list[tuple[Path, str]]) -> list[AnalysisPl
     builtin_ids: set[str] = set()
 
     for plugin_file, namespace in files:
-        is_user = namespace != "neuroseq.analysis_plugin"
+        # Plugins substrates bring are part of the installation: a user
+        # plugin with one of their ids is skipped like one of a built-in.
+        is_user = namespace == "neuroseq.user_analysis_plugin"
         module = _load_plugin_module(plugin_file, namespace)
         if module is None:
             continue

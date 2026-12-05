@@ -235,3 +235,53 @@ def test_broken_plugin_command_lines_do_not_stop_neuroseq(
     assert cli._plugin_cli_modules() == []
     for name in ("brokencli_pkg.cli", "nohandler_pkg.cli"):
         sys.modules.pop(name, None)
+
+
+def test_a_substrate_tool_whose_device_failed_is_left_out(
+    registries: None, qtbot: QtBot
+) -> None:
+    from neuroseq.network_gui_registry import LabDevice
+
+    def broken(parent: Any) -> Any:
+        raise RuntimeError("helper missing")
+
+    def tool(context: Any) -> Any:
+        return context.devices.connection("chip")  # would raise KeyError
+
+    device = LabDevice("chip", "Chip", "Chip", broken, lambda c: False, lambda c: ())
+    register_substrate(AdoptingAdapter())
+    register_substrate_gui(
+        SubstrateGui("new", "New network", None, devices=(device,), workspace_tool=tool)
+    )
+    ws = ProjectWorkspace()
+    qtbot.addWidget(ws)
+    try:
+        assert "new" not in ws.substrate_tools
+        assert "helper missing" in ws.devices.unavailable["chip"]
+    finally:
+        ws._close_confirmed = True
+        ws.close()
+
+
+def test_user_plugins_cannot_take_a_substrate_plugin_id(
+    registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plugin = (
+        'PLUGIN_ID = "model_metric"\n'
+        'PLUGIN_NAME = "{name}"\n'
+        "def render_analysis(widget, data, neuron_slice, time_slice):\n"
+        "    pass\n"
+    )
+    shipped, user = tmp_path / "shipped", tmp_path / "user"
+    shipped.mkdir()
+    user.mkdir()
+    (shipped / "model_metric.py").write_text(plugin.format(name="Shipped"))
+    (user / "my_metric.py").write_text(plugin.format(name="Mine"))
+    monkeypatch.setenv(analysis_plugins.USER_PLUGIN_DIR_ENV, str(user))
+    register_substrate(AdoptingAdapter(shipped))
+    labels = [
+        p.label
+        for p in analysis_plugins.discover_analysis_plugins()
+        if p.id == "model_metric"
+    ]
+    assert labels == ["Shipped"]

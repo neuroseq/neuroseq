@@ -143,8 +143,21 @@ class DeviceStatusBar(QtCore.QObject):
             button.setText(status.text)
             button.setToolTip(status.tooltip)
 
-    def show_device(self, kind: str) -> DevicePopover:
-        popover = self.popovers[kind]
+    def show_device(self, kind: str) -> DevicePopover | None:
+        """Open the controls of device ``kind``; a device that could not be
+        connected says why instead (None)."""
+        popover = self.popovers.get(kind)
+        if popover is None:
+            reason = self.devices.unavailable.get(kind)
+            parent = self.parent()
+            QtWidgets.QMessageBox.information(
+                parent if isinstance(parent, QtWidgets.QWidget) else None,
+                "Device unavailable",
+                f"{self.devices.device_name(kind)} is not available"
+                + (f": {reason}" if reason else ".")
+                + "\nSee the log for details.",
+            )
+            return None
         popover.show()
         popover.raise_()
         popover.activateWindow()
