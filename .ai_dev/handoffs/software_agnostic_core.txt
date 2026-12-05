@@ -1,4 +1,4 @@
-HANDOFF: software-agnostic core (devices and processing plugins)
+HANDOFF: software-agnostic core (devices and processing plugins)  [IMPLEMENTED]
 =====================================================================
 
 Branch: substrate_isolation (worktree /mnt/live3/svintila/neuroseq_refactor),

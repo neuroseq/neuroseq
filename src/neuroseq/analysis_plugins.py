@@ -253,7 +253,7 @@ def _discover_analysis_plugins(files: list[tuple[Path, str]]) -> list[AnalysisPl
             kind = "user" if is_user else "substrate"
             logger.warning(
                 f"Skipping {kind} analysis plugin {plugin_file}: PLUGIN_ID "
-                f"{plugin_id!r} collides with a built-in plugin"
+                f"{plugin_id!r} collides with an installed plugin"
             )
             continue
         if not is_user:

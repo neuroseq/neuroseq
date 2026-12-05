@@ -1,4 +1,4 @@
-PRIVATE SUBSTRATES: ELiSe and BrainScaleS-2 out of public NeuroSeq
+PRIVATE SUBSTRATES: ELiSe and BrainScaleS-2 out of public NeuroSeq  [IMPLEMENTED]
 ====================================================================
 Branch: substrate_agnostic_refactor (PR #686). Date: 2026-12-03.
 
