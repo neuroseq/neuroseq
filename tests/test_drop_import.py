@@ -276,3 +276,38 @@ def test_menu_imports_still_ask_for_files(
     actions["Cell &segmentation"].trigger()
     actions["&Calcium Imaging (raw .tif)"].trigger()
     assert opened == ["cellpose", "tif:0"]
+
+
+def test_dropped_files_wait_for_their_import_to_be_available(
+    gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch, qmessagebox_calls
+) -> None:
+    import dataclasses
+
+    from neuroseq.network_gui_registry import plugin_actions
+
+    ran: list = []
+    state = {"enabled": False}
+    actions = [
+        dataclasses.replace(
+            action,
+            run=lambda *a, **k: ran.append(k),
+            enabled=lambda ws: state["enabled"],
+            idle_only=True,
+        )
+        for action in plugin_actions()
+        if ".seq" in action.file_suffixes
+    ]
+    assert actions
+    monkeypatch.setattr(
+        "neuroseq.project_workspace.plugin_actions", lambda menu=None: actions
+    )
+    gui.import_dropped_files([Path("s.seq")], target=None)
+    assert ran == []
+    assert qmessagebox_calls[-1]["title"] == "Cannot import these files now"
+    state["enabled"] = True
+    monkeypatch.setattr(gui, "_background_job_busy", lambda: True)
+    gui.import_dropped_files([Path("s.seq")], target=None)
+    assert ran == []
+    monkeypatch.setattr(gui, "_background_job_busy", lambda: False)
+    gui.import_dropped_files([Path("s.seq")], target=None)
+    assert ran == [{"path": Path("s.seq")}]

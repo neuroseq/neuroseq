@@ -35,12 +35,6 @@ class ScanImageAdapter:
                 values[name] = str(config[legacy])
         return values
 
-    def create_connection(self, parent: Any) -> Any:
-        """The app-level connection to the ScanImage engine (Qt)."""
-        from neuroseq.devices.scanimage.connection import ScanImageConnection
-
-        return ScanImageConnection(parent)
-
     def compact_index(self, index: Any) -> Any:
         """A recording index as stored in a project (see recordings.py)."""
         from neuroseq.devices.scanimage.recordings import compact_index

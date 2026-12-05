@@ -8,6 +8,7 @@ interleaving blocks on one device."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from dataclasses import field
@@ -50,10 +51,22 @@ class WorkspaceDevices(QtCore.QObject):
         self._leases: dict[str, list[DeviceLease]] = {}
         #: The devices the plugins bring (LabDevice), by key, in status-bar
         #: order, and their app-level connections.
-        self.contributed: dict[str, Any] = {d.key: d for d in lab_devices()}
-        self.connections: dict[str, Any] = {
-            key: device.create(self) for key, device in self.contributed.items()
-        }
+        self.contributed: dict[str, Any] = {}
+        self.connections: dict[str, Any] = {}
+        #: Devices whose connection could not be created, with the reason
+        #: (the window opens without them).
+        self.unavailable: dict[str, str] = {}
+        for device in lab_devices():
+            try:
+                connection = device.create(self)
+            except Exception as exc:
+                logging.getLogger(__name__).exception(
+                    f"Device {device.key!r} unavailable"
+                )
+                self.unavailable[device.key] = f"{type(exc).__name__}: {exc}"
+                continue
+            self.contributed[device.key] = device
+            self.connections[device.key] = connection
 
     def lease(self, kind: str, holder: str, label: str = "") -> DeviceLease | str:
         """Lease ``kind`` for ``holder`` (a unique id, e.g. of a project tab);

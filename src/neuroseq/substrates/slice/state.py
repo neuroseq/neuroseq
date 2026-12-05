@@ -45,6 +45,9 @@ class SliceState:
     imager: str = ""
     #: Each device's own settings for this slice, by device key.
     device_settings: dict[str, Any] = field(default_factory=dict)
+    #: Saved keys no available device claimed (its plugin is missing on this
+    #: computer): written back unchanged so saving does not drop them.
+    unclaimed_metadata: dict[str, Any] = field(default_factory=dict)
 
     def is_empty(self) -> bool:
         return not (
@@ -58,6 +61,7 @@ class SliceState:
             or self.device_folders
             or self.preparation
             or self.pending_runs
+            or self.unclaimed_metadata
         )
 
 
@@ -92,7 +96,8 @@ def state_to_metadata(state: SliceState) -> dict[str, Any]:
     like the version-2 project metadata so both formats share this code."""
     from neuroseq.core.devices import devices
 
-    metadata: dict[str, Any] = {}
+    # Unclaimed keys first: a device that is available again writes its own.
+    metadata: dict[str, Any] = dict(state.unclaimed_metadata)
     for device in devices():
         to_metadata = getattr(device, "state_to_metadata", None)
         if callable(to_metadata) and device.key in state.device_settings:
@@ -139,9 +144,28 @@ _UNFINISHED_ACQUISITION = frozenset(
 )
 
 
-def state_from_metadata(metadata: dict[str, Any]) -> SliceState:
+#: Keys state_to_metadata writes itself (not a device's).
+_SLICE_KEYS = frozenset(
+    {
+        "calcium_videos",
+        "selected_calcium_video_id",
+        "imaging_acquisitions",
+        "device_folders",
+        *NETWORK_ONLY_KEYS,
+    }
+)
+
+
+def state_from_metadata(
+    metadata: dict[str, Any], *, keep_unclaimed: bool = False
+) -> SliceState:
     """Inverse of :func:`state_to_metadata` (version-2 project metadata too,
-    except the pre-multi-video single-video keys, which Project migrates)."""
+    except the pre-multi-video single-video keys, which Project migrates).
+
+    ``keep_unclaimed``: ``metadata`` is one network's state, so keys neither
+    the slice nor an available device writes belong to a device missing on
+    this computer; keep them (not for version-2 project metadata, which
+    holds the whole project's keys)."""
     from neuroseq.core.devices import DeviceRole
     from neuroseq.core.devices import default_device
     from neuroseq.core.devices import device
@@ -156,6 +180,21 @@ def state_from_metadata(metadata: dict[str, Any]) -> SliceState:
             settings = from_metadata(metadata)
             if settings is not None:
                 state.device_settings[plugin.key] = settings
+    if keep_unclaimed:
+        claimed = set(_SLICE_KEYS)
+        for plugin in devices():
+            # A device claims the keys it writes; one with no settings here
+            # claims the keys it would read (none were saved, or all empty).
+            claims = getattr(plugin, "state_metadata_keys", None)
+            if callable(claims):
+                claimed.update(claims())
+            elif plugin.key in state.device_settings:
+                to_metadata = getattr(plugin, "state_to_metadata", None)
+                if callable(to_metadata):
+                    claimed.update(to_metadata(state.device_settings[plugin.key]))
+        state.unclaimed_metadata = {
+            key: value for key, value in metadata.items() if key not in claimed
+        }
     state.device_folders = dict(metadata.get("device_folders", {}))
     imager = device(state.imager) or default_device(DeviceRole.IMAGER)
     compact_index = getattr(imager, "compact_index", None) or (lambda index: index)

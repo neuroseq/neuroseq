@@ -490,7 +490,9 @@ class SliceAdapter:
         self, config: Mapping[str, Any], *, name: str, network_id: str | None = None
     ) -> SliceNetwork:
         return SliceNetwork(
-            state_from_metadata(dict(config)), name=name, network_id=network_id
+            state_from_metadata(dict(config), keep_unclaimed=True),
+            name=name,
+            network_id=network_id,
         )
 
     def to_archive(

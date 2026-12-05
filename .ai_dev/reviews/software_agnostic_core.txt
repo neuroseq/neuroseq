@@ -1,0 +1,41 @@
+REVIEW: software-agnostic core + private substrates (adapter work) on PR #686
+============================================================================
+Date: 2026-12-05. Reviewer: /code-review high 686, scope: the plugin/adapter
+commits before the generic routines (device, processing and substrate
+plugins, registries, private-substrate shims, slice device settings).
+Handoffs: .ai_dev/handoffs/software_agnostic_core.txt, private_substrates.txt.
+
+1. substrates/slice/state.py: a slice's device settings are dropped on save
+   when that device's plugin is unavailable (only available plugins read and
+   write their keys). FIXED: SliceState.unclaimed_metadata keeps the keys no
+   available device claims (per-network state only, not version-2 project
+   metadata) and writes them back; a returning device reads them again.
+   Devices declare their keys (state_metadata_keys; SysCon2).
+2. project.py apply_import: imported networks were stored under their archived
+   id (overwriting on collision), bypassing max_per_project and activation.
+   FIXED: a colliding id gets a fresh one; networks go through add_network;
+   ones over the kind's limit are left out and listed to the user.
+3. __main__.py: a plugin cli module raising at import, or lacking handle_cli,
+   stopped neuroseq from starting. FIXED: logged and skipped.
+4. workspace_devices.py: an exception in LabDevice.create kept the main window
+   from opening. FIXED: logged; the device is left out
+   (WorkspaceDevices.unavailable records why).
+5. project_workspace.py file drop ran a PluginAction ignoring visible/enabled/
+   idle_only. FIXED: same rules as its menu entry; the user is told why not.
+6. project.py read_import deserializes every network to keep the simulated
+   ones and round-trips them without state. NOT FIXED: import from another
+   project is rare and the cost is one extra (de)serialization; noted.
+7. project.py: an UnavailableNetwork's reason listed every unavailable
+   substrate. FIXED: only its own kind's reason.
+8. analysis_plugins.py: substrate analysis plugins of the same name from two
+   substrates shared one module name. FIXED: the first wins, with a warning.
+9. devices/{syscon2,scanimage}/adapter.py create_connection: dead code
+   (connections come from DEVICE_GUI's LabDevice.create). FIXED: removed.
+10. CLAUDE.md is stale. NOT FIXED HERE: the user asked not to edit docs/
+    CLAUDE.md for now; owed with the docs pass.
+
+Tests: test_slice_adapter (missing device), test_project_archive_v3 (own
+substrate reason; import ids and limit), test_plugin_hooks (CLI modules,
+plugin name collision), test_device_status (failing device), test_drop_import
+(drop gating). Full suite with and without the private packages: 3114 passed;
+private tests: 215 passed.

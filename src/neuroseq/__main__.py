@@ -78,10 +78,22 @@ def _plugin_cli_modules() -> list[Any]:
     for adapter in (*devices(), *tools()):
         name = type(adapter).__module__.rpartition(".")[0] + ".cli"
         try:
-            modules.append(importlib.import_module(name))
+            module = importlib.import_module(name)
         except ModuleNotFoundError as exc:
-            if exc.name != name:
-                raise
+            if exc.name == name:
+                continue  # the plugin has no command-line part
+            logging.getLogger(__name__).warning(f"Plugin CLI {name} unavailable: {exc}")
+            continue
+        except Exception as exc:
+            # A broken plugin must not keep NeuroSeq from starting.
+            logging.getLogger(__name__).warning(f"Plugin CLI {name} unavailable: {exc}")
+            continue
+        if not callable(getattr(module, "handle_cli", None)):
+            logging.getLogger(__name__).warning(
+                f"Plugin CLI {name} ignored: it has no handle_cli()"
+            )
+            continue
+        modules.append(module)
     return modules
 
 

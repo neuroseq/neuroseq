@@ -33,18 +33,17 @@ class SysCon2Adapter:
             values["export_directory"] = str(config["syscon_export_directory"])
         return values
 
-    def create_connection(self, parent: Any) -> Any:
-        """The app-level SysCon2 connection (Qt)."""
-        from neuroseq.devices.syscon2.connection_manager import SysCon2ConnectionManager
-
-        return SysCon2ConnectionManager()
-
     # What SysCon2 keeps in a slice state (device_settings["syscon2"]) ------
     def state_from_metadata(self, metadata: dict) -> Any:
         from neuroseq.devices.syscon2.slice_settings import SysCon2SliceSettings
 
         settings = SysCon2SliceSettings.from_metadata(metadata)
         return None if settings.is_empty() else settings
+
+    def state_metadata_keys(self) -> tuple[str, ...]:
+        """The slice-state keys this device owns (kept for it while it is
+        missing, see SliceState.unclaimed_metadata)."""
+        return ("power_luts", "syscon_export_settings", "syscon2_export_template_text")
 
     def state_to_metadata(self, settings: Any) -> dict:
         return settings.to_metadata() if settings is not None else {}

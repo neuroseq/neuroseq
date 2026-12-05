@@ -512,3 +512,32 @@ def test_run_hands_off_and_an_import_is_attached(
     assert network.pending_runs() == []
     assert project.experiments["recording"].network_id == network.id
     assert pending["run_id"] == project.experiments["recording"].runs[-1]["run_id"]
+
+
+def test_settings_of_a_missing_device_survive_saving(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from neuroseq.core import devices as core_devices
+    from neuroseq.substrates.slice.state import state_from_metadata
+    from neuroseq.substrates.slice.state import state_to_metadata
+
+    saved = {
+        "syscon2_export_template_text": "PROTOCOL template",
+        "preparation": {"div": 17},
+    }
+    available = core_devices.devices()
+    # The stimulator's plugin is missing on this computer.
+    monkeypatch.setattr(
+        core_devices,
+        "devices",
+        lambda: tuple(d for d in available if d.key != "syscon2"),
+    )
+    state = state_from_metadata(saved, keep_unclaimed=True)
+    assert "syscon2" not in state.device_settings
+    assert not state.is_empty()
+    assert state_to_metadata(state) == saved
+    monkeypatch.undo()
+    # Back on a computer with the plugin, the device reads them again.
+    restored = state_from_metadata(state_to_metadata(state), keep_unclaimed=True)
+    assert "syscon2" in restored.device_settings
+    assert restored.unclaimed_metadata == {}

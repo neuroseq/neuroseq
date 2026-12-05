@@ -36,6 +36,7 @@ from neuroseq.core.links import LinkKind
 from neuroseq.core.links import NetworkLink
 from neuroseq.core.links import NeuronMap
 from neuroseq.core.network import NeuralNetwork
+from neuroseq.core.network import new_network_id
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunProvenance
@@ -559,18 +560,28 @@ class Project:
                 components.stim_arrays = load_from_zip("stim_arrays", zf)
         return components
 
-    def apply_import(self, components: ImportedComponents) -> None:
-        """Replace this project's parts with those from :meth:`read_import`."""
+    def apply_import(self, components: ImportedComponents) -> list[str]:
+        """Replace this project's parts with those from :meth:`read_import`.
+        Returns why imported networks were left out (e.g. the project already
+        holds as many of their kind as it may)."""
         # Replacing model/components is a new baseline, not a data command.
         self.history.clear()
+        skipped: list[str] = []
         for network in components.networks:
             # An imported model replaces ours where the network can adopt it.
             existing = self._network_of_kind(network.substrate)
             adopt = getattr(existing, "adopt", None)
             if existing is not None and callable(adopt):
                 adopt(network)
-            else:
-                self.networks[network.id] = network
+                continue
+            if network.id in self.networks:
+                # The same file imported twice, or a copy of this project.
+                network.id = new_network_id()
+            try:
+                self.add_network(network)
+            except ValueError as exc:
+                self.logger.warning(f"Network {network.name!r} not imported: {exc}")
+                skipped.append(f"{network.name}: {exc}")
         if components.experiments is not None:
             self.experiments = components.experiments
             # Data saved without Cellpose data has no ids to match; keep ours.
@@ -583,6 +594,7 @@ class Project:
             self.stim_arrays = components.stim_arrays
         self.update_limits()
         self.mark_dirty()
+        return skipped
 
     def get_data_names(
         self, data_type: type[TraceData | SpikeData | SynapseData]
@@ -2069,12 +2081,10 @@ class Project:
         adapter = substrate(kind)
         network: NeuralNetwork
         if adapter is None:
-            reasons = "; ".join(
-                f"{module}: {why}" for module, why in unavailable_substrates().items()
-            )
             reason = f"The '{kind}' substrate is not available on this computer."
-            if reasons:
-                reason += f" ({reasons})"
+            why = unavailable_substrates().get(kind)
+            if why:
+                reason += f" ({why})"
             network = UnavailableNetwork(
                 payload, network_id=network_id, name=name, reason=reason
             )

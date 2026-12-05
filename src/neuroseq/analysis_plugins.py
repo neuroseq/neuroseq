@@ -162,12 +162,20 @@ def _plugin_files() -> list[tuple[Path, str]]:
     builtin_names = builtin_plugin_names()
     # Plugins that substrate packages bring (``analysis_plugin_dirs`` of
     # their adapters), e.g. analyses of one model's experiments.
+    # They share one module namespace: the first of a name wins.
+    substrate_names: set[str] = set()
     for directory in _substrate_plugin_directories():
-        files.extend(
-            (path, "neuroseq.substrate_analysis_plugin")
-            for path in sorted(directory.glob("*.py"))
-            if not path.stem.startswith("_") and path.stem not in builtin_names
-        )
+        for path in sorted(directory.glob("*.py")):
+            if path.stem.startswith("_") or path.stem in builtin_names:
+                continue
+            if path.stem in substrate_names:
+                logger.warning(
+                    f"Skipping substrate analysis plugin {path}: another substrate "
+                    "brings a plugin of the same name"
+                )
+                continue
+            substrate_names.add(path.stem)
+            files.append((path, "neuroseq.substrate_analysis_plugin"))
     user_dir = user_plugins_directory()
     if user_dir.is_dir() and user_dir.resolve() != plugins_dir.resolve():
         for path in sorted(user_dir.glob("*.py")):

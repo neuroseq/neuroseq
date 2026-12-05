@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from pytestqt.qtbot import QtBot
 
 from neuroseq.device_control.device_status import DeviceStatus
@@ -104,3 +105,30 @@ def _alive(widget) -> bool:
     except RuntimeError:
         return False
     return True
+
+
+def test_a_device_failing_to_connect_does_not_stop_the_window(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import dataclasses
+
+    from neuroseq.device_control import workspace_devices
+
+    def broken(parent):
+        raise RuntimeError("no driver")
+
+    real = workspace_devices.lab_devices()
+    monkeypatch.setattr(
+        workspace_devices,
+        "lab_devices",
+        lambda: [
+            dataclasses.replace(d, create=broken) if d.key == SCANIMAGE else d
+            for d in real
+        ],
+    )
+    devices = WorkspaceDevices()
+    assert SCANIMAGE not in devices.connections
+    assert SCANIMAGE not in devices.contributed
+    assert "no driver" in devices.unavailable[SCANIMAGE]
+    assert SYSCON2 in devices.connections
+    devices.shutdown()

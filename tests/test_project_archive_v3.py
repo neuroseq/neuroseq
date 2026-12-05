@@ -14,9 +14,12 @@ from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.unavailable import UnavailableNetwork
 from neuroseq.example_projects import default_project
 from neuroseq.io import load_from_zip
+from neuroseq.project import ImportedComponents
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.substrates.brian2.adapter import require_brian2_network
+from tests.fake_network import FakeAdapter
+from tests.fake_network import FakeNetwork
 
 ALL = SaveLoadOptions(True, True, True, True)
 
@@ -144,3 +147,48 @@ def test_opening_a_project_warns_about_unavailable_networks(
     )
     warning = next(c for c in qmessagebox_calls if c["title"] == "Networks unavailable")
     assert "Chip" in warning["text"]
+
+
+def test_an_unavailable_network_names_only_its_own_substrate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = default_project()
+    _with_foreign_network(project)
+    path = _saved(project, tmp_path)
+    monkeypatch.setattr(
+        "neuroseq.project.unavailable_substrates",
+        lambda: {"chip9000": "driver missing", "other": "unrelated"},
+    )
+    foreign = Project(path).networks["foreign1"]
+    assert "driver missing" in foreign.reason  # type: ignore[attr-defined]
+    assert "unrelated" not in foreign.reason  # type: ignore[attr-defined]
+
+
+class _OnePerProject(FakeAdapter):
+    max_per_project: int | None = 1
+
+
+def test_imported_networks_get_fresh_ids_and_respect_the_limit() -> None:
+    substrates._reset_registry_for_tests()
+    try:
+        substrates.register_substrate(_OnePerProject())
+        project = Project()
+        project.add_network(FakeNetwork(n_neurons=2, name="ours", network_id="n1"))
+        same_id = FakeNetwork(n_neurons=2, name="copy", network_id="n1")
+        skipped = project.apply_import(ImportedComponents(networks=[same_id]))
+        # The kind allows one per project: the import is left out, ours kept.
+        assert project.networks["n1"].name == "ours"
+        assert len(skipped) == 1 and "copy" in skipped[0]
+    finally:
+        substrates._reset_registry_for_tests()
+
+    project = Project()
+    project.add_network(FakeNetwork(n_neurons=2, name="ours", network_id="n1"))
+    project.apply_import(
+        ImportedComponents(
+            networks=[FakeNetwork(n_neurons=2, name="copy", network_id="n1")]
+        )
+    )
+    names = sorted(n.name for n in project.networks.values())
+    assert names == ["copy", "ours"]
+    assert project.networks["n1"].name == "ours"

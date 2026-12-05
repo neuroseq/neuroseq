@@ -67,6 +67,7 @@ from neuroseq.main_scroll import ZoomControl
 from neuroseq.main_scroll import make_main_scroll_area
 from neuroseq.network_calibration_dialog import NetworkCalibrationDialog
 from neuroseq.network_gui_registry import NetworkPanelContext
+from neuroseq.network_gui_registry import PluginAction
 from neuroseq.network_gui_registry import ToolContext
 from neuroseq.network_gui_registry import plugin_actions
 from neuroseq.network_gui_registry import plugin_gui_of
@@ -1136,8 +1137,14 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         def _on_imported(components: object) -> None:
             # Applied here: it clears the undo history, whose listeners are widgets.
             assert isinstance(components, ImportedComponents)
-            project.apply_import(components)
+            skipped = project.apply_import(components)
             self.update_project(self.project)
+            if skipped:
+                QtWidgets.QMessageBox.information(
+                    self,
+                    "Some networks were not imported",
+                    "\n".join(skipped),
+                )
 
         self._dispatch_io_task(
             _import_task,
@@ -3144,12 +3151,17 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             for suffix in action.file_suffixes
         }
         unsupported = []
+        unavailable: list[str] = []
         for path in paths:
             suffix = path.suffix.lower()
             if suffix == ".nseq":
                 self.load_project(path)
             elif suffix in file_actions:
-                file_actions[suffix].run(self, path=path)
+                why_not = self._plugin_action_unavailable(file_actions[suffix])
+                if why_not:
+                    unavailable.append(f"{path.name}: {why_not}")
+                else:
+                    file_actions[suffix].run(self, path=path)
             elif suffix in {".ibw", ".pxp", ".csv", ".txt"}:
                 if target == "input":
                     self.btn_import_patch_clamp_input_clicked(path=path)
@@ -3174,6 +3186,25 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 + "patch-clamp waves (.ibw, .pxp, .csv, .txt), or imaging data "
                 "(TIFF, PNG, GIF, movies).",
             )
+        if unavailable:
+            QtWidgets.QMessageBox.information(
+                self, "Cannot import these files now", "\n".join(unavailable)
+            )
+
+    def _plugin_action_unavailable(self, action: PluginAction) -> str | None:
+        """Why ``action`` cannot run now (as its menu entry would be hidden
+        or disabled), or None."""
+        try:
+            if action.visible is not None and not action.visible(self):
+                return f"{action.label} is not available for this project."
+            if action.enabled is not None and not action.enabled(self):
+                return f"{action.label} is not available right now."
+        except Exception:
+            self.logger.exception(f"Plugin action {action.label!r} failed")
+            return f"{action.label} failed."
+        if action.idle_only and self._background_job_busy():
+            return f"{action.label} waits until the running operation finishes."
+        return None
 
     def _import_dropped_images(
         self, paths: list[pathlib.Path], target: str | None

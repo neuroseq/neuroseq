@@ -181,3 +181,57 @@ def test_plugins_run_long_tasks_on_the_background_job(
     finally:
         ws._close_confirmed = True
         ws.close()
+
+
+def test_two_substrates_bringing_one_plugin_name_load_it_once(
+    registries: None, tmp_path: Path
+) -> None:
+    plugin = (
+        'PLUGIN_ID = "{id}"\n'
+        'PLUGIN_NAME = "{id}"\n'
+        "def render_analysis(widget, data, neuron_slice, time_slice):\n"
+        "    pass\n"
+    )
+    first, second = tmp_path / "a", tmp_path / "b"
+    for folder, plugin_id in ((first, "from_a"), (second, "from_b")):
+        folder.mkdir()
+        (folder / "metric.py").write_text(plugin.format(id=plugin_id))
+    register_substrate(AdoptingAdapter(first))
+
+    class Other(AdoptingAdapter):
+        kind = "other"
+
+    register_substrate(Other(second))
+    ids = {plugin.id for plugin in analysis_plugins.discover_analysis_plugins()}
+    assert "from_a" in ids and "from_b" not in ids
+
+
+def test_broken_plugin_command_lines_do_not_stop_neuroseq(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import sys
+    import types
+
+    from neuroseq import __main__ as cli
+
+    package = types.ModuleType("brokencli_pkg")
+    package.__path__ = [str(tmp_path)]  # type: ignore[attr-defined]
+    (tmp_path / "cli.py").write_text("raise RuntimeError('broken at import')\n")
+    no_handler = types.ModuleType("nohandler_pkg")
+    no_handler.__path__ = [str(tmp_path / "nh")]  # type: ignore[attr-defined]
+    (tmp_path / "nh").mkdir()
+    (tmp_path / "nh" / "cli.py").write_text("CLI_OPTIONS = ()\n")
+    monkeypatch.setitem(sys.modules, "brokencli_pkg", package)
+    monkeypatch.setitem(sys.modules, "nohandler_pkg", no_handler)
+
+    def adapter_in(module_name: str) -> object:
+        return type("Adapter", (), {"__module__": module_name + ".adapter"})()
+
+    monkeypatch.setattr(
+        "neuroseq.core.devices.devices",
+        lambda: (adapter_in("brokencli_pkg"), adapter_in("nohandler_pkg")),
+    )
+    monkeypatch.setattr("neuroseq.core.processing.tools", lambda: ())
+    assert cli._plugin_cli_modules() == []
+    for name in ("brokencli_pkg.cli", "nohandler_pkg.cli"):
+        sys.modules.pop(name, None)
