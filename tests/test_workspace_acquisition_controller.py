@@ -1075,3 +1075,48 @@ def test_extraction_steps_are_reported_for_the_log_and_progress_bar(
         "Traces extracted in " + notes[-1].split("Traces extracted in ", 1)[1]
     )
     assert "2 cells, 90 frames; 1 deconvolved spike(s)." in notes[-1]
+
+
+def test_an_extractor_without_deconvolution_gives_traces_only(setup, qtbot, mocker):
+    """A trace extractor may lack the optional deconvolve: the block keeps its
+    ΔF/F traces and has no spikes (the run does not fail)."""
+    s = setup
+    _ready_for_blocks(s)
+    trace = TraceData("dF/F", np.zeros((1, 90)), np.array([0]), "dF/F", 1 / 30)
+    mocker.patch.object(controller_module, "extract_recording_dff", return_value=trace)
+    deconvolve = mocker.patch.object(controller_module, "deconvolve_dff")
+    no_spikes = type(
+        "Extractor",
+        (),
+        {
+            "key": "suite2p",
+            "display_name": "No deconvolution",
+            "extraction_label": "Without spikes",
+        },
+    )()
+    mocker.patch.object(controller_module, "processing_tool", return_value=no_spikes)
+    controller = s.controller
+    run_id = controller.arm_block(_block(1.0))
+    arguments = s.command.call_args.args[1]
+    controller.scanimage_status(
+        {"run": {"id": run_id, "state": "waiting_for_first_frame"}}
+    )
+    tif = str(s.folder / f"{arguments['stem']}_00001.tif")
+    with qtbot.waitSignal(
+        controller.block_recorded, timeout=WAIT_TIMEOUT_MS
+    ) as recorded:
+        controller.scanimage_recording_ready(
+            {
+                "run_id": run_id,
+                "status": "completed",
+                "paths": [tif],
+                "fps": 30.0,
+                "duration_s": 3.0,
+                "channels": [1, 2],
+            }
+        )
+    payload = recorded.args[1]
+    assert payload["block_trace"] is trace
+    assert payload["block_spikes"] is None and payload["spikes"] is None
+    assert not deconvolve.called
+    assert trace in s.project.experiments[arguments["name"]].data

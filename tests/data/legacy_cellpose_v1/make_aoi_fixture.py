@@ -18,7 +18,7 @@ from neuroseq.segmentation import AOIRole
 from neuroseq.segmentation import AreasOfInterestConfig
 from neuroseq.segmentation import CircleAOI
 from neuroseq.segmentation import SquareAOI
-from neuroseq.substrates.slice import project_ops as slice_ops
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 
 app = QtWidgets.QApplication([])
 # Modal confirmations would block an unattended run.
@@ -41,7 +41,7 @@ dialog._regenerate_aoi_mapping()
 dialog.import_button.click()
 gui._apply_segmentation_import(dialog.get_imported_data())
 gui.project.save("legacy_aoi_dialog.nseq", SaveLoadOptions(True, True, False, True))
-result = slice_ops.slice_state(gui.project).cell_segmentation
+result = biological_network_ops.biological_network_state(gui.project).cell_segmentation
 print(result.mapping_strategy, result.stimulus_to_roi, result.aoi_config)
 gui._close_confirmed = True
 gui.close()

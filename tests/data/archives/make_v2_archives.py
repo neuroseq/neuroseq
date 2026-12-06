@@ -23,7 +23,7 @@ import numpy as np
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.devices.syscon2 import slice_settings as syscon2_settings
+from neuroseq.devices.syscon2 import biological_network_settings as syscon2_settings
 from neuroseq.devices.syscon2.export_service import DEFAULT_SYSCON2_CONFIG_TEXT
 from neuroseq.devices.syscon2.export_service import SysconExportSettings
 from neuroseq.devices.syscon2.power_lut import PowerLut
@@ -33,7 +33,7 @@ from neuroseq.example_projects import single_lif_neuron
 from neuroseq.example_projects import sinus_offset_project
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
-from neuroseq.substrates.slice import project_ops as slice_ops
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from tests.archive_fingerprint import fingerprint
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -83,7 +83,9 @@ def bio_only() -> Project:
     project.add_experiment(
         Experiment("Slice 1 recording", duration, [0.0, duration], [traces, spikes])
     )
-    slice_ops.add_calcium_video(project, [pathlib.Path("recording_00001.tif")], fps)
+    biological_network_ops.add_calcium_video(
+        project, [pathlib.Path("recording_00001.tif")], fps
+    )
     syscon2_settings.set_power_lut(
         project,
         1040,
@@ -97,7 +99,9 @@ def bio_only() -> Project:
             target_power_mw=23.0,
         ),
     )
-    slice_ops.set_segmentation(project, _getting_started_cellpose_data(n_cells))
+    biological_network_ops.set_segmentation(
+        project, _getting_started_cellpose_data(n_cells)
+    )
     return project
 
 

@@ -43,7 +43,7 @@ _METHOD_ARITY = {
     "summary": 1,
     "handoff_file": 1,
     "handoff_instructions": 1,
-    "deliver": 5,
+    "deliver": 4,  # (host, block, result, options) + owner, see below
     "state_from_metadata": 1,
     "state_to_metadata": 1,
     "state_metadata_keys": 0,
@@ -98,13 +98,31 @@ def _method_problems(plugin: Any, role: str, name: str) -> list[str]:
         p for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
     ]
     needed = _METHOD_ARITY[name]
+    problems = []
+    if name == "deliver":
+        # Called as deliver(host, block, result, options, owner=handle).
+        names = {p.name for p in params}
+        if "owner" not in names and not any(p.kind == p.VAR_KEYWORD for p in params):
+            problems.append(f"{role}: deliver needs an 'owner' parameter")
+        positional = [p for p in positional if p.name != "owner"]
     required = [p for p in positional if p.default is p.empty]
     if len(positional) < needed or len(required) > needed:
-        return [
+        problems.append(
             f"{role}: {name} takes {needed} positional argument(s), "
             f"not {len(required)}–{len(positional)}"
-        ]
-    return []
+        )
+    return problems
+
+
+def entry_point_groups(plugin: Any) -> set[str]:
+    """The entry-point groups ``plugin`` must be registered under: one per
+    family of its roles (a plugin that both images and segments needs an
+    entry point in "neuroseq.devices" and one in "neuroseq.processing")."""
+    return {
+        ENTRY_POINT_GROUPS[str(role)]
+        for role in getattr(plugin, "roles", ())
+        if str(role) in ENTRY_POINT_GROUPS
+    }
 
 
 def assert_conforms(plugin: Any) -> None:

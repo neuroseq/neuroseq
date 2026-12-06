@@ -675,7 +675,7 @@ def test_scripts_choose_the_plugins_when_creating_a_network() -> None:
 def test_networks_saved_before_the_roles_take_the_defaults() -> None:
     from neuroseq.substrates.biological_network.state import state_from_metadata
 
-    old = state_from_metadata({"stimulator": "syscon2", "imager": ""})
+    old = state_from_metadata({"stimulator": "syscon2", "imager": ""}, saved=True)
     network = BiologicalNetwork(old)
     assert network.plugin_key("stimulator") == "syscon2"
     # "" used to mean "the first imager": the default now, not none.
@@ -727,3 +727,85 @@ def test_a_direct_run_without_an_imager_is_refused(tmp_path) -> None:
     window = project.prepare_run(network.id, 800 * SYSCON_DT)
     block = project.compile_block(network.id, window)
     assert any(issue.code == "no_direct_delivery" for issue in block.report.issues)
+
+
+def test_networks_attached_from_old_files_save_their_roles(default_plugins) -> None:
+    archive = Path(__file__).parent / "data" / "archives" / "v2_bio_only.nseq"
+    project = Project(archive)
+    network = biological_network(project)
+    assert network is not None
+    state = network.biological_network_state
+    assert [getattr(state, role) for role in ROLES] == [
+        "syscon2",
+        "scanimage",
+        "cellpose",
+        "suite2p",
+    ]
+    # Later defaults do not change it, and its roles are saved.
+    default_plugins({"segmenter": ""})
+    assert network.plugin_key("segmenter") == "cellpose"
+    from neuroseq.substrates.biological_network.state import state_to_metadata
+
+    assert state_to_metadata(state)["roles"]["segmenter"] == "cellpose"
+
+
+def test_networks_saved_before_the_roles_keep_the_first_plugins(
+    default_plugins,
+) -> None:
+    from neuroseq.substrates.biological_network.state import state_from_metadata
+
+    # The user's defaults are for new networks; an old network used the
+    # first device of each role.
+    default_plugins({"stimulator": "", "segmenter": ""})
+    network = BiologicalNetwork(state_from_metadata({"imager": ""}, saved=True))
+    assert network.plugin_key("stimulator") == "syscon2"
+    assert network.plugin_key("segmenter") == "cellpose"
+
+
+def test_direct_runs_extract_only_with_the_networks_own_extractor() -> None:
+    network = BiologicalNetwork(name="N")
+    network.biological_network_state.direct_options["extraction"] = "suite2p"
+    assert network.direct_options()["extraction"] == "suite2p"
+    network.set_plugin("trace_extractor", "")
+    assert network.direct_options()["extraction"] == "roi_average"
+
+
+class _MinimalStimulator:
+    """Fills the stimulator role with the required members only."""
+
+    key = "minimal"
+    display_name = "Minimal stimulator"
+    roles = frozenset({"stimulator"})
+
+    def check_block(self, state, request, stim):
+        from neuroseq.core.compile import CompileReport
+
+        return {"label": request.label, "stim": stim, "window_s": request.window_s}, (
+            CompileReport(())
+        )
+
+    def write_block(self, state, block, network_name, name):
+        return name
+
+
+def test_a_stimulator_with_only_the_required_members_hands_off(tmp_path) -> None:
+    from types import SimpleNamespace
+
+    from neuroseq.core.devices import REGISTRY as DEVICES
+
+    DEVICES._discover()
+    DEVICES.register(_MinimalStimulator())
+    try:
+        project = _pulse_project(tmp_path)
+        network = biological_network(project)
+        assert network is not None
+        network.set_plugin("stimulator", "minimal")
+        payload = SimpleNamespace(
+            label="b", stim=SimpleNamespace(name="pulses"), window_s=(0.0, 0.1)
+        )
+        handle = network._hand_off(payload, "written", "hash")
+        message = handle.progress_message or ""
+        assert message.startswith("Block written by Minimal stimulator")
+        assert network.biological_network_state.pending_runs[0]["seq_path"] == ""
+    finally:
+        DEVICES._registry.pop("minimal", None)

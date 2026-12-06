@@ -161,7 +161,7 @@ _NETWORK_KEYS = frozenset(
 
 
 def state_from_metadata(
-    metadata: dict[str, Any], *, keep_unclaimed: bool = False
+    metadata: dict[str, Any], *, keep_unclaimed: bool = False, saved: bool = False
 ) -> BiologicalNetworkState:
     """Inverse of :func:`state_to_metadata` (version-2 project metadata too,
     except the pre-multi-video single-video keys, which Project migrates).
@@ -169,7 +169,11 @@ def state_from_metadata(
     ``keep_unclaimed``: ``metadata`` is one network's state, so keys neither
     the network nor an available device writes belong to a device missing on
     this computer; keep them (not for version-2 project metadata, which
-    holds the whole project's keys)."""
+    holds the whole project's keys).
+
+    ``saved``: ``metadata`` was read from a file; one written before the four
+    roles keeps its old meaning (the first plugin of each role). Otherwise
+    (a new network's config) roles not named take the defaults."""
     from neuroseq.substrates.biological_network.roles import ROLES
     from neuroseq.substrates.biological_network.roles import all_plugins
     from neuroseq.substrates.biological_network.roles import plugin_of
@@ -180,11 +184,18 @@ def state_from_metadata(
         for role in ROLES:
             if role in saved_roles:
                 setattr(state, role, str(saved_roles[role]))
-    else:
+    elif saved:
         # Saved before the four roles: a stimulator and an imager key, where
-        # "" meant the first available device (the default now).
-        state.stimulator = str(metadata.get("stimulator", "")) or None
-        state.imager = str(metadata.get("imager", "")) or None
+        # "" meant the first available device, and the first segmenter and
+        # trace extractor were used. Keep that meaning (not the user's
+        # defaults for new networks).
+        from neuroseq.substrates.biological_network.roles import first_plugin_key
+
+        for role in ROLES:
+            old_key = (
+                str(metadata.get(role, "")) if role in ("stimulator", "imager") else ""
+            )
+            setattr(state, role, old_key or first_plugin_key(role) or None)
     for plugin in all_plugins():
         from_metadata = getattr(plugin, "state_from_metadata", None)
         if callable(from_metadata):

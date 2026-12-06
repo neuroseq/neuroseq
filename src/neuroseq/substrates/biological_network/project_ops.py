@@ -149,6 +149,8 @@ def attach_network(project: Project) -> NeuralNetwork | None:
         {}, name=unique_name(base, (n.name for n in project.networks.values()))
     )
     network.biological_network_state = _data(project).detached  # type: ignore[attr-defined]
+    # Its roles are chosen now (and saved), not left to later defaults.
+    roles.fill_defaults(network.biological_network_state)  # type: ignore[attr-defined]
     _data(project).detached = BiologicalNetworkState()
     project.networks[network.id] = network
     return network
@@ -674,7 +676,9 @@ def begin_load(project: Project, zf: Any, metadata: dict) -> None:
     data = _data(project)
     data.loading = True
     data.detached = (
-        state_from_metadata(metadata) if metadata else BiologicalNetworkState()
+        state_from_metadata(metadata, saved=True)
+        if metadata
+        else BiologicalNetworkState()
     )
     data.legacy_segmentation = _read_segmentation(zf)
     if metadata and "calcium_videos" not in metadata:

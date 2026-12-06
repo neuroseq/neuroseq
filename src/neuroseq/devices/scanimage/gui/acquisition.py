@@ -672,7 +672,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
         logged_stages: list[str] = []
         started = time.monotonic()
 
-        def task(report: Callable[[int], None]) -> tuple[TraceData, SpikeData]:
+        def task(report: Callable[[int], None]) -> tuple[TraceData, SpikeData | None]:
             def update(message: str, percent: int) -> None:
                 updates.append((message, percent))
                 report(percent)
@@ -694,11 +694,15 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             )
             update("Deconvolving ΔF/F into spikes (OASIS)", 95)
             # Deconvolved by the extractor that extracted the traces (ROI
-            # average: the default one).
+            # average: the default one); one that cannot deconvolve gives
+            # traces without spikes.
+            extractor = processing_tool(block.extraction)
+            if extractor is not None and not callable(
+                getattr(extractor, "deconvolve", None)
+            ):
+                return trace, None
             return trace, deconvolve_dff(
-                trace,
-                threshold=block.spike_threshold,
-                extractor=processing_tool(block.extraction),
+                trace, threshold=block.spike_threshold, extractor=extractor
             )
 
         def progressed(_percent: object) -> None:
@@ -718,7 +722,8 @@ class WorkspaceAcquisitionController(QtCore.QObject):
                     )
 
         def finished(result: object) -> None:
-            trace, spikes = cast(tuple["TraceData", "SpikeData"], result)
+            # spikes: None when the extractor cannot deconvolve.
+            trace, spikes = cast(tuple["TraceData", "SpikeData | None"], result)
             self._extracting.discard(run_id)
             self._stop_deadline(run_id)
             if run_id in self._blocks:
@@ -726,7 +731,11 @@ class WorkspaceAcquisitionController(QtCore.QObject):
                     run_id,
                     f"Traces extracted in {time.monotonic() - started:.1f} s: "
                     f"{trace.traces.shape[0]} cells, {trace.traces.shape[1]} frames; "
-                    f"{spikes.spike_indices.size} deconvolved spike(s).",
+                    + (
+                        f"{spikes.spike_indices.size} deconvolved spike(s)."
+                        if spikes is not None
+                        else "no spike deconvolution."
+                    ),
                 )
             if registration and run_id in self._blocks:
                 self.block_recording_note.emit(run_id, registration_note(registration))
@@ -755,7 +764,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
                     # One continuous trace and spike dataset for the routine run.
                     project.place_block_data(
                         block.group,
-                        [trace, spikes],
+                        [d for d in (trace, spikes) if d is not None],
                         block.offset_s,
                         trace.traces.shape[1] * float(trace.dt),
                         f"Add recording {experiment}",
@@ -763,7 +772,8 @@ class WorkspaceAcquisitionController(QtCore.QObject):
                     )
                 else:
                     project.add_data_to_experiment(experiment, trace)
-                    project.add_data_to_experiment(experiment, spikes)
+                    if spikes is not None:
+                        project.add_data_to_experiment(experiment, spikes)
             except Exception as exc:
                 # The routine must hear about it, or it waits for this block forever.
                 logger.exception("Could not add the traces of recording %s", run_id)
@@ -776,7 +786,9 @@ class WorkspaceAcquisitionController(QtCore.QObject):
                 run_id,
                 {
                     "trace": f"{group} :: {trace.name}",
-                    "spikes": f"{group} :: {spikes.name}",
+                    "spikes": f"{group} :: {spikes.name}"
+                    if spikes is not None
+                    else None,
                     "experiment": group,
                     # This block's own data, timed from the block's start.
                     "block_trace": trace,

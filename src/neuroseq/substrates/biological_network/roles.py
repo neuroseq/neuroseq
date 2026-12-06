@@ -53,12 +53,17 @@ def all_plugins() -> tuple[Any, ...]:
     return (*devices(), *tools())
 
 
+def first_plugin_key(role: str) -> str:
+    """The first plugin that fills ``role`` ("" when none does)."""
+    found = plugins_for(role)
+    return found[0].key if found else ""
+
+
 def default_plugin_key(role: str) -> str:
     """The key a new network uses for ``role`` ("" when none can)."""
     if role in _defaults:
         return _defaults[role]
-    found = plugins_for(role)
-    return found[0].key if found else ""
+    return first_plugin_key(role)
 
 
 def chosen_key(state: Any, role: str) -> str:
@@ -89,6 +94,13 @@ def why_unavailable(state: Any, role: str) -> str | None:
     missing = core_roles.conformance(registered, role)
     if role not in {str(r) for r in getattr(registered, "roles", ())}:
         return f"{registered.display_name} cannot be a {label}."
+    if not missing:
+        # Registered for its other roles only (one entry-point group).
+        family = "neuroseq.devices" if role in _DEVICE_ROLES else "neuroseq.processing"
+        return (
+            f"{registered.display_name} is not registered as a {label} (it needs "
+            f"an entry point in the '{family}' group)."
+        )
     return f"{registered.display_name} cannot be a {label}: it lacks " + ", ".join(
         missing
     )

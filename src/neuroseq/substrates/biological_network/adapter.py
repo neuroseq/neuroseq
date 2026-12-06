@@ -80,6 +80,11 @@ DEFAULT_DIRECT_OPTIONS: dict[str, Any] = {
 }
 
 
+def _plugin_name(plugin: Any) -> str:
+    """A plugin's short name, else its display name."""
+    return getattr(plugin, "short_name", "") or getattr(plugin, "display_name", "")
+
+
 class BiologicalNetwork(BaseNetwork):
     """One slice + one field of view (decision D1)."""
 
@@ -293,10 +298,19 @@ class BiologicalNetwork(BaseNetwork):
         """How direct runs record each block: the network's own options over
         the defaults (record tail, trace extraction, spike threshold,
         artefact removal)."""
-        return {
+        options = {
             **DEFAULT_DIRECT_OPTIONS,
             **self.biological_network_state.direct_options,
         }
+        # Only the network's own trace extractor (or the ROI average)
+        # extracts its blocks, whatever was chosen under another extractor.
+        extractor = self.trace_extractor()
+        if options["extraction"] not in (
+            DEFAULT_DIRECT_OPTIONS["extraction"],
+            getattr(extractor, "key", None),
+        ):
+            options["extraction"] = DEFAULT_DIRECT_OPTIONS["extraction"]
+        return options
 
     @property
     def execution_mode(self) -> str:
@@ -407,11 +421,12 @@ class BiologicalNetwork(BaseNetwork):
     def _hand_off(self, payload: Any, result: Any, content_hash: str) -> RunHandle:
         handle = RunHandle()
         stimulator = stimulator_of(self.biological_network_state)
+        handoff_file = getattr(stimulator, "handoff_file", None)
         self.biological_network_state.pending_runs.append(
             {
                 "run_id": handle.run_id,
                 "label": payload.label,
-                "seq_path": str(stimulator.handoff_file(result)),
+                "seq_path": str(handoff_file(result)) if callable(handoff_file) else "",
                 "stim_array": payload.stim.name,
                 "content_hash": content_hash,
                 "window_s": [float(payload.window_s[0]), float(payload.window_s[1])],
@@ -421,7 +436,15 @@ class BiologicalNetwork(BaseNetwork):
         self._handles[handle.run_id] = handle
         self._advance_clock(payload)
         handle._await_import()
-        handle._report_progress(stimulator.handoff_instructions(result))
+        instructions = getattr(stimulator, "handoff_instructions", None)
+        handle._report_progress(
+            instructions(result)
+            if callable(instructions)
+            else (
+                f"Block written by {_plugin_name(stimulator)}. Run and record it, "
+                "then import the recording and attach it to this run."
+            )
+        )
         return handle
 
     def complete_pending(self, run_id: str, readout: Readout | None = None) -> dict:
@@ -451,7 +474,7 @@ class BiologicalNetwork(BaseNetwork):
         if not stimulator.deliver(self._host, payload, result, options, owner=handle):
             self._handles.pop(handle.run_id, None)
             if not handle.finished:
-                handle._fail(f"{stimulator.short_name} did not accept the block.")
+                handle._fail(f"{_plugin_name(stimulator)} did not accept the block.")
         return handle
 
     _delivering: tuple[RunHandle, Any] | None = None
@@ -640,8 +663,14 @@ class BiologicalNetworkAdapter:
         name: str,
         report: Callable[[int], None] | None = None,
     ) -> BiologicalNetwork:
-        network = self.create(
-            payload.manifest.get("state", {}), name=name, network_id=network_id
+        network = BiologicalNetwork(
+            state_from_metadata(
+                dict(payload.manifest.get("state", {})),
+                keep_unclaimed=True,
+                saved=True,
+            ),
+            name=name,
+            network_id=network_id,
         )
         blob = payload.blobs.get("cellpose.zip")
         if blob:

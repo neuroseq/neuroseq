@@ -21,7 +21,7 @@ from neuroseq.segmentation import SquareAOI
 from neuroseq.segmentation import generate_aoi_stimulus_mapping
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.substrates.slice import project_ops as slice_ops
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from neuroseq.visualization_support.cell_ids import compute_cell_centroids
 from tests.test_exporter_syscon2 import _template_header
 
@@ -68,7 +68,9 @@ stim = StimArray(
 )
 project = Project()
 project.stim_arrays = {"stim": stim}
-slice_ops.set_slice_field(project, "cell_segmentation", result)
+biological_network_ops.set_biological_network_field(
+    project, "cell_segmentation", result
+)
 project.save(here / "legacy.nseq", SaveLoadOptions(True, True, False, True))
 
 seq_text, _ = generate_syscon2_sequence_text(

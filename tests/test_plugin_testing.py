@@ -92,3 +92,45 @@ def test_saved_settings_survive_a_round_trip() -> None:
     settings = SysCon2BiologicalNetworkSettings(template_text="PROTOCOL template")
     saved = check_state_round_trip(syscon2, settings)
     assert saved == {"syscon2_export_template_text": "PROTOCOL template"}
+
+
+class _KeywordOwnerStimulator:
+    key = "kw"
+    display_name = "Keyword owner"
+    roles = frozenset({"stimulator"})
+
+    def check_block(self, state, request, stim):
+        return None, None
+
+    def write_block(self, state, block, network_name, name):
+        return None
+
+    def deliver(self, host, block, result, options, *, owner):
+        return True
+
+
+def test_deliver_may_take_its_owner_by_keyword() -> None:
+    assert plugin_problems(_KeywordOwnerStimulator()) == []
+
+
+def test_a_plugin_spanning_both_families_needs_two_entry_points() -> None:
+    from neuroseq.plugin_testing import entry_point_groups
+
+    both = type("Both", (), {"roles": frozenset({"imager", "segmenter"})})()
+    assert entry_point_groups(both) == {"neuroseq.devices", "neuroseq.processing"}
+
+
+def test_a_plugin_registered_in_one_family_says_so_for_the_other(template) -> None:
+    from neuroseq.core.devices import REGISTRY as DEVICES
+    from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
+
+    DEVICES._discover()
+    DEVICES.register(template)  # a segmenter under the device entry point
+    try:
+        network = BiologicalNetwork(name="Mine")
+        network.set_plugin("segmenter", "threshold")
+        assert "entry point in the 'neuroseq.processing' group" in (
+            network.why_unavailable("segmenter") or ""
+        )
+    finally:
+        DEVICES._registry.pop("threshold", None)

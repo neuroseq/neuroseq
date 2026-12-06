@@ -39,7 +39,9 @@ a package: a threshold segmenter.
 3. **Register it** with an entry point in `pyproject.toml`:
    `neuroseq.processing` for segmenters and trace extractors,
    `neuroseq.devices` for stimulators and imagers. The entry-point name is
-   the plugin's key.
+   the plugin's key. A plugin filling roles of both kinds (say an imager
+   that also segments) needs an entry point in each group;
+   `neuroseq.plugin_testing.entry_point_groups(ADAPTER)` lists them.
 4. **Test it** with the checks NeuroSeq ships (`neuroseq.plugin_testing`):
    `assert_conforms(ADAPTER)` for every plugin, and `check_segmenter` or
    `check_state_round_trip` where they apply (see `tests/`).
