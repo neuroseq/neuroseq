@@ -261,7 +261,7 @@ class RunController(QtCore.QObject):
 
     def attach_executors(self) -> None:
         """Networks run their work on this workspace's background job, and
-        networks that deliver through a device host (direct slice runs) use
+        networks that deliver through a device host (direct runs of biological networks) use
         this tab's."""
         host = self.ws.stimulator_host()
         for network in self.ws.project.networks.values():
@@ -299,7 +299,7 @@ class RunController(QtCore.QObject):
             # notifies widgets.
             attach_host = getattr(network, "attach_host", None)
             if attach_host is not None:
-                # Slice networks deliver direct runs through this tab's host.
+                # Biological networks deliver direct runs through this tab's host.
                 attach_host(self.ws.stimulator_host())
             window = project.prepare_run(
                 network.id, simulation_time, self.ws.settings.stim_padding_secs

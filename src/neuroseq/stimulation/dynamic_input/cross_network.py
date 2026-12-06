@@ -5,7 +5,7 @@ block by block (decision D4, no streaming): it runs a block on one network,
 turns its readout into the next block for the other with a transducer
 (mapped through their link's neuron map), runs that, and so on. Every block
 is written into its network's input array through the project and compiled
-and checked on its network like any other block. With a slice network and
+and checked on its network like any other block. With a biological network and
 its Brian2 twin this is "model in the loop" — experimental.
 """
 

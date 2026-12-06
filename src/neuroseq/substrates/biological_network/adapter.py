@@ -1,12 +1,12 @@
-"""A slice field of view as a NeuralNetwork.
+"""A biological network as a NeuralNetwork.
 
 Holds what NeuroSeq knows about one organotypic slice seen through one
 field of view: its cell segmentation (the neurons), calcium videos and
 imaging acquisitions, and the settings of the devices that stimulate and
 image it. The devices are plugins (core.devices) named by key in the
-slice state; this substrate names none of them.
+network state; this substrate names none of them.
 
-A block runs in one of two modes (``slice_state.execution_mode``):
+A block runs in one of two modes (``biological_network_state.execution_mode``):
 HANDOFF writes the stimulator's files into the network's run folder and
 waits until the recording is imported and attached
 (Project.attach_import_to_pending_run); DIRECT delivers it through the
@@ -49,21 +49,21 @@ from neuroseq.core.structure import groups_from_tags
 from neuroseq.core.structure import positions_from_locators
 from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.substrates import register_substrate
-from neuroseq.substrates.slice.actuator import check_block
-from neuroseq.substrates.slice.actuator import imager_of
-from neuroseq.substrates.slice.actuator import recording_payload_datasets
-from neuroseq.substrates.slice.actuator import stimulator_of
-from neuroseq.substrates.slice.registry import registry_from_segmentation
-from neuroseq.substrates.slice.state import SliceState
-from neuroseq.substrates.slice.state import state_from_metadata
-from neuroseq.substrates.slice.state import state_to_metadata
+from neuroseq.substrates.biological_network.actuator import check_block
+from neuroseq.substrates.biological_network.actuator import imager_of
+from neuroseq.substrates.biological_network.actuator import recording_payload_datasets
+from neuroseq.substrates.biological_network.actuator import stimulator_of
+from neuroseq.substrates.biological_network.registry import registry_from_segmentation
+from neuroseq.substrates.biological_network.state import BiologicalNetworkState
+from neuroseq.substrates.biological_network.state import state_from_metadata
+from neuroseq.substrates.biological_network.state import state_to_metadata
 
 if TYPE_CHECKING:
     from neuroseq.project import Project
 
-KIND = "slice"
+KIND = "biological_network"
 VERSION = "1"
-DEFAULT_NAME = "Slice"
+DEFAULT_NAME = "Biological network"
 #: Shortest holographic pulse: one spiral period (ChrimsonR protocols).
 SPIRAL_PERIOD_S = 0.0166
 #: Opsins that also hyperpolarise (bidirectional constructs).
@@ -80,7 +80,7 @@ DEFAULT_DIRECT_OPTIONS: dict[str, Any] = {
 }
 
 
-class SliceNetwork(BaseNetwork):
+class BiologicalNetwork(BaseNetwork):
     """One slice + one field of view (decision D1)."""
 
     substrate = KIND
@@ -88,13 +88,15 @@ class SliceNetwork(BaseNetwork):
 
     def __init__(
         self,
-        state: SliceState | None = None,
+        state: BiologicalNetworkState | None = None,
         *,
         name: str = DEFAULT_NAME,
         network_id: str | None = None,
     ) -> None:
         super().__init__(network_id=network_id, name=name)
-        self.slice_state = state if state is not None else SliceState()
+        self.biological_network_state = (
+            state if state is not None else BiologicalNetworkState()
+        )
         self._registry_key: tuple | None = None
         self._registry = NeuronRegistry()
         #: The workspace's delivery host of the stimulator (direct runs), if
@@ -105,7 +107,7 @@ class SliceNetwork(BaseNetwork):
 
     # descriptive API -----------------------------------------------------
     def neurons(self) -> NeuronRegistry:
-        cells = self.slice_state.cell_segmentation
+        cells = self.biological_network_state.cell_segmentation
         mapping = getattr(cells, "stimulus_to_roi", None)
         key = (
             id(cells),
@@ -120,7 +122,7 @@ class SliceNetwork(BaseNetwork):
         return self._registry
 
     def _sample_dt_s(self) -> float | None:
-        state = self.slice_state
+        state = self.biological_network_state
         video = next(
             (
                 v
@@ -133,8 +135,8 @@ class SliceNetwork(BaseNetwork):
         return 1.0 / float(fps) if fps else None
 
     def structure(self) -> NetworkStructure:
-        """ROI centroids as positions (pixels); no connectivity (a slice
-        does not report one); groups from the neurons' tags."""
+        """ROI centroids as positions (pixels); no connectivity (a biological
+        network does not report one); groups from the neurons' tags."""
         neurons = self.neurons()
         return NetworkStructure(
             neurons,
@@ -144,7 +146,7 @@ class SliceNetwork(BaseNetwork):
         )
 
     def _opsins(self) -> tuple[str, ...]:
-        opsins = self.slice_state.preparation.get("opsins", ())
+        opsins = self.biological_network_state.preparation.get("opsins", ())
         if isinstance(opsins, str):
             opsins = (opsins,)
         return tuple(str(o) for o in opsins)
@@ -180,8 +182,8 @@ class SliceNetwork(BaseNetwork):
         )
 
     def _device_note(self) -> tuple[str, ...]:
-        stimulator = stimulator_of(self.slice_state)
-        imager = imager_of(self.slice_state)
+        stimulator = stimulator_of(self.biological_network_state)
+        imager = imager_of(self.biological_network_state)
         if stimulator is None or imager is None:
             return ()
         return (
@@ -191,10 +193,10 @@ class SliceNetwork(BaseNetwork):
 
     def calibration(self) -> Calibration:
         """1 a.u. = the stimulator's target power (its own unit)."""
-        stimulator = stimulator_of(self.slice_state)
+        stimulator = stimulator_of(self.biological_network_state)
         unit_calibration = getattr(stimulator, "unit_calibration", None)
         unit, gain = (
-            unit_calibration(self.slice_state)
+            unit_calibration(self.biological_network_state)
             if callable(unit_calibration)
             else ("mW", 1.0)
         )
@@ -208,29 +210,34 @@ class SliceNetwork(BaseNetwork):
 
     def describe(self) -> dict[str, Any]:
         description = super().describe()
-        description["preparation"] = dict(self.slice_state.preparation)
-        description["videos"] = len(self.slice_state.calcium_videos)
-        description["acquisitions"] = len(self.slice_state.imaging_acquisitions)
+        description["preparation"] = dict(self.biological_network_state.preparation)
+        description["videos"] = len(self.biological_network_state.calcium_videos)
+        description["acquisitions"] = len(
+            self.biological_network_state.imaging_acquisitions
+        )
         return description
 
     def clock_s(self) -> float:
-        return float(self.slice_state.clock_s)
+        return float(self.biological_network_state.clock_s)
 
     # execution -----------------------------------------------------------
     def direct_options(self) -> dict[str, Any]:
         """How direct runs record each block: the network's own options over
         the defaults (record tail, trace extraction, spike threshold,
         artefact removal)."""
-        return {**DEFAULT_DIRECT_OPTIONS, **self.slice_state.direct_options}
+        return {
+            **DEFAULT_DIRECT_OPTIONS,
+            **self.biological_network_state.direct_options,
+        }
 
     @property
     def execution_mode(self) -> str:
-        return self.slice_state.execution_mode
+        return self.biological_network_state.execution_mode
 
     def set_execution_mode(self, mode: str) -> None:
         if mode not in (HANDOFF, DIRECT):
             raise ValueError(f"Unknown execution mode {mode!r}.")
-        self.slice_state.execution_mode = mode
+        self.biological_network_state.execution_mode = mode
 
     def attach_host(self, host: Any) -> None:
         """Use the workspace's delivery host of the stimulator for direct runs."""
@@ -253,11 +260,15 @@ class SliceNetwork(BaseNetwork):
         ]
 
     def pending_runs(self) -> list[dict]:
-        return [dict(run) for run in self.slice_state.pending_runs]
+        return [dict(run) for run in self.biological_network_state.pending_runs]
 
     def pending_run(self, run_id: str) -> dict | None:
         return next(
-            (dict(r) for r in self.slice_state.pending_runs if r["run_id"] == run_id),
+            (
+                dict(r)
+                for r in self.biological_network_state.pending_runs
+                if r["run_id"] == run_id
+            ),
             None,
         )
 
@@ -269,9 +280,11 @@ class SliceNetwork(BaseNetwork):
         )
 
     def _compile_native(self, request: BlockRequest) -> tuple[object, CompileReport]:
-        block, report = check_block(self.slice_state, request)
+        block, report = check_block(self.biological_network_state, request)
         if block is not None and self.execution_mode == DIRECT and self._host is None:
-            name = getattr(stimulator_of(self.slice_state), "short_name", "device")
+            name = getattr(
+                stimulator_of(self.biological_network_state), "short_name", "device"
+            )
             report = report.merged(
                 CompileReport(
                     (
@@ -287,10 +300,12 @@ class SliceNetwork(BaseNetwork):
 
     def _submit_native(self, block: CompiledBlock) -> RunHandle:
         payload: Any = block.payload
-        stimulator = stimulator_of(self.slice_state)
+        stimulator = stimulator_of(self.biological_network_state)
         name = f"{payload.label}_{datetime.datetime.now():%Y-%m-%d_%H%M%S}"
         try:
-            result = stimulator.write_block(self.slice_state, payload, self.name, name)
+            result = stimulator.write_block(
+                self.biological_network_state, payload, self.name, name
+            )
         except Exception as exc:
             return RunHandle.failed(f"Could not write the block: {exc}")
         if block.execution_mode == ExecutionMode.HANDOFF:
@@ -298,14 +313,14 @@ class SliceNetwork(BaseNetwork):
         return self._deliver(payload, result)
 
     def _advance_clock(self, payload: Any) -> None:
-        self.slice_state.clock_s = max(
-            float(self.slice_state.clock_s), float(payload.window_s[1])
+        self.biological_network_state.clock_s = max(
+            float(self.biological_network_state.clock_s), float(payload.window_s[1])
         )
 
     def _hand_off(self, payload: Any, result: Any, content_hash: str) -> RunHandle:
         handle = RunHandle()
-        stimulator = stimulator_of(self.slice_state)
-        self.slice_state.pending_runs.append(
+        stimulator = stimulator_of(self.biological_network_state)
+        self.biological_network_state.pending_runs.append(
             {
                 "run_id": handle.run_id,
                 "label": payload.label,
@@ -329,8 +344,10 @@ class SliceNetwork(BaseNetwork):
         record = self.pending_run(run_id)
         if record is None:
             raise KeyError(run_id)
-        self.slice_state.pending_runs = [
-            r for r in self.slice_state.pending_runs if r["run_id"] != run_id
+        self.biological_network_state.pending_runs = [
+            r
+            for r in self.biological_network_state.pending_runs
+            if r["run_id"] != run_id
         ]
         handle = self._handles.pop(run_id, None)
         if handle is not None and not handle.finished:
@@ -338,7 +355,7 @@ class SliceNetwork(BaseNetwork):
         return record
 
     def _deliver(self, payload: Any, result: Any) -> RunHandle:
-        stimulator = stimulator_of(self.slice_state)
+        stimulator = stimulator_of(self.biological_network_state)
         handle = RunHandle(canceller=lambda: self._cancel(handle))
         options = self.direct_options()
         self._handles[handle.run_id] = handle
@@ -405,7 +422,7 @@ class SliceNetwork(BaseNetwork):
             handle._report_progress(message)
 
 
-def _segmentation_blob(state: SliceState) -> bytes:
+def _segmentation_blob(state: BiologicalNetworkState) -> bytes:
     from neuroseq.io import append_to_zip
 
     buffer = io.BytesIO()
@@ -421,20 +438,22 @@ def segmentation_from_blob(data: bytes) -> Any:
         return load_from_zip("cellpose", memory).get("cellpose_import")
 
 
-class SliceAdapter:
+class BiologicalNetworkAdapter:
     kind = KIND
-    display_name = "Slice (holography + imaging)"
-    #: Name of a new slice network (Project.new_network).
+    #: Saved as "slice" before the rename (old files and config keys).
+    legacy_kinds = ("slice",)
+    display_name = "Biological network"
+    #: Name of a new biological network (Project.new_network).
     default_network_name = DEFAULT_NAME
-    #: Slice networks keep the project's imaging state (SliceState); the
+    #: Biological networks keep the project's imaging state (BiologicalNetworkState); the
     #: project reaches it through core.substrates.imaging_substrate().
     holds_imaging_state = True
 
     @property
     def ops(self) -> Any:
-        """What projects do with slices (project_ops), for shared code that
+        """What projects do with biological networks (project_ops), for shared code that
         must not import this substrate (core.substrates.imaging_ops())."""
-        from neuroseq.substrates.slice import project_ops
+        from neuroseq.substrates.biological_network import project_ops
 
         return project_ops
 
@@ -473,7 +492,7 @@ class SliceAdapter:
     def load_settings(
         self, stored: Mapping[str, Any] | None, config: Mapping[str, Any]
     ) -> dict[str, Any]:
-        """``execution_mode``: the mode new slice networks start in (config
+        """``execution_mode``: the mode new biological networks start in (config
         files written before the settings moved per substrate kept it in
         "slice_execution_mode")."""
         values = dict(stored) if isinstance(stored, Mapping) else {}
@@ -488,8 +507,8 @@ class SliceAdapter:
 
     def create(
         self, config: Mapping[str, Any], *, name: str, network_id: str | None = None
-    ) -> SliceNetwork:
-        return SliceNetwork(
+    ) -> BiologicalNetwork:
+        return BiologicalNetwork(
             state_from_metadata(dict(config), keep_unclaimed=True),
             name=name,
             network_id=network_id,
@@ -500,8 +519,8 @@ class SliceAdapter:
     ) -> ArchivePayload:
         """``include_state`` here means the segmentation (it goes with the
         recorded data groups, whose Cellpose ids refer to it)."""
-        assert isinstance(network, SliceNetwork)
-        state = network.slice_state
+        assert isinstance(network, BiologicalNetwork)
+        state = network.biological_network_state
         blobs: dict[str, bytes] = {}
         if include_state and state.cell_segmentation is not None:
             blobs["cellpose.zip"] = _segmentation_blob(state)
@@ -520,30 +539,32 @@ class SliceAdapter:
         network_id: str,
         name: str,
         report: Callable[[int], None] | None = None,
-    ) -> SliceNetwork:
+    ) -> BiologicalNetwork:
         network = self.create(
             payload.manifest.get("state", {}), name=name, network_id=network_id
         )
         blob = payload.blobs.get("cellpose.zip")
         if blob:
-            network.slice_state.cell_segmentation = segmentation_from_blob(blob)
+            network.biological_network_state.cell_segmentation = segmentation_from_blob(
+                blob
+            )
         return network
 
 
-ADAPTER = SliceAdapter()
+ADAPTER = BiologicalNetworkAdapter()
 register_substrate(ADAPTER)
 
 
-def slice_networks(project: Project) -> list[SliceNetwork]:
-    """The project's slice networks, in project order."""
-    return [n for n in project.networks.values() if isinstance(n, SliceNetwork)]
+def biological_networks(project: Project) -> list[BiologicalNetwork]:
+    """The project's biological networks, in project order."""
+    return [n for n in project.networks.values() if isinstance(n, BiologicalNetwork)]
 
 
-def slice_network(project: Project) -> SliceNetwork | None:
-    """The slice network the project's slice state refers to: the active
-    network if it is a slice, else the first slice network."""
+def biological_network(project: Project) -> BiologicalNetwork | None:
+    """The biological network the project's network state refers to: the active
+    network if it is a biological network, else the first biological network."""
     active = project.networks.get(project.active_network_id or "")
-    if isinstance(active, SliceNetwork):
+    if isinstance(active, BiologicalNetwork):
         return active
-    networks = slice_networks(project)
+    networks = biological_networks(project)
     return networks[0] if networks else None

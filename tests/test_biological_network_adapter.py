@@ -1,4 +1,4 @@
-"""A slice field of view as a NeuralNetwork (refactor phase 08a)."""
+"""A biological network as a NeuralNetwork (refactor phase 08a)."""
 
 from __future__ import annotations
 
@@ -14,19 +14,19 @@ from qtpy import QtCore
 from neuroseq.core.capabilities import InputModality
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.network import NeuralNetwork
-from neuroseq.devices.syscon2 import slice_settings as syscon2_settings
+from neuroseq.devices.syscon2 import biological_network_settings as syscon2_settings
+from neuroseq.devices.syscon2.biological_network_settings import settings_of
 from neuroseq.devices.syscon2.power_lut import PowerLut
-from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.substrates.slice import project_ops as slice_ops
-from neuroseq.substrates.slice.adapter import SliceNetwork
-from neuroseq.substrates.slice.adapter import slice_network
-from neuroseq.substrates.slice.adapter import slice_networks
-from neuroseq.substrates.slice.state import SliceState
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
+from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
+from neuroseq.substrates.biological_network.adapter import biological_network
+from neuroseq.substrates.biological_network.adapter import biological_networks
+from neuroseq.substrates.biological_network.state import BiologicalNetworkState
 
 ARCHIVES = Path(__file__).resolve().parent / "data" / "archives"
 ALL = SaveLoadOptions(True, True, True, True)
@@ -48,28 +48,31 @@ def _cellpose(mapping: dict[int, int] | None = None) -> Segmentation:
     )
 
 
-def test_an_empty_project_has_no_slice_network() -> None:
+def test_an_empty_project_has_no_biological_network() -> None:
     project = Project()
     assert (
-        slice_ops.slice_state(project).calcium_videos == []
-        and slice_ops.slice_state(project).cell_segmentation is None
+        biological_network_ops.biological_network_state(project).calcium_videos == []
+        and biological_network_ops.biological_network_state(project).cell_segmentation
+        is None
     )
     assert (
-        slice_ops.slice_state(project).device_folders == {}
+        biological_network_ops.biological_network_state(project).device_folders == {}
         and settings_of(project).power_luts == {}
     )
-    assert slice_networks(project) == []
+    assert biological_networks(project) == []
 
 
-def test_the_first_slice_state_creates_a_slice_network_quietly() -> None:
+def test_the_first_biological_network_state_creates_a_biological_network_quietly() -> (
+    None
+):
     project = Project()
-    slice_ops.add_calcium_video(project, [Path("movie.tif")], 30.0)
-    network = slice_network(project)
-    assert isinstance(network, SliceNetwork) and isinstance(network, NeuralNetwork)
-    assert network.name == "Slice"
+    biological_network_ops.add_calcium_video(project, [Path("movie.tif")], 30.0)
+    network = biological_network(project)
+    assert isinstance(network, BiologicalNetwork) and isinstance(network, NeuralNetwork)
+    assert network.name == "Biological network"
     assert (
-        network.slice_state.calcium_videos
-        == slice_ops.slice_state(project).calcium_videos
+        network.biological_network_state.calcium_videos
+        == biological_network_ops.biological_network_state(project).calcium_videos
     )
     # Implicit: not chosen as the active network; Run falls back to it only
     # while the project has no other network.
@@ -77,39 +80,47 @@ def test_the_first_slice_state_creates_a_slice_network_quietly() -> None:
     assert project.active_network() is network
 
 
-def test_in_place_changes_reach_a_slice_network() -> None:
+def test_in_place_changes_reach_a_biological_network() -> None:
     project = Project()
-    slice_ops.slice_state(project).device_folders["syscon_export"] = "/data/seq"
-    assert slice_networks(project) == []
-    assert slice_ops.slice_state(project).device_folders == {
+    biological_network_ops.biological_network_state(project).device_folders[
+        "syscon_export"
+    ] = "/data/seq"
+    assert biological_networks(project) == []
+    assert biological_network_ops.biological_network_state(project).device_folders == {
         "syscon_export": "/data/seq"
     }
-    network = slice_network(project)
+    network = biological_network(project)
     assert network is not None
-    assert network.slice_state.device_folders == {"syscon_export": "/data/seq"}
+    assert network.biological_network_state.device_folders == {
+        "syscon_export": "/data/seq"
+    }
 
 
 def test_neurons_come_from_the_segmentation() -> None:
-    network = SliceNetwork(SliceState(cell_segmentation=_cellpose()))
+    network = BiologicalNetwork(BiologicalNetworkState(cell_segmentation=_cellpose()))
     neurons = list(network.neurons())
     assert [n.locator.data["roi"] for n in neurons] == [1, 2]
     assert neurons[0].locator.kind == "cellpose_roi"
     assert (neurons[0].locator.data["x"], neurons[0].locator.data["y"]) == (1.5, 1.5)
     assert (neurons[1].locator.data["x"], neurons[1].locator.data["y"]) == (6.0, 4.0)
-    mapped = SliceNetwork(SliceState(cell_segmentation=_cellpose({0: 2})))
+    mapped = BiologicalNetwork(
+        BiologicalNetworkState(cell_segmentation=_cellpose({0: 2}))
+    )
     assert [n.locator.data["roi"] for n in mapped.neurons()] == [2]
 
 
-def test_project_limits_count_the_slice_neurons() -> None:
+def test_project_limits_count_the_biological_network_neurons() -> None:
     project = Project()
-    slice_ops.set_slice_field(project, "cell_segmentation", _cellpose())
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose()
+    )
     project.update_limits()
     assert project.max_neurons == 2
 
 
 def test_capabilities_follow_the_preparation_and_video() -> None:
-    state = SliceState()
-    network = SliceNetwork(state)
+    state = BiologicalNetworkState()
+    network = BiologicalNetwork(state)
     capabilities = network.capabilities()
     assert [c.modality for c in capabilities.inputs] == [InputModality.EXCITATORY]
     assert capabilities.observable(ObservableKind.DFF) is not None
@@ -123,91 +134,113 @@ def test_capabilities_follow_the_preparation_and_video() -> None:
     assert dff is not None and dff.sample_dt_s == 1 / 30.0
 
 
-def test_slice_networks_round_trip(tmp_path) -> None:
+def test_biological_networks_round_trip(tmp_path) -> None:
     project = Project()
-    slice_ops.set_slice_field(project, "cell_segmentation", _cellpose({0: 2, 1: 1}))
-    slice_ops.add_calcium_video(project, [Path("movie.tif")], 15.0, name="FOV 1")
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose({0: 2, 1: 1})
+    )
+    biological_network_ops.add_calcium_video(
+        project, [Path("movie.tif")], 15.0, name="FOV 1"
+    )
     syscon2_settings.set_power_lut(
         project, 1040, PowerLut.from_serializable(_lut_payload())
     )
-    slice_ops.set_device_folder(project, "syscon_export", "/data/seq")
-    network = slice_network(project)
+    biological_network_ops.set_device_folder(project, "syscon_export", "/data/seq")
+    network = biological_network(project)
     assert network is not None
-    network.slice_state.preparation.update({"slice_id": "S3", "div": 17})
+    network.biological_network_state.preparation.update(
+        {"preparation_id": "S3", "div": 17}
+    )
     project.save(tmp_path / "slice.nseq", ALL)
 
     with zipfile.ZipFile(tmp_path / "slice.nseq") as zf:
         metadata = json.loads(zf.read("project_metadata.json"))
         manifest = json.loads(zf.read(f"networks/{network.id}/manifest.json"))
-    assert [e["kind"] for e in metadata["networks"]] == ["slice"]
-    assert manifest["state"]["preparation"] == {"slice_id": "S3", "div": 17}
+    assert [e["kind"] for e in metadata["networks"]] == ["biological_network"]
+    assert manifest["state"]["preparation"] == {"preparation_id": "S3", "div": 17}
     # No flat copies for older NeuroSeq versions.
     assert "device_folders" not in metadata
     assert manifest["state"]["device_folders"] == {"syscon_export": "/data/seq"}
 
     loaded = Project(tmp_path / "slice.nseq")
-    assert len(slice_networks(loaded)) == 1
-    again = slice_network(loaded)
+    assert len(biological_networks(loaded)) == 1
+    again = biological_network(loaded)
     assert again is not None and again.id == network.id
-    assert again.slice_state.preparation == {"slice_id": "S3", "div": 17}
-    assert slice_ops.slice_state(loaded).cell_segmentation.stimulus_to_roi == {
+    assert again.biological_network_state.preparation == {
+        "preparation_id": "S3",
+        "div": 17,
+    }
+    assert biological_network_ops.biological_network_state(
+        loaded
+    ).cell_segmentation.stimulus_to_roi == {
         0: 2,
         1: 1,
     }
-    assert [v["name"] for v in slice_ops.slice_state(loaded).calcium_videos] == [
-        "FOV 1"
-    ]
+    assert [
+        v["name"]
+        for v in biological_network_ops.biological_network_state(loaded).calcium_videos
+    ] == ["FOV 1"]
     assert set(settings_of(loaded).power_luts) == {1040}
-    assert slice_ops.slice_state(loaded).device_folders == {
+    assert biological_network_ops.biological_network_state(loaded).device_folders == {
         "syscon_export": "/data/seq"
     }
 
 
-def test_slice_networks_are_saved_without_network_definitions(tmp_path) -> None:
+def test_biological_networks_are_saved_without_network_definitions(tmp_path) -> None:
     project = Project()
-    slice_ops.add_calcium_video(project, [Path("movie.tif")], 15.0)
+    biological_network_ops.add_calcium_video(project, [Path("movie.tif")], 15.0)
     project.save(tmp_path / "p.nseq", SaveLoadOptions(True, False, True, True))
     loaded = Project(tmp_path / "p.nseq")
-    assert len(slice_networks(loaded)) == 1
-    assert len(slice_ops.slice_state(loaded).calcium_videos) == 1
-
-
-def test_a_second_slice_network_keeps_its_own_state(tmp_path) -> None:
-    project = Project()
-    slice_ops.add_calcium_video(project, [Path("a.tif")], 30.0, name="A")
-    first = slice_network(project)
-    second = SliceNetwork(name="Slice 2")
-    project.add_network(second)
-    project.set_active_network(second.id)
-    assert slice_ops.slice_state(project).calcium_videos == []
-    slice_ops.add_calcium_video(project, [Path("b.tif")], 30.0, name="B")
-    project.set_active_network(None)
-    assert [v["name"] for v in slice_ops.slice_state(project).calcium_videos] == ["A"]
-    project.save(tmp_path / "two.nseq", ALL)
-    loaded = Project(tmp_path / "two.nseq")
-    names = {
-        n.name: [v["name"] for v in n.slice_state.calcium_videos]
-        for n in slice_networks(loaded)
-    }
-    assert first is not None and names == {"Slice": ["A"], "Slice 2": ["B"]}
-
-
-def test_v2_bio_archive_loads_into_one_slice_network(tmp_path) -> None:
-    path = tmp_path / "bio.nseq"
-    shutil.copyfile(ARCHIVES / "v2_bio_only.nseq", path)
-    project = Project(path)
-    networks = slice_networks(project)
-    assert len(networks) == 1
+    assert len(biological_networks(loaded)) == 1
     assert (
-        networks[0].slice_state.calcium_videos
-        is slice_ops.slice_state(project).calcium_videos
+        len(biological_network_ops.biological_network_state(loaded).calcium_videos) == 1
     )
 
 
-def test_flat_slice_state_without_slice_networks_is_migrated(tmp_path) -> None:
-    """Version-3 archives written before slice networks."""
+def test_a_second_biological_network_keeps_its_own_state(tmp_path) -> None:
     project = Project()
-    slice_ops.add_calcium_video(project, [Path("movie.tif")], 30.0)
+    biological_network_ops.add_calcium_video(project, [Path("a.tif")], 30.0, name="A")
+    first = biological_network(project)
+    second = BiologicalNetwork(name="Network 2")
+    project.add_network(second)
+    project.set_active_network(second.id)
+    assert biological_network_ops.biological_network_state(project).calcium_videos == []
+    biological_network_ops.add_calcium_video(project, [Path("b.tif")], 30.0, name="B")
+    project.set_active_network(None)
+    assert [
+        v["name"]
+        for v in biological_network_ops.biological_network_state(project).calcium_videos
+    ] == ["A"]
+    project.save(tmp_path / "two.nseq", ALL)
+    loaded = Project(tmp_path / "two.nseq")
+    names = {
+        n.name: [v["name"] for v in n.biological_network_state.calcium_videos]
+        for n in biological_networks(loaded)
+    }
+    assert first is not None and names == {
+        "Biological network": ["A"],
+        "Network 2": ["B"],
+    }
+
+
+def test_v2_bio_archive_loads_into_one_biological_network(tmp_path) -> None:
+    path = tmp_path / "bio.nseq"
+    shutil.copyfile(ARCHIVES / "v2_bio_only.nseq", path)
+    project = Project(path)
+    networks = biological_networks(project)
+    assert len(networks) == 1
+    assert (
+        networks[0].biological_network_state.calcium_videos
+        is biological_network_ops.biological_network_state(project).calcium_videos
+    )
+
+
+def test_flat_biological_network_state_without_biological_networks_is_migrated(
+    tmp_path,
+) -> None:
+    """Version-3 archives written before biological networks."""
+    project = Project()
+    biological_network_ops.add_calcium_video(project, [Path("movie.tif")], 30.0)
     project.save(tmp_path / "p.nseq", ALL)
     legacy = tmp_path / "legacy.nseq"
     with (
@@ -219,7 +252,7 @@ def test_flat_slice_state_without_slice_networks_is_migrated(tmp_path) -> None:
                 continue
             data = source.read(name)
             if name == "project_metadata.json":
-                # The flat keys such archives kept the slice state in.
+                # The flat keys such archives kept the network state in.
                 metadata = json.loads(data)
                 metadata["networks"] = []
                 metadata["calcium_videos"] = [
@@ -229,8 +262,10 @@ def test_flat_slice_state_without_slice_networks_is_migrated(tmp_path) -> None:
                 data = json.dumps(metadata).encode()
             target.writestr(name, data)
     loaded = Project(legacy)
-    assert len(slice_networks(loaded)) == 1
-    assert len(slice_ops.slice_state(loaded).calcium_videos) == 1
+    assert len(biological_networks(loaded)) == 1
+    assert (
+        len(biological_network_ops.biological_network_state(loaded).calcium_videos) == 1
+    )
 
 
 def _lut_payload() -> dict:
@@ -247,7 +282,7 @@ def _pulse_project(tmp_path) -> Project:
     segmentation[5:15, 5:15] = 1
     segmentation[40:50, 40:50] = 2
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project,
         "cell_segmentation",
         Segmentation(
@@ -260,7 +295,9 @@ def _pulse_project(tmp_path) -> Project:
             None,
         ),
     )
-    slice_ops.set_device_folder(project, "syscon_export", str(tmp_path / "exports"))
+    biological_network_ops.set_device_folder(
+        project, "syscon_export", str(tmp_path / "exports")
+    )
     values = np.zeros((800, 2), np.float32)
     values[50:90, 0] = 1
     values[400:440, 1] = 1
@@ -271,7 +308,7 @@ def _pulse_project(tmp_path) -> Project:
 
 
 def _handoff_run(project: Project):
-    network = slice_network(project)
+    network = biological_network(project)
     assert network is not None
     project.set_active_network(network.id)
     window = project.prepare_run(network.id, 800 * SYSCON_DT)
@@ -292,7 +329,7 @@ def test_a_handed_off_block_writes_the_seq_and_waits(tmp_path) -> None:
     assert handle.status == RunStatus.AWAITING_IMPORT
     (pending,) = network.pending_runs()
     seq = Path(pending["seq_path"])
-    assert seq.parent == tmp_path / "exports" / "Slice"
+    assert seq.parent == tmp_path / "exports" / "Biological network"
     # The exporter is unchanged: same bytes as exporting the array directly.
     direct = export_stim_array(
         project,
@@ -313,7 +350,7 @@ def test_pending_runs_survive_a_restart_and_attach_to_an_import(tmp_path) -> Non
     network, _block, handle = _handoff_run(project)
     project.save(tmp_path / "p.nseq", ALL)
     loaded = Project(tmp_path / "p.nseq")
-    again = slice_network(loaded)
+    again = biological_network(loaded)
     assert again is not None
     (pending,) = again.pending_runs()
     assert pending["run_id"] == handle.run_id
@@ -343,7 +380,7 @@ def test_pending_runs_survive_a_restart_and_attach_to_an_import(tmp_path) -> Non
 def test_sanity_problems_are_compile_issues(tmp_path) -> None:
     project = _pulse_project(tmp_path)
     project.stim_arrays["pulses"].dt = 0.001
-    network = slice_network(project)
+    network = biological_network(project)
     assert network is not None
     window = project.prepare_run(network.id, 0.2)
     block = project.compile_block(network.id, window)
@@ -373,7 +410,7 @@ def test_a_direct_block_is_recorded_into_the_session_group(tmp_path, qtbot) -> N
     from neuroseq.data import TraceData
 
     project = _pulse_project(tmp_path)
-    network = slice_network(project)
+    network = biological_network(project)
     assert network is not None
     host = _FakeHost()
     network.attach_host(host)
@@ -398,7 +435,7 @@ def test_a_direct_block_is_recorded_into_the_session_group(tmp_path, qtbot) -> N
 
 def test_a_direct_block_needs_a_host(tmp_path) -> None:
     project = _pulse_project(tmp_path)
-    network = slice_network(project)
+    network = biological_network(project)
     assert network is not None
     network.set_execution_mode("direct")
     block = project.compile_block(
@@ -493,7 +530,7 @@ def test_run_hands_off_and_an_import_is_attached(
 
     project = _pulse_project(tmp_path)
     gui.update_project(project)
-    network = slice_network(project)
+    network = biological_network(project)
     assert network is not None
     gui.run_controller.run_on_network(800 * SYSCON_DT, network.id)
     assert qmessagebox_calls[-1]["title"] == "Block handed off"
@@ -508,7 +545,7 @@ def test_run_hands_off_and_an_import_is_attached(
 
     mocker.patch.object(QtWidgets.QInputDialog, "getItem", side_effect=choose)
     gui._offer_pending_run_attachment("recording")
-    assert labels[-1] == "Do not attach" and "Slice: pulses" in labels[0]
+    assert labels[-1] == "Do not attach" and "Biological network: pulses" in labels[0]
     assert network.pending_runs() == []
     assert project.experiments["recording"].network_id == network.id
     assert pending["run_id"] == project.experiments["recording"].runs[-1]["run_id"]
@@ -518,8 +555,8 @@ def test_settings_of_a_missing_device_survive_saving(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from neuroseq.core import devices as core_devices
-    from neuroseq.substrates.slice.state import state_from_metadata
-    from neuroseq.substrates.slice.state import state_to_metadata
+    from neuroseq.substrates.biological_network.state import state_from_metadata
+    from neuroseq.substrates.biological_network.state import state_to_metadata
 
     saved = {
         "syscon2_export_template_text": "PROTOCOL template",
@@ -541,3 +578,37 @@ def test_settings_of_a_missing_device_survive_saving(
     restored = state_from_metadata(state_to_metadata(state), keep_unclaimed=True)
     assert "syscon2" in restored.device_settings
     assert restored.unclaimed_metadata == {}
+
+
+def test_files_saved_as_slice_networks_still_open(tmp_path) -> None:
+    """Before the rename, biological networks were saved as kind "slice"
+    and their preparation id as "slice_id"."""
+    project = Project()
+    biological_network_ops.add_calcium_video(project, [Path("movie.tif")], 15.0)
+    network = biological_network(project)
+    assert network is not None
+    network.biological_network_state.preparation.update({"preparation_id": "S3"})
+    project.save(tmp_path / "new.nseq", ALL)
+    old = tmp_path / "old.nseq"
+    with (
+        zipfile.ZipFile(tmp_path / "new.nseq") as src,
+        zipfile.ZipFile(old, "w") as dst,
+    ):
+        for item in src.infolist():
+            data = src.read(item.filename)
+            if item.filename.endswith(".json"):
+                text = data.decode()
+                text = text.replace('"biological_network"', '"slice"')
+                text = text.replace('"preparation_id"', '"slice_id"')
+                data = text.encode()
+            dst.writestr(item, data)
+
+    loaded = Project(old)
+    again = biological_network(loaded)
+    assert again is not None and again.id == network.id
+    assert again.substrate == "biological_network"
+    assert again.biological_network_state.preparation == {"preparation_id": "S3"}
+    loaded.save(tmp_path / "resaved.nseq", ALL)
+    with zipfile.ZipFile(tmp_path / "resaved.nseq") as zf:
+        metadata = json.loads(zf.read("project_metadata.json"))
+    assert [e["kind"] for e in metadata["networks"]] == ["biological_network"]

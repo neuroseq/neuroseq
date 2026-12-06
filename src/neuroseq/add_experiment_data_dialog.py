@@ -97,7 +97,7 @@ class AddExperimentDataDialog(QtWidgets.QDialog):
             )
         self.cmb_network.addItem("New recorded network…", NEW_RECORDED_NETWORK)
         self.cmb_network.setToolTip(
-            "The network this data comes from: a slice imaged in this project, "
+            "The network this data comes from: a biological network imaged in this project, "
             "or a new 'recorded' network for data NeuroSeq did not control."
         )
         network_row.addWidget(self.cmb_network)

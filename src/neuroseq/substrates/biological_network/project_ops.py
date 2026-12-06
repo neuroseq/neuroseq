@@ -1,11 +1,11 @@
-"""What a project does with its slice networks: the current slice, its
+"""What a project does with its biological networks: the current biological network, its
 state, calcium videos, imaging acquisitions, the cell segmentation and the
 neuron mapping derived from it (Qt-free).
 
 Formerly Project methods; they take the project as first argument and use
 only its generic API (networks, data groups, input arrays, undo history).
 Shared code reaches this module through core.substrates.imaging_ops()
-(the slice adapter's ops) and never imports it.
+(the biological network adapter's ops) and never imports it.
 """
 
 from __future__ import annotations
@@ -27,34 +27,36 @@ from neuroseq.data_names import unique_name
 from neuroseq.segmentation import Segmentation
 from neuroseq.segmentation import remap_raw_roi_ids
 from neuroseq.segmentation import resolve_stimulus_to_roi
-from neuroseq.substrates.slice.actuator import imager_of
-from neuroseq.substrates.slice.registry import segmentation_cell_count as cells_in
-from neuroseq.substrates.slice.state import SliceState
-from neuroseq.substrates.slice.state import state_from_metadata
+from neuroseq.substrates.biological_network.actuator import imager_of
+from neuroseq.substrates.biological_network.registry import (
+    segmentation_cell_count as cells_in,
+)
+from neuroseq.substrates.biological_network.state import BiologicalNetworkState
+from neuroseq.substrates.biological_network.state import state_from_metadata
 
 if TYPE_CHECKING:
     from neuroseq.project import Project
 
-#: Where a project keeps its slice data outside slice networks
+#: Where a project keeps its biological network data outside biological networks
 #: (Project.substrate_state).
-KIND = "slice"
+KIND = "biological_network"
 
 
 @dataclass
-class _ProjectSliceData:
-    #: The slice network slice operations act on (the selected one).
+class _ProjectBiologicalNetworkData:
+    #: The biological network biological network operations act on (the selected one).
     focused_id: str | None = None
-    #: Slice state without a slice network yet; becomes one once it holds
+    #: Network state without a biological network yet; becomes one once it holds
     #: something (attach_network).
-    detached: SliceState = field(default_factory=SliceState)
+    detached: BiologicalNetworkState = field(default_factory=BiologicalNetworkState)
     #: True while an archive is read (writes go to the detached state).
     loading: bool = False
     #: The segmentation an archive saved with its data (until finish_load).
     legacy_segmentation: Any = None
 
 
-def _data(project: Project) -> _ProjectSliceData:
-    return project.substrate_state.setdefault(KIND, _ProjectSliceData())
+def _data(project: Project) -> _ProjectBiologicalNetworkData:
+    return project.substrate_state.setdefault(KIND, _ProjectBiologicalNetworkData())
 
 
 @dataclass(frozen=True)
@@ -71,62 +73,69 @@ class CalciumVideoSpec:
     shown_channel: int = 1
 
 
-def focus_slice(project: Project, network_id: str | None) -> None:
-    """Make ``network_id`` the slice network that slice operations without
+def focus_biological_network(project: Project, network_id: str | None) -> None:
+    """Make ``network_id`` the biological network that biological network operations without
     an explicit network act on (the GUI: the one selected in the Project
-    tree). Ignored unless it is a slice network."""
+    tree). Ignored unless it is a biological network."""
     network = project.networks.get(network_id or "")
-    if network is not None and hasattr(network, "slice_state"):
+    if network is not None and hasattr(network, "biological_network_state"):
         _data(project).focused_id = network.id
 
 
 def current_network(project: Project) -> NeuralNetwork | None:
-    """The focused slice network, else the active one if it is a slice
-    network, else the first slice network."""
+    """The focused biological network, else the active one if it is a biological network
+    network, else the first biological network."""
     for candidate in (_data(project).focused_id, project.active_network_id):
         network = project.networks.get(candidate or "")
-        if network is not None and hasattr(network, "slice_state"):
+        if network is not None and hasattr(network, "biological_network_state"):
             return network
     return next(
-        (n for n in project.networks.values() if hasattr(n, "slice_state")), None
+        (
+            n
+            for n in project.networks.values()
+            if hasattr(n, "biological_network_state")
+        ),
+        None,
     )
 
 
-def slice_state(project: Project, network_id: str | None = None) -> SliceState:
-    """The slice state (segmentation, imaging, delivery settings) of the
-    slice network ``network_id``, or of the current one (see
-    _current_slice_network).
+def biological_network_state(
+    project: Project, network_id: str | None = None
+) -> BiologicalNetworkState:
+    """The network state (segmentation, imaging, delivery settings) of the
+    biological network ``network_id``, or of the current one (see
+    _current_biological_network).
 
-    Without a slice network the state is kept on the project; once it
+    Without a biological network the state is kept on the project; once it
     holds anything (e.g. a caller appended a video to the list it got),
-    it becomes a new slice network."""
+    it becomes a new biological network."""
     if network_id is not None:
-        return project.networks[network_id].slice_state  # type: ignore[attr-defined]
+        return project.networks[network_id].biological_network_state  # type: ignore[attr-defined]
     network = current_network(project)
     if network is not None:
-        return network.slice_state  # type: ignore[attr-defined]
+        return network.biological_network_state  # type: ignore[attr-defined]
     if not _data(project).loading and not _data(project).detached.is_empty():
         network = attach_network(project)
         if network is not None:
-            return network.slice_state  # type: ignore[attr-defined]
+            return network.biological_network_state  # type: ignore[attr-defined]
     return _data(project).detached
 
 
-def set_slice_field(
+def set_biological_network_field(
     project: Project, name: str, value: Any, network_id: str | None = None
 ) -> None:
-    """Set one field of a slice network's state (see slice_state)."""
+    """Set one field of a biological network's state (see biological_network_state)."""
     if _data(project).loading:
         setattr(_data(project).detached, name, value)
         return
-    state = slice_state(project, network_id)
+    state = biological_network_state(project, network_id)
     setattr(state, name, value)
     if state is _data(project).detached and not state.is_empty():
         attach_network(project)
 
 
 def attach_network(project: Project) -> NeuralNetwork | None:
-    """Turn the project's detached slice state into a slice network.
+    """Turn the project's detached network state into a biological network.
 
     Implicit, so it neither becomes the active network nor touches the
     undo history; the change that filled the state marked the project
@@ -138,18 +147,18 @@ def attach_network(project: Project) -> NeuralNetwork | None:
     network = adapter.create(
         {}, name=unique_name(base, (n.name for n in project.networks.values()))
     )
-    network.slice_state = _data(project).detached  # type: ignore[attr-defined]
-    _data(project).detached = SliceState()
+    network.biological_network_state = _data(project).detached  # type: ignore[attr-defined]
+    _data(project).detached = BiologicalNetworkState()
     project.networks[network.id] = network
     return network
 
 
 def adopt_legacy_state(project: Project) -> None:
-    """After loading: flat (version-2 style) slice state becomes a slice
-    network unless the archive had slice networks (then it duplicates
+    """After loading: flat (version-2 style) network state becomes a biological
+    network unless the archive had biological networks (then it duplicates
     theirs)."""
     if current_network(project) is not None:
-        _data(project).detached = SliceState()
+        _data(project).detached = BiologicalNetworkState()
     elif not _data(project).detached.is_empty():
         attach_network(project)
 
@@ -165,36 +174,43 @@ def video_additions_tracker(
     back and selects what was selected after. Videos added or removed
     by other means in between are left alone.
     """
-    ids_before = {video["id"] for video in slice_state(project).calcium_videos}
-    selected_before = slice_state(project).selected_calcium_video_id
+    ids_before = {
+        video["id"] for video in biological_network_state(project).calcium_videos
+    }
+    selected_before = biological_network_state(project).selected_calcium_video_id
 
     def finish() -> tuple[Callable[[], None], Callable[[], None]]:
         added = [
-            v for v in slice_state(project).calcium_videos if v["id"] not in ids_before
+            v
+            for v in biological_network_state(project).calcium_videos
+            if v["id"] not in ids_before
         ]
         added_ids = {video["id"] for video in added}
-        selected_after = slice_state(project).selected_calcium_video_id
+        selected_after = biological_network_state(project).selected_calcium_video_id
 
         def remove() -> None:
-            set_slice_field(
+            set_biological_network_field(
                 project,
                 "calcium_videos",
                 [
                     v
-                    for v in slice_state(project).calcium_videos
+                    for v in biological_network_state(project).calcium_videos
                     if v["id"] not in added_ids
                 ],
             )
-            ids = {video["id"] for video in slice_state(project).calcium_videos}
-            if slice_state(project).selected_calcium_video_id not in ids:
-                set_slice_field(
+            ids = {
+                video["id"]
+                for video in biological_network_state(project).calcium_videos
+            }
+            if biological_network_state(project).selected_calcium_video_id not in ids:
+                set_biological_network_field(
                     project,
                     "selected_calcium_video_id",
                     (
                         selected_before
                         if selected_before in ids
                         else (
-                            slice_state(project).calcium_videos[-1]["id"]
+                            biological_network_state(project).calcium_videos[-1]["id"]
                             if ids
                             else None
                         )
@@ -202,12 +218,19 @@ def video_additions_tracker(
                 )
 
         def re_add() -> None:
-            present = {video["id"] for video in slice_state(project).calcium_videos}
-            slice_state(project).calcium_videos.extend(
+            present = {
+                video["id"]
+                for video in biological_network_state(project).calcium_videos
+            }
+            biological_network_state(project).calcium_videos.extend(
                 v for v in added if v["id"] not in present
             )
-            if selected_after in {v["id"] for v in slice_state(project).calcium_videos}:
-                set_slice_field(project, "selected_calcium_video_id", selected_after)
+            if selected_after in {
+                v["id"] for v in biological_network_state(project).calcium_videos
+            }:
+                set_biological_network_field(
+                    project, "selected_calcium_video_id", selected_after
+                )
 
         return remove, re_add
 
@@ -222,9 +245,9 @@ def set_device_folder(
     With ``mark_dirty=False`` (a mere convenience, e.g. the start folder of
     file dialogs) the folder is saved with the project's next save but does
     not by itself ask to save."""
-    if slice_state(project).device_folders.get(purpose) == folder:
+    if biological_network_state(project).device_folders.get(purpose) == folder:
         return
-    slice_state(project).device_folders[purpose] = folder
+    biological_network_state(project).device_folders[purpose] = folder
     if mark_dirty:
         project.mark_dirty()
 
@@ -233,8 +256,9 @@ def selected_calcium_video(project: Project) -> dict | None:
     return next(
         (
             video
-            for video in slice_state(project).calcium_videos
-            if video["id"] == slice_state(project).selected_calcium_video_id
+            for video in biological_network_state(project).calcium_videos
+            if video["id"]
+            == biological_network_state(project).selected_calcium_video_id
         ),
         None,
     )
@@ -294,7 +318,7 @@ def _find_acquisition(project: Project, run_id: str) -> dict | None:
     return next(
         (
             record
-            for record in slice_state(project).imaging_acquisitions
+            for record in biological_network_state(project).imaging_acquisitions
             if record.get("run_id") == run_id
         ),
         None,
@@ -303,7 +327,7 @@ def _find_acquisition(project: Project, run_id: str) -> dict | None:
 
 def add_imaging_acquisition(project: Project, record: dict) -> None:
     """Record a ScanImage acquisition (keyed by its ``run_id``)."""
-    slice_state(project).imaging_acquisitions.append(record)
+    biological_network_state(project).imaging_acquisitions.append(record)
     project.mark_dirty()
 
 
@@ -332,7 +356,7 @@ def acquisition_recording(project: Project, run_id: str | None) -> dict | None:
     return next(
         (
             record["recording"]
-            for record in slice_state(project).imaging_acquisitions
+            for record in biological_network_state(project).imaging_acquisitions
             if record.get("run_id") == run_id and "recording" in record
         ),
         None,
@@ -355,7 +379,8 @@ def add_calcium_video(
     :class:`CalciumVideoSpec` to :meth:`add_experiments`."""
     base = name or (pathlib.Path(paths[0]).stem if paths else "Imaging")
     unique = unique_name(
-        base, (video["name"] for video in slice_state(project).calcium_videos)
+        base,
+        (video["name"] for video in biological_network_state(project).calcium_videos),
     )
     video: dict = {
         "id": uuid.uuid4().hex,
@@ -368,8 +393,8 @@ def add_calcium_video(
         video["shown_channel"] = int(shown_channel)
     if run_id is not None:
         video["run_id"] = run_id
-    slice_state(project).calcium_videos.append(video)
-    set_slice_field(project, "selected_calcium_video_id", video["id"])
+    biological_network_state(project).calcium_videos.append(video)
+    set_biological_network_field(project, "selected_calcium_video_id", video["id"])
     project.mark_dirty()
     return video
 
@@ -400,9 +425,14 @@ def relocate_calcium_video(
     ``ValueError`` if ``chosen`` is not named like any file of a video made
     of several files (a single-file video takes any name).
     """
-    video_id = video_id or slice_state(project).selected_calcium_video_id
+    video_id = video_id or biological_network_state(project).selected_calcium_video_id
     video = next(
-        (v for v in slice_state(project).calcium_videos if v["id"] == video_id), None
+        (
+            v
+            for v in biological_network_state(project).calcium_videos
+            if v["id"] == video_id
+        ),
+        None,
     )
     if video is None:
         raise ValueError("No imaging data to relocate")
@@ -431,26 +461,30 @@ def relocate_calcium_video(
 
 
 def select_calcium_video(project: Project, video_id: str | None) -> None:
-    if video_id != slice_state(project).selected_calcium_video_id:
-        set_slice_field(project, "selected_calcium_video_id", video_id)
+    if video_id != biological_network_state(project).selected_calcium_video_id:
+        set_biological_network_field(project, "selected_calcium_video_id", video_id)
         project.mark_dirty()
 
 
 def remove_calcium_video(project: Project, video_id: str | None = None) -> None:
     """Remove a video (the selected one by default); select the last left."""
-    video_id = video_id or slice_state(project).selected_calcium_video_id
-    set_slice_field(
+    video_id = video_id or biological_network_state(project).selected_calcium_video_id
+    set_biological_network_field(
         project,
         "calcium_videos",
-        [v for v in slice_state(project).calcium_videos if v["id"] != video_id],
+        [
+            v
+            for v in biological_network_state(project).calcium_videos
+            if v["id"] != video_id
+        ],
     )
-    if slice_state(project).selected_calcium_video_id == video_id:
-        set_slice_field(
+    if biological_network_state(project).selected_calcium_video_id == video_id:
+        set_biological_network_field(
             project,
             "selected_calcium_video_id",
             (
-                slice_state(project).calcium_videos[-1]["id"]
-                if slice_state(project).calcium_videos
+                biological_network_state(project).calcium_videos[-1]["id"]
+                if biological_network_state(project).calcium_videos
                 else None
             ),
         )
@@ -462,7 +496,7 @@ def load_single_calcium_video(project: Project, meta: dict) -> None:
     index = meta.get("calcium_scanimage_index")
     recording = acquisition_recording(project, (index or {}).get("run_id"))
     if recording is None and index is not None and "frames" in index:
-        imager = imager_of(slice_state(project))
+        imager = imager_of(biological_network_state(project))
         compact = getattr(imager, "compact_index", None)
         recording = compact(index) if callable(compact) else index
     paths = meta.get("calcium_video_paths") or (recording or {}).get("paths", [])
@@ -483,14 +517,14 @@ def load_single_calcium_video(project: Project, meta: dict) -> None:
 
 def set_segmentation(project: Project, cell_segmentation: Segmentation | None) -> None:
     """Replace (or with ``None`` remove) the project's Cellpose data."""
-    set_slice_field(project, "cell_segmentation", cell_segmentation)
+    set_biological_network_field(project, "cell_segmentation", cell_segmentation)
     project.update_limits()
     project.mark_dirty()
 
 
 def segmentation_cell_count(project: Project) -> int:
     """Neuron/stimulus-index-space count implied by the Cellpose data."""
-    return cells_in(slice_state(project).cell_segmentation)
+    return cells_in(biological_network_state(project).cell_segmentation)
 
 
 def remap_segmentation_indices(project: Project) -> list[str]:
@@ -511,7 +545,9 @@ def remap_segmentation_indices(project: Project) -> list[str]:
         raising, so the caller can surface a warning.
     """
     project.history.clear()
-    mapping = resolve_stimulus_to_roi(slice_state(project).cell_segmentation)
+    mapping = resolve_stimulus_to_roi(
+        biological_network_state(project).cell_segmentation
+    )
     failed: list[str] = []
     for name, experiment in project.experiments.items():
         for datum in experiment.data:
@@ -544,13 +580,15 @@ def neurons_trimmed(project: Project, kept_ids: list[int]) -> None:
     old_to_new = {old_id: new_id for new_id, old_id in enumerate(kept_ids)}
     kept_ids_set = set(kept_ids)
     if (
-        slice_state(project).cell_segmentation is not None
-        and slice_state(project).cell_segmentation.stimulus_to_roi
+        biological_network_state(project).cell_segmentation is not None
+        and biological_network_state(project).cell_segmentation.stimulus_to_roi
     ):
-        slice_state(project).cell_segmentation.stimulus_to_roi = {
+        biological_network_state(project).cell_segmentation.stimulus_to_roi = {
             old_to_new[old_stim_id]: roi_id
             for old_stim_id, roi_id in (
-                slice_state(project).cell_segmentation.stimulus_to_roi.items()
+                biological_network_state(
+                    project
+                ).cell_segmentation.stimulus_to_roi.items()
             )
             if old_stim_id in kept_ids_set
         }
@@ -576,22 +614,22 @@ def trim_to_mapped_neurons(project: Project) -> None:
         (nothing to trim to).
     """
     if (
-        slice_state(project).cell_segmentation is None
-        or not slice_state(project).cell_segmentation.stimulus_to_roi
+        biological_network_state(project).cell_segmentation is None
+        or not biological_network_state(project).cell_segmentation.stimulus_to_roi
     ):
         raise ValueError(
             "No Cellpose input mapping to trim to - import Cellpose "
             "data with a mapping first."
         )
     kept_stim_ids = sorted(
-        slice_state(project).cell_segmentation.stimulus_to_roi.keys()
+        biological_network_state(project).cell_segmentation.stimulus_to_roi.keys()
     )
     project.trim_to_neuron_ids(kept_stim_ids)
     project.update_limits()
     project.mark_dirty()
 
 
-# Archive and import hooks (called by Project through the slice adapter) ----
+# Archive and import hooks (called by Project through the biological network adapter) ----
 #: Top-level archive entries of the segmentation in older files: raw
 #: orientation since #601, and the older mirrored one (io.py migrates it).
 _SEGMENTATION_ENTRIES = ("cellpose_data_v2", "cellpose_data")
@@ -599,20 +637,26 @@ _SEGMENTATION_KEY = "cellpose_import"
 
 
 def _read_segmentation(zf: Any) -> Segmentation | None:
-    """The segmentation an archive keeps with its data: the first slice
+    """The segmentation an archive keeps with its data: the first biological network
     network's (current layout), else the top-level copy of older files."""
     import json
 
     from neuroseq.io import load_from_zip
-    from neuroseq.substrates.slice.adapter import KIND as SLICE
-    from neuroseq.substrates.slice.adapter import segmentation_from_blob
+    from neuroseq.substrates.biological_network.adapter import (
+        KIND as BIOLOGICAL_NETWORK,
+    )
+    from neuroseq.substrates.biological_network.adapter import segmentation_from_blob
 
     names = zf.namelist()
     if "project_metadata.json" in names:
         meta = json.loads(zf.read("project_metadata.json"))
         for entry in meta.get("networks", []):
             blob = f"{entry.get('dir', '')}cellpose.zip"
-            if entry.get("kind") == SLICE and "dir" in entry and blob in names:
+            if (
+                entry.get("kind") in (BIOLOGICAL_NETWORK, "slice")
+                and "dir" in entry
+                and blob in names
+            ):
                 return segmentation_from_blob(zf.read(blob))
     for entry in _SEGMENTATION_ENTRIES:
         found = load_from_zip(entry, zf)
@@ -622,13 +666,15 @@ def _read_segmentation(zf: Any) -> Segmentation | None:
 
 
 def begin_load(project: Project, zf: Any, metadata: dict) -> None:
-    """Version-2 archives (and version-3 ones written before slice networks)
-    keep the slice state as flat metadata keys; newer archives keep the same
+    """Version-2 archives (and version-3 ones written before biological networks)
+    keep the network state as flat metadata keys; newer archives keep the same
     keys for one release. Read them into the detached state; finish_load
     decides once the networks are loaded."""
     data = _data(project)
     data.loading = True
-    data.detached = state_from_metadata(metadata) if metadata else SliceState()
+    data.detached = (
+        state_from_metadata(metadata) if metadata else BiologicalNetworkState()
+    )
     data.legacy_segmentation = _read_segmentation(zf)
     if metadata and "calcium_videos" not in metadata:
         load_single_calcium_video(project, metadata)
@@ -643,9 +689,9 @@ def finish_load(project: Project) -> None:
 
 
 def prepare_save(project: Project) -> None:
-    """Before saving: slice state kept on the project without a slice
-    network (e.g. device settings set before any slice existed) becomes a
-    slice network, so it is saved with it."""
+    """Before saving: network state kept on the project without a biological
+    network (e.g. device settings set before any biological network existed) becomes a
+    biological network, so it is saved with it."""
     if not _data(project).detached.is_empty():
         attach_network(project)
 
@@ -708,5 +754,5 @@ def append_experimental_data_with_videos(
 
 
 def focused_network_id(project: Project) -> str | None:
-    """The slice network slice operations act on (see focus_slice)."""
+    """The biological network biological network operations act on (see focus_biological_network)."""
     return _data(project).focused_id

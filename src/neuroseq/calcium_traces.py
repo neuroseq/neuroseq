@@ -1,4 +1,4 @@
-"""Calcium traces of an imaging recording, extracted with the slice's cell
+"""Calcium traces of an imaging recording, extracted with the network's cell
 segmentation (Qt-free, tool-agnostic).
 
 Used by the closed-loop routines (rheobase, STDP window) to turn each

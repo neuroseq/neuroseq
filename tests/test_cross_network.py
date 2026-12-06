@@ -26,8 +26,8 @@ from neuroseq.stimulation.dynamic_input.cross_network import CrossNetworkLoop
 from neuroseq.stimulation.dynamic_input.cross_network import LoopSide
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.substrates.slice.adapter import SliceNetwork
-from neuroseq.substrates.slice.fov_matching import match_fovs
+from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
+from neuroseq.substrates.biological_network.fov_matching import match_fovs
 from neuroseq.transduce import SpikesToPulses
 from tests.fake_network import FakeNetwork
 from tests.fake_network import spiking_capabilities
@@ -47,7 +47,7 @@ def _registry(points) -> NeuronRegistry:
 
 def test_links_round_trip_and_go_with_their_network(tmp_path: Path) -> None:
     project = Project()
-    first, second = SliceNetwork(name="FOV 1"), SliceNetwork(name="FOV 2")
+    first, second = BiologicalNetwork(name="FOV 1"), BiologicalNetwork(name="FOV 2")
     project.add_network(first)
     project.add_network(second)
     link = project.add_link(
@@ -136,7 +136,7 @@ def test_a_broadcast_with_errors_runs_nothing() -> None:
     assert not a.submitted
 
 
-def test_calcium_observation_gives_the_slice_kinds() -> None:
+def test_calcium_observation_gives_the_biological_network_kinds() -> None:
     spikes = SpikeData(
         "spikes", np.array([0, 0, 1], np.uint32), np.array([0.1, 0.5, 0.2])
     )

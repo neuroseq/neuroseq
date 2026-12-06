@@ -1,4 +1,4 @@
-"""The slice networks' page of the Settings dialog."""
+"""The biological networks' page of the Settings dialog."""
 
 from __future__ import annotations
 
@@ -6,15 +6,15 @@ from typing import TYPE_CHECKING
 
 from qtpy import QtWidgets
 
-from neuroseq.substrates.slice.adapter import DIRECT
-from neuroseq.substrates.slice.adapter import HANDOFF
-from neuroseq.substrates.slice.adapter import KIND
+from neuroseq.substrates.biological_network.adapter import DIRECT
+from neuroseq.substrates.biological_network.adapter import HANDOFF
+from neuroseq.substrates.biological_network.adapter import KIND
 
 if TYPE_CHECKING:
     from neuroseq.gui_settings import GuiSettings
 
 
-class SliceSettingsPage(QtWidgets.QWidget):
+class BiologicalNetworkSettingsPage(QtWidgets.QWidget):
     def __init__(self, settings: GuiSettings, parent: QtWidgets.QWidget | None) -> None:
         super().__init__(parent)
         self.settings = settings
@@ -31,7 +31,7 @@ class SliceSettingsPage(QtWidgets.QWidget):
             )
         )
         self.cmb_mode.activated.connect(self._mode_chosen)
-        form.addRow("New slice networks run", self.cmb_mode)
+        form.addRow("New biological networks run", self.cmb_mode)
 
     def _mode_chosen(self, index: int) -> None:
         values = self.settings.plugin_settings_of(KIND)

@@ -1,4 +1,4 @@
-"""Slice networks in the UI (UI phase 04): the slice views follow the
+"""Biological networks in the UI (UI phase 04): the imaging views follow the
 selected slice, imports go to it, and its panel shows its own state."""
 
 from __future__ import annotations
@@ -10,16 +10,16 @@ import numpy as np
 import pytest
 from pytestqt.qtbot import QtBot
 
+import neuroseq.biological_network_views_controller
 import neuroseq.project_workspace
-import neuroseq.slice_views_controller
-from neuroseq.importers.slice_target import NEW_SLICE
-from neuroseq.importers.slice_target import SliceTargetCombo
+from neuroseq.importers.biological_network_target import NEW_BIOLOGICAL_NETWORK
+from neuroseq.importers.biological_network_target import BiologicalNetworkTargetCombo
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.segmentation import Segmentation
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
+from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 from neuroseq.substrates.brian2.adapter import add_brian2_network
-from neuroseq.substrates.slice import project_ops as slice_ops
-from neuroseq.substrates.slice.adapter import SliceNetwork
 
 
 def _cellpose(n_cells: int) -> Segmentation:
@@ -45,15 +45,15 @@ def gui(qtbot: QtBot):
     widget._close_confirmed = True
 
 
-def _two_slices(gui: ProjectWorkspace) -> tuple[SliceNetwork, SliceNetwork]:
+def _two_slices(gui: ProjectWorkspace) -> tuple[BiologicalNetwork, BiologicalNetwork]:
     project = Project()
-    first = SliceNetwork(name="Slice A")
-    second = SliceNetwork(name="Slice B")
+    first = BiologicalNetwork(name="Network A")
+    second = BiologicalNetwork(name="Network B")
     project.add_network(first)
     project.add_network(second)
-    first.slice_state.cell_segmentation = _cellpose(2)
-    second.slice_state.cell_segmentation = _cellpose(4)
-    first.slice_state.calcium_videos.append(
+    first.biological_network_state.cell_segmentation = _cellpose(2)
+    second.biological_network_state.cell_segmentation = _cellpose(4)
+    first.biological_network_state.calcium_videos.append(
         {"id": "va", "name": "rec A", "paths": ["/a.tif"], "fps": 30}
     )
     gui.update_project(project)
@@ -65,22 +65,30 @@ def _shown_cells(gui: ProjectWorkspace) -> int:
     return 0 if data is None else len(np.unique(data.label_image)) - 1
 
 
-def test_the_slice_views_follow_the_selected_slice(gui: ProjectWorkspace) -> None:
+def test_the_biological_network_views_follow_the_selected_biological_network(
+    gui: ProjectWorkspace,
+) -> None:
     first, second = _two_slices(gui)
     gui.selection.set_network_id(first.id)
     assert _shown_cells(gui) == 2
-    assert gui.spatial_footprint_widget.source_label.text() == "Slice A"
+    assert gui.spatial_footprint_widget.source_label.text() == "Network A"
     gui.selection.set_network_id(second.id)
     assert _shown_cells(gui) == 4
-    assert slice_ops.slice_state(gui.project).calcium_videos == []
-    assert gui.spatial_footprint_widget.source_label.text() == "Slice B"
+    assert (
+        biological_network_ops.biological_network_state(gui.project).calcium_videos
+        == []
+    )
+    assert gui.spatial_footprint_widget.source_label.text() == "Network B"
     gui.selection.set_network_id(first.id)
-    assert [v["name"] for v in slice_ops.slice_state(gui.project).calcium_videos] == [
-        "rec A"
-    ]
+    assert [
+        v["name"]
+        for v in biological_network_ops.biological_network_state(
+            gui.project
+        ).calcium_videos
+    ] == ["rec A"]
 
 
-def test_a_non_slice_selection_keeps_the_last_slice_and_says_so(
+def test_a_non_biological_network_selection_keeps_the_last_biological_network_and_says_so(
     gui: ProjectWorkspace,
 ) -> None:
     first, _second = _two_slices(gui)
@@ -88,22 +96,27 @@ def test_a_non_slice_selection_keeps_the_last_slice_and_says_so(
     gui.update_project(gui.project)
     gui.selection.set_network_id(first.id)
     gui.selection.set_network_id(brian2.id)
-    assert gui.spatial_footprint_widget.source_label.text() == "Slice A"
-    assert "not a slice" in gui.spatial_footprint_widget.source_label.toolTip()
+    assert gui.spatial_footprint_widget.source_label.text() == "Network A"
+    assert (
+        "not a biological network"
+        in gui.spatial_footprint_widget.source_label.toolTip()
+    )
 
 
-def test_a_segmentation_goes_to_the_selected_slice_only(gui: ProjectWorkspace) -> None:
+def test_a_segmentation_goes_to_the_selected_biological_network_only(
+    gui: ProjectWorkspace,
+) -> None:
     first, second = _two_slices(gui)
     gui.selection.set_network_id(second.id)
     gui._apply_segmentation_import(_cellpose(3))
-    cells = second.slice_state.cell_segmentation
+    cells = second.biological_network_state.cell_segmentation
     assert cells is not None and len(np.unique(cells.label_image)) == 4
-    first_cells = first.slice_state.cell_segmentation
+    first_cells = first.biological_network_state.cell_segmentation
     assert first_cells is not None
     assert len(np.unique(first_cells.label_image)) == 3  # 2 cells + 0
 
 
-def test_an_ambiguous_slice_import_asks_which_slice(
+def test_an_ambiguous_biological_network_import_asks_which_biological_network(
     gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first, second = _two_slices(gui)
@@ -116,47 +129,69 @@ def test_an_ambiguous_slice_import_asks_which_slice(
         asked.append((choices, what))
         return second.id
 
-    monkeypatch.setattr(neuroseq.slice_views_controller, "ask_slice_target", ask)
-    assert gui.slice_views.choose_slice_for_import("this segmentation")
-    assert asked[0][0] == [(first.id, "Slice A"), (second.id, "Slice B")]
-    assert slice_ops.focused_network_id(gui.project) == second.id
+    monkeypatch.setattr(
+        neuroseq.biological_network_views_controller,
+        "ask_biological_network_target",
+        ask,
+    )
+    assert gui.biological_network_views.choose_biological_network_for_import(
+        "this segmentation"
+    )
+    assert asked[0][0] == [(first.id, "Network A"), (second.id, "Network B")]
+    assert biological_network_ops.focused_network_id(gui.project) == second.id
     assert gui.selection.network_id == second.id
 
     gui.selection.set_network_id(brian2.id)
     monkeypatch.setattr(
-        neuroseq.slice_views_controller, "ask_slice_target", lambda *a: NEW_SLICE
+        neuroseq.biological_network_views_controller,
+        "ask_biological_network_target",
+        lambda *a: NEW_BIOLOGICAL_NETWORK,
     )
     monkeypatch.setattr(
         "neuroseq.network_gui_registry.QtWidgets.QInputDialog.getText",
-        lambda *a, **k: ("Slice C", True),
+        lambda *a, **k: ("Network C", True),
     )
-    assert gui.slice_views.choose_slice_for_import("this recording")
-    new = gui.project.networks[slice_ops.focused_network_id(gui.project) or ""]
-    assert new.name == "Slice C"
+    assert gui.biological_network_views.choose_biological_network_for_import(
+        "this recording"
+    )
+    new = gui.project.networks[
+        biological_network_ops.focused_network_id(gui.project) or ""
+    ]
+    assert new.name == "Network C"
     monkeypatch.setattr(
-        neuroseq.slice_views_controller, "ask_slice_target", lambda *a: None
+        neuroseq.biological_network_views_controller,
+        "ask_biological_network_target",
+        lambda *a: None,
     )
     gui.selection.set_network_id(brian2.id)
-    assert not gui.slice_views.choose_slice_for_import("this recording")
+    assert not gui.biological_network_views.choose_biological_network_for_import(
+        "this recording"
+    )
 
 
-def test_one_slice_needs_no_question(gui: ProjectWorkspace) -> None:
+def test_one_biological_network_needs_no_question(gui: ProjectWorkspace) -> None:
     project = Project()
-    project.add_network(SliceNetwork(name="Only"))
+    project.add_network(BiologicalNetwork(name="Only"))
     add_brian2_network(project)
     gui.update_project(project)
-    assert gui.slice_views.choose_slice_for_import("this segmentation")
+    assert gui.biological_network_views.choose_biological_network_for_import(
+        "this segmentation"
+    )
 
 
-def test_slice_target_combo_offers_a_new_slice(qtbot: QtBot) -> None:
-    combo = SliceTargetCombo([("a", "Slice A"), ("b", "Slice B")], current="b")
+def test_biological_network_target_combo_offers_a_new_biological_network(
+    qtbot: QtBot,
+) -> None:
+    combo = BiologicalNetworkTargetCombo(
+        [("a", "Network A"), ("b", "Network B")], current="b"
+    )
     qtbot.addWidget(combo)
     assert combo.target() == "b"
     combo.setCurrentIndex(combo.count() - 1)
-    assert combo.target() == NEW_SLICE
+    assert combo.target() == NEW_BIOLOGICAL_NETWORK
 
 
-def test_the_slice_panel_shows_and_edits_its_slice(
+def test_the_biological_network_panel_shows_and_edits_its_biological_network(
     gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first, _second = _two_slices(gui)
@@ -167,7 +202,7 @@ def test_the_slice_panel_shows_and_edits_its_slice(
     panel.preparation_edits["div"].setText("17")
     panel.preparation_edits["opsins"].setText("ChrimsonR, somBiPOLES")
     panel._preparation_edited()
-    assert first.slice_state.preparation == {
+    assert first.biological_network_state.preparation == {
         "div": 17,
         "opsins": ["ChrimsonR", "somBiPOLES"],
     }
@@ -184,7 +219,9 @@ def test_the_slice_panel_shows_and_edits_its_slice(
     assert segment == [True]
 
 
-def test_the_slice_panel_edits_how_direct_runs_record(gui: ProjectWorkspace) -> None:
+def test_the_biological_network_panel_edits_how_direct_runs_record(
+    gui: ProjectWorkspace,
+) -> None:
     """Routines measure a direct block from its recording: how long it is
     recorded, how its traces are extracted and deconvolved is the slice's."""
     first, _second = _two_slices(gui)

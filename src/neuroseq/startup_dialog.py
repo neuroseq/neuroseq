@@ -21,7 +21,7 @@ BLANK_STIM_NEURONS = 10
 
 
 def start_with() -> list[tuple[str, str]]:
-    """ "New project with…": (kind, "…a slice field of view") for each
+    """ "New project with…": (kind, "…a biological network") for each
     substrate whose GUI offers it (``SubstrateGui.start_label``)."""
     from neuroseq.network_gui_registry import substrate_guis
 

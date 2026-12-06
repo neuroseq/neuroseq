@@ -23,7 +23,7 @@ from neuroseq.segmentation import default_aoi_config
 from neuroseq.segmentation import generate_aoi_stimulus_mapping
 from neuroseq.segmentation import point_in_circle
 from neuroseq.segmentation import point_in_square
-from neuroseq.substrates.slice import project_ops as slice_ops
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 
 
 def _save_and_reload_json(data: dict, tmp_path: Path) -> dict:
@@ -447,25 +447,39 @@ def test_aoi_drag_import_persists_through_project_save_reload(
     # Mirrors gui.py's _apply_cellpose_import_result, which unconditionally
     # assigns the dialog's result onto the project.
     project = Project()
-    slice_ops.set_slice_field(project, "cell_segmentation", imported)
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", imported
+    )
 
     tmp_file = tmp_path / "project_with_dragged_aoi.nseq"
     project.save(tmp_file, SaveLoadOptions(True, True, False, True))
 
     reloaded = Project(tmp_file)
-    assert slice_ops.slice_state(reloaded).cell_segmentation is not None
     assert (
-        slice_ops.slice_state(reloaded).cell_segmentation.mapping_strategy
+        biological_network_ops.biological_network_state(reloaded).cell_segmentation
+        is not None
+    )
+    assert (
+        biological_network_ops.biological_network_state(
+            reloaded
+        ).cell_segmentation.mapping_strategy
         == CUSTOM_AOI_STRATEGY
     )
     assert (
-        slice_ops.slice_state(reloaded).cell_segmentation.stimulus_to_roi
+        biological_network_ops.biological_network_state(
+            reloaded
+        ).cell_segmentation.stimulus_to_roi
         == dragged_mapping
     )
     assert (
-        slice_ops.slice_state(reloaded).cell_segmentation.aoi_config == dragged_config
+        biological_network_ops.biological_network_state(
+            reloaded
+        ).cell_segmentation.aoi_config
+        == dragged_config
     )
     assert (
-        slice_ops.slice_state(reloaded).cell_segmentation.segmentation_path
+        biological_network_ops.biological_network_state(
+            reloaded
+        ).cell_segmentation.segmentation_path
         == imported.segmentation_path
     )

@@ -1,7 +1,7 @@
 """Lab devices as plugins (Qt-free interface; see neuroseq.devices).
 
 A device adapter says what the device does (``roles``) and does it for the
-substrates that point at it: a slice network names its stimulator and its
+substrates that point at it: a biological network names its stimulator and its
 imager by device key and never imports them. Device GUIs (connection
 controls, settings pages) are contributed separately, from the plugin's
 ``gui`` package (``DEVICE_GUI``), like substrate GUIs.

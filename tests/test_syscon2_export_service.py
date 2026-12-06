@@ -12,7 +12,7 @@ from neuroseq.stimulation.stim import StimType
 def export_input(mocker):
     stim = StimArray("stim", StimType.External, np.ones((64, 2)), "", 0.0005208125)
     settings = service.SysconExportSettings(config_text="template", target_power_mw=0)
-    # The exporter reads a slice state (or a project's current one).
+    # The exporter reads a network state (or a project's current one).
     project = SimpleNamespace(cell_segmentation=None, device_settings={})
     sanity = SimpleNamespace(is_valid=True, errors=[], fix_messages=[], warnings=[])
     mocker.patch.object(service, "check_syscon2_input_sanity", return_value=sanity)

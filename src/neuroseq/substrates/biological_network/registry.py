@@ -1,4 +1,4 @@
-"""Cellpose segmentation → the slice network's neurons."""
+"""Cellpose segmentation → the biological network's neurons."""
 
 from __future__ import annotations
 

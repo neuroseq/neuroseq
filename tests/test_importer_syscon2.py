@@ -9,6 +9,7 @@ from qtpy import QtWidgets
 
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
+from neuroseq.devices.syscon2.biological_network_settings import settings_of
 from neuroseq.devices.syscon2.exporter import _SYSCON2_TTL_PULSE_QUANTUM_S
 from neuroseq.devices.syscon2.gui.export_dialog import StimulationGeneratorDialog
 from neuroseq.devices.syscon2.gui.import_dialog import Syscon2ImportDialog
@@ -16,7 +17,6 @@ from neuroseq.devices.syscon2.importer import import_sequence_into_stim_array
 from neuroseq.devices.syscon2.importer import parse_syscon2_seq_file
 from neuroseq.devices.syscon2.importer import parse_syscon2_seq_text
 from neuroseq.devices.syscon2.importer import sequence_to_stim_values
-from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType

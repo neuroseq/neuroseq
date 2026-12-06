@@ -45,7 +45,7 @@
     "power_luts": {},
     "syscon_export_settings": null,
     "cellpose": null,
-    "slice_networks": 0
+    "biological_networks": 0
   },
   "v2_brian2_model_only.nseq": {
     "stim_arrays": {
@@ -70,7 +70,7 @@
     "power_luts": {},
     "syscon_export_settings": null,
     "cellpose": null,
-    "slice_networks": 0
+    "biological_networks": 0
   },
   "v2_bio_only.nseq": {
     "stim_arrays": {},
@@ -144,7 +144,7 @@
       },
       "segmentation_sha256": "ca623f38b153bd4701097a1d9db4857e42a8a45b37f4824b8c38e24616b1f593"
     },
-    "slice_networks": 1
+    "biological_networks": 1
   },
   "v2_external_model.nseq": {
     "stim_arrays": {
@@ -192,6 +192,6 @@
     "power_luts": {},
     "syscon_export_settings": null,
     "cellpose": null,
-    "slice_networks": 0
+    "biological_networks": 0
   }
 }

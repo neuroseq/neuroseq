@@ -29,7 +29,7 @@ def test_every_setting_has_a_page(gui: ProjectWorkspace) -> None:
         "General",
         "Assistant",
         "Brian2 model",
-        "Slice field of view",
+        "Biological network",
         "SysCon2 (HOLO4D)",
     ]
     texts = [a.text().replace("&", "") for a in gui.menu_settings.actions()]
@@ -51,9 +51,11 @@ def test_the_assistant_page_is_the_llm_settings(gui: ProjectWorkspace) -> None:
     settings.accept()
 
 
-def test_slice_defaults(gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch) -> None:
-    dialog: Any = gui.open_settings("Slice field of view")
-    page = dialog.page_widgets["Slice field of view"]
+def test_biological_network_defaults(
+    gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dialog: Any = gui.open_settings("Biological network")
+    page = dialog.page_widgets["Biological network"]
     page.cmb_mode.activated.emit(page.cmb_mode.findData("direct"))
     dialog.accept()
     dialog = gui.open_settings("SysCon2 (HOLO4D)")
@@ -61,30 +63,33 @@ def test_slice_defaults(gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch) 
     page.edit_folder.setText("/data/exports")
     page._folder_edited()
     dialog.accept()
-    assert GuiSettings().plugin_settings_of("slice")["execution_mode"] == "direct"
+    assert (
+        GuiSettings().plugin_settings_of("biological_network")["execution_mode"]
+        == "direct"
+    )
     assert (
         GuiSettings().plugin_setting("syscon2", "export_directory") == "/data/exports"
     )
     monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Slice A", True)
+        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Network A", True)
     )
-    network = gui.project_tree.add_network("slice")
+    network = gui.project_tree.add_network("biological_network")
     assert network is not None
     assert network.execution_mode == "direct"  # type: ignore[attr-defined]
 
 
-def test_a_new_project_can_start_with_a_slice_network(
+def test_a_new_project_can_start_with_a_biological_network(
     gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     opened: list[Any] = []
     monkeypatch.setattr(gui, "load_project", opened.append)
     monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Slice A", True)
+        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Network A", True)
     )
-    gui.new_project_with("slice")
+    gui.new_project_with("biological_network")
     (project,) = opened
-    assert [n.substrate for n in project.networks.values()] == ["slice"]
-    assert project.active_network().name == "Slice A"
+    assert [n.substrate for n in project.networks.values()] == ["biological_network"]
+    assert project.active_network().name == "Network A"
     assert not project.dirty
     workspace = ProjectWorkspace()
     workspace.update_project(project)
@@ -107,21 +112,23 @@ def test_the_welcome_offers_starting_with_a_network(
     labels = [a.text() for a in actions]
     assert labels == [
         "…a Python model (.py)",
-        "…a slice field of view",
+        "…a biological network",
     ]
     monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Slice A", True)
+        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Network A", True)
     )
     actions[1].trigger()
     assert dialog.chosen_project is not None
-    assert [n.substrate for n in dialog.chosen_project.networks.values()] == ["slice"]
+    assert [n.substrate for n in dialog.chosen_project.networks.values()] == [
+        "biological_network"
+    ]
     cancelled = StartupDialog(GuiSettings())
     qtbot.addWidget(cancelled)
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a, **k: ("", False))
     next(
         a
         for a in cancelled.new_with_menu.actions()
-        if a.text() == "…a slice field of view"
+        if a.text() == "…a biological network"
     ).trigger()
     assert cancelled.chosen_project is None
 

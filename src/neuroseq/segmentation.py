@@ -52,7 +52,7 @@ class Segmentation:
     it), its coloured overlay, the ROI ids and which ROI each stimulus
     channel (neuron) targets, optional traces/spikes of the ROIs.
 
-    Produced by segmentation plugins and stored in a slice
+    Produced by segmentation plugins and stored in a biological
     network's state; archives keep the historical keys (io.py)."""
 
     image_path: Path

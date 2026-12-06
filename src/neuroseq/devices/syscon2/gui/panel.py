@@ -26,7 +26,8 @@ from qtpy import QtWidgets
 from qtpy.compat import getopenfilename
 
 from neuroseq.core.substrates import imaging_ops
-from neuroseq.devices.syscon2 import slice_settings as syscon2_settings
+from neuroseq.devices.syscon2 import biological_network_settings as syscon2_settings
+from neuroseq.devices.syscon2.biological_network_settings import settings_of
 from neuroseq.devices.syscon2.client import LightsourceStatus
 from neuroseq.devices.syscon2.client import SysCon2Client
 from neuroseq.devices.syscon2.connection_manager import SysCon2ConnectionManager
@@ -42,7 +43,6 @@ from neuroseq.devices.syscon2.gui.export_dialog import StimulationGeneratorDialo
 from neuroseq.devices.syscon2.gui.export_dialog import next_default_export_name
 from neuroseq.devices.syscon2.protocol import holo4d_ready_to_run
 from neuroseq.devices.syscon2.protocol import normalized_holo4d_state
-from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.devices.syscon2.stimulation_host import (
     COMMAND_PREFIX as STIM_HOST_COMMAND_PREFIX,
 )
@@ -1108,7 +1108,7 @@ class SysCon2Panel(QtWidgets.QWidget):
         any project, else a default one (issue #614)."""
         stored = (
             imaging_ops()
-            .slice_state(self._project)
+            .biological_network_state(self._project)
             .device_folders.get("syscon_export", "")
             if self._project is not None
             else ""

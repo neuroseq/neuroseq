@@ -128,7 +128,7 @@ def test_a_private_substrate_without_its_package_is_unavailable(
 def test_roles_are_found_by_what_substrates_declare() -> None:
     imaging = substrates.imaging_substrate()
     imported = substrates.imported_data_substrate()
-    assert imaging is not None and imaging.kind == "slice"
+    assert imaging is not None and imaging.kind == "biological_network"
     assert imported is not None and imported.kind == "recorded"
     from neuroseq.project import Project
 

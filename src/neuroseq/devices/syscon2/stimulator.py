@@ -1,4 +1,4 @@
-"""SysCon2/HOLO4D as a slice network's stimulator (Qt-free): checks a block
+"""SysCon2/HOLO4D as a biological network's stimulator (Qt-free): checks a block
 against the exporter and writes its holographic sequence."""
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from neuroseq.core.compile import CompileIssue
 from neuroseq.core.compile import CompileReport
 from neuroseq.core.compile import Severity
 from neuroseq.core.compile import window_rows
+from neuroseq.devices.syscon2.biological_network_settings import settings_of
 from neuroseq.devices.syscon2.export_service import SysconExportError
 from neuroseq.devices.syscon2.export_service import SysconExportResult
 from neuroseq.devices.syscon2.export_service import SysconExportSettings
@@ -21,10 +22,9 @@ from neuroseq.devices.syscon2.export_service import default_export_directory
 from neuroseq.devices.syscon2.export_service import default_export_settings
 from neuroseq.devices.syscon2.export_service import export_stim_array
 from neuroseq.devices.syscon2.export_service import slice_stim_array
-from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.stimulation.stim import StimArray
 
-#: Where a slice state remembers its export folder (device_folders).
+#: Where a network state remembers its export folder (device_folders).
 EXPORT_FOLDER = "syscon_export"
 
 
@@ -91,7 +91,9 @@ def check_block(
     block = Syscon2Block(
         windowed, settings, request.window_s, request.label or stim.name
     )
-    with tempfile.TemporaryDirectory(prefix="neuroseq_slice_check_") as folder:
+    with tempfile.TemporaryDirectory(
+        prefix="neuroseq_biological_network_check_"
+    ) as folder:
         try:
             _result, warnings = _export(state, block, pathlib.Path(folder), "check")
         except (SysconExportError, ValueError) as exc:
@@ -113,7 +115,7 @@ def safe_file_stem(text: str) -> str:
 
 
 def run_folder(state: Any, network_name: str) -> pathlib.Path:
-    """Where a network's blocks are written: the slice's SysCon2 export
+    """Where a network's blocks are written: the network's SysCon2 export
     folder (or the default one), one subfolder per network."""
     stored = state.device_folders.get(EXPORT_FOLDER, "")
     base = pathlib.Path(stored) if stored else default_export_directory()

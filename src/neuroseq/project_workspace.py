@@ -31,6 +31,9 @@ from neuroseq.background_jobs import BackgroundJob
 from neuroseq.background_jobs import ProgressWorker
 from neuroseq.background_jobs import SimulationGuard
 from neuroseq.background_jobs import wait_for_jobs
+from neuroseq.biological_network_views_controller import (
+    BiologicalNetworkViewsController,
+)
 from neuroseq.console_widget import ConsoleWidget
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.devices import DeviceRole
@@ -84,7 +87,6 @@ from neuroseq.save_load_options import SaveLoadOptionsDialog
 from neuroseq.segmentation import Segmentation
 from neuroseq.segmentation import clone_segmentation
 from neuroseq.settings_dialog import SettingsDialog
-from neuroseq.slice_views_controller import SliceViewsController
 from neuroseq.startup_dialog import new_project_with
 from neuroseq.stimulation.dynamic_input.dynamic_input_controller import (
     DynamicInputController,
@@ -476,19 +478,19 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         # keep this attribute as a compatibility handle for timeline and
         # project synchronization code.
         self.calcium_video_widget = self.spatial_footprint_widget.calcium_video_widget
-        #: Feeds the slice views from the focused slice network.
-        self.slice_views = SliceViewsController(self)
+        #: Feeds the imaging views from the focused biological network.
+        self.biological_network_views = BiologicalNetworkViewsController(self)
         self.calcium_video_widget.import_requested.connect(
             self._on_calcium_video_import_requested
         )
         self.calcium_video_widget.remove_requested.connect(
-            self.slice_views.remove_video
+            self.biological_network_views.remove_video
         )
         self.calcium_video_widget.locate_requested.connect(
-            self.slice_views.locate_video
+            self.biological_network_views.locate_video
         )
         self.calcium_video_widget.channels_changed.connect(
-            self.slice_views.set_channels
+            self.biological_network_views.set_channels
         )
         #: The block whose trace extraction the toolbar progress bar shows.
         self._extraction_progress_run: str | None = None
@@ -945,7 +947,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.update_limits()
         self._update_data_selection()
         self.refresh_plugin_actions()
-        self.slice_views.refresh()
+        self.biological_network_views.refresh()
 
     def _on_selection_changed(self, field: str, value: str | None) -> None:
         if field in DATA_FIELDS:
@@ -953,15 +955,15 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         elif field == "network_id" and hasattr(self, "data_views"):
             self.data_views.show_network_structure()
         if field == "network_id" and value in self.project.networks:
-            # The slice views and slice imports follow the selected slice.
+            # The imaging views and imaging imports follow the selected biological network.
             network = self.project.networks[value]
             if (
-                hasattr(network, "slice_state")
+                hasattr(network, "biological_network_state")
                 and imaging_ops().focused_network_id(self.project) != value
             ):
-                imaging_ops().focus_slice(self.project, value)
-                self.slice_views.refresh()
-            self.slice_views.show_source()
+                imaging_ops().focus_biological_network(self.project, value)
+                self.biological_network_views.refresh()
+            self.biological_network_views.show_source()
 
     def _show_selected_data(self, field: str) -> None:
         name = getattr(self.selection, field) or ""
@@ -1302,9 +1304,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if isinstance(project, Project):
             self.logger.info("Project loaded from Project object")
             self.last_segmentation_import = clone_segmentation(
-                imaging_ops().slice_state(project).cell_segmentation
+                imaging_ops().biological_network_state(project).cell_segmentation
             )
-            imaging_ops().set_slice_field(
+            imaging_ops().set_biological_network_field(
                 project, "cell_segmentation", self.last_segmentation_import
             )
             _place(project)
@@ -1328,9 +1330,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.logger.info(f"Project loaded from {filename}")
             self.settings.add_recent_project(str(filename))
             self.last_segmentation_import = clone_segmentation(
-                imaging_ops().slice_state(result).cell_segmentation
+                imaging_ops().biological_network_state(result).cell_segmentation
             )
-            imaging_ops().set_slice_field(
+            imaging_ops().set_biological_network_field(
                 result, "cell_segmentation", self.last_segmentation_import
             )
             _place(result)
@@ -1402,9 +1404,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self._last_custom_analysis = None
         if self.project is not None:
             self.last_segmentation_import = clone_segmentation(
-                imaging_ops().slice_state(self.project).cell_segmentation
+                imaging_ops().biological_network_state(self.project).cell_segmentation
             )
-            imaging_ops().set_slice_field(
+            imaging_ops().set_biological_network_field(
                 self.project, "cell_segmentation", self.last_segmentation_import
             )
 
@@ -1427,7 +1429,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self._update_data_selection()
         self._refresh_run_bar()
         self.refresh_plugin_actions()
-        self.slice_views.refresh()
+        self.biological_network_views.refresh()
         self.time_slider.set_current_time_ms(self.time_slider.t_ms)
 
     def _project_history_changed(self, event: str) -> None:
@@ -1438,9 +1440,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             # The stim editor rebuilds itself from its own history listener.
             self._update_data(keep_undo_history=True, refresh_stim_editor=False)
             self._update_window_title()
-            if self.slice_views.videos_state() != videos_before:
+            if self.biological_network_views.videos_state() != videos_before:
                 # Imported data and its movies are undone/redone together.
-                self.slice_views.refresh_videos()
+                self.biological_network_views.refresh_videos()
         # An edit, undo or redo of an input array may have changed the
         # values the trace views overlay (issue #663); other edits (data
         # groups) and clearing the history cannot.
@@ -1455,7 +1457,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         e.g. holographic stimulation export)."""
         if (
             self.project is None
-            or imaging_ops().slice_state(self.project).cell_segmentation is None
+            or imaging_ops().biological_network_state(self.project).cell_segmentation
+            is None
         ):
             return
         cell_count = imaging_ops().segmentation_cell_count(self.project)
@@ -1552,7 +1555,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.update_limits()
         if hasattr(self, "spatial_footprint_widget"):
             self.spatial_footprint_widget.set_data(
-                imaging_ops().slice_state(self.project).cell_segmentation
+                imaging_ops().biological_network_state(self.project).cell_segmentation
             )
         return resized_names
 
@@ -1927,7 +1930,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.project_tree.refresh()
 
     def _offer_pending_run_attachment(self, group: str) -> None:
-        """Offer to attach the just-imported data group to a block a slice
+        """Offer to attach the just-imported data group to a block a biological
         network handed off (its .seq was run by hand and recorded)."""
         if group not in self.project.experiments:
             return
@@ -2187,7 +2190,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 self, "Calcium imaging", "No trace extraction tool is available."
             )
             return
-        if not self.slice_views.choose_slice_for_import("this recording"):
+        if not self.biological_network_views.choose_biological_network_for_import(
+            "this recording"
+        ):
             return
         dialog = make_dialog(
             self,
@@ -2229,7 +2234,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             if hasattr(self, "_auto_show_widget"):
                 self._auto_show_widget(self.spatial_footprint_widget)
         if dialog.imported_tif_paths or dialog.batch_imports:
-            self.slice_views.refresh_videos()
+            self.biological_network_views.refresh_videos()
             if hasattr(self, "_auto_show_widget"):
                 self._auto_show_widget(self.calcium_video_widget)
 
@@ -2286,11 +2291,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         tif_paths = [pathlib.Path(path) for path in paths]
         imaging_ops().add_calcium_video(self.project, tif_paths, fps)
-        self.slice_views.refresh_videos()
+        self.biological_network_views.refresh_videos()
         self._auto_show_widget(self.calcium_video_widget)
 
     def _on_recording_added(self) -> None:
-        self.slice_views.refresh_videos()
+        self.biological_network_views.refresh_videos()
         self._update_data_selection()
         self.update_limits()
 
@@ -2452,7 +2457,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         that image right away, after automatic brightness/contrast (Fiji's
         Enhance Contrast) if ``auto_brightness``; with ``prefill`` the image
         waits there to be segmented with the options the user picks."""
-        if not self.slice_views.choose_slice_for_import("this segmentation"):
+        if not self.biological_network_views.choose_biological_network_for_import(
+            "this segmentation"
+        ):
             return
         segmenter = default_tool(ProcessingRole.SEGMENTER)
         run_import = getattr(plugin_gui_of(segmenter), "import_segmentation", None)
@@ -2575,11 +2582,14 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         silently overwriting the currently-open one)."""
         if (
             self.project is None
-            or imaging_ops().slice_state(self.project).cell_segmentation is None
+            or imaging_ops().biological_network_state(self.project).cell_segmentation
+            is None
         ):
             return
         mapping = (
-            imaging_ops().slice_state(self.project).cell_segmentation.stimulus_to_roi
+            imaging_ops()
+            .biological_network_state(self.project)
+            .cell_segmentation.stimulus_to_roi
         )
         if not mapping:
             QtWidgets.QMessageBox.information(
@@ -2821,7 +2831,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             tools=self.substrate_tools,
             acquisition=self.imager_tool(),
             segment=self.btn_import_segmentation_clicked,
-            select_video=self.slice_views.select_video,
+            select_video=self.biological_network_views.select_video,
             show_device=self.device_status.show_device,
             open_export_settings=self._open_stimulator_export_settings,
         )

@@ -10,7 +10,7 @@ import numpy as np
 from qtpy import QtWidgets
 from qtpy.compat import getopenfilename
 
-from neuroseq.devices.syscon2 import slice_settings as syscon2_settings
+from neuroseq.devices.syscon2 import biological_network_settings as syscon2_settings
 from neuroseq.devices.syscon2.exporter import _SYSCON2_TTL_PULSE_QUANTUM_S
 from neuroseq.devices.syscon2.importer import SysconSequence
 from neuroseq.devices.syscon2.importer import get_timed_objects

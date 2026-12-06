@@ -1,8 +1,8 @@
 """Observation models: what a real rig would see of a model network's run.
 
-A model twin of a slice network (a TWIN link) produces spikes; a
+A model twin of a biological network (a TWIN link) produces spikes; a
 CalciumObservation turns them into the ΔF/F traces and deconvolved spikes
-the slice's imaging pipeline delivers, so analyses and routines can be
+the network's imaging pipeline delivers, so analyses and routines can be
 rehearsed on the twin with the data shape they will get from the rig.
 Qt-free; not in core because it builds neuroseq.data datasets.
 """

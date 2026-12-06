@@ -48,14 +48,14 @@ def test_the_bundled_imager_is_registered() -> None:
     assert imager is not None and imager.key == "scanimage"
 
 
-def test_slices_reach_their_devices_through_the_registry(tmp_path) -> None:
+def test_biological_networks_reach_their_devices_through_the_registry(tmp_path) -> None:
     from neuroseq.project import Project
-    from neuroseq.substrates.slice.actuator import imager_of
-    from neuroseq.substrates.slice.actuator import stimulator_of
+    from neuroseq.substrates.biological_network.actuator import imager_of
+    from neuroseq.substrates.biological_network.actuator import stimulator_of
 
     project = Project()
-    network = project.new_network("slice")
-    state = network.slice_state  # type: ignore[attr-defined]
+    network = project.new_network("biological_network")
+    state = network.biological_network_state  # type: ignore[attr-defined]
     assert stimulator_of(state).key == "syscon2" and imager_of(state).key == "scanimage"
     stimulator_of(state)  # the defaults until a slice names its devices
     state.stimulator = "no such device"

@@ -54,9 +54,9 @@ class NetworkPanelContext:
     #: SubstrateGui.workspace_tool), e.g. the BrainScaleS-2 panel whose
     #: delivery controls a BSS-2 network's Setup section shows.
     tools: dict[str, Any] = field(default_factory=dict)
-    #: The workspace's acquisition controller (slice networks, UI phase 04).
+    #: The workspace's acquisition controller (biological networks, UI phase 04).
     acquisition: Any = None
-    #: Slice networks: segment (Cellpose import into the selected slice),
+    #: Biological networks: segment (Cellpose import into the selected biological network),
     #: show a video in the Imaging view, open a device's controls ("syscon2",
     #: "scanimage", "bss2") and the SysCon2 export settings dialog.
     segment: Callable[[], None] = lambda: None
@@ -192,7 +192,7 @@ class SubstrateGui:
     icon: str = DEFAULT_NETWORK_ICON
     #: The network's Setup section in the Network panel (None: nothing).
     setup_panel: SetupPanelFactory | None = None
-    #: Entry of "New project with…" ("a slice field of view"); empty: not
+    #: Entry of "New project with…" ("a biological network"); empty: not
     #: offered there.
     start_label: str = ""
     #: Lab devices this substrate brings (app-level connections).

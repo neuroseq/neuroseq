@@ -21,6 +21,7 @@ from typing import Any
 import numpy as np
 
 from neuroseq.core.substrates import imaging_ops
+from neuroseq.devices.syscon2.biological_network_settings import settings_of
 from neuroseq.devices.syscon2.exporter import SysconExportReport
 from neuroseq.devices.syscon2.exporter import check_syscon2_input_sanity
 from neuroseq.devices.syscon2.exporter import generate_syscon2_sequence_text
@@ -28,7 +29,6 @@ from neuroseq.devices.syscon2.exporter import generate_syscon2_timeline_overview
 from neuroseq.devices.syscon2.importer import original_stim_sidecar_path
 from neuroseq.devices.syscon2.importer import write_original_stim_sidecar
 from neuroseq.devices.syscon2.power_lut import resolve_power_lut
-from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.stimulation.stim import StimArray
 
 if TYPE_CHECKING:
@@ -87,12 +87,12 @@ timelineviewposy=0
 
 
 def _state_of(project: Any) -> Any:
-    """The slice state the exporter reads (power LUTs, Cellpose data,
-    template): a project's current slice network's, or a slice state
-    passed directly (the slice network's actuator does)."""
-    if hasattr(project, "device_settings"):  # a slice state already
+    """The network state the exporter reads (power LUTs, Cellpose data,
+    template): a project's current biological network's, or a network state
+    passed directly (the biological network's actuator does)."""
+    if hasattr(project, "device_settings"):  # a network state already
         return project
-    return imaging_ops().slice_state(project)
+    return imaging_ops().biological_network_state(project)
 
 
 def default_syscon2_config_text(project: Project | None) -> str:

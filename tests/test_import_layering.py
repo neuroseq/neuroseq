@@ -133,7 +133,7 @@ SHELL_MODULES = (
     "run_bar.py",
     "network_panel.py",
     "network_overview.py",
-    "importers/slice_target.py",
+    "importers/biological_network_target.py",
     "data_views_controller.py",
     "network_colors.py",
 )
@@ -268,9 +268,9 @@ def test_shared_modules_name_no_lab_software() -> None:
     stale: list[str] = []
     for path in sorted(SRC.rglob("*.py")):
         relative = path.relative_to(SRC).as_posix()
-        # The slice substrate is generic too: it points at device adapters.
+        # The biological network substrate is generic too: it points at device adapters.
         if relative.startswith(PLUGIN_SPECIFIC) and not relative.startswith(
-            "substrates/slice/"
+            "substrates/biological_network/"
         ):
             continue
         mentions = _software_mentions(path)

@@ -11,10 +11,10 @@ from neuroseq.example_projects import default_project
 from neuroseq.example_projects import getting_started_project
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from neuroseq.substrates.brian2.adapter import brian2_network
 from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.substrates.python_model.adapter import python_model_network
-from neuroseq.substrates.slice import project_ops as slice_ops
 from tests.public_plugins import is_public_module
 
 project_generators = [
@@ -182,11 +182,18 @@ def test_getting_started_project_bundles_a_cell_segmentation() -> None:
     plain default_project() (also used as the app's blank "New Project"
     template) must not carry it, or every new project would open with
     someone else's imaging data already attached."""
-    assert slice_ops.slice_state(default_project()).cell_segmentation is None
+    assert (
+        biological_network_ops.biological_network_state(
+            default_project()
+        ).cell_segmentation
+        is None
+    )
 
     project = getting_started_project()
 
-    cell_segmentation = slice_ops.slice_state(project).cell_segmentation
+    cell_segmentation = biological_network_ops.biological_network_state(
+        project
+    ).cell_segmentation
     assert cell_segmentation is not None
     assert cell_segmentation.label_image is not None
     assert cell_segmentation.overlay_image is not None

@@ -19,7 +19,7 @@ from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.substrates.slice import project_ops as slice_ops
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -29,7 +29,9 @@ def setup(qtbot, tmp_config_dir, tmp_path, mocker):
     qtbot.addWidget(parent)
     connection = ScanImageConnection(parent)
     project = Project()
-    slice_ops.slice_state(project).device_folders["scanimage_recording"] = str(tmp_path)
+    biological_network_ops.biological_network_state(project).device_folders[
+        "scanimage_recording"
+    ] = str(tmp_path)
     stim = StimArray("Stim", StimType.External, np.ones((10, 2)), "", 0.001)
     controller = WorkspaceAcquisitionController(
         connection,
@@ -73,7 +75,7 @@ def _block(seconds: float = 1.0) -> BlockRecording:
 def _ready_for_blocks(s) -> None:
     s.connection.connected = True
     s.connection._last_status = {"fps": 30.0}
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         s.project,
         "cell_segmentation",
         Mock(
@@ -128,7 +130,9 @@ def test_recording_metadata_is_small_and_readable(setup):
     assert "config_text" not in manifest["syscon_export_settings"]
     assert manifest["syscon_export_settings"]["target_power_mw"] == 3.0
     assert len(json.dumps(manifest)) < 2000
-    assert slice_ops.slice_state(s.project).imaging_acquisitions == [manifest]
+    assert biological_network_ops.biological_network_state(
+        s.project
+    ).imaging_acquisitions == [manifest]
 
 
 def test_status_of_a_run_the_project_no_longer_has_is_ignored(setup):
@@ -149,7 +153,7 @@ def test_recording_folder_belongs_to_the_project(setup, tmp_path):
     other.mkdir()
     controls.directory_edit.setText(str(other))
     controls._directory_edited()
-    assert slice_ops.slice_state(s.project).device_folders[
+    assert biological_network_ops.biological_network_state(s.project).device_folders[
         "scanimage_recording"
     ] == str(other)
 
@@ -160,7 +164,9 @@ def test_block_recording_needs_connection_rate_and_segmentation(setup):
     assert "Connect to ScanImage" in controller.block_recording_unavailable()
     s.connection.connected = True
     assert "Cellpose" in controller.block_recording_unavailable()
-    slice_ops.set_slice_field(s.project, "cell_segmentation", Mock())
+    biological_network_ops.set_biological_network_field(
+        s.project, "cell_segmentation", Mock()
+    )
     assert "frame rate" in controller.block_recording_unavailable()
     s.connection._last_status = {"fps": 30.0}
     assert controller.block_recording_unavailable() is None
@@ -543,7 +549,7 @@ def test_blocks_of_a_run_make_one_continuous_trace_and_spike_dataset(
 
 
 def test_a_network_run_recording_hands_its_data_back_unstored(setup, qtbot, mocker):
-    """Slice network runs (refactor phase 08): the project stores the readout."""
+    """Biological network runs (refactor phase 08): the project stores the readout."""
     s = setup
     _ready_for_blocks(s)
     trace = TraceData("dF/F", np.ones((1, 90)), np.array([0]), "dF/F", 1 / 30)
@@ -566,7 +572,9 @@ def test_a_network_run_recording_hands_its_data_back_unstored(setup, qtbot, mock
     # The movie still belongs to the slice's imaging data.
     assert any(
         v.get("run_id") == run_id
-        for v in slice_ops.slice_state(s.project).calcium_videos
+        for v in biological_network_ops.biological_network_state(
+            s.project
+        ).calcium_videos
     )
 
 
@@ -768,9 +776,9 @@ def test_a_project_without_a_folder_starts_from_the_default_and_keeps_it(
     assert controls.directory_edit.text() == str(default)
     request = controls.recording_request(frames=4, external_trigger=False)
     s.controller.start_scanimage_recording(request)
-    assert slice_ops.slice_state(fresh).device_folders["scanimage_recording"] == str(
-        default
-    )
+    assert biological_network_ops.biological_network_state(fresh).device_folders[
+        "scanimage_recording"
+    ] == str(default)
 
 
 def test_leaving_the_folder_field_unchanged_does_not_dirty_the_project(setup):
@@ -846,8 +854,12 @@ def test_grab_fov_records_averages_and_hands_the_image_to_segmentation(setup, qt
     np.testing.assert_allclose(tifffile.imread(image_path), 50.0)  # channel 2
     # A snapshot for segmentation, not a recording to analyse.
     assert s.project.experiments == {}
-    assert slice_ops.slice_state(s.project).calcium_videos == []
-    record = slice_ops.slice_state(s.project).imaging_acquisitions[-1]
+    assert (
+        biological_network_ops.biological_network_state(s.project).calcium_videos == []
+    )
+    record = biological_network_ops.biological_network_state(
+        s.project
+    ).imaging_acquisitions[-1]
     assert record["fov_image"] == str(image_path)
 
 

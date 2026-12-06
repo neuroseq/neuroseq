@@ -1,6 +1,6 @@
 """Match the cells of two fields of view of one slice (a SAME_TISSUE link).
 
-Cells are compared by their centroids in pixels (the slice registry's
+Cells are compared by their centroids in pixels (the biological network registry's
 locators). The offset between the two FOVs comes from the caller (e.g.
 ScanImage stage positions) or is estimated as the displacement most cell
 pairs agree on; cells are then paired, nearest first, within a distance.

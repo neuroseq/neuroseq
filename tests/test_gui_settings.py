@@ -260,10 +260,14 @@ def test_settings_of_older_config_files_are_moved_per_substrate(
     settings.set_plugin_settings("brian2", {"codegen_target": "numpy"})
 
 
-def test_the_slice_mode_of_older_config_files_is_kept(tmp_config_dir) -> None:
+def test_the_biological_network_mode_of_older_config_files_is_kept(
+    tmp_config_dir,
+) -> None:
     config = Path(tmp_config_dir) / "config.json"
     config.write_text(json.dumps({"slice_execution_mode": "direct"}))
-    assert GuiSettings().plugin_settings_of("slice") == {"execution_mode": "direct"}
+    assert GuiSettings().plugin_settings_of("biological_network") == {
+        "execution_mode": "direct"
+    }
 
 
 def test_device_settings_of_older_config_files_are_moved_per_plugin(
@@ -285,3 +289,15 @@ def test_device_settings_of_older_config_files_are_moved_per_plugin(
         "recording_directory": "D:/rec",
     }
     assert settings.plugin_setting("syscon2", "export_directory") == "D:/seq"
+
+
+def test_settings_stored_under_the_former_kind_are_kept(tmp_config_dir) -> None:
+    config = Path(tmp_config_dir) / "config.json"
+    config.write_text(
+        json.dumps({"plugin_settings": {"slice": {"execution_mode": "direct"}}})
+    )
+    settings = GuiSettings()
+    assert settings.plugin_settings_of("biological_network") == {
+        "execution_mode": "direct"
+    }
+    assert "slice" not in settings.plugin_settings

@@ -17,7 +17,7 @@ from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.substrates.slice.adapter import SliceNetwork
+from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 from neuroseq.workspace_selection import WorkspaceSelection
 
 
@@ -253,8 +253,8 @@ def test_clicking_selects_inputs_data_and_networks(
     project.add_stim_array(
         StimArray("b", StimType.Excitation, np.ones((10, 3)), "mW", 0.01)
     )
-    project.add_network(SliceNetwork(name="Slice A"))
-    network = SliceNetwork(name="Slice B")
+    project.add_network(BiologicalNetwork(name="Network A"))
+    network = BiologicalNetwork(name="Network B")
     project.add_network(network)
     tree = _tree(qtbot, project)
     selection = tree.selection
@@ -332,21 +332,24 @@ def test_networks_are_added_renamed_activated_and_removed(
     menu = tree.context_menu(tree.require_node("section:networks"))
     add_menu = menu.actions()[0].menu()
     labels = {a.text(): a.isEnabled() for a in add_menu.actions()}
-    assert labels["Brian2 model"] is False and labels["Slice field of view…"] is True
+    assert labels["Brian2 model"] is False and labels["Biological network…"] is True
     assert tree.add_network("brian2") is None
 
-    _answer_text(monkeypatch, "Slice A")
-    slice_network = tree.add_network("slice")
-    assert isinstance(slice_network, SliceNetwork) and slice_network.name == "Slice A"
+    _answer_text(monkeypatch, "Network A")
+    biological_network = tree.add_network("biological_network")
+    assert (
+        isinstance(biological_network, BiologicalNetwork)
+        and biological_network.name == "Network A"
+    )
 
-    node = tree.require_node(f"network:{slice_network.id}")
-    _answer_text(monkeypatch, "Slice B")
+    node = tree.require_node(f"network:{biological_network.id}")
+    _answer_text(monkeypatch, "Network B")
     tree.rename(node)
-    assert slice_network.name == "Slice B"
-    tree.make_active(tree.require_node(f"network:{slice_network.id}"))
-    assert gui.project.active_network_id == slice_network.id
-    assert tree.require_node(f"network:{slice_network.id}").bold
-    index = tree.index_of(f"network:{slice_network.id}")
+    assert biological_network.name == "Network B"
+    tree.make_active(tree.require_node(f"network:{biological_network.id}"))
+    assert gui.project.active_network_id == biological_network.id
+    assert tree.require_node(f"network:{biological_network.id}").bold
+    index = tree.index_of(f"network:{biological_network.id}")
     assert tree.model.itemFromIndex(index).font().bold()
 
     _answer_question(monkeypatch, True)
@@ -359,8 +362,8 @@ def test_double_click_makes_a_network_active(
     gui: ProjectWorkspace, test_experiments: list[Experiment]
 ) -> None:
     gui.update_project(Project())
-    first = SliceNetwork(name="Slice A")
-    second = SliceNetwork(name="Slice B")
+    first = BiologicalNetwork(name="Network A")
+    second = BiologicalNetwork(name="Network B")
     gui.project.add_network(first)
     gui.project.add_network(second)
     gui.update_project(gui.project)
@@ -369,13 +372,15 @@ def test_double_click_makes_a_network_active(
     assert gui.project.active_network_id == second.id
 
 
-def test_slice_preparation_is_edited_from_the_tree(
+def test_biological_network_preparation_is_edited_from_the_tree(
     gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from neuroseq.substrates.slice.gui.preparation_dialog import SlicePreparationDialog
+    from neuroseq.substrates.biological_network.gui.preparation_dialog import (
+        PreparationDialog,
+    )
 
     gui.update_project(Project())
-    network = SliceNetwork()
+    network = BiologicalNetwork()
     gui.project.add_network(network)
     gui.project_tree.refresh()
     node = gui.project_tree.require_node(f"network:{network.id}")
@@ -384,14 +389,14 @@ def test_slice_preparation_is_edited_from_the_tree(
     )
     assert edit.isEnabled()
 
-    def accept(dialog: SlicePreparationDialog) -> int:
+    def accept(dialog: PreparationDialog) -> int:
         dialog.edits["div"].setText("17")
         dialog.edits["opsins"].setText("ChrimsonR, somBiPOLES")
         return 1
 
-    monkeypatch.setattr(SlicePreparationDialog, "exec", accept)
+    monkeypatch.setattr(PreparationDialog, "exec", accept)
     edit.trigger()
-    assert network.slice_state.preparation == {
+    assert network.biological_network_state.preparation == {
         "div": 17,
         "opsins": ["ChrimsonR", "somBiPOLES"],
     }
@@ -401,7 +406,7 @@ def test_attaching_an_unattached_group_moves_it_under_the_network(
     gui: ProjectWorkspace, test_experiments: list[Experiment]
 ) -> None:
     project = _project(test_experiments)
-    network = SliceNetwork(name="Slice A")
+    network = BiologicalNetwork(name="Network A")
     project.add_network(network)
     gui.update_project(project)
     tree = gui.project_tree

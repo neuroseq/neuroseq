@@ -20,7 +20,7 @@ from neuroseq.data import SynapseData
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.segmentation import Segmentation
-from neuroseq.substrates.slice.adapter import SliceNetwork
+from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 from tests.fake_network import FakeNetwork
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
@@ -117,12 +117,12 @@ def gui(qtbot: QtBot):
     widget._close_confirmed = True
 
 
-def test_the_view_shows_a_slice_layout_without_connectivity(
+def test_the_view_shows_a_biological_network_layout_without_connectivity(
     gui: ProjectWorkspace,
 ) -> None:
     project = Project()
-    network = SliceNetwork(name="Slice A")
-    network.slice_state.cell_segmentation = _cellpose()
+    network = BiologicalNetwork(name="Network A")
+    network.biological_network_state.cell_segmentation = _cellpose()
     project.add_network(network)
     gui.update_project(project)
     gui.selection.set_network_id(network.id)
@@ -183,8 +183,8 @@ def test_clicking_a_neuron_in_the_layout_reports_it(qtbot: QtBot) -> None:
     view = NetworkStructureView(HeatmapWidget())
     qtbot.addWidget(view)
     project = Project()
-    network = SliceNetwork(name="S")
-    network.slice_state.cell_segmentation = _cellpose()
+    network = BiologicalNetwork(name="S")
+    network.biological_network_state.cell_segmentation = _cellpose()
     project.add_network(network)
     view.show_network(project, network)
     clicked: list[int] = []

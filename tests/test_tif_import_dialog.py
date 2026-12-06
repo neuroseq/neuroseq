@@ -13,7 +13,7 @@ from qtpy import QtCore
 from qtpy import QtGui
 from qtpy import QtWidgets
 
-from neuroseq.substrates.slice import project_ops as slice_ops
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -476,7 +476,7 @@ def test_finalize_roi_average_imports_raw_trace_only(qtbot, mocker):
     assert traces.name == "Simply averaged ROI traces"
     np.testing.assert_array_equal(traces.traces, result.F)
     # raw_cellpose_ids must be populated (issue #554) - without it,
-    # slice_ops.remap_segmentation_indices(Project) has nothing to re-resolve indices from
+    # biological_network_ops.remap_segmentation_indices(Project) has nothing to re-resolve indices from
     # and silently skips this trace forever once the Cellpose mapping changes.
     n_neurons = result.F.shape[0]
     np.testing.assert_array_equal(
@@ -525,13 +525,15 @@ def test_finalize_roi_average_trace_indices_follow_mapping_after_remap(qtbot, mo
     )
 
     project = Project()
-    slice_ops.set_slice_field(project, "cell_segmentation", cellpose_import)
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", cellpose_import
+    )
     project.add_experiment(
         Experiment("exp", dialog.experiment_duration, [0.0], [traces])
     )
 
     # Mapping strategy changes - Cellpose id 0 is now stim 3, id 3 is now stim 0.
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project,
         "cell_segmentation",
         Segmentation(
@@ -543,7 +545,7 @@ def test_finalize_roi_average_trace_indices_follow_mapping_after_remap(qtbot, mo
             stimulus_to_roi={3: 0, 1: 1, 2: 2, 0: 3},
         ),
     )
-    failed = slice_ops.remap_segmentation_indices(project)
+    failed = biological_network_ops.remap_segmentation_indices(project)
 
     assert failed == []
     np.testing.assert_array_equal(

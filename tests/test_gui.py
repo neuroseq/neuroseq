@@ -46,10 +46,10 @@ from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.stimulation.stim_editor import DrawMode
 from neuroseq.stimulation.stim_editor import StimEditor
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.substrates.brian2.model_editor import EditableSynapseTree
 from neuroseq.substrates.brian2.model_editor import ModelEditorDialog
-from neuroseq.substrates.slice import project_ops as slice_ops
 from neuroseq.utils import InteractMode
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisType
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWidget
@@ -368,17 +368,17 @@ def test_trim_to_mapped_neurons_action_lives_in_the_stim_array_ops_menu(
     assert not action.isEnabled()
 
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _make_gui_cellpose_result(mapping=None)
     )
     gui.update_project(project)
     assert not action.isEnabled()
 
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _make_gui_cellpose_result(mapping={0: 0})
     )
     gui.spatial_footprint_widget.set_data(
-        slice_ops.slice_state(project).cell_segmentation
+        biological_network_ops.biological_network_state(project).cell_segmentation
     )
     assert action.isEnabled()
 
@@ -392,7 +392,7 @@ def test_trim_to_mapped_neurons_action_triggers_the_trim_handler(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _make_gui_cellpose_result(mapping={0: 0})
     )
     gui.update_project(project)
@@ -412,7 +412,7 @@ def test_trim_to_mapped_neurons_reports_nothing_to_trim_without_mapping(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _make_gui_cellpose_result(mapping=None)
     )
     gui.update_project(project)
@@ -431,7 +431,7 @@ def test_trim_to_mapped_neurons_reports_nothing_to_trim_when_fully_mapped(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project,
         "cell_segmentation",
         _make_gui_cellpose_result(mapping={0: 0, 1: 1, 2: 2}),
@@ -461,7 +461,7 @@ def test_trim_to_mapped_neurons_cancelled_confirm_makes_no_changes(
             0.001,
         )
     )
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _make_gui_cellpose_result(mapping={0: 0, 1: 1})
     )
     gui.update_project(project)
@@ -493,7 +493,7 @@ def test_trim_to_mapped_neurons_confirmed_trims_and_forces_save_as(
             0.001,
         )
     )
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _make_gui_cellpose_result(mapping={0: 0, 1: 1})
     )
     gui.update_project(project)
@@ -549,7 +549,9 @@ def _add_detach_panel_test_data(
             data=[trace_data, spike_data, synapse_data],
         )
     )
-    slice_ops.set_slice_field(project, "cell_segmentation", _make_gui_cellpose_result())
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _make_gui_cellpose_result()
+    )
     gui.update_project(project)
     gui.selection.set_trace("Experiment :: trace")
     gui._apply_trace_selection("Experiment :: trace")
@@ -568,7 +570,7 @@ def test_spatial_footprint_panel_toggle_shows_and_hides(qtbot: QtBot) -> None:
     qtbot.addWidget(gui)
     action = gui._view_actions[gui.spatial_footprint_widget]
 
-    assert action.text() == "Show &Slice views"
+    assert action.text() == "Show &Imaging views"
     assert action.isChecked()
     assert gui.spatial_footprint_widget.isVisible()
 
@@ -1189,8 +1191,8 @@ def test_closing_a_tab_shows_the_next_projects_own_data(
     _add_detach_panel_test_data(gui.active_workspace)
     movie = tmp_path / "movie.tif"
     tifffile.imwrite(movie, np.zeros((3, 4, 4), dtype=np.uint16))
-    slice_ops.add_calcium_video(gui.project, [movie], 10.0)
-    gui.slice_views.refresh_videos()
+    biological_network_ops.add_calcium_video(gui.project, [movie], 10.0)
+    gui.biological_network_views.refresh_videos()
     closed = gui.project
     gui._add_workspace(Project())
     blank = gui.project
@@ -1206,8 +1208,9 @@ def test_closing_a_tab_shows_the_next_projects_own_data(
     assert gui.trace_widget.data is None
     assert len(gui.selection.options(gui.project, "trace")) == 0
     assert (
-        slice_ops.slice_state(blank).calcium_videos == []
-        and slice_ops.slice_state(blank).cell_segmentation is None
+        biological_network_ops.biological_network_state(blank).calcium_videos == []
+        and biological_network_ops.biological_network_state(blank).cell_segmentation
+        is None
     )
     assert all(w.project is not closed for w in gui.workspaces)
 
@@ -1219,13 +1222,13 @@ def test_switching_project_tabs_restores_each_tabs_own_spatial_footprint_selecti
     gui = Gui()
     qtbot.addWidget(gui)
     tab0_project = gui.project
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         tab0_project, "cell_segmentation", _make_gui_cellpose_result(mapping=None)
     )
     gui.update_project(tab0_project)
 
     tab1_project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         tab1_project, "cell_segmentation", _make_gui_cellpose_result(mapping=None)
     )
     gui._add_workspace(tab1_project)
@@ -1295,7 +1298,7 @@ def test_clicking_neuron_in_spatial_footprint_greys_trace_and_stim_rows(
             data=[trace_data, spike_data],
         )
     )
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project,
         "cell_segmentation",
         _make_gui_cellpose_result(mapping={0: 2, 1: 1, 2: 0}),
@@ -1633,7 +1636,9 @@ def test_time_slider_highlights_stimulated_neurons_in_spatial_footprints(
     qtbot.addWidget(gui)
     project, _ = _stim_trace_overlay_project()
     project.stim_arrays["stim"].values[5, 1] = 3.0  # neuron 1 stimulated at t=5ms
-    slice_ops.set_slice_field(project, "cell_segmentation", _make_gui_cellpose_result())
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _make_gui_cellpose_result()
+    )
     gui.update_project(project)
 
     gui.time_slider.set_current_time_ms(5)
@@ -1654,7 +1659,9 @@ def test_switching_current_stim_array_refreshes_active_stim_highlight(
     project.add_stim_array(
         StimArray("stim2", StimType.Excitation, other_values, "mV", 0.001)
     )
-    slice_ops.set_slice_field(project, "cell_segmentation", _make_gui_cellpose_result())
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _make_gui_cellpose_result()
+    )
     gui.update_project(project)
     assert gui._spatial_footprint_state.active_stim_ids == frozenset()
 
@@ -1723,9 +1730,14 @@ def test_import_tif_with_new_segmentation_populates_spatial_footprint_panel(
 
     gui.btn_import_tif_clicked()
 
-    assert slice_ops.slice_state(gui.project).cell_segmentation is not None
     assert (
-        slice_ops.slice_state(gui.project).cell_segmentation.image_path
+        biological_network_ops.biological_network_state(gui.project).cell_segmentation
+        is not None
+    )
+    assert (
+        biological_network_ops.biological_network_state(
+            gui.project
+        ).cell_segmentation.image_path
         == imported.image_path
     )
     assert gui.spatial_footprint_widget.overlay_widget.segmentation is not None
@@ -1762,12 +1774,14 @@ def test_import_tif_reusing_loaded_segmentation_does_not_reset_spatial_footprint
     class _FakeGui:
         def __init__(self) -> None:
             self.project = Project()
-            slice_ops.set_slice_field(self.project, "cell_segmentation", existing)
+            biological_network_ops.set_biological_network_field(
+                self.project, "cell_segmentation", existing
+            )
             self.last_segmentation_import = existing
             self.spatial_footprint_widget = SimpleNamespace()
             self.import_folders = None
-            self.slice_views = SimpleNamespace(
-                choose_slice_for_import=lambda _what: True
+            self.biological_network_views = SimpleNamespace(
+                choose_biological_network_for_import=lambda _what: True
             )
 
         def _append_experimental_data(
@@ -1786,9 +1800,14 @@ def test_import_tif_reusing_loaded_segmentation_does_not_reset_spatial_footprint
     ProjectWorkspace.btn_import_tif_clicked(fake_gui)  # type: ignore[arg-type]
 
     assert len(appended) == 1
-    assert slice_ops.slice_state(fake_gui.project).cell_segmentation is existing
+    assert (
+        biological_network_ops.biological_network_state(
+            fake_gui.project
+        ).cell_segmentation
+        is existing
+    )
     assert fake_gui.last_segmentation_import is existing
-    assert slice_ops.slice_state(
+    assert biological_network_ops.biological_network_state(
         fake_gui.project
     ).cell_segmentation.stimulus_to_roi == {
         0: 2,
@@ -1851,7 +1870,9 @@ def test_batch_tif_import_adds_one_data_group_per_file(
     assert added == {"a", "a (2)", "Simulation (2)"}
     videos = {
         video["name"]: video["paths"]
-        for video in slice_ops.slice_state(gui.project).calcium_videos
+        for video in biological_network_ops.biological_network_state(
+            gui.project
+        ).calcium_videos
     }
     assert videos["a"] == [str(tmp_path / "a.tif")]
     assert videos["a (2)"] == [str(tmp_path / "sub" / "a.tif")]
@@ -1859,27 +1880,53 @@ def test_batch_tif_import_adds_one_data_group_per_file(
     assert gui.project.get_data(
         "Simulation (2) :: Simply averaged ROI traces", TraceData
     )
-    assert len(slice_ops.slice_state(gui.project).calcium_videos) == 3
+    assert (
+        len(biological_network_ops.biological_network_state(gui.project).calcium_videos)
+        == 3
+    )
 
     gui.project.history.undo()
     assert set(gui.project.experiments) == before
-    assert slice_ops.slice_state(gui.project).calcium_videos == []
-    assert slice_ops.slice_state(gui.project).selected_calcium_video_id is None
-    assert slice_ops.slice_state(gui.project).selected_calcium_video_id is None
+    assert (
+        biological_network_ops.biological_network_state(gui.project).calcium_videos
+        == []
+    )
+    assert (
+        biological_network_ops.biological_network_state(
+            gui.project
+        ).selected_calcium_video_id
+        is None
+    )
+    assert (
+        biological_network_ops.biological_network_state(
+            gui.project
+        ).selected_calcium_video_id
+        is None
+    )
 
     gui.project.history.redo()
     assert set(gui.project.experiments) - before == added
     assert [
-        video["name"] for video in slice_ops.slice_state(gui.project).calcium_videos
+        video["name"]
+        for video in biological_network_ops.biological_network_state(
+            gui.project
+        ).calcium_videos
     ] == [
         "a",
         "a (2)",
         "Simulation (2)",
     ]
-    assert len(slice_ops.slice_state(gui.project).calcium_videos) == 3
     assert (
-        slice_ops.slice_state(gui.project).selected_calcium_video_id
-        == slice_ops.slice_state(gui.project).calcium_videos[-1]["id"]
+        len(biological_network_ops.biological_network_state(gui.project).calcium_videos)
+        == 3
+    )
+    assert (
+        biological_network_ops.biological_network_state(
+            gui.project
+        ).selected_calcium_video_id
+        == biological_network_ops.biological_network_state(gui.project).calcium_videos[
+            -1
+        ]["id"]
     )
 
 
@@ -1936,29 +1983,50 @@ def test_single_tif_import_adds_its_movie_in_the_same_undo_step(
     accept["value"] = False
     gui.btn_import_tif_clicked()
     assert "rec" not in gui.project.experiments
-    assert slice_ops.slice_state(gui.project).calcium_videos == []
+    assert (
+        biological_network_ops.biological_network_state(gui.project).calcium_videos
+        == []
+    )
 
     accept["value"] = True
     gui.btn_import_tif_clicked()
     assert "rec" in gui.project.experiments
     assert [
-        video["name"] for video in slice_ops.slice_state(gui.project).calcium_videos
+        video["name"]
+        for video in biological_network_ops.biological_network_state(
+            gui.project
+        ).calcium_videos
     ] == ["rec"]
     assert gui.project.history.undo_label == "Add data group"
 
     gui.project.history.undo()
     assert "rec" not in gui.project.experiments
-    assert slice_ops.slice_state(gui.project).calcium_videos == []
-    assert slice_ops.slice_state(gui.project).selected_calcium_video_id is None
+    assert (
+        biological_network_ops.biological_network_state(gui.project).calcium_videos
+        == []
+    )
+    assert (
+        biological_network_ops.biological_network_state(
+            gui.project
+        ).selected_calcium_video_id
+        is None
+    )
 
     gui.project.history.redo()
     assert "rec" in gui.project.experiments
     assert [
-        video["name"] for video in slice_ops.slice_state(gui.project).calcium_videos
+        video["name"]
+        for video in biological_network_ops.biological_network_state(
+            gui.project
+        ).calcium_videos
     ] == ["rec"]
     assert (
-        slice_ops.slice_state(gui.project).selected_calcium_video_id
-        == slice_ops.slice_state(gui.project).calcium_videos[0]["id"]
+        biological_network_ops.biological_network_state(
+            gui.project
+        ).selected_calcium_video_id
+        == biological_network_ops.biological_network_state(gui.project).calcium_videos[
+            0
+        ]["id"]
     )
 
 
@@ -1987,9 +2055,14 @@ def test_spatial_footprint_empty_button_opens_cellpose_import(
 
     gui.spatial_footprint_widget.import_button.click()
 
-    assert slice_ops.slice_state(gui.project).cell_segmentation is not None
     assert (
-        slice_ops.slice_state(gui.project).cell_segmentation.image_path
+        biological_network_ops.biological_network_state(gui.project).cell_segmentation
+        is not None
+    )
+    assert (
+        biological_network_ops.biological_network_state(
+            gui.project
+        ).cell_segmentation.image_path
         == imported.image_path
     )
     assert gui.spatial_footprint_widget.overlay_widget.segmentation is not None
@@ -2000,11 +2073,11 @@ def test_spatial_footprint_empty_button_opens_cellpose_import(
 def test_deleting_cellpose_data_clears_spatial_footprint_panel(qtbot: QtBot) -> None:
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         gui.project, "cell_segmentation", _make_gui_cellpose_result()
     )
     gui.spatial_footprint_widget.set_data(
-        slice_ops.slice_state(gui.project).cell_segmentation
+        biological_network_ops.biological_network_state(gui.project).cell_segmentation
     )
 
     gui.project.update_limits()
@@ -2012,7 +2085,10 @@ def test_deleting_cellpose_data_clears_spatial_footprint_panel(qtbot: QtBot) -> 
 
     gui._delete_segmentation()
 
-    assert slice_ops.slice_state(gui.project).cell_segmentation is None
+    assert (
+        biological_network_ops.biological_network_state(gui.project).cell_segmentation
+        is None
+    )
     # Removing the data is an unsaved project change.
     assert gui.project.dirty
     assert gui.spatial_footprint_widget.overlay_widget.overlay_image is None
@@ -4320,7 +4396,7 @@ def test_gui_apply_cellpose_import_result_remaps_existing_trace_data() -> None:
     mapping, then re-run the Cellpose import with a different mapping - the
     already-imported trace's displayed indices must follow the new mapping."""
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _cellpose_result_with_mapping({4: 0, 7: 1})
     )
     trace_data = TraceData(
@@ -4346,7 +4422,7 @@ def test_gui_apply_cellpose_import_result_warns_on_remap_conflict(
     qmessagebox_calls: list,
 ) -> None:
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _cellpose_result_with_mapping({4: 0, 7: 1})
     )
     trace_data = TraceData(
@@ -4744,17 +4820,23 @@ def test_warn_if_cellpose_model_mismatch(qmessagebox_calls: list) -> None:
         )
 
     # no cellpose data -> no warning
-    slice_ops.set_slice_field(project, "cell_segmentation", None)
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", None
+    )
     ProjectWorkspace._warn_if_segmentation_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 0
 
     # matching counts (10 cells, 10 neurons) -> no warning
-    slice_ops.set_slice_field(project, "cell_segmentation", _cellpose_with(10))
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_with(10)
+    )
     ProjectWorkspace._warn_if_segmentation_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 0
 
     # mismatch (25 cells vs 10 neurons) -> warning
-    slice_ops.set_slice_field(project, "cell_segmentation", _cellpose_with(25))
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_with(25)
+    )
     ProjectWorkspace._warn_if_segmentation_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 1
     assert qmessagebox_calls[0]["name"] == "warning"
@@ -4766,7 +4848,9 @@ def test_warn_if_cellpose_model_mismatch(qmessagebox_calls: list) -> None:
     # neuron count is the mapping's size, so no warning
     mapped = _cellpose_with(25)
     mapped.stimulus_to_roi = {i: i for i in range(10)}
-    slice_ops.set_slice_field(project, "cell_segmentation", mapped)
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", mapped
+    )
     ProjectWorkspace._warn_if_segmentation_model_mismatch(fake)  # type: ignore[arg-type]
     assert len(qmessagebox_calls) == 1
 
@@ -5177,7 +5261,7 @@ def _open_getting_started_from_file(qtbot, tmp_path, monkeypatch) -> ProjectWork
 
 
 def _calcium_recording(project: Project) -> Experiment:
-    n_cells = slice_ops.segmentation_cell_count(project)
+    n_cells = biological_network_ops.segmentation_cell_count(project)
     traces = np.random.default_rng(0).random((n_cells, 300))
     return Experiment(
         "calcium",

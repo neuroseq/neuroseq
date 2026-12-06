@@ -264,8 +264,8 @@ class ReadAccess:
                 "experiments",
             )
         }
-        # The current slice network's state, as before networks existed.
-        state = imaging_ops().slice_state(project)
+        # The current biological network's state, as before networks existed.
+        state = imaging_ops().biological_network_state(project)
         for key in (
             "cell_segmentation",
             "calcium_videos",

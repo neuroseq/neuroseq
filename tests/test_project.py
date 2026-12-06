@@ -13,22 +13,22 @@ from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
-from neuroseq.devices.syscon2 import slice_settings as syscon2_settings
+from neuroseq.devices.syscon2 import biological_network_settings as syscon2_settings
+from neuroseq.devices.syscon2.biological_network_settings import settings_of
 from neuroseq.devices.syscon2.export_service import SysconExportSettings
 from neuroseq.devices.syscon2.power_lut import PowerLut
-from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.example_projects import default_project
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from neuroseq.substrates.brian2.adapter import add_brian2_network
 from neuroseq.substrates.brian2.adapter import brian2_network
 from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.substrates.python_model.adapter import add_python_model_network
 from neuroseq.substrates.python_model.adapter import python_model_network
-from neuroseq.substrates.slice import project_ops as slice_ops
 
 
 def _make_experiment(
@@ -742,7 +742,7 @@ def test_update_stim_array_properties_decrease_trims_whole_project_consistently(
     neurons that no longer existed anywhere else. It must trim the whole
     project consistently - the same behavior as Trim to Mapped Neurons."""
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project,
         "cell_segmentation",
         _cellpose_result_with_mapping({0: 10, 1: 11, 2: 12, 3: 13}),
@@ -800,8 +800,13 @@ def test_update_stim_array_properties_decrease_trims_whole_project_consistently(
     assert isinstance(reloaded_spikes, SpikeData)
     assert np.array_equal(reloaded_spikes.spike_indices, [0, 1])
     # the cellpose mapping drops entries for the now-removed neurons (2, 3)
-    assert slice_ops.slice_state(project).cell_segmentation is not None
-    assert slice_ops.slice_state(project).cell_segmentation.stimulus_to_roi == {
+    assert (
+        biological_network_ops.biological_network_state(project).cell_segmentation
+        is not None
+    )
+    assert biological_network_ops.biological_network_state(
+        project
+    ).cell_segmentation.stimulus_to_roi == {
         0: 10,
         1: 11,
     }
@@ -888,7 +893,7 @@ def test_update_limits_include_cellpose_neuron_count() -> None:
             0.001,
         )
     )
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project,
         "cell_segmentation",
         Segmentation(
@@ -924,7 +929,7 @@ def test_update_limits_uses_mapping_size_once_cellpose_ids_are_mapped() -> None:
             0.001,
         )
     )
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project,
         "cell_segmentation",
         Segmentation(
@@ -958,7 +963,7 @@ def _cellpose_data_with_mapping(
 
 def test_remap_cellpose_indices_updates_trace_and_spike_data() -> None:
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _cellpose_data_with_mapping({4: 0, 7: 1})
     )
     experiment = Experiment(
@@ -984,10 +989,10 @@ def test_remap_cellpose_indices_updates_trace_and_spike_data() -> None:
     )
     project.add_experiment(experiment)
 
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _cellpose_data_with_mapping({9: 0, 2: 1})
     )
-    failed = slice_ops.remap_segmentation_indices(project)
+    failed = biological_network_ops.remap_segmentation_indices(project)
 
     assert failed == []
     remapped_trace, remapped_spike = project.experiments["exp"].data
@@ -1003,7 +1008,7 @@ def test_remap_cellpose_indices_updates_trace_and_spike_data() -> None:
 
 def test_remap_cellpose_indices_leaves_data_without_raw_ids_untouched() -> None:
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _cellpose_data_with_mapping({4: 0})
     )
     patch_clamp_trace = TraceData(
@@ -1015,7 +1020,7 @@ def test_remap_cellpose_indices_leaves_data_without_raw_ids_untouched() -> None:
     )
     project.add_experiment(Experiment("exp", 1.0, [0.0, 1.0], [patch_clamp_trace]))
 
-    failed = slice_ops.remap_segmentation_indices(project)
+    failed = biological_network_ops.remap_segmentation_indices(project)
 
     assert failed == []
     assert patch_clamp_trace.indices.tolist() == [12]
@@ -1023,7 +1028,7 @@ def test_remap_cellpose_indices_leaves_data_without_raw_ids_untouched() -> None:
 
 def test_remap_cellpose_indices_reports_experiments_with_invalid_mapping() -> None:
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _cellpose_data_with_mapping({4: 0, 7: 1})
     )
     trace_data = TraceData(
@@ -1038,10 +1043,10 @@ def test_remap_cellpose_indices_reports_experiments_with_invalid_mapping() -> No
 
     # Two stimulus IDs target Cellpose id 0 - a duplicate that
     # _resolve_suite2p_indices rejects.
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _cellpose_data_with_mapping({0: 0, 1: 0})
     )
-    failed = slice_ops.remap_segmentation_indices(project)
+    failed = biological_network_ops.remap_segmentation_indices(project)
 
     assert failed == ["exp"]
     # left unchanged rather than corrupted
@@ -1055,7 +1060,7 @@ def test_remap_cellpose_indices_applies_linear_offset() -> None:
     bare None there and silently treat it as no mapping (pure identity),
     dropping the offset entirely."""
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project,
         "cell_segmentation",
         Segmentation(
@@ -1080,7 +1085,7 @@ def test_remap_cellpose_indices_applies_linear_offset() -> None:
     )
     project.add_experiment(Experiment("exp", 1.0, [0.0, 1.0], [trace_data]))
 
-    failed = slice_ops.remap_segmentation_indices(project)
+    failed = biological_network_ops.remap_segmentation_indices(project)
 
     assert failed == []
     # Linear offset 2 over ids [0,1,2,3] -> [2,3,0,1] (see
@@ -1311,25 +1316,25 @@ def _cellpose_result_with_mapping(
 def test_trim_to_mapped_neurons_raises_without_a_mapping() -> None:
     project = Project()
     with pytest.raises(ValueError):
-        slice_ops.trim_to_mapped_neurons(project)
+        biological_network_ops.trim_to_mapped_neurons(project)
 
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _cellpose_result_with_mapping(None)
     )
     with pytest.raises(ValueError):
-        slice_ops.trim_to_mapped_neurons(project)
+        biological_network_ops.trim_to_mapped_neurons(project)
 
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _cellpose_result_with_mapping({})
     )
     with pytest.raises(ValueError):
-        slice_ops.trim_to_mapped_neurons(project)
+        biological_network_ops.trim_to_mapped_neurons(project)
 
 
 def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
     # stim ids 0, 1, 3 are mapped (-> cellpose ids 10, 11, 13); 2, 4, 5 are not
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project,
         "cell_segmentation",
         _cellpose_result_with_mapping({0: 10, 1: 11, 3: 13}),
@@ -1376,7 +1381,7 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
         )
     )
 
-    slice_ops.trim_to_mapped_neurons(project)
+    biological_network_ops.trim_to_mapped_neurons(project)
 
     # stim array: only columns 0, 1, 3 survive
     trimmed_stim = project.stim_arrays["stim"]
@@ -1409,8 +1414,13 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
     assert reloaded_non_square.values.shape == (6, 4, 2)
 
     # the cellpose mapping itself is renumbered to the new contiguous ids
-    assert slice_ops.slice_state(project).cell_segmentation is not None
-    assert slice_ops.slice_state(project).cell_segmentation.stimulus_to_roi == {
+    assert (
+        biological_network_ops.biological_network_state(project).cell_segmentation
+        is not None
+    )
+    assert biological_network_ops.biological_network_state(
+        project
+    ).cell_segmentation.stimulus_to_roi == {
         0: 10,
         1: 11,
         2: 13,
@@ -1419,7 +1429,7 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
 
 def test_trim_to_mapped_neurons_is_a_noop_when_already_fully_mapped() -> None:
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _cellpose_result_with_mapping({0: 10, 1: 11})
     )
     original_values = np.array([[1, 2], [3, 4]], dtype=np.float32)
@@ -1427,7 +1437,7 @@ def test_trim_to_mapped_neurons_is_a_noop_when_already_fully_mapped() -> None:
         StimArray("stim", StimType.Excitation, original_values.copy(), "mV", dt=0.001)
     )
 
-    slice_ops.trim_to_mapped_neurons(project)
+    biological_network_ops.trim_to_mapped_neurons(project)
 
     assert np.allclose(project.stim_arrays["stim"].values, original_values)
 
@@ -1544,7 +1554,7 @@ def test_save_keeps_dirty_when_project_changes_during_the_write(
 
 def test_import_experimental_data_brings_its_cellpose_data(tmp_path: Path) -> None:
     source = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         source, "cell_segmentation", _cellpose_data_with_mapping({4: 0, 7: 1})
     )
     source.add_experiment(
@@ -1559,29 +1569,40 @@ def test_import_experimental_data_brings_its_cellpose_data(tmp_path: Path) -> No
     source.save(path, SaveLoadOptions(True, True, False, True))
 
     project = Project()
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _cellpose_data_with_mapping({1: 0})
     )
     project.import_project(path, SaveLoadOptions(False, False, False, True))
     assert set(project.experiments) == {"exp"}
-    assert slice_ops.slice_state(project).cell_segmentation is not None
-    assert slice_ops.slice_state(project).cell_segmentation.stimulus_to_roi == {
+    assert (
+        biological_network_ops.biological_network_state(project).cell_segmentation
+        is not None
+    )
+    assert biological_network_ops.biological_network_state(
+        project
+    ).cell_segmentation.stimulus_to_roi == {
         4: 0,
         7: 1,
     }
 
     # Importing without experimental data keeps the project's Cellpose data.
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _cellpose_data_with_mapping({1: 0})
     )
     project.import_project(path, SaveLoadOptions(True, False, False, False))
-    assert slice_ops.slice_state(project).cell_segmentation.stimulus_to_roi == {1: 0}
+    assert biological_network_ops.biological_network_state(
+        project
+    ).cell_segmentation.stimulus_to_roi == {1: 0}
 
     # So does importing data saved without Cellpose data.
-    slice_ops.set_slice_field(source, "cell_segmentation", None)
+    biological_network_ops.set_biological_network_field(
+        source, "cell_segmentation", None
+    )
     source.save(path, SaveLoadOptions(True, True, False, True))
     project.import_project(path, SaveLoadOptions(False, False, False, True))
-    assert slice_ops.slice_state(project).cell_segmentation.stimulus_to_roi == {1: 0}
+    assert biological_network_ops.biological_network_state(
+        project
+    ).cell_segmentation.stimulus_to_roi == {1: 0}
 
 
 def test_device_settings_are_saved_with_the_project(tmp_path):
@@ -1589,7 +1610,7 @@ def test_device_settings_are_saved_with_the_project(tmp_path):
     settings_of(project).export_settings = SysconExportSettings(
         config_text="cfg", target_power_mw=23.0, laser_wavelength_nm=1100
     )
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project,
         "device_folders",
         {"scanimage_recording": "D:/data", "syscon_export": "E:/"},
@@ -1599,8 +1620,8 @@ def test_device_settings_are_saved_with_the_project(tmp_path):
     loaded = Project(path)
     assert settings_of(loaded).export_settings == settings_of(project).export_settings
     assert (
-        slice_ops.slice_state(loaded).device_folders
-        == slice_ops.slice_state(project).device_folders
+        biological_network_ops.biological_network_state(loaded).device_folders
+        == biological_network_ops.biological_network_state(project).device_folders
     )
 
 
@@ -1609,17 +1630,17 @@ def test_device_settings_setters_mark_the_project_dirty_only_on_change():
     project.dirty = False
     settings = SysconExportSettings(config_text="cfg")
     syscon2_settings.set_export_settings(project, settings)
-    slice_ops.set_device_folder(project, "syscon_export", "E:/exports")
+    biological_network_ops.set_device_folder(project, "syscon_export", "E:/exports")
     assert project.dirty
     assert settings_of(project).export_settings is settings
-    assert slice_ops.slice_state(project).device_folders == {
+    assert biological_network_ops.biological_network_state(project).device_folders == {
         "syscon_export": "E:/exports"
     }
     project.dirty = False
     syscon2_settings.set_export_settings(
         project, SysconExportSettings(config_text="cfg")
     )
-    slice_ops.set_device_folder(project, "syscon_export", "E:/exports")
+    biological_network_ops.set_device_folder(project, "syscon_export", "E:/exports")
     assert not project.dirty
 
 
@@ -1737,37 +1758,39 @@ def test_exported_simulated_traces_ignore_the_plotting_ram_budget() -> None:
 def test_relocate_calcium_video_finds_the_other_files_by_name(tmp_path):
     project = Project()
     old = [Path("/old/part_0.tif"), Path("/old/part_1.tif")]
-    video = slice_ops.add_calcium_video(project, old, 30.0)
+    video = biological_network_ops.add_calcium_video(project, old, 30.0)
     video["index"] = {"paths": [str(p) for p in old], "frames": {}}
     new_folder = tmp_path / "new"
     new_folder.mkdir()
     (new_folder / "part_1.tif").write_bytes(b"")
     project.dirty = False
-    still_missing = slice_ops.relocate_calcium_video(
+    still_missing = biological_network_ops.relocate_calcium_video(
         project, None, new_folder / "part_1.tif"
     )
-    assert slice_ops.calcium_video_paths(project) == [
+    assert biological_network_ops.calcium_video_paths(project) == [
         new_folder / "part_0.tif",
         new_folder / "part_1.tif",
     ]
     assert still_missing == [new_folder / "part_0.tif"]
     assert video["index"]["paths"] == [
-        str(p) for p in slice_ops.calcium_video_paths(project)
+        str(p) for p in biological_network_ops.calcium_video_paths(project)
     ]
     assert project.dirty
 
 
 def test_relocate_calcium_video_accepts_a_renamed_single_file(tmp_path):
     project = Project()
-    slice_ops.add_calcium_video(project, [Path("/old/movie.tif")], 30.0)
+    biological_network_ops.add_calcium_video(project, [Path("/old/movie.tif")], 30.0)
     renamed = tmp_path / "renamed.tif"
     renamed.write_bytes(b"")
-    assert slice_ops.relocate_calcium_video(project, None, renamed) == []
-    assert slice_ops.calcium_video_paths(project) == [renamed]
+    assert biological_network_ops.relocate_calcium_video(project, None, renamed) == []
+    assert biological_network_ops.calcium_video_paths(project) == [renamed]
 
-    slice_ops.add_calcium_video(project, [Path("/old/a.tif"), Path("/old/b.tif")], 30.0)
+    biological_network_ops.add_calcium_video(
+        project, [Path("/old/a.tif"), Path("/old/b.tif")], 30.0
+    )
     with pytest.raises(ValueError, match="not one of"):
-        slice_ops.relocate_calcium_video(project, None, renamed)
+        biological_network_ops.relocate_calcium_video(project, None, renamed)
 
 
 def test_failed_save_keeps_existing_project_file(tmp_path: Path) -> None:
@@ -1916,53 +1939,63 @@ def test_set_cellpose_data_updates_limits_and_marks_dirty() -> None:
         stimulus_to_roi={i: i for i in range(12)},
     )
 
-    slice_ops.set_segmentation(project, cellpose)
+    biological_network_ops.set_segmentation(project, cellpose)
     assert project.dirty
-    assert slice_ops.segmentation_cell_count(project) == 12
+    assert biological_network_ops.segmentation_cell_count(project) == 12
     assert project.max_neurons >= 12
 
     project.dirty = False
-    slice_ops.set_segmentation(project, None)
+    biological_network_ops.set_segmentation(project, None)
     assert project.dirty
-    assert slice_ops.segmentation_cell_count(project) == 0
+    assert biological_network_ops.segmentation_cell_count(project) == 0
     assert project.max_neurons < 12
 
 
 def test_imaging_acquisition_records_go_through_project_methods() -> None:
     project = Project()
     project.dirty = False
-    slice_ops.add_imaging_acquisition(project, {"run_id": "r1", "status": "armed"})
+    biological_network_ops.add_imaging_acquisition(
+        project, {"run_id": "r1", "status": "armed"}
+    )
     assert project.dirty
     project.dirty = False
 
     assert (
-        slice_ops.update_imaging_acquisition(project, "r1", {"status": "armed"}) is True
+        biological_network_ops.update_imaging_acquisition(
+            project, "r1", {"status": "armed"}
+        )
+        is True
     )
     assert not project.dirty  # nothing changed
-    assert slice_ops.update_imaging_acquisition(
+    assert biological_network_ops.update_imaging_acquisition(
         project, "r1", {"status": "failed", "error": "no trigger"}
     )
     assert project.dirty
     project.dirty = False
-    assert slice_ops.update_imaging_acquisition(
+    assert biological_network_ops.update_imaging_acquisition(
         project, "r1", {"status": "completed"}, remove=("error",)
     )
-    assert slice_ops.imaging_acquisition(project, "r1") == {
+    assert biological_network_ops.imaging_acquisition(project, "r1") == {
         "run_id": "r1",
         "status": "completed",
     }
     # A copy: editing it leaves the project's record alone.
-    copy = slice_ops.imaging_acquisition(project, "r1")
+    copy = biological_network_ops.imaging_acquisition(project, "r1")
     assert copy is not None
     copy["status"] = "edited"
     assert (
-        slice_ops.slice_state(project).imaging_acquisitions[0]["status"] == "completed"
+        biological_network_ops.biological_network_state(project).imaging_acquisitions[
+            0
+        ]["status"]
+        == "completed"
     )
     assert (
-        slice_ops.update_imaging_acquisition(project, "missing", {"status": "x"})
+        biological_network_ops.update_imaging_acquisition(
+            project, "missing", {"status": "x"}
+        )
         is False
     )
-    assert slice_ops.imaging_acquisition(project, "missing") is None
+    assert biological_network_ops.imaging_acquisition(project, "missing") is None
 
 
 def test_unique_experiment_name_never_returns_an_invalid_group_name() -> None:
@@ -1990,13 +2023,15 @@ def test_rename_experiment_uses_the_shared_group_name_rules() -> None:
 
 
 def test_add_experiments_with_videos_is_one_undo_step(tmp_path: Path) -> None:
-    from neuroseq.substrates.slice.project_ops import CalciumVideoSpec
+    from neuroseq.substrates.biological_network.project_ops import CalciumVideoSpec
 
     project = Project()
-    slice_ops.add_calcium_video(project, [tmp_path / "old.tif"], 30.0)
-    old_id = slice_ops.slice_state(project).selected_calcium_video_id
+    biological_network_ops.add_calcium_video(project, [tmp_path / "old.tif"], 30.0)
+    old_id = biological_network_ops.biological_network_state(
+        project
+    ).selected_calcium_video_id
 
-    slice_ops.add_experiments_with_videos(
+    biological_network_ops.add_experiments_with_videos(
         project,
         [_make_experiment("a"), _make_experiment("b")],
         [
@@ -2006,50 +2041,86 @@ def test_add_experiments_with_videos_is_one_undo_step(tmp_path: Path) -> None:
         label="Import files",
     )
     assert project.history.undo_label == "Import files"
-    assert [v["name"] for v in slice_ops.slice_state(project).calcium_videos] == [
+    assert [
+        v["name"]
+        for v in biological_network_ops.biological_network_state(project).calcium_videos
+    ] == [
         "old",
         "a",
         "b",
     ]
-    added_ids = [v["id"] for v in slice_ops.slice_state(project).calcium_videos[1:]]
+    added_ids = [
+        v["id"]
+        for v in biological_network_ops.biological_network_state(
+            project
+        ).calcium_videos[1:]
+    ]
     # A movie added outside the history in between is left alone by undo.
-    slice_ops.add_calcium_video(project, [tmp_path / "later.tif"], 30.0)
-    later_id = slice_ops.slice_state(project).selected_calcium_video_id
+    biological_network_ops.add_calcium_video(project, [tmp_path / "later.tif"], 30.0)
+    later_id = biological_network_ops.biological_network_state(
+        project
+    ).selected_calcium_video_id
 
     project.history.undo()
     assert set(project.experiments) == set()
-    assert [v["name"] for v in slice_ops.slice_state(project).calcium_videos] == [
+    assert [
+        v["name"]
+        for v in biological_network_ops.biological_network_state(project).calcium_videos
+    ] == [
         "old",
         "later",
     ]
-    assert slice_ops.slice_state(project).selected_calcium_video_id == later_id
+    assert (
+        biological_network_ops.biological_network_state(
+            project
+        ).selected_calcium_video_id
+        == later_id
+    )
 
     project.history.redo()
     assert set(project.experiments) == {"a", "b"}
-    assert [v["id"] for v in slice_ops.slice_state(project).calcium_videos][
-        2:
-    ] == added_ids
-    assert slice_ops.slice_state(project).selected_calcium_video_id == added_ids[-1]
-    assert slice_ops.slice_state(project).calcium_videos[-1]["channels"] == 2
+    assert [
+        v["id"]
+        for v in biological_network_ops.biological_network_state(project).calcium_videos
+    ][2:] == added_ids
+    assert (
+        biological_network_ops.biological_network_state(
+            project
+        ).selected_calcium_video_id
+        == added_ids[-1]
+    )
+    assert (
+        biological_network_ops.biological_network_state(project).calcium_videos[-1][
+            "channels"
+        ]
+        == 2
+    )
 
     # Undo restores the earlier selection when the selected movie goes away.
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         project,
         "calcium_videos",
         [
             v
-            for v in slice_ops.slice_state(project).calcium_videos
+            for v in biological_network_ops.biological_network_state(
+                project
+            ).calcium_videos
             if v["id"] != later_id
         ],
     )
     project.history.undo()
-    assert slice_ops.slice_state(project).selected_calcium_video_id == old_id
+    assert (
+        biological_network_ops.biological_network_state(
+            project
+        ).selected_calcium_video_id
+        == old_id
+    )
 
 
 def test_add_experiments_rejects_duplicate_names_and_adds_nothing(
     tmp_path: Path,
 ) -> None:
-    from neuroseq.substrates.slice.project_ops import CalciumVideoSpec
+    from neuroseq.substrates.biological_network.project_ops import CalciumVideoSpec
 
     project = Project()
     project.add_experiment(_make_experiment("a"))
@@ -2059,13 +2130,15 @@ def test_add_experiments_rejects_duplicate_names_and_adds_nothing(
         [_make_experiment("b"), _make_experiment("b")],
     ):
         with pytest.raises(ValueError, match="already exists"):
-            slice_ops.add_experiments_with_videos(project, experiments, [video])
+            biological_network_ops.add_experiments_with_videos(
+                project, experiments, [video]
+            )
     assert set(project.experiments) == {"a"}
-    assert slice_ops.slice_state(project).calcium_videos == []
+    assert biological_network_ops.biological_network_state(project).calcium_videos == []
 
 
 def test_failed_append_rolls_back_its_movie(tmp_path: Path, monkeypatch) -> None:
-    from neuroseq.substrates.slice.project_ops import CalciumVideoSpec
+    from neuroseq.substrates.biological_network.project_ops import CalciumVideoSpec
 
     project = Project()
     project.add_experiment(_make_experiment("a"))
@@ -2076,7 +2149,7 @@ def test_failed_append_rolls_back_its_movie(tmp_path: Path, monkeypatch) -> None
 
     monkeypatch.setattr("neuroseq.project.append_data", _fail)
     with pytest.raises(RuntimeError):
-        slice_ops.append_experimental_data_with_videos(
+        biological_network_ops.append_experimental_data_with_videos(
             project,
             "a",
             1.0,
@@ -2084,17 +2157,22 @@ def test_failed_append_rolls_back_its_movie(tmp_path: Path, monkeypatch) -> None
             0.0,
             [CalciumVideoSpec([tmp_path / "x.tif"], 30.0)],
         )
-    assert slice_ops.slice_state(project).calcium_videos == []
-    assert slice_ops.slice_state(project).selected_calcium_video_id is None
+    assert biological_network_ops.biological_network_state(project).calcium_videos == []
+    assert (
+        biological_network_ops.biological_network_state(
+            project
+        ).selected_calcium_video_id
+        is None
+    )
     assert len(project.history) == undo_steps
 
 
 def test_append_with_a_movie_is_one_undo_step(tmp_path: Path) -> None:
-    from neuroseq.substrates.slice.project_ops import CalciumVideoSpec
+    from neuroseq.substrates.biological_network.project_ops import CalciumVideoSpec
 
     project = Project()
     project.add_experiment(_make_experiment("a"))
-    slice_ops.append_experimental_data_with_videos(
+    biological_network_ops.append_experimental_data_with_videos(
         project,
         "a",
         1.0,
@@ -2102,9 +2180,12 @@ def test_append_with_a_movie_is_one_undo_step(tmp_path: Path) -> None:
         None,  # type: ignore[arg-type]
         [CalciumVideoSpec([tmp_path / "x.tif"], 30.0, name="x")],
     )
-    assert [v["name"] for v in slice_ops.slice_state(project).calcium_videos] == ["x"]
+    assert [
+        v["name"]
+        for v in biological_network_ops.biological_network_state(project).calcium_videos
+    ] == ["x"]
     project.history.undo()
-    assert slice_ops.slice_state(project).calcium_videos == []
+    assert biological_network_ops.biological_network_state(project).calcium_videos == []
     assert project.experiments["a"].duration == pytest.approx(3.7)
 
 
@@ -2114,14 +2195,16 @@ def test_new_network_creates_any_substrate_with_unique_default_names() -> None:
     assert brian2.substrate == "brian2" and brian2.name == "Brian2 model"
     # The first runnable network becomes active; later ones only on request.
     assert project.active_network_id == brian2.id
-    first = project.new_network("slice")
-    second = project.new_network("slice")
-    assert (first.name, second.name) == ("Slice", "Slice (2)")
+    first = project.new_network("biological_network")
+    second = project.new_network("biological_network")
+    assert (first.name, second.name) == ("Biological network", "Biological network (2)")
     assert project.active_network_id == brian2.id
     recorded = project.new_network("recorded", {"n_neurons": 3}, name="Patch")
     assert recorded.name == "Patch" and len(recorded.neurons()) == 3
-    chip = project.new_network("slice", activate=True)
-    assert project.active_network_id == chip.id and chip.name == "Slice (3)"
+    chip = project.new_network("biological_network", activate=True)
+    assert (
+        project.active_network_id == chip.id and chip.name == "Biological network (3)"
+    )
     assert list(project.networks) == [
         brian2.id,
         first.id,

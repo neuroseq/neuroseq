@@ -123,14 +123,26 @@ def private_adapter(kind: str, module: str, display_name: str) -> SubstrateAdapt
 
 
 _registry: dict[str, SubstrateAdapter] = {}
+#: A renamed substrate's former kind -> its kind (adapter.legacy_kinds).
+_legacy_kinds: dict[str, str] = {}
 _unavailable: dict[str, str] = {}
 _discovered = False
 
 
 def register_substrate(adapter: SubstrateAdapter) -> None:
+    """Register ``adapter``; its optional ``legacy_kinds`` (kinds it was
+    saved as before a rename) find it too."""
     if adapter.kind in _registry and _registry[adapter.kind] is not adapter:
         raise ValueError(f"A substrate of kind {adapter.kind!r} is already registered.")
     _registry[adapter.kind] = adapter
+    for legacy in getattr(adapter, "legacy_kinds", ()):
+        _legacy_kinds[legacy] = adapter.kind
+
+
+def current_kind(kind: str) -> str:
+    """``kind``, or the kind a renamed substrate has now."""
+    _discover()
+    return _legacy_kinds.get(kind, kind)
 
 
 def _discover() -> None:
@@ -172,8 +184,9 @@ def _discover() -> None:
 
 
 def substrate(kind: str) -> SubstrateAdapter | None:
+    """The adapter of ``kind`` (also found by a kind it had before a rename)."""
     _discover()
-    return _registry.get(kind)
+    return _registry.get(_legacy_kinds.get(kind, kind))
 
 
 def substrates() -> tuple[SubstrateAdapter, ...]:
@@ -196,7 +209,7 @@ def imaging_substrate() -> SubstrateAdapter | None:
 
 
 def imaging_ops() -> Any:
-    """What projects do with the imaging substrate's networks (the slice
+    """What projects do with the imaging substrate's networks (the biological
     adapter's ``ops``: calcium videos, segmentation, acquisitions, ...);
     None when no substrate keeps imaging state."""
     return getattr(imaging_substrate(), "ops", None)
@@ -218,5 +231,6 @@ def unavailable_substrates() -> dict[str, str]:
 def _reset_registry_for_tests() -> None:
     global _discovered
     _registry.clear()
+    _legacy_kinds.clear()
     _unavailable.clear()
     _discovered = False

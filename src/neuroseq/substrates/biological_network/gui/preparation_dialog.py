@@ -1,15 +1,15 @@
-"""Biological metadata of a slice network (Qt)."""
+"""Biological metadata of a biological network (Qt)."""
 
 from __future__ import annotations
 
 from qtpy import QtWidgets
 
 
-class SlicePreparationDialog(QtWidgets.QDialog):
-    """Biological metadata of a slice network (makes later links possible)."""
+class PreparationDialog(QtWidgets.QDialog):
+    """Biological metadata of a biological network (makes later links possible)."""
 
     FIELDS = (
-        ("slice_id", "Slice id"),
+        ("preparation_id", "Preparation id"),
         ("div", "Days in vitro"),
         ("indicator", "Calcium indicator"),
         ("opsins", "Opsin(s), comma separated"),
@@ -18,7 +18,7 @@ class SlicePreparationDialog(QtWidgets.QDialog):
 
     def __init__(self, preparation: dict, parent: QtWidgets.QWidget | None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Slice preparation")
+        self.setWindowTitle("Preparation")
         form = QtWidgets.QFormLayout(self)
         self.edits: dict[str, QtWidgets.QLineEdit] = {}
         for key, label in self.FIELDS:

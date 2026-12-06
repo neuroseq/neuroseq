@@ -1,8 +1,8 @@
-"""What SysCon2 keeps per slice network: its export settings, the laser
+"""What SysCon2 keeps per biological network: its export settings, the laser
 power look-up tables and the imported HOLO4D template (Qt-free).
 
-Stored in the slice state's ``device_settings["syscon2"]``; the slice
-substrate never looks inside. Archives keep the historical top-level keys
+Stored in the network state's ``device_settings["syscon2"]``; the biological
+network substrate never looks inside. Archives keep the historical top-level keys
 (power_luts, syscon_export_settings, syscon2_export_template_text).
 """
 
@@ -19,7 +19,7 @@ KEY = "syscon2"
 
 
 @dataclass
-class SysCon2SliceSettings:
+class SysCon2BiologicalNetworkSettings:
     export_settings: Any = None  # SysconExportSettings | None
     #: Wavelength (nm) -> power look-up table.
     power_luts: dict[int, PowerLut] = field(default_factory=dict)
@@ -50,7 +50,9 @@ class SysCon2SliceSettings:
         return metadata
 
     @classmethod
-    def from_metadata(cls, metadata: dict[str, Any]) -> SysCon2SliceSettings:
+    def from_metadata(
+        cls, metadata: dict[str, Any]
+    ) -> SysCon2BiologicalNetworkSettings:
         from neuroseq.devices.syscon2.export_service import export_settings_from_dict
 
         settings = cls()
@@ -66,20 +68,20 @@ class SysCon2SliceSettings:
         return settings
 
 
-def settings_of(state: Any) -> SysCon2SliceSettings:
-    """SysCon2's settings in a slice state (``state`` may also be a project:
-    its current slice network's state), created on first use."""
+def settings_of(state: Any) -> SysCon2BiologicalNetworkSettings:
+    """SysCon2's settings in a network state (``state`` may also be a project:
+    its current biological network's state), created on first use."""
     if not hasattr(state, "device_settings"):  # a project
-        state = imaging_ops().slice_state(state)
+        state = imaging_ops().biological_network_state(state)
     found = state.device_settings.get(KEY)
     if found is None:
-        found = state.device_settings[KEY] = SysCon2SliceSettings()
+        found = state.device_settings[KEY] = SysCon2BiologicalNetworkSettings()
     return found
 
 
 def set_export_settings(project: Any, settings: Any) -> None:
     """Store the holographic export options the SysCon2 panel and routines
-    use (on the project's current slice network)."""
+    use (on the project's current biological network)."""
     if settings == settings_of(project).export_settings:
         return
     settings_of(project).export_settings = settings

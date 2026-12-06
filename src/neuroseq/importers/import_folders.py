@@ -49,7 +49,9 @@ class ImportFolders:
         """The folder to open the next file dialog in ("" lets Qt choose)."""
         project = self._project()
         folder = (
-            imaging_ops().slice_state(project).device_folders.get(IMPORT_FOLDER, "")
+            imaging_ops()
+            .biological_network_state(project)
+            .device_folders.get(IMPORT_FOLDER, "")
             if project
             else ""
         )

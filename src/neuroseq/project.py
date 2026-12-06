@@ -128,7 +128,7 @@ class ImportedComponents:
 
 
 def _runnable(network: NeuralNetwork) -> bool:
-    """Whether blocks can run on ``network`` (slice networks: not yet)."""
+    """Whether blocks can run on ``network`` (biological networks: not yet)."""
     return bool(network.capabilities().execution_modes - {ExecutionMode.NONE})
 
 
@@ -155,7 +155,7 @@ class Project:
         self.networks: dict[str, NeuralNetwork] = {}
         self.active_network_id: str | None = None
         #: Data a substrate keeps on the project outside its networks, by
-        #: substrate kind (e.g. slice state waiting for a slice network).
+        #: substrate kind (e.g. network state waiting for a biological network).
         self.substrate_state: dict[str, Any] = {}
         # Network id -> name of the data group its runs are stored in.
         self._network_sessions: dict[str, str] = {}
@@ -197,7 +197,7 @@ class Project:
                 if "project_metadata.json" in zf.namelist():
                     _meta = json.loads(zf.read("project_metadata.json"))
                 # Substrates read what they keep outside networks (e.g. the
-                # flat slice keys of older archives) before the networks load.
+                # flat network-state keys of older archives) before the networks load.
                 for begin in self._substrate_hooks("begin_project_load"):
                     begin(self, zf, _meta)
                 if _meta:
@@ -250,7 +250,7 @@ class Project:
 
         Call this directly wherever project state is changed without going
         through one of the mutating methods below (e.g. gui.py assigning
-        ``project.networks`` or a slice network's state after a dialog
+        ``project.networks`` or a biological network's state after a dialog
         accepts new state).
         """
         self._change_count += 1
@@ -1317,7 +1317,7 @@ class Project:
         they're done (e.g. after also renaming/resizing the array that
         triggered the trim).
 
-        Shared core behind trimming to the mapped neurons (slice) and `update_stim_array_properties()`'s
+        Shared core behind trimming to the mapped neurons (biological networks) and `update_stim_array_properties()`'s
         neuron-count decrease (kept_ids = ``range(new_n_neurons)``) - both
         need the same project-wide consistency, not just a resize of the
         one array/dataset that triggered it.
@@ -1637,7 +1637,7 @@ class Project:
 
     def set_execution_mode(self, network_id: str, mode: str) -> None:
         """Run the network's next blocks directly or hand them off (networks
-        that offer both, e.g. a slice). Saved with the project."""
+        that offer both, e.g. a biological network). Saved with the project."""
         network = self.networks[network_id]
         setter = getattr(network, "set_execution_mode", None)
         if setter is None:

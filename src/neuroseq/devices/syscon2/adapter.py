@@ -1,4 +1,4 @@
-"""SysCon2/HOLO4D as a device plugin: the STIMULATOR of slice networks.
+"""SysCon2/HOLO4D as a device plugin: the STIMULATOR of biological networks.
 
 Turns stimulation blocks into SysCon2 holographic sequences (exporter.py,
 export_service.py, power_lut.py), delivers them through the SysCon2
@@ -33,16 +33,18 @@ class SysCon2Adapter:
             values["export_directory"] = str(config["syscon_export_directory"])
         return values
 
-    # What SysCon2 keeps in a slice state (device_settings["syscon2"]) ------
+    # What SysCon2 keeps in a network state (device_settings["syscon2"]) ------
     def state_from_metadata(self, metadata: dict) -> Any:
-        from neuroseq.devices.syscon2.slice_settings import SysCon2SliceSettings
+        from neuroseq.devices.syscon2.biological_network_settings import (
+            SysCon2BiologicalNetworkSettings,
+        )
 
-        settings = SysCon2SliceSettings.from_metadata(metadata)
+        settings = SysCon2BiologicalNetworkSettings.from_metadata(metadata)
         return None if settings.is_empty() else settings
 
     def state_metadata_keys(self) -> tuple[str, ...]:
-        """The slice-state keys this device owns (kept for it while it is
-        missing, see SliceState.unclaimed_metadata)."""
+        """The network-state keys this device owns (kept for it while it is
+        missing, see BiologicalNetworkState.unclaimed_metadata)."""
         return ("power_luts", "syscon_export_settings", "syscon2_export_template_text")
 
     def state_to_metadata(self, settings: Any) -> dict:
@@ -65,14 +67,14 @@ class SysCon2Adapter:
 
     def unit_calibration(self, state: Any) -> tuple[str, float]:
         """(unit, gain): 1 a.u. = the export settings' target power."""
-        from neuroseq.devices.syscon2.slice_settings import settings_of
+        from neuroseq.devices.syscon2.biological_network_settings import settings_of
 
         settings = settings_of(state).export_settings
         return "mW", float(getattr(settings, "target_power_mw", 1.0) or 1.0)
 
-    def slice_summary(self, state: Any) -> list[tuple[str, str]]:
-        """(title, text) rows a slice's Setup section shows about SysCon2."""
-        from neuroseq.devices.syscon2.slice_settings import settings_of
+    def summary(self, state: Any) -> list[tuple[str, str]]:
+        """(title, text) rows a network's Setup section shows about SysCon2."""
+        from neuroseq.devices.syscon2.biological_network_settings import settings_of
         from neuroseq.devices.syscon2.stimulator import EXPORT_FOLDER
 
         settings = settings_of(state)

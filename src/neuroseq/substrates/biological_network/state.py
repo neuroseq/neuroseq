@@ -1,6 +1,6 @@
-"""What a slice field of view knows: segmentation, movies, device settings.
+"""What a biological network knows: segmentation, movies, device settings.
 
-Generic: the devices that stimulate and image the slice are named by key
+Generic: the devices that stimulate and image the network are named by key
 (``stimulator``, ``imager``; empty: the first available device of that
 role) and keep their own settings in ``device_settings[key]``, which only
 they read and write (core.devices adapters)."""
@@ -13,10 +13,10 @@ from typing import Any
 
 
 @dataclass
-class SliceState:
-    """State of one slice field of view (Qt-free).
+class BiologicalNetworkState:
+    """State of one biological network (Qt-free).
 
-    Field names match the Project properties that expose the active slice
+    Field names match the Project properties that expose the active biological
     network's state (``project.cellpose_data`` and so on).
     """
 
@@ -28,7 +28,7 @@ class SliceState:
     imaging_acquisitions: list[dict] = field(default_factory=list)
     #: Folders last used by device workflows, by purpose.
     device_folders: dict[str, str] = field(default_factory=dict)
-    #: Biological metadata: slice id, DIV, indicator, opsin(s), FOV, notes.
+    #: Biological metadata: preparation id, DIV, indicator, opsin(s), FOV, notes.
     preparation: dict[str, Any] = field(default_factory=dict)
     #: How Run delivers blocks: "handoff" (write the stimulator's files; a
     #: person runs them and the recording is imported) or "direct" (the
@@ -43,7 +43,7 @@ class SliceState:
     #: Device keys of the stimulator and the imager ("": the default one).
     stimulator: str = ""
     imager: str = ""
-    #: Each device's own settings for this slice, by device key.
+    #: Each device's own settings for this network, by device key.
     device_settings: dict[str, Any] = field(default_factory=dict)
     #: Saved keys no available device claimed (its plugin is missing on this
     #: computer): written back unchanged so saving does not drop them.
@@ -65,7 +65,7 @@ class SliceState:
         )
 
 
-#: Names of the SliceState fields Project exposes as properties.
+#: Names of the BiologicalNetworkState fields Project exposes as properties.
 PROJECT_FIELDS = (
     "cell_segmentation",
     "calcium_videos",
@@ -91,7 +91,7 @@ def _json_clean(value: Any) -> Any:
     return json.loads(json.dumps(value, default=default))
 
 
-def state_to_metadata(state: SliceState) -> dict[str, Any]:
+def state_to_metadata(state: BiologicalNetworkState) -> dict[str, Any]:
     """The JSON part of ``state`` (everything but the segmentation), keyed
     like the version-2 project metadata so both formats share this code."""
     from neuroseq.core.devices import devices
@@ -126,7 +126,7 @@ def state_to_metadata(state: SliceState) -> dict[str, Any]:
     return _json_clean(metadata)
 
 
-#: Keys of state_to_metadata only slice networks know (not version 2).
+#: Keys of state_to_metadata only biological networks know (not version 2).
 NETWORK_ONLY_KEYS = (
     "preparation",
     "execution_mode",
@@ -158,12 +158,12 @@ _SLICE_KEYS = frozenset(
 
 def state_from_metadata(
     metadata: dict[str, Any], *, keep_unclaimed: bool = False
-) -> SliceState:
+) -> BiologicalNetworkState:
     """Inverse of :func:`state_to_metadata` (version-2 project metadata too,
     except the pre-multi-video single-video keys, which Project migrates).
 
     ``keep_unclaimed``: ``metadata`` is one network's state, so keys neither
-    the slice nor an available device writes belong to a device missing on
+    the network nor an available device writes belong to a device missing on
     this computer; keep them (not for version-2 project metadata, which
     holds the whole project's keys)."""
     from neuroseq.core.devices import DeviceRole
@@ -171,7 +171,7 @@ def state_from_metadata(
     from neuroseq.core.devices import device
     from neuroseq.core.devices import devices
 
-    state = SliceState()
+    state = BiologicalNetworkState()
     state.stimulator = str(metadata.get("stimulator", ""))
     state.imager = str(metadata.get("imager", ""))
     for plugin in devices():
@@ -211,6 +211,11 @@ def state_from_metadata(
                 video["index"] = compact_index(video["index"])
         state.selected_calcium_video_id = metadata.get("selected_calcium_video_id")
     state.preparation = dict(metadata.get("preparation", {}))
+    if "slice_id" in state.preparation:
+        # Saved before the rename to biological networks.
+        state.preparation.setdefault(
+            "preparation_id", state.preparation.pop("slice_id")
+        )
     state.execution_mode = str(metadata.get("execution_mode", "handoff"))
     state.direct_options = dict(metadata.get("direct_options", {}))
     state.clock_s = float(metadata.get("clock_s", 0.0))

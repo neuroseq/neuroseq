@@ -17,7 +17,8 @@ from qtpy import QtWidgets
 from qtpy.compat import getexistingdirectory
 
 from neuroseq.core.substrates import imaging_ops
-from neuroseq.devices.syscon2 import slice_settings as syscon2_settings
+from neuroseq.devices.syscon2 import biological_network_settings as syscon2_settings
+from neuroseq.devices.syscon2.biological_network_settings import settings_of
 from neuroseq.devices.syscon2.export_service import SysconExportSettings
 from neuroseq.devices.syscon2.export_service import default_syscon2_config_text
 from neuroseq.devices.syscon2.export_service import export_stim_array
@@ -49,7 +50,6 @@ from neuroseq.devices.syscon2.exporter import (
 from neuroseq.devices.syscon2.power_lut import PowerLut
 from neuroseq.devices.syscon2.power_lut import parse_power_lut_text
 from neuroseq.devices.syscon2.power_lut import resolve_power_lut
-from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.icon_manager import icons
 
 if TYPE_CHECKING:
@@ -591,7 +591,7 @@ class StimulationGeneratorDialog(QtWidgets.QDialog):
         force_binary_intensity = self.binary_mode_checkbox.isChecked()
         return check_syscon2_input_sanity(
             stim_array,
-            imaging_ops().slice_state(self.project).cell_segmentation,
+            imaging_ops().biological_network_state(self.project).cell_segmentation,
             template_text=self.config_data_edit.toPlainText(),
             tick_resolution_us=500,
             active_threshold=0.0,

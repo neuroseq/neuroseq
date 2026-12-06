@@ -433,7 +433,7 @@ def _view(
         ("&Spikes", ws.spike_widget, "ph.barcode-light", False),
         ("&Data", ws.data_widget, "mdi6.chart-donut", False),
         ("Network s&tructure", ws.network_structure_view, "mdi6.graph-outline", False),
-        ("&Slice views", ws.spatial_footprint_widget, "mdi6.movie-open", True),
+        ("&Imaging views", ws.spatial_footprint_widget, "mdi6.movie-open", True),
         ("&Custom Analysis", ws.custom_analysis_widget, "mdi6.chart-histogram", False),
         ("&Console", ws.console_widget, "mdi6.console", True),
         ("&Chat", ws.chat_widget, "mdi6.robot-happy-outline", False),

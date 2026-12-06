@@ -13,7 +13,7 @@ from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.save_load_options import SaveLoadOptions
-from neuroseq.substrates.slice import project_ops as slice_ops
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 
 
 def test_folder_is_per_project_with_global_fallback(tmp_path: pathlib.Path) -> None:
@@ -40,9 +40,9 @@ def test_folder_is_per_project_with_global_fallback(tmp_path: pathlib.Path) -> N
 
     saved = tmp_path / "project.nseq"
     first.save(saved, SaveLoadOptions(True, True, False, True))
-    assert slice_ops.slice_state(Project(saved)).device_folders[IMPORT_FOLDER] == str(
-        folder_x
-    )
+    assert biological_network_ops.biological_network_state(
+        Project(saved)
+    ).device_folders[IMPORT_FOLDER] == str(folder_x)
 
 
 def test_helpers_without_folder_memory_keep_qt_default() -> None:

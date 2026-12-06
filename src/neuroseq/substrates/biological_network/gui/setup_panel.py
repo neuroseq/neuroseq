@@ -1,4 +1,4 @@
-"""The Setup section of a slice network: preparation, segmentation,
+"""The Setup section of a biological network: preparation, segmentation,
 imaging and delivery, all of this one field of view."""
 
 from __future__ import annotations
@@ -9,22 +9,24 @@ from typing import TYPE_CHECKING
 from qtpy import QtWidgets
 
 from neuroseq.calcium_traces import extraction_methods
-from neuroseq.substrates.slice.actuator import imager_of
-from neuroseq.substrates.slice.actuator import stimulator_of
-from neuroseq.substrates.slice.adapter import DIRECT
-from neuroseq.substrates.slice.adapter import HANDOFF
-from neuroseq.substrates.slice.gui.preparation_dialog import SlicePreparationDialog
+from neuroseq.substrates.biological_network.actuator import imager_of
+from neuroseq.substrates.biological_network.actuator import stimulator_of
+from neuroseq.substrates.biological_network.adapter import DIRECT
+from neuroseq.substrates.biological_network.adapter import HANDOFF
+from neuroseq.substrates.biological_network.gui.preparation_dialog import (
+    PreparationDialog,
+)
 
 if TYPE_CHECKING:
     from neuroseq.network_gui_registry import NetworkPanelContext
     from neuroseq.project import Project
-    from neuroseq.substrates.slice.adapter import SliceNetwork
+    from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 
 
-def mode_text(network: SliceNetwork) -> dict[str, str]:
-    """How the run modes read for this slice's devices."""
-    stimulator = stimulator_of(network.slice_state)
-    imager = imager_of(network.slice_state)
+def mode_text(network: BiologicalNetwork) -> dict[str, str]:
+    """How the run modes read for this network's devices."""
+    stimulator = stimulator_of(network.biological_network_state)
+    imager = imager_of(network.biological_network_state)
     deliver = getattr(stimulator, "short_name", "the stimulator")
     record = getattr(imager, "short_name", "the imager")
     return {
@@ -42,10 +44,10 @@ def _group(
     return group, form
 
 
-class SliceSetupPanel(QtWidgets.QWidget):
+class BiologicalNetworkSetupPanel(QtWidgets.QWidget):
     def __init__(
         self,
-        network: SliceNetwork,
+        network: BiologicalNetwork,
         project: Project,
         context: NetworkPanelContext,
         parent: QtWidgets.QWidget | None = None,
@@ -57,10 +59,10 @@ class SliceSetupPanel(QtWidgets.QWidget):
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        # Preparation: the SlicePreparationDialog fields, inline.
+        # Preparation: the PreparationDialog fields, inline.
         group, form = _group("Preparation", self)
         self.preparation_edits: dict[str, QtWidgets.QLineEdit] = {}
-        for key, label in SlicePreparationDialog.FIELDS:
+        for key, label in PreparationDialog.FIELDS:
             edit = QtWidgets.QLineEdit(group)
             edit.editingFinished.connect(self._preparation_edited)
             self.preparation_edits[key] = edit
@@ -73,7 +75,9 @@ class SliceSetupPanel(QtWidgets.QWidget):
         self.lbl_segmentation.setWordWrap(True)
         form.addRow(self.lbl_segmentation)
         self.btn_segment = QtWidgets.QPushButton("Segment…", group)
-        self.btn_segment.setToolTip("Import or run a cell segmentation for this slice.")
+        self.btn_segment.setToolTip(
+            "Import or run a cell segmentation for this network."
+        )
         self.btn_segment.clicked.connect(lambda: context.segment())
         form.addRow(self.btn_segment)
         layout.addWidget(group)
@@ -86,10 +90,10 @@ class SliceSetupPanel(QtWidgets.QWidget):
         self.videos.itemClicked.connect(self._video_clicked)
         form.addRow(self.videos)
         self.btn_record = QtWidgets.QPushButton("Record…", group)
-        imager = imager_of(network.slice_state)
+        imager = imager_of(network.biological_network_state)
         imager_name = getattr(imager, "short_name", "imager")
         self.btn_record.setToolTip(
-            f"Open the {imager_name} controls to record this slice."
+            f"Open the {imager_name} controls to record this network."
         )
         self.btn_record.clicked.connect(
             lambda: context.show_device(getattr(imager, "key", ""))
@@ -105,11 +109,13 @@ class SliceSetupPanel(QtWidgets.QWidget):
             self.cmb_mode.addItem(texts[mode], mode)
         self.cmb_mode.activated.connect(self._mode_chosen)
         form.addRow("Mode", self.cmb_mode)
-        # What the stimulator reports about this slice (its settings, files).
+        # What the stimulator reports about this network (its settings, files).
         self.summary_labels: dict[str, QtWidgets.QLabel] = {}
-        stimulator = stimulator_of(network.slice_state)
-        summary = getattr(stimulator, "slice_summary", None)
-        for title, _text in summary(network.slice_state) if callable(summary) else ():
+        stimulator = stimulator_of(network.biological_network_state)
+        summary = getattr(stimulator, "summary", None)
+        for title, _text in (
+            summary(network.biological_network_state) if callable(summary) else ()
+        ):
             label = QtWidgets.QLabel(group)
             label.setWordWrap(True)
             self.summary_labels[title] = label
@@ -172,7 +178,7 @@ class SliceSetupPanel(QtWidgets.QWidget):
 
     # ----------------------------------------------------------------- view
     def refresh(self) -> None:
-        state = self.network.slice_state
+        state = self.network.biological_network_state
         preparation = state.preparation or {}
         for key, edit in self.preparation_edits.items():
             value = preparation.get(key, "")
@@ -221,7 +227,7 @@ class SliceSetupPanel(QtWidgets.QWidget):
             self.chk_remove_artefact,
         ):
             widget.blockSignals(False)
-        summary = getattr(stimulator_of(state), "slice_summary", None)
+        summary = getattr(stimulator_of(state), "summary", None)
         for title, text in summary(state) if callable(summary) else ():
             if title in self.summary_labels:
                 self.summary_labels[title].setText(text)
@@ -232,7 +238,7 @@ class SliceSetupPanel(QtWidgets.QWidget):
 
     # -------------------------------------------------------------- actions
     def _preparation_edited(self) -> None:
-        state = self.network.slice_state
+        state = self.network.biological_network_state
         preparation = dict(state.preparation or {})
         for key, edit in self.preparation_edits.items():
             text = edit.text().strip()
@@ -256,11 +262,11 @@ class SliceSetupPanel(QtWidgets.QWidget):
             "spike_threshold": float(self.spn_spike_threshold.value()),
             "remove_artefact": bool(self.chk_remove_artefact.isChecked()),
         }
-        options = dict(self.network.slice_state.direct_options)
+        options = dict(self.network.biological_network_state.direct_options)
         if all(options.get(key) == value for key, value in edited.items()):
             return
         options.update(edited)
-        self.network.slice_state.direct_options = options
+        self.network.biological_network_state.direct_options = options
         self.project.mark_dirty()
 
     def _video_clicked(self, item: QtWidgets.QListWidgetItem) -> None:

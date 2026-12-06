@@ -10,7 +10,7 @@ from neuroseq.network_gui_registry import PluginAction
 
 def import_outputs(workspace: Any, path: Any = None) -> None:
     """Import traces/spikes of a Suite2p output folder (or CSV files) into
-    the slice the user picks, mapped through its segmentation."""
+    the biological network the user picks, mapped through its segmentation."""
     from qtpy import QtWidgets
 
     from neuroseq.core.substrates import imaging_ops
@@ -18,12 +18,14 @@ def import_outputs(workspace: Any, path: Any = None) -> None:
     from neuroseq.processing.suite2p.gui.import_dialog import Suite2pImportDialog
     from neuroseq.segmentation import resolve_stimulus_to_roi
 
-    if not workspace.slice_views.choose_slice_for_import("this recording"):
+    if not workspace.biological_network_views.choose_biological_network_for_import(
+        "this recording"
+    ):
         return
     dialog = Suite2pImportDialog(
         workspace,
         stimulus_to_roi=resolve_stimulus_to_roi(
-            imaging_ops().slice_state(workspace.project).cell_segmentation
+            imaging_ops().biological_network_state(workspace.project).cell_segmentation
         ),
         import_folders=workspace.import_folders,
     )

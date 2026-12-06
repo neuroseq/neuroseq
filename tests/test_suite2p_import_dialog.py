@@ -13,7 +13,7 @@ from neuroseq.data import TraceData
 from neuroseq.processing.suite2p.gui.import_dialog import Suite2pImportDialog
 from neuroseq.processing.suite2p.importer import compute_normalized_suite2p_traces
 from neuroseq.segmentation import Segmentation
-from neuroseq.substrates.slice import project_ops as slice_ops
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -277,7 +277,7 @@ def test_workspace_passes_the_project_mapping_to_the_suite2p_dialog(
     )
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    slice_ops.set_slice_field(
+    biological_network_ops.set_biological_network_field(
         gui.project,
         "cell_segmentation",
         Segmentation(

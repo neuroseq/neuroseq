@@ -22,9 +22,9 @@ from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 from neuroseq.substrates.brian2.adapter import add_brian2_network
 from neuroseq.substrates.recorded.adapter import RecordedNetwork
-from neuroseq.substrates.slice.adapter import SliceNetwork
 
 
 def _trace(name: str = "v") -> TraceData:
@@ -55,18 +55,23 @@ def _group(project: Project, name: str, network=None, runs=(), kinds=None) -> No
 def test_badges_say_where_data_came_from() -> None:
     project = Project()
     brian2 = add_brian2_network(project)
-    slice_a = SliceNetwork(name="Slice A")
-    project.add_network(slice_a)
+    biological_network_a = BiologicalNetwork(name="Network A")
+    project.add_network(biological_network_a)
     rig = RecordedNetwork(name="Rig")
     project.add_network(rig)
     _group(project, "sim", brian2, [_run(brian2)], {"v": "membrane_voltage"})
     _group(
         project,
         "handoff",
-        slice_a,
-        [_run(slice_a, "handoff"), _run(slice_a, "handoff")],
+        biological_network_a,
+        [_run(biological_network_a, "handoff"), _run(biological_network_a, "handoff")],
     )
-    _group(project, "direct", slice_a, [_run(slice_a, accepted_issues=["w1"])])
+    _group(
+        project,
+        "direct",
+        biological_network_a,
+        [_run(biological_network_a, accepted_issues=["w1"])],
+    )
     _group(project, "patch", rig)
     _group(project, "loose")
     _group(project, "orphan", None, [{"network_name": "Old chip"}])
@@ -80,10 +85,10 @@ def test_badges_say_where_data_came_from() -> None:
     assert sim.color == network_color(project, brian2.id)
 
     handoff = badge(project, "handoff")
-    assert handoff.lines[0] == "Slice A · slice · hand-off run"
+    assert handoff.lines[0] == "Network A · biological_network · hand-off run"
     assert handoff.lines[1].startswith("run 2")
     direct = badge(project, "direct")
-    assert direct.lines[0] == "Slice A · slice · delivered"
+    assert direct.lines[0] == "Network A · biological_network · delivered"
     assert "accepted warnings: w1" in direct.lines
     assert badge(project, "patch").lines[0] == "Rig · recorded · imported"
     loose = badge(project, "loose")
@@ -99,12 +104,17 @@ def test_badges_say_where_data_came_from() -> None:
 def test_a_broadcast_badge_names_the_other_networks() -> None:
     project = Project()
     brian2 = add_brian2_network(project)
-    slice_a = SliceNetwork(name="Slice A")
-    project.add_network(slice_a)
+    biological_network_a = BiologicalNetwork(name="Network A")
+    project.add_network(biological_network_a)
     _group(project, "b", brian2, [_run(brian2, broadcast_id="4f2abcdef")])
-    _group(project, "s", slice_a, [_run(slice_a, broadcast_id="4f2abcdef")])
+    _group(
+        project,
+        "s",
+        biological_network_a,
+        [_run(biological_network_a, broadcast_id="4f2abcdef")],
+    )
     line = badge(project, "b").lines[2]
-    assert line == "broadcast 4f2abcd with: Slice A"
+    assert line == "broadcast 4f2abcd with: Network A"
     assert [name for name, _ in broadcast_traces(project, "4f2abcdef")] == [
         "b :: v",
         "s :: v",
@@ -113,9 +123,9 @@ def test_a_broadcast_badge_names_the_other_networks() -> None:
 
 def test_colours_are_stable_across_save_load_and_removal(tmp_path) -> None:
     project = Project()
-    first = SliceNetwork(name="A")
-    second = SliceNetwork(name="B")
-    third = SliceNetwork(name="C")
+    first = BiologicalNetwork(name="A")
+    second = BiologicalNetwork(name="B")
+    third = BiologicalNetwork(name="C")
     for network in (first, second, third):
         project.add_network(network)
     colors = {n.id: network_color(project, n.id) for n in (first, second, third)}
@@ -127,7 +137,7 @@ def test_colours_are_stable_across_save_load_and_removal(tmp_path) -> None:
     project.save(path, SaveLoadOptions(True, True, True, True))
     loaded = Project(path)
     assert network_color(loaded, third.id) == colors[third.id]
-    fourth = SliceNetwork(name="D")
+    fourth = BiologicalNetwork(name="D")
     loaded.add_network(fourth)
     assert network_color(loaded, fourth.id) == PALETTE_LIGHT[1]  # the freed slot
     assert network_color(loaded, None) == NO_NETWORK
@@ -159,8 +169,8 @@ def gui(qtbot: QtBot):
 def test_tree_badges_filters_and_compare_broadcast(gui: ProjectWorkspace) -> None:
     project = Project()
     brian2 = add_brian2_network(project)
-    slice_a = SliceNetwork(name="Slice A")
-    project.add_network(slice_a)
+    biological_network_a = BiologicalNetwork(name="Network A")
+    project.add_network(biological_network_a)
     _group(
         project,
         "b",
@@ -168,7 +178,13 @@ def test_tree_badges_filters_and_compare_broadcast(gui: ProjectWorkspace) -> Non
         [_run(brian2, broadcast_id="bc1")],
         {"v": "membrane_voltage"},
     )
-    _group(project, "s", slice_a, [_run(slice_a, broadcast_id="bc1")], {"v": "dff"})
+    _group(
+        project,
+        "s",
+        biological_network_a,
+        [_run(biological_network_a, broadcast_id="bc1")],
+        {"v": "dff"},
+    )
     gui.update_project(project)
     tree = gui.project_tree
     group = tree.require_node("group:b")
@@ -181,9 +197,9 @@ def test_tree_badges_filters_and_compare_broadcast(gui: ProjectWorkspace) -> Non
         index = tree.index_of(node_id)
         return tree.view.isRowHidden(index.row(), index.parent())
 
-    tree.set_network_filter(slice_a.id)
+    tree.set_network_filter(biological_network_a.id)
     assert hidden("group:b") and not hidden("group:s")
-    assert tree.btn_network_filter.text().startswith("Data of Slice A")
+    assert tree.btn_network_filter.text().startswith("Data of Network A")
     tree.set_network_filter(None)
     assert not hidden("group:b")
     assert [tree.cmb_kind.itemText(i) for i in range(tree.cmb_kind.count())] == [
@@ -199,7 +215,9 @@ def test_tree_badges_filters_and_compare_broadcast(gui: ProjectWorkspace) -> Non
         a.text() for a in tree.context_menu(tree.require_node("group:s")).actions()
     ]
     assert texts[0] == "Compare broadcast"
-    network_menu = tree.context_menu(tree.require_node(f"network:{slice_a.id}"))
+    network_menu = tree.context_menu(
+        tree.require_node(f"network:{biological_network_a.id}")
+    )
     assert "Show data from this network" in [a.text() for a in network_menu.actions()]
 
     window: Any = gui.data_views.compare_broadcast("bc1")

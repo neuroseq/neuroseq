@@ -11,10 +11,10 @@ from qtpy import QtWidgets
 from neuroseq.network_overview import overview_rows
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
+from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 from neuroseq.substrates.brian2.adapter import add_brian2_network
 from neuroseq.substrates.python_model.adapter import add_python_model_network
 from neuroseq.substrates.recorded.adapter import RecordedNetwork
-from neuroseq.substrates.slice.adapter import SliceNetwork
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ def _project() -> Project:
     project = Project()
     add_brian2_network(project)
     add_python_model_network(project, "neuroseq:sinus_offset", name="Sinus")
-    project.add_network(SliceNetwork(name="Slice A"))
+    project.add_network(BiologicalNetwork(name="Network A"))
     project.add_network(RecordedNetwork(name="Rig", source="lab notebook"))
     return project
 
@@ -53,7 +53,7 @@ def test_overview_rows_describe_the_network() -> None:
     [
         ("brian2", "Brian2SetupPanel"),
         ("python_model", "PythonModelSetupPanel"),
-        ("slice", "SliceSetupPanel"),
+        ("biological_network", "BiologicalNetworkSetupPanel"),
         ("recorded", "RecordedSetupPanel"),
     ],
 )

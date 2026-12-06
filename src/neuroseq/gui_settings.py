@@ -85,6 +85,11 @@ def _load_plugin_settings(config: dict) -> dict:
     result = {k: v for k, v in stored.items() if isinstance(v, dict)}
     for key, adapter in _plugins():
         raw = stored.get(key)
+        # A renamed substrate's settings stored under its former kind.
+        for legacy in getattr(adapter, "legacy_kinds", ()):
+            if raw is None:
+                raw = stored.get(legacy)
+            result.pop(legacy, None)
         load = getattr(adapter, "load_settings", None)
         values = load(raw, config) if callable(load) else raw
         if isinstance(values, dict) and values:

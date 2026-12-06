@@ -46,7 +46,7 @@ def getting_started_project() -> Project:
     project = default_project()
     network = brian2_network(project)
     assert network is not None
-    imaging_ops().set_slice_field(
+    imaging_ops().set_biological_network_field(
         project,
         "cell_segmentation",
         _getting_started_cellpose_data(network.model.get_defined_neuron_count()),

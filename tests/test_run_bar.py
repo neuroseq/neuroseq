@@ -17,16 +17,16 @@ from neuroseq.run_bar_state import BUSY
 from neuroseq.run_bar_state import NO_NETWORK
 from neuroseq.run_bar_state import NOT_RUNNABLE
 from neuroseq.run_bar_state import RunBarState
+from neuroseq.substrates.biological_network.adapter import biological_network
 from neuroseq.substrates.brian2.adapter import add_brian2_network
 from neuroseq.substrates.recorded.adapter import RecordedNetwork
-from neuroseq.substrates.slice.adapter import slice_network
 from neuroseq.workspace_menus import refresh_network_actions
 from tests.fake_network import FakeNetwork
 from tests.fake_network import spiking_capabilities
 from tests.fake_network import threshold_readout
-from tests.test_slice_adapter import SYSCON_DT
-from tests.test_slice_adapter import _handoff_run
-from tests.test_slice_adapter import _pulse_project
+from tests.test_biological_network_adapter import SYSCON_DT
+from tests.test_biological_network_adapter import _handoff_run
+from tests.test_biological_network_adapter import _pulse_project
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -50,9 +50,9 @@ def test_brian2_is_checkpointable_and_offers_no_mode_choice() -> None:
     assert not busy.can_run and busy.why_not == BUSY
 
 
-def test_slice_offers_both_modes_and_lists_pending_runs(tmp_path) -> None:
+def test_biological_network_offers_both_modes_and_lists_pending_runs(tmp_path) -> None:
     project = _pulse_project(tmp_path)
-    network = slice_network(project)
+    network = biological_network(project)
     assert network is not None
     project.set_active_network(network.id)
     state = RunBarState.from_project(project)
@@ -82,7 +82,7 @@ def test_set_execution_mode_is_saved_and_refused_for_single_mode_networks(
     tmp_path,
 ) -> None:
     project = _pulse_project(tmp_path)
-    network = slice_network(project)
+    network = biological_network(project)
     assert network is not None
     project.dirty = False
     project.set_execution_mode(network.id, "direct")
@@ -144,7 +144,7 @@ def test_mode_switch_changes_the_compiled_block(
 ) -> None:
     project = _pulse_project(tmp_path)
     gui.update_project(project)
-    network = slice_network(project)
+    network = biological_network(project)
     assert network is not None
     project.set_active_network(network.id)
     gui.update_project(project)
@@ -256,11 +256,11 @@ def test_checkpoint_actions_follow_the_capabilities(gui: ProjectWorkspace) -> No
 def test_network_menu_acts_on_the_selected_network(
     gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch, qmessagebox_calls
 ) -> None:
-    from neuroseq.substrates.slice.adapter import SliceNetwork
+    from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 
     project = Project()
-    first = SliceNetwork(name="Slice A")
-    second = SliceNetwork(name="Slice B")
+    first = BiologicalNetwork(name="Network A")
+    second = BiologicalNetwork(name="Network B")
     project.add_network(first)
     project.add_network(second)
     project.add_link(LinkKind.SAME_TISSUE, first.id, second.id)
@@ -271,18 +271,18 @@ def test_network_menu_acts_on_the_selected_network(
     gui.action_make_active.trigger()
     assert project.active_network_id == second.id
     monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Slice C", True)
+        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Network C", True)
     )
     gui.action_rename_network.trigger()
-    assert second.name == "Slice C"
+    assert second.name == "Network C"
     edited: list = []
     monkeypatch.setattr(
         gui, "edit_network", lambda network: edited.append(network.name)
     )
     gui.action_edit_network.trigger()
-    assert edited == ["Slice C"]
+    assert edited == ["Network C"]
     gui.project_tree.show_links()
-    assert qmessagebox_calls[-1]["text"] == "Slice A ⇄ Slice C · same tissue"
+    assert qmessagebox_calls[-1]["text"] == "Network A ⇄ Network C · same tissue"
     monkeypatch.setattr(
         QtWidgets.QMessageBox,
         "question",

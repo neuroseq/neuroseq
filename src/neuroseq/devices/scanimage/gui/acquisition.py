@@ -219,7 +219,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
         new projects), not from whatever the previous project showed."""
         folder = (
             imaging_ops()
-            .slice_state(self._project())
+            .biological_network_state(self._project())
             .device_folders.get(RECORDING_FOLDER)
         )
         self.controls.set_directory(
@@ -657,7 +657,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
     ) -> None:
         # The project recorded into, even if another one is open when this finishes.
         project = self._project()
-        cellpose = imaging_ops().slice_state(project).cell_segmentation
+        cellpose = imaging_ops().biological_network_state(project).cell_segmentation
         paths = list(result["paths"])
         fps = float(result["fps"])
         channels = list(result["channels"])
@@ -812,7 +812,10 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             return "Connect to ScanImage first (Stimulation setup > ScanImage)."
         if self.connection.run_id is not None:
             return "ScanImage is still busy with another recording."
-        if imaging_ops().slice_state(self._project()).cell_segmentation is None:
+        if (
+            imaging_ops().biological_network_state(self._project()).cell_segmentation
+            is None
+        ):
             return (
                 "Load a Cellpose segmentation of the field of view first: it defines "
                 "the neurons whose calcium responses are measured."

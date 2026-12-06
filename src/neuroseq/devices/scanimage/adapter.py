@@ -1,4 +1,4 @@
-"""ScanImage as a device plugin: the IMAGER of slice networks.
+"""ScanImage as a device plugin: the IMAGER of biological networks.
 
 Records the field of view (two-photon calcium imaging) through a MATLAB
 engine worker (connection.py, engine_worker.py), names and indexes its

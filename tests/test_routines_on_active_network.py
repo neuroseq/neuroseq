@@ -14,7 +14,7 @@ from neuroseq.stimulation.dynamic_input.active_network import rheobase_requires
 from neuroseq.stimulation.dynamic_input.active_network import routine_target
 from neuroseq.stimulation.dynamic_input.active_network import stdp_requires
 from neuroseq.stimulation.dynamic_input.active_network import tuning_requires
-from neuroseq.substrates.slice.adapter import SliceNetwork
+from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 from tests.fake_network import FakeNetwork
 from tests.fake_network import spiking_capabilities
 
@@ -28,15 +28,18 @@ def test_requirements_say_why_a_network_does_not_qualify() -> None:
     reason = stdp_requires(episodic)
     assert reason is not None and "episodic" in reason
     assert "membrane voltage" in (stdp_requires(continuous) or "")
-    slice_network = SliceNetwork(name="Slice")
-    assert stdp_requires(slice_network) is None
-    assert rheobase_requires(slice_network) is None
-    assert tuning_requires(slice_network) is not None
+    biological_network = BiologicalNetwork(name="Network")
+    assert stdp_requires(biological_network) is None
+    assert rheobase_requires(biological_network) is None
+    assert tuning_requires(biological_network) is not None
     project = Project()
     target = routine_target(project, rheobase_requires)
     assert target.network is None and target.why_not is not None
-    project.add_network(slice_network)
-    assert routine_target(project, rheobase_requires).text == "Slice (slice, hand-off)"
+    project.add_network(biological_network)
+    assert (
+        routine_target(project, rheobase_requires).text
+        == "Network (biological_network, hand-off)"
+    )
 
 
 @pytest.fixture
@@ -69,14 +72,14 @@ def test_dialogs_follow_the_active_network(gui: ProjectWorkspace) -> None:
     assert dialog.runs_on.label.text() == f"{brian2.name} (brian2)"
     assert dialog.btn_start.isEnabled()
 
-    slice_network = SliceNetwork(name="Slice A")
-    gui.project.add_network(slice_network)
-    gui.project.set_execution_mode(slice_network.id, "handoff")
-    gui.run_controller.set_active_network(slice_network.id)
-    assert dialog.runs_on.label.text() == "Slice A (slice, hand-off)"
-    gui.project.set_execution_mode(slice_network.id, "direct")
+    biological_network = BiologicalNetwork(name="Network A")
+    gui.project.add_network(biological_network)
+    gui.project.set_execution_mode(biological_network.id, "handoff")
+    gui.run_controller.set_active_network(biological_network.id)
+    assert dialog.runs_on.label.text() == "Network A (biological_network, hand-off)"
+    gui.project.set_execution_mode(biological_network.id, "direct")
     gui.update_project(gui.project, preserve_dynamic_input=True)
-    assert dialog.runs_on.label.text() == "Slice A (slice, direct)"
+    assert dialog.runs_on.label.text() == "Network A (biological_network, direct)"
 
     chip = FakeNetwork(n_neurons=2, name="Chip", capabilities=spiking_capabilities())
     gui.project.add_network(chip)
@@ -105,7 +108,7 @@ def test_the_active_network_is_locked_while_a_routine_runs(
 ) -> None:
     controller = gui.dynamic_input_controller
     dialog = _open(gui, controller.RHEOBASE_ROUTINE)
-    other = SliceNetwork(name="Slice A")
+    other = BiologicalNetwork(name="Network A")
     gui.project.add_network(other)
     gui.update_project(gui.project, preserve_dynamic_input=True)
     active = gui.project.active_network_id

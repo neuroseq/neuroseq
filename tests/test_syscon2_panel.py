@@ -12,6 +12,7 @@ from qtpy import QtWidgets
 
 import neuroseq.devices.syscon2.connection_manager as connection_manager_module
 import neuroseq.devices.syscon2.gui.panel as syscon2_panel_module
+from neuroseq.devices.syscon2.biological_network_settings import settings_of
 from neuroseq.devices.syscon2.connection_manager import SysCon2ConnectionManager
 from neuroseq.devices.syscon2.export_service import SysconExportError
 from neuroseq.devices.syscon2.export_service import SysconExportResult
@@ -19,11 +20,10 @@ from neuroseq.devices.syscon2.export_service import SysconExportSettings
 from neuroseq.devices.syscon2.export_service import default_export_directory
 from neuroseq.devices.syscon2.gui.panel import SysCon2Panel
 from neuroseq.devices.syscon2.protocol import encode_string
-from neuroseq.devices.syscon2.slice_settings import settings_of
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.substrates.slice import project_ops as slice_ops
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -586,9 +586,9 @@ def test_routines_get_default_settings_with_the_panel_power(panel):
 
 def test_export_folder_is_remembered_per_project(panel, mocker, tmp_path):
     first, second = Project(), Project()
-    slice_ops.slice_state(first).device_folders["syscon_export"] = str(
-        tmp_path / "first"
-    )
+    biological_network_ops.biological_network_state(first).device_folders[
+        "syscon_export"
+    ] = str(tmp_path / "first")
     panel.set_project(first)
     assert panel._export_directory() == tmp_path / "first"
     panel.set_project(second)
@@ -596,12 +596,12 @@ def test_export_folder_is_remembered_per_project(panel, mocker, tmp_path):
     dialog_cls = mocker.patch.object(syscon2_panel_module, "StimulationGeneratorDialog")
     dialog_cls.return_value.output_folder = tmp_path / "second"
     panel.open_generator_dialog()
-    assert slice_ops.slice_state(second).device_folders["syscon_export"] == str(
-        tmp_path / "second"
-    )
-    assert slice_ops.slice_state(first).device_folders["syscon_export"] == str(
-        tmp_path / "first"
-    )
+    assert biological_network_ops.biological_network_state(second).device_folders[
+        "syscon_export"
+    ] == str(tmp_path / "second")
+    assert biological_network_ops.biological_network_state(first).device_folders[
+        "syscon_export"
+    ] == str(tmp_path / "first")
 
 
 def test_import_ack_tracks_latest_preview_and_snapshots_file(panel, mocker, tmp_path):

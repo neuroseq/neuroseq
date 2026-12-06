@@ -1,8 +1,8 @@
-"""The slice views (Cell segmentation, Imaging) and what feeds them.
+"""The imaging views (Cell segmentation, Imaging) and what feeds them.
 
-They show the focused slice network (the one selected in the Project tree;
-see Project.focus_slice): its segmentation, its videos and which one is
-shown. Slice imports are pointed at a slice network here too.
+They show the focused biological network (the one selected in the Project tree;
+see Project.focus_biological_network): its segmentation, its videos and which one is
+shown. Imaging imports are pointed at a biological network here too.
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ from qtpy import QtWidgets
 
 from neuroseq.core.substrates import imaging_ops
 from neuroseq.core.substrates import imaging_substrate
-from neuroseq.importers.slice_target import NEW_SLICE
-from neuroseq.importers.slice_target import ask_slice_target
+from neuroseq.importers.biological_network_target import NEW_BIOLOGICAL_NETWORK
+from neuroseq.importers.biological_network_target import ask_biological_network_target
 from neuroseq.network_gui_registry import substrate_guis
 from neuroseq.segmentation import clone_segmentation
 from neuroseq.visualization.calcium_video_widget import CalciumVideoWidget
@@ -25,47 +25,49 @@ if TYPE_CHECKING:
     from neuroseq.project_workspace import ProjectWorkspace
 
 
-class SliceViewsController(QtCore.QObject):
+class BiologicalNetworkViewsController(QtCore.QObject):
     def __init__(self, workspace: ProjectWorkspace) -> None:
         super().__init__(workspace)
         self.ws = workspace
 
     def refresh(self) -> None:
-        """Show the focused slice network's segmentation and imaging."""
+        """Show the focused biological network's segmentation and imaging."""
         if not hasattr(self.ws, "spatial_footprint_widget"):
             return
-        state = imaging_ops().slice_state(self.ws.project)
+        state = imaging_ops().biological_network_state(self.ws.project)
         if state.cell_segmentation is not self.ws.last_segmentation_import:
             self.ws.last_segmentation_import = clone_segmentation(
                 state.cell_segmentation
             )
             state.cell_segmentation = self.ws.last_segmentation_import
         self.ws.spatial_footprint_widget.set_data(
-            imaging_ops().slice_state(self.ws.project).cell_segmentation
+            imaging_ops().biological_network_state(self.ws.project).cell_segmentation
         )
         self.refresh_videos()
         self.show_source()
 
-    def choose_slice_for_import(self, what: str) -> bool:
-        """Point slice imports at a slice network: the selected one; else,
-        with several slice networks, the one the user picks (or a new one).
+    def choose_biological_network_for_import(self, what: str) -> bool:
+        """Point imaging imports at a biological network: the selected one; else,
+        with several biological networks, the one the user picks (or a new one).
         False when the user cancelled."""
         selected = self.ws.project.networks.get(self.ws.selection.network_id or "")
-        slices = [
-            n for n in self.ws.project.networks.values() if hasattr(n, "slice_state")
+        networks = [
+            n
+            for n in self.ws.project.networks.values()
+            if hasattr(n, "biological_network_state")
         ]
-        if selected in slices or len(slices) < 2:
+        if selected in networks or len(networks) < 2:
             return True
         current = imaging_ops().current_network(self.ws.project)
-        choice = ask_slice_target(
+        choice = ask_biological_network_target(
             self.ws,
-            [(n.id, n.name) for n in slices],
+            [(n.id, n.name) for n in networks],
             current.id if current is not None else None,
             what,
         )
         if choice is None:
             return False
-        if choice == NEW_SLICE:
+        if choice == NEW_BIOLOGICAL_NETWORK:
             adapter = imaging_substrate()
             gui = substrate_guis().get(adapter.kind) if adapter is not None else None
             add = gui.add if gui is not None else None
@@ -74,7 +76,7 @@ class SliceViewsController(QtCore.QObject):
                 return False
             choice = network.id
         self.ws.selection.set_network_id(choice)
-        imaging_ops().focus_slice(self.ws.project, choice)
+        imaging_ops().focus_biological_network(self.ws.project, choice)
         self.ws.update_project(self.ws.project, preserve_dynamic_input=True)
         return True
 
@@ -84,12 +86,19 @@ class SliceViewsController(QtCore.QObject):
         network = imaging_ops().current_network(self.ws.project)
         selected = self.ws.project.networks.get(self.ws.selection.network_id or "")
         if network is None:
-            text, tip = "", "No slice network yet: importing a segmentation adds one."
+            text, tip = (
+                "",
+                "No biological network yet: importing a segmentation adds one.",
+            )
         else:
             text = network.name
-            tip = f"Segmentation and imaging of the slice network '{network.name}'."
+            tip = (
+                f"Segmentation and imaging of the biological network '{network.name}'."
+            )
             if selected is not None and selected is not network:
-                tip += f" ('{selected.name}' is selected; it is not a slice.)"
+                tip += (
+                    f" ('{selected.name}' is selected; it is not a biological network.)"
+                )
         self.ws.spatial_footprint_widget.set_source(text, tip)
 
     def remove_video(self) -> None:
@@ -148,16 +157,22 @@ class SliceViewsController(QtCore.QObject):
         return (
             tuple(
                 video["id"]
-                for video in imaging_ops().slice_state(self.ws.project).calcium_videos
+                for video in imaging_ops()
+                .biological_network_state(self.ws.project)
+                .calcium_videos
             ),
-            imaging_ops().slice_state(self.ws.project).selected_calcium_video_id,
+            imaging_ops()
+            .biological_network_state(self.ws.project)
+            .selected_calcium_video_id,
         )
 
     def refresh_videos(self) -> None:
         self.ws._calcium_videos_shown = self.videos_state()
         for widget in self.ws.findChildren(CalciumVideoWidget):
             widget.set_cell_segmentation(
-                imaging_ops().slice_state(self.ws.project).cell_segmentation
+                imaging_ops()
+                .biological_network_state(self.ws.project)
+                .cell_segmentation
             )
             widget.set_stim_arrays(self.ws.project.stim_arrays)
             widget.set_video_paths(
@@ -173,11 +188,13 @@ class SliceViewsController(QtCore.QObject):
             )
 
     def select_video(self, video_id: str | None) -> None:
-        """Show a video of the focused slice network in the Imaging view."""
+        """Show a video of the focused biological network in the Imaging view."""
         if (
             video_id is None
             or video_id
-            == imaging_ops().slice_state(self.ws.project).selected_calcium_video_id
+            == imaging_ops()
+            .biological_network_state(self.ws.project)
+            .selected_calcium_video_id
         ):
             return
         # Missing files are shown in the video panel with a "Locate file…" button.
