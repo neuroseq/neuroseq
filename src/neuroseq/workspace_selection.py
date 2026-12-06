@@ -15,6 +15,7 @@ from __future__ import annotations
 import weakref
 from collections.abc import Callable
 from typing import TYPE_CHECKING
+from typing import Any
 
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
@@ -69,6 +70,9 @@ FIELD_TYPES: dict[str, type] = {
 
 class WorkspaceSelection:
     def __init__(self) -> None:
+        #: (data group, data set) objects each data field last showed, to
+        #: follow renames (reconcile).
+        self._shown_objects: dict[str, tuple[Any, Any]] = {}
         self.input: str | None = None
         self.trace: str | None = None
         self.spike: str | None = None
@@ -202,6 +206,50 @@ class WorkspaceSelection:
             if name is not None:
                 self.set(field, name)
 
+    def _data_objects(self, project: Project, field: str) -> tuple[Any, Any] | None:
+        """(data group, data set) objects the name of ``field`` points to."""
+        if field not in DATA_FIELDS:
+            return None
+        name = getattr(self, field) or ""
+        data_type: type | None = FIELD_TYPES.get(field)
+        if field == "any_data":
+            name, data_type = split_any_data(name)
+        if NAME_SEPARATOR not in name or data_type is None:
+            return None
+        group, data_name = name.split(NAME_SEPARATOR, 1)
+        experiment = project.experiments.get(group)
+        if experiment is None:
+            return None
+        datum = next(
+            (
+                d
+                for d in experiment.data
+                if d.name == data_name and isinstance(d, data_type)
+            ),
+            None,
+        )
+        return (experiment, datum) if datum is not None else None
+
+    def _remember(self, project: Project, field: str) -> None:
+        found = self._data_objects(project, field)
+        if found is not None:
+            self._shown_objects[field] = found
+
+    def _renamed(self, project: Project, field: str, options: list[str]) -> str | None:
+        """The current name of the data set ``field`` showed, if it is still
+        in ``project`` (found by identity after a rename)."""
+        shown = self._shown_objects.get(field)
+        if shown is None:
+            return None
+        experiment, datum = shown
+        for group, candidate in project.experiments.items():
+            if candidate is experiment and any(d is datum for d in candidate.data):
+                name = f"{group}{NAME_SEPARATOR}{datum.name}"
+                if field == "any_data":
+                    name = any_data_name(name, type(datum))
+                return name if name in options else None
+        return None
+
     def reconcile(self, project: Project, fields: tuple[str, ...] = FIELDS) -> None:
         """Replace names ``project`` no longer has by its first one (or None).
 
@@ -213,6 +261,13 @@ class WorkspaceSelection:
             options = self.options(project, field)
             current = getattr(self, field)
             if current in options:
+                self._remember(project, field)
+                continue
+            renamed = self._renamed(project, field, options)
+            if renamed is not None:
+                # The group or data set was renamed (or the rename undone):
+                # keep showing it under its new name.
+                self.set(field, renamed)
                 continue
             if field == "network_id":
                 # The active network, else the first one.

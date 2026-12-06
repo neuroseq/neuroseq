@@ -30,6 +30,9 @@ def edit_brian2_model(
     project.mark_dirty()
     if network is not None:
         network.replace_model(dialog.b2model)
+        # The edited model's runs go into a new data group (the earlier one
+        # keeps the old model's results).
+        project.start_new_session(network.id)
     else:
         add_brian2_network(project, model=dialog.b2model)
     # Keep the stim arrays in step with the (possibly changed) neuron count:

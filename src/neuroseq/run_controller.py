@@ -163,8 +163,16 @@ class RunController(QtCore.QObject):
             return None
         broadcast_id = uuid.uuid4().hex[:12]
         queue = list(network_ids)
+        cancels = getattr(self.ws, "cancel_count", 0)
 
         def next_run() -> None:
+            if getattr(self.ws, "cancel_count", 0) != cancels:
+                # Stopped: some networks finish a cancelled block as done
+                # (with what they simulated), so the stop is counted here.
+                queue.clear()
+            # Networks removed since the broadcast started are skipped.
+            while queue and queue[0] not in self.ws.project.networks:
+                queue.pop(0)
             if not queue:
                 return
             if self.ws._background_job.busy:

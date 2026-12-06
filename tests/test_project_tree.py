@@ -459,3 +459,46 @@ def test_tree_width_and_visibility_are_remembered(qtbot: QtBot) -> None:
     splitter.setSizes([400, 600])
     splitter.splitterMoved.emit(400, 1)
     assert settings.project_tree_width == splitter.sizes()[0]
+
+
+def test_a_routines_network_cannot_be_removed_or_replaced_while_it_runs(
+    gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.fake_network import FakeNetwork
+
+    project = Project()
+    model = FakeNetwork(n_neurons=2, name="Model")
+    project.add_network(model, activate=True)
+    gui.update_project(project)
+    tree = gui.project_tree
+    messages: list[str] = []
+    tree.message.connect(messages.append)
+    tree.active_lock = lambda: "A routine runs on the active network."
+
+    _answer_question(monkeypatch, True)
+    tree.remove_network(tree.require_node(f"network:{model.id}"))
+    assert model.id in project.networks
+    assert messages == ["A routine runs on the active network."]
+
+    # Adding a network whose add step activates it keeps the active one.
+    _answer_text(monkeypatch, "Network A")
+    added = tree.add_network("biological_network")
+    assert added is not None and project.active_network_id == model.id
+
+
+def test_removing_the_active_network_activates_a_runnable_one() -> None:
+    from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
+    from tests.fake_network import FakeNetwork
+
+    project = Project()
+    recorded = BiologicalNetwork(name="Imported")
+    recorded.set_plugin("stimulator", "")  # cannot run blocks
+    project.add_network(recorded)
+    model = FakeNetwork(n_neurons=2, name="Model")
+    other = FakeNetwork(n_neurons=2, name="Other")
+    project.add_network(model, activate=True)
+    project.add_network(other)
+    project.remove_network(model.id)
+    assert project.active_network_id == other.id
+    project.remove_network(other.id)
+    assert project.active_network_id is None

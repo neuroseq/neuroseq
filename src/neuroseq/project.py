@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import json
 import logging
@@ -446,13 +447,26 @@ class Project:
         problem = group_name_problem(new_name, self.experiments)
         if problem:
             raise ValueError(problem)
-        with self.edit_experiments([name, new_name], "Rename data group"):
+        # The network whose runs this group holds keeps storing them here.
+        owners = [n for n, group in self._network_sessions.items() if group == name]
+
+        def sessions_to(group: str) -> None:
+            for network_id in owners:
+                self._network_sessions[network_id] = group
+
+        def tracker() -> tuple[Callable[[], None], Callable[[], None]]:
+            return (lambda: sessions_to(name), lambda: sessions_to(new_name))
+
+        with self.edit_experiments(
+            [name, new_name], "Rename data group", tracker=tracker
+        ):
             experiment = self.experiments[name]
             experiment.name = new_name
             self.experiments = {
                 (new_name if key == name else key): value
                 for key, value in self.experiments.items()
             }
+            sessions_to(new_name)
             self.mark_dirty()
 
     def set_experiment_description(self, name: str, description: str) -> None:
@@ -480,7 +494,14 @@ class Project:
                 f"Data group '{name}' already has a data set named '{new_name}'."
             )
         with self.edit_experiments([name], "Rename data set"):
+            old_name = datum.name
             datum.name = new_name
+            # Its observable kind is kept by data-set name.
+            if old_name in experiment.kinds:
+                experiment.kinds = {
+                    (new_name if key == old_name else key): kind
+                    for key, kind in experiment.kinds.items()
+                }
             self.mark_dirty()
 
     def import_project(
@@ -578,6 +599,9 @@ class Project:
             adopt = getattr(existing, "adopt", None)
             if existing is not None and callable(adopt):
                 adopt(network)
+                if existing.id in self._network_sessions:
+                    # Runs of the model taken over go into a new group.
+                    self.start_new_session(existing.id)
                 if existing.id != network.id:
                     # Its data groups are runs of the network that took it.
                     renamed_ids[network.id] = existing.id
@@ -1536,7 +1560,11 @@ class Project:
         ]
         self._network_sessions.pop(network_id, None)
         if self.active_network_id == network_id:
-            self.active_network_id = next(iter(self.networks), None)
+            # The first network blocks can run on (as when a project opens);
+            # None lets the next runnable network added become active.
+            self.active_network_id = next(
+                (n.id for n in self.networks.values() if _runnable(n)), None
+            )
         self.history.clear()
         self.update_limits()
         self.mark_dirty()
@@ -1940,22 +1968,58 @@ class Project:
         group = self.session_group_name(network.id) if group is None else group
         if not readout.datasets:
             return group  # nothing recorded: no (empty) data group
+        existing = self.experiments.get(group)
+        if session and existing is not None and not _fits(existing, readout.datasets):
+            # Records other neurons (e.g. the model was rebuilt): a new
+            # session group, never dropping the run's data.
+            group = self.start_new_session(network.id)
+            existing = None
         history_readout = getattr(network, "history_readout", None)
-        if (
-            session
-            and group not in self.experiments
-            and readout.t0_s > 0
-            and history_readout
-        ):
-            # A new session group mid-run (e.g. after its group was deleted):
-            # fill it from t = 0 rather than inventing data before t0.
-            readout = history_readout()
         start = float(readout.t0_s)
+        if session and history_readout and start > 0:
+            group_end = existing.duration if existing is not None else 0.0
+            if existing is None or start > group_end + 1e-9:
+                # A new session group mid-run (e.g. after its group was
+                # deleted) or a gap (a run was undone): fill it with what the
+                # network really simulated rather than inventing data.
+                readout = history_readout()
+                start = float(readout.t0_s)
         stop = float(provenance.window_s[1])
+        clock = float(network.clock_s())
+        if start < clock < stop - 1e-9:
+            # Stopped early: the data reach the network's clock only.
+            stop = clock
+            provenance = dataclasses.replace(
+                provenance, window_s=(provenance.window_s[0], stop)
+            )
+        # A session run starting inside its group (e.g. after a checkpoint
+        # restore) replaces the timeline after it.
+        cut_after = (
+            stop
+            if session
+            and existing is not None
+            and start < existing.duration - 1e-9
+            and network.capabilities().state_continuity == StateContinuity.CONTINUOUS
+            else None
+        )
         self._place_readout(
-            group, network.id, readout, start, max(0.0, stop - start), provenance
+            group,
+            network.id,
+            readout,
+            start,
+            max(0.0, stop - start),
+            provenance,
+            cut_after=cut_after,
         )
         return group
+
+    def start_new_session(self, network_id: str) -> str:
+        """Store the network's next runs in a new data group (e.g. after its
+        model was replaced); the earlier group keeps its data. Returns the
+        new group's name."""
+        name = unique_group_name(self.networks[network_id].name, self.experiments)
+        self._network_sessions[network_id] = name
+        return name
 
     def _place_readout(
         self,
@@ -1965,6 +2029,8 @@ class Project:
         offset: float,
         duration: float,
         provenance: RunProvenance,
+        *,
+        cut_after: float | None = None,
     ) -> None:
         label = f"Run on {provenance.network_name}"
         datasets = [
@@ -1988,6 +2054,8 @@ class Project:
             with self.edit_experiments([group], label):
                 experiment = self.experiments[group]
                 _place_datasets(experiment, datasets, offset, duration)
+                if cut_after is not None:
+                    _cut_after(experiment, cut_after)
                 annotate(experiment)
                 self.update_limits()
                 self.mark_dirty()
@@ -2223,8 +2291,10 @@ class Project:
         old_values, old_units = stim.values, stim.units
         modality = modality_for_stim_type(int(stim.stim_type))
         consumers = self._calibrated_consumers(stim_name)
+        # Only this port's entry: other calibration edits made meanwhile
+        # (outside the history) survive an undo/redo.
         old_calibrations = [
-            dict(network.port_calibration)  # type: ignore[attr-defined]
+            network.port_calibration.get(stim_name)  # type: ignore[attr-defined]
             for network in consumers
         ]
         new_values = (old_values.astype(np.float64) / gain).astype(np.float32)
@@ -2242,7 +2312,11 @@ class Project:
             current = self.stim_arrays[stim_name]
             current.values, current.units = old_values, old_units
             for network, saved in zip(consumers, old_calibrations, strict=True):
-                network.port_calibration = dict(saved)  # type: ignore[attr-defined]
+                ports = network.port_calibration  # type: ignore[attr-defined]
+                if saved is None:
+                    ports.pop(stim_name, None)
+                else:
+                    ports[stim_name] = saved
             self.mark_dirty()
 
         apply()
@@ -2551,6 +2625,42 @@ def _place_datasets(
     end = offset + duration
     experiment.duration = max(experiment.duration, end)
     experiment.timepoints = sorted(set(experiment.timepoints) | {offset, end})
+
+
+def _fits(experiment: Experiment, datasets: Sequence[Data]) -> bool:
+    """Whether ``datasets`` can go into ``experiment``: traces of the same
+    name record the same neurons."""
+    for datum in datasets:
+        if isinstance(datum, TraceData):
+            existing = find_by_name_and_type(experiment.data, datum.name, TraceData)
+            if existing is not None and not np.array_equal(
+                existing.indices, datum.indices
+            ):
+                return False
+    return True
+
+
+def _cut_after(experiment: Experiment, end: float) -> None:
+    """Drop what ``experiment`` holds after ``end`` (new buffers, so undo
+    snapshots keep theirs)."""
+    for datum in experiment.data:
+        if isinstance(datum, TraceData):
+            keep = int(round(end / float(datum.dt)))
+            datum.traces = datum.traces[:, :keep].copy()
+        elif isinstance(datum, SpikeData):
+            mask = datum.spike_times < end - 1e-12
+            datum.spike_times = datum.spike_times[mask].copy()
+            datum.spike_indices = datum.spike_indices[mask].copy()
+            if datum.raw_roi_ids is not None:
+                datum.raw_roi_ids = datum.raw_roi_ids[mask].copy()
+        elif isinstance(datum, SynapseData):
+            mask = datum.timestamps < end - 1e-12
+            datum.values = datum.values[:, :, mask].copy()
+            datum.timestamps = datum.timestamps[mask].copy()
+    experiment.duration = end
+    experiment.timepoints = sorted(
+        {t for t in experiment.timepoints if t <= end} | {end}
+    )
 
 
 def _appends_only(

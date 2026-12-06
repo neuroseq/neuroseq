@@ -78,3 +78,31 @@ def test_locked_fields_refuse_user_requests_but_not_programmatic_sets() -> None:
     selection.set_lock("input", None)
     assert selection.request("input", "c") is None
     assert selection.input == "c"
+
+
+def test_the_selection_follows_a_renamed_group_and_data_set() -> None:
+    from neuroseq.data import TraceData
+
+    project = Project()
+    for group in ("A", "B"):
+        trace = TraceData(f"t{group}", np.zeros((1, 4)), np.array([0]), "mV", 0.001)
+        project.add_experiment(Experiment(group, 1.0, [0.0, 1.0], [trace]))
+    selection = WorkspaceSelection()
+    selection.set("trace", "B :: tB")
+    selection.set("any_data", "B :: tB [trace]")
+    selection.reconcile(project)
+
+    project.rename_experiment("B", "B2")
+    selection.reconcile(project)
+    assert selection.trace == "B2 :: tB"
+    assert selection.any_data == "B2 :: tB [trace]"
+
+    datum = project.experiments["B2"].data[0]
+    project.rename_experiment_data("B2", datum, "soma")
+    selection.reconcile(project)
+    assert selection.trace == "B2 :: soma"
+
+    project.history.undo()
+    project.history.undo()
+    selection.reconcile(project)
+    assert selection.trace == "B :: tB"

@@ -73,7 +73,8 @@ class CrossNetworkLoop:
     def _submit(self, side: int, block: np.ndarray) -> None:
         name = self.sides[side].stim_name
         stim = self.project.stim_arrays[name]
-        start = self._cursor[side]
+        # A network that keeps its state runs from its clock, not before.
+        start = self.sessions[side].start_sample(name, self._cursor[side])
         values = np.asarray(stim.values, dtype=np.float32)
         needed = start + block.shape[0]
         if values.shape[0] < needed:

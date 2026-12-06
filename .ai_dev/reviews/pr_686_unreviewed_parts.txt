@@ -1,0 +1,62 @@
+REVIEW: the parts of PR #686 not reviewed before (2026-12-07)
+=============================================================
+User: "make sure everything in this pr is code reviewed". Four independent
+reviewers, each checking findings against HEAD fa12fef8 (later commits had
+refactored much of the older code). Earlier reviews: generic_routines.txt,
+software_agnostic_core.txt, biological_network_roles.txt.
+
+A. Feature commits ad9b82b3..5c3c43a6 (traces, comparison, imports, static
+   input) — 4 findings, FIXED:
+   1. Remembering an import folder created a biological network (stored in
+      its detached state). The folder is now Project.import_directory
+      (saved; older files' folder still read, without creating a network).
+   2. New data-group names skipped the data-name rules ('::' broke data
+      lookups). add_experiments enforces them; the import dialog says why.
+   3. Renames left name-keyed references stale: a renamed session group lost
+      its network's runs (now follows, with undo/redo); a renamed data set
+      lost its observable kind (re-keyed).
+   4. Compare traces used the plotting copy (downsampled) of large arrays,
+      also for concatenations added to the project. Arrays load at full
+      resolution; the current one is recognised by content too.
+   Noted, not bugs: re-locking a value axis may copy a "not in this array"
+   row's range; the overlay skip compares buffer ids.
+
+B. Substrate-agnostic phases 63144f15..5c514537 — 9 findings, FIXED:
+   1. A model edit/import changing the neuron count dropped the next run's
+      data (reported done). Readouts that do not fit go to a new session
+      group; edited or adopted models start a new session.
+   2. Adopting an imported Brian2 model dropped its port calibrations and
+      synapse budget. Taken over.
+   3. A run after a checkpoint restore left the discarded timeline after it.
+      Cut, in the same undoable step.
+   4. A cancelled run was stored as covering the requested window. Stored up
+      to the network's clock.
+   5. A run after an undone run filled the gap with copies of the last
+      sample. Filled from the network's history (real data).
+   6. Stop did not end a broadcast on Brian2 (cancelled runs finish done).
+      Broadcasts end when the user cancels (ProjectWorkspace.cancel_count).
+   7. Undoing "Convert to a.u." restored the whole calibration table. Only
+      that port now.
+   8. CrossNetworkLoop started continuous networks at sample 0. Starts at
+      their clock (RoutineSession.start_sample).
+   9. Removing the active network could activate a non-runnable one. The
+      first runnable one, else none (= C6).
+   Noted: CLAUDE.md still says schema-3 files carry version-2 copies (docs
+   pass).
+
+C. Network-centric UI phases 9aa1072a..cb47ffc7 — 6 findings, FIXED:
+   1. During save/load the Network and Data menus and the Project tree stayed
+      enabled (the project could change under the save thread). Gated and
+      restored to their previous state.
+   2. "New biological network…" in the import target question crashed (a
+      QObject passed as dialog parent). Passes the workspace.
+   3. Renaming the viewed group/data set made the views jump to another
+      group. The selection follows renames (and their undo) by identity.
+   4. The active network could be removed (or replaced by an add) while a
+      routine ran on it. Refused with the lock message.
+   5. A broadcast crashed when a queued network was removed. Skipped.
+   6. = B9.
+
+D. Isolation commits d05b90a9..f645a8c7, df339f87, 4656e237, 30c88d13 and
+   the fixes fa12fef8 — no findings in the commits; two in the fixes
+   (recorded in biological_network_roles.txt), FIXED.

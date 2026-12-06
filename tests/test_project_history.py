@@ -426,3 +426,34 @@ def test_last_command_tracks_the_applied_command() -> None:
     assert history.last_command is first
     history.clear()
     assert history.last_command is None
+
+
+def test_renaming_a_networks_session_group_keeps_its_runs_there() -> None:
+    from tests.fake_network import FakeNetwork
+
+    project = Project()
+    network = FakeNetwork(n_neurons=2, name="Model")
+    project.add_network(network)
+    group = project.session_group_name(network.id)
+    project.add_experiment(
+        Experiment(group, 1.0, [0.0, 1.0], [], network_id=network.id)
+    )
+
+    project.rename_experiment(group, "Baseline")
+    assert project.session_group_name(network.id) == "Baseline"
+    project.history.undo()
+    assert project.session_group_name(network.id) == group
+    project.history.redo()
+    assert project.session_group_name(network.id) == "Baseline"
+
+
+def test_renaming_a_data_set_keeps_its_kind() -> None:
+    trace = TraceData("v", np.zeros((1, 4)), np.array([0]), "mV", 0.001)
+    project = Project()
+    project.add_experiment(
+        Experiment("run", 1.0, [0.0, 1.0], [trace], kinds={"v": "membrane_voltage"})
+    )
+    project.rename_experiment_data("run", trace, "v_soma")
+    assert project.experiments["run"].kinds == {"v_soma": "membrane_voltage"}
+    project.history.undo()
+    assert project.experiments["run"].kinds == {"v": "membrane_voltage"}

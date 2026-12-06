@@ -71,7 +71,7 @@ class BiologicalNetworkViewsController(QtCore.QObject):
             adapter = imaging_substrate()
             gui = substrate_guis().get(adapter.kind) if adapter is not None else None
             add = gui.add if gui is not None else None
-            network = add(self.ws.project, self) if add is not None else None
+            network = add(self.ws.project, self.ws) if add is not None else None
             if network is None:
                 return False
             choice = network.id

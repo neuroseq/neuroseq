@@ -528,7 +528,14 @@ class ProjectTree(QtWidgets.QWidget):
             add = substrate_guis()[kind].add
             if add is None:
                 return None
+            active_before = self.project.active_network_id
             network = add(self.project, self)
+            locked = self.active_lock()
+            if locked is not None and self.project.active_network_id != active_before:
+                # A routine runs on the active network: the new one is added
+                # but does not take its place.
+                self.project.set_active_network(active_before)  # type: ignore[arg-type]
+                self.message.emit(locked)
         except Exception as exc:
             QtWidgets.QMessageBox.critical(self, "Add network", str(exc))
             return None
@@ -664,6 +671,13 @@ class ProjectTree(QtWidgets.QWidget):
             "project. This cannot be undone.",
         )
         if answer != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        locked = self.active_lock()
+        if locked is not None and node.payload["network_id"] == (
+            self.project.active_network_id
+        ):
+            # A routine runs on it.
+            self.message.emit(locked)
             return
         self.project.remove_network(node.payload["network_id"])
         self._changed(networks=True)

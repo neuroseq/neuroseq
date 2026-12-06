@@ -2465,6 +2465,21 @@ def test_file_menu_shortcuts_are_disabled_during_a_running_io_task(
     assert gui.menu_file.isEnabled() is True
     assert all(a.isEnabled() for a in gui._iter_menu_actions(gui.menu_file))
 
+    # The Network and Data menus and the Project tree change the project
+    # too: blocked during IO, then back to what they were.
+    network_actions = gui._iter_menu_actions(gui.menu_network)
+    before = [a.isEnabled() for a in network_actions]
+    some = network_actions[0]
+    some.setEnabled(False)  # disabled for its own reason
+    before[0] = False
+    gui._set_io_actions_enabled(False)
+    assert not any(a.isEnabled() for a in network_actions)
+    assert not any(a.isEnabled() for a in gui._iter_menu_actions(gui.menu_data))
+    assert not gui.project_tree.isEnabled()
+    gui._set_io_actions_enabled(True)
+    assert [a.isEnabled() for a in network_actions] == before
+    assert gui.project_tree.isEnabled()
+
 
 def test_brian2_simulation_finish_updates_only_its_workspace(
     monkeypatch: MonkeyPatch,

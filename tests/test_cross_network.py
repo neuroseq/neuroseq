@@ -201,3 +201,35 @@ def test_two_networks_drive_each_other_block_by_block() -> None:
     assert all(
         r is not None and len(r.datasets[0].spike_times) == 1 for r in loop.readouts
     )
+
+
+def test_a_loop_starts_where_a_continuous_network_is() -> None:
+    from neuroseq.core.capabilities import StateContinuity
+
+    a = _fake("Model", continuity=StateContinuity.CONTINUOUS)
+    b = _fake("Twin")
+    project = _project_with_input(a, b)
+    project.add_stim_array(
+        StimArray(
+            "twin input",
+            StimType.Excitation,
+            np.zeros((1, 2), np.float32),
+            "a.u.",
+            0.001,
+        )
+    )
+    a._clock = 1.0  # it has run 1 s already
+    loop = CrossNetworkLoop(
+        project,
+        LoopSide(a.id, "input", NeuronMap(((NeuronId(0), NeuronId(0)),))),
+        LoopSide(b.id, "twin input", NeuronMap(((NeuronId(0), NeuronId(0)),))),
+        SpikesToPulses(delay_s=0.005, width_s=0.005),
+        block_s=0.05,
+        steps=1,
+        group="loop",
+    )
+    finished: list[str] = []
+    loop.on_finished = finished.append
+    loop.start(np.zeros((50, 2), np.float32))
+    assert finished == ["Loop finished."]
+    assert a.submitted[0].request.window_s[0] == 1.0

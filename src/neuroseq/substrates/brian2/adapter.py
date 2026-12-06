@@ -177,8 +177,12 @@ class Brian2Network(PortCalibrations, BaseNetwork):
         return str(getattr(self.model, "name", "") or "")
 
     def adopt(self, other: Brian2Network) -> None:
-        """Take over ``other``'s model (importing another project's model)."""
+        """Take over ``other``'s model (importing another project's model),
+        with what its input arrays need: its ports' calibrations (over ours)
+        and its synapse memory budget."""
         self.replace_model(other.model)
+        self.port_calibration = {**self.port_calibration, **other.port_calibration}
+        self.synapse_ram_mb = other.synapse_ram_mb
 
     def replace_model(self, model: B2Model) -> None:
         """Swap in an edited model (model editor); keeps id, name and state."""

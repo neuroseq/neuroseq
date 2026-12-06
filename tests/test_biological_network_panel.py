@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 from pytestqt.qtbot import QtBot
+from qtpy import QtWidgets
 
 import neuroseq.biological_network_views_controller
 import neuroseq.project_workspace
@@ -147,9 +148,16 @@ def test_an_ambiguous_biological_network_import_asks_which_biological_network(
         "ask_biological_network_target",
         lambda *a: NEW_BIOLOGICAL_NETWORK,
     )
+    parents: list[Any] = []
+
+    def get_text(parent, *a, **k):
+        # The real dialog needs a widget as parent (or None).
+        assert parent is None or isinstance(parent, QtWidgets.QWidget)
+        parents.append(parent)
+        return ("Network C", True)
+
     monkeypatch.setattr(
-        "neuroseq.network_gui_registry.QtWidgets.QInputDialog.getText",
-        lambda *a, **k: ("Network C", True),
+        "neuroseq.network_gui_registry.QtWidgets.QInputDialog.getText", get_text
     )
     assert gui.biological_network_views.choose_biological_network_for_import(
         "this recording"
@@ -158,6 +166,7 @@ def test_an_ambiguous_biological_network_import_asks_which_biological_network(
         biological_network_ops.focused_network_id(gui.project) or ""
     ]
     assert new.name == "Network C"
+    assert parents == [gui]
     monkeypatch.setattr(
         neuroseq.biological_network_views_controller,
         "ask_biological_network_target",

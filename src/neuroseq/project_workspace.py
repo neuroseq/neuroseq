@@ -1977,6 +1977,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 actions.append(action)
         return actions
 
+    #: (action or widget, enabled before) held disabled during file IO
+    #: (each tab assigns its own list).
+    _io_gated: list[tuple[Any, bool]] = []  # noqa: RUF012
+
     def _set_io_actions_enabled(self, enabled: bool) -> None:
         """Gate file-IO entry points while a save/load/simulation worker is running.
 
@@ -2001,6 +2005,28 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if menu_file is not None:
             for action in self._iter_menu_actions(menu_file):
                 action.setEnabled(bool(enabled))
+        # The Network and Data menus and the Project tree change the project
+        # too (add/remove networks, import, delete data): gated as well, and
+        # restored to the state they had (some are disabled for other
+        # reasons).
+        if not enabled:
+            if not self._io_gated:
+                gated: list[tuple[Any, bool]] = []
+                for attr in ("menu_network", "menu_data"):
+                    menu = getattr(self, attr, None)
+                    if menu is not None:
+                        for action in self._iter_menu_actions(menu):
+                            gated.append((action, action.isEnabled()))
+                            action.setEnabled(False)
+                tree = getattr(self, "project_tree", None)
+                if tree is not None:
+                    gated.append((tree, tree.isEnabled()))
+                    tree.setEnabled(False)
+                self._io_gated = gated
+        else:
+            for item, was_enabled in self._io_gated:
+                item.setEnabled(was_enabled)
+            self._io_gated = []
         self._set_simulation_actions_enabled(bool(enabled))
 
     def _dispatch_io_task(
@@ -3091,9 +3117,14 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             if action.idle_only:
                 qaction.setEnabled(False)
 
+    #: How often the user cancelled a running job (Stop or Cancel); a run on
+    #: several networks stops when it changes.
+    cancel_count = 0
+
     def _cancel_background_job(self) -> None:
         if not self._background_job.busy or not self._background_job.cancellable:
             return
+        self.cancel_count += 1
         self._background_job.cancel()
         self.progress_dialog.setLabelText("Cancelling...")
         self.progress_dialog.setRange(0, 0)

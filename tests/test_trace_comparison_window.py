@@ -531,3 +531,27 @@ def test_open_separate_windows_syncs_locked_value_ranges(qtbot: QtBot) -> None:
     first, second = dialog.comparison_windows
     assert first.value_range(1) == second.value_range(1)
     assert first.time_range == second.time_range
+
+
+def test_a_downsampled_view_is_compared_at_full_resolution(qtbot, monkeypatch) -> None:
+    from neuroseq.data import Experiment
+    from neuroseq.data import TraceData
+    from neuroseq.project import Project
+    from neuroseq.visualization.trace_comparison_window import _current_array_name
+
+    project = Project()
+    full = TraceData(
+        "v", np.arange(40, dtype=float).reshape(2, 20), np.array([0, 1]), "mV", 0.001
+    )
+    project.add_experiment(Experiment("run", 0.02, [0.0, 0.02], [full]))
+    # The view shows a plotting copy (every other sample), a new object.
+    shown = TraceData("v", full.traces[:, ::2].copy(), full.indices, "mV", 0.002)
+    monkeypatch.setattr(
+        project,
+        "get_data",
+        lambda name, kind: TraceData(
+            "v", full.traces[:, ::2].copy(), full.indices, "mV", 0.002
+        ),
+    )
+    assert _current_array_name(project, ["run :: v"], shown) == "run :: v"
+    assert project.get_full_resolution_trace("run :: v") is full
