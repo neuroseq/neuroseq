@@ -301,3 +301,31 @@ def test_settings_stored_under_the_former_kind_are_kept(tmp_config_dir) -> None:
         "execution_mode": "direct"
     }
     assert "slice" not in settings.plugin_settings
+
+
+def test_default_plugins_of_biological_networks_come_from_the_settings(
+    tmp_config_dir,
+) -> None:
+    from neuroseq.substrates.biological_network import roles
+
+    config = Path(tmp_config_dir) / "config.json"
+    config.write_text(
+        json.dumps(
+            {
+                "plugin_settings": {
+                    "biological_network": {
+                        "roles": {"stimulator": "", "microscope": "x"}
+                    }
+                }
+            }
+        )
+    )
+    try:
+        settings = GuiSettings()
+        assert settings.plugin_settings_of("biological_network")["roles"] == {
+            "stimulator": ""
+        }
+        assert roles.default_plugin_key("stimulator") == ""
+        assert roles.default_plugin_key("imager") == "scanimage"
+    finally:
+        roles.set_default_plugins({})

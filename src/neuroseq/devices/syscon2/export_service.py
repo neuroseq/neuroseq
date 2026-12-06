@@ -90,7 +90,7 @@ def _state_of(project: Any) -> Any:
     """The network state the exporter reads (power LUTs, Cellpose data,
     template): a project's current biological network's, or a network state
     passed directly (the biological network's actuator does)."""
-    if hasattr(project, "device_settings"):  # a network state already
+    if hasattr(project, "plugin_settings"):  # a network state already
         return project
     return imaging_ops().biological_network_state(project)
 

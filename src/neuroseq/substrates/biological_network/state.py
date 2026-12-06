@@ -1,9 +1,8 @@
-"""What a biological network knows: segmentation, movies, device settings.
+"""What a biological network knows: segmentation, movies, plugin settings.
 
-Generic: the devices that stimulate and image the network are named by key
-(``stimulator``, ``imager``; empty: the first available device of that
-role) and keep their own settings in ``device_settings[key]``, which only
-they read and write (core.devices adapters)."""
+Generic: the plugins filling its four roles (stimulator, imager, segmenter,
+trace extractor; see roles.py) are named by key and keep their own settings
+in ``plugin_settings[key]``, which only they read and write."""
 
 from __future__ import annotations
 
@@ -40,12 +39,15 @@ class BiologicalNetworkState:
     clock_s: float = 0.0
     #: Handed-off blocks whose recording has not been imported yet.
     pending_runs: list[dict] = field(default_factory=list)
-    #: Device keys of the stimulator and the imager ("": the default one).
-    stimulator: str = ""
-    imager: str = ""
-    #: Each device's own settings for this network, by device key.
-    device_settings: dict[str, Any] = field(default_factory=dict)
-    #: Saved keys no available device claimed (its plugin is missing on this
+    #: The plugin of each role, by registry key ("": none; None: not chosen
+    #: yet, a new network takes the default; see roles.py).
+    stimulator: str | None = None
+    imager: str | None = None
+    segmenter: str | None = None
+    trace_extractor: str | None = None
+    #: Each plugin's own settings for this network, by plugin key.
+    plugin_settings: dict[str, Any] = field(default_factory=dict)
+    #: Saved keys no available plugin claimed (its plugin is missing on this
     #: computer): written back unchanged so saving does not drop them.
     unclaimed_metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -56,7 +58,7 @@ class BiologicalNetworkState:
             or self.imaging_acquisitions
             or any(
                 not getattr(settings, "is_empty", lambda: False)()
-                for settings in self.device_settings.values()
+                for settings in self.plugin_settings.values()
             )
             or self.device_folders
             or self.preparation
@@ -94,14 +96,15 @@ def _json_clean(value: Any) -> Any:
 def state_to_metadata(state: BiologicalNetworkState) -> dict[str, Any]:
     """The JSON part of ``state`` (everything but the segmentation), keyed
     like the version-2 project metadata so both formats share this code."""
-    from neuroseq.core.devices import devices
+    from neuroseq.substrates.biological_network.roles import ROLES
+    from neuroseq.substrates.biological_network.roles import all_plugins
 
-    # Unclaimed keys first: a device that is available again writes its own.
+    # Unclaimed keys first: a plugin that is available again writes its own.
     metadata: dict[str, Any] = dict(state.unclaimed_metadata)
-    for device in devices():
-        to_metadata = getattr(device, "state_to_metadata", None)
-        if callable(to_metadata) and device.key in state.device_settings:
-            metadata.update(to_metadata(state.device_settings[device.key]))
+    for plugin in all_plugins():
+        to_metadata = getattr(plugin, "state_to_metadata", None)
+        if callable(to_metadata) and plugin.key in state.plugin_settings:
+            metadata.update(to_metadata(state.plugin_settings[plugin.key]))
     if state.calcium_videos:
         metadata["calcium_videos"] = state.calcium_videos
         metadata["selected_calcium_video_id"] = state.selected_calcium_video_id
@@ -119,10 +122,9 @@ def state_to_metadata(state: BiologicalNetworkState) -> dict[str, Any]:
         metadata["clock_s"] = state.clock_s
     if state.pending_runs:
         metadata["pending_runs"] = state.pending_runs
-    if state.stimulator:
-        metadata["stimulator"] = state.stimulator
-    if state.imager:
-        metadata["imager"] = state.imager
+    chosen = {r: getattr(state, r) for r in ROLES if getattr(state, r) is not None}
+    if chosen:
+        metadata["roles"] = chosen
     return _json_clean(metadata)
 
 
@@ -133,8 +135,7 @@ NETWORK_ONLY_KEYS = (
     "direct_options",
     "clock_s",
     "pending_runs",
-    "stimulator",
-    "imager",
+    "roles",
 )
 
 
@@ -145,13 +146,16 @@ _UNFINISHED_ACQUISITION = frozenset(
 
 
 #: Keys state_to_metadata writes itself (not a device's).
-_SLICE_KEYS = frozenset(
+_NETWORK_KEYS = frozenset(
     {
         "calcium_videos",
         "selected_calcium_video_id",
         "imaging_acquisitions",
         "device_folders",
         *NETWORK_ONLY_KEYS,
+        # Written before the four roles (read into them).
+        "stimulator",
+        "imager",
     }
 )
 
@@ -166,37 +170,44 @@ def state_from_metadata(
     the network nor an available device writes belong to a device missing on
     this computer; keep them (not for version-2 project metadata, which
     holds the whole project's keys)."""
-    from neuroseq.core.devices import DeviceRole
-    from neuroseq.core.devices import default_device
-    from neuroseq.core.devices import device
-    from neuroseq.core.devices import devices
+    from neuroseq.substrates.biological_network.roles import ROLES
+    from neuroseq.substrates.biological_network.roles import all_plugins
+    from neuroseq.substrates.biological_network.roles import plugin_of
 
     state = BiologicalNetworkState()
-    state.stimulator = str(metadata.get("stimulator", ""))
-    state.imager = str(metadata.get("imager", ""))
-    for plugin in devices():
+    saved_roles = metadata.get("roles")
+    if isinstance(saved_roles, dict):
+        for role in ROLES:
+            if role in saved_roles:
+                setattr(state, role, str(saved_roles[role]))
+    else:
+        # Saved before the four roles: a stimulator and an imager key, where
+        # "" meant the first available device (the default now).
+        state.stimulator = str(metadata.get("stimulator", "")) or None
+        state.imager = str(metadata.get("imager", "")) or None
+    for plugin in all_plugins():
         from_metadata = getattr(plugin, "state_from_metadata", None)
         if callable(from_metadata):
             settings = from_metadata(metadata)
             if settings is not None:
-                state.device_settings[plugin.key] = settings
+                state.plugin_settings[plugin.key] = settings
     if keep_unclaimed:
-        claimed = set(_SLICE_KEYS)
-        for plugin in devices():
+        claimed = set(_NETWORK_KEYS)
+        for plugin in all_plugins():
             # A device claims the keys it writes; one with no settings here
             # claims the keys it would read (none were saved, or all empty).
             claims = getattr(plugin, "state_metadata_keys", None)
             if callable(claims):
                 claimed.update(claims())
-            elif plugin.key in state.device_settings:
+            elif plugin.key in state.plugin_settings:
                 to_metadata = getattr(plugin, "state_to_metadata", None)
                 if callable(to_metadata):
-                    claimed.update(to_metadata(state.device_settings[plugin.key]))
+                    claimed.update(to_metadata(state.plugin_settings[plugin.key]))
         state.unclaimed_metadata = {
             key: value for key, value in metadata.items() if key not in claimed
         }
     state.device_folders = dict(metadata.get("device_folders", {}))
-    imager = device(state.imager) or default_device(DeviceRole.IMAGER)
+    imager = plugin_of(state, "imager")
     compact_index = getattr(imager, "compact_index", None) or (lambda index: index)
     state.imaging_acquisitions = list(metadata.get("imaging_acquisitions", []))
     for acquisition in state.imaging_acquisitions:

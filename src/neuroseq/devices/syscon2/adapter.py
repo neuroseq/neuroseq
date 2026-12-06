@@ -33,7 +33,7 @@ class SysCon2Adapter:
             values["export_directory"] = str(config["syscon_export_directory"])
         return values
 
-    # What SysCon2 keeps in a network state (device_settings["syscon2"]) ------
+    # What SysCon2 keeps in a network state (plugin_settings["syscon2"]) ------
     def state_from_metadata(self, metadata: dict) -> Any:
         from neuroseq.devices.syscon2.biological_network_settings import (
             SysCon2BiologicalNetworkSettings,

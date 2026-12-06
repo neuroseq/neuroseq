@@ -14,6 +14,7 @@ from qtpy import QtCore
 from neuroseq.core.capabilities import InputModality
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.network import NeuralNetwork
+from neuroseq.core.roles import ROLES
 from neuroseq.devices.syscon2 import biological_network_settings as syscon2_settings
 from neuroseq.devices.syscon2.biological_network_settings import settings_of
 from neuroseq.devices.syscon2.power_lut import PowerLut
@@ -554,7 +555,6 @@ def test_run_hands_off_and_an_import_is_attached(
 def test_settings_of_a_missing_device_survive_saving(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from neuroseq.core import devices as core_devices
     from neuroseq.substrates.biological_network.state import state_from_metadata
     from neuroseq.substrates.biological_network.state import state_to_metadata
 
@@ -562,21 +562,23 @@ def test_settings_of_a_missing_device_survive_saving(
         "syscon2_export_template_text": "PROTOCOL template",
         "preparation": {"div": 17},
     }
-    available = core_devices.devices()
+    from neuroseq.substrates.biological_network import roles
+
+    available = roles.all_plugins()
     # The stimulator's plugin is missing on this computer.
     monkeypatch.setattr(
-        core_devices,
-        "devices",
+        roles,
+        "all_plugins",
         lambda: tuple(d for d in available if d.key != "syscon2"),
     )
     state = state_from_metadata(saved, keep_unclaimed=True)
-    assert "syscon2" not in state.device_settings
+    assert "syscon2" not in state.plugin_settings
     assert not state.is_empty()
     assert state_to_metadata(state) == saved
     monkeypatch.undo()
     # Back on a computer with the plugin, the device reads them again.
     restored = state_from_metadata(state_to_metadata(state), keep_unclaimed=True)
-    assert "syscon2" in restored.device_settings
+    assert "syscon2" in restored.plugin_settings
     assert restored.unclaimed_metadata == {}
 
 
@@ -612,3 +614,69 @@ def test_files_saved_as_slice_networks_still_open(tmp_path) -> None:
     with zipfile.ZipFile(tmp_path / "resaved.nseq") as zf:
         metadata = json.loads(zf.read("project_metadata.json"))
     assert [e["kind"] for e in metadata["networks"]] == ["biological_network"]
+
+
+@pytest.fixture
+def default_plugins():
+    from neuroseq.substrates.biological_network import roles
+
+    yield roles.set_default_plugins
+    roles.set_default_plugins({})
+
+
+def test_a_new_network_fills_its_four_roles(tmp_path, default_plugins) -> None:
+    project = Project()
+    network = project.new_network("biological_network")
+    assert isinstance(network, BiologicalNetwork)
+    keys = {role: network.plugin_key(role) for role in ROLES}
+    assert keys == {
+        "stimulator": "syscon2",
+        "imager": "scanimage",
+        "segmenter": "cellpose",
+        "trace_extractor": "suite2p",
+    }
+    assert network.segmenter().key == "cellpose"
+    assert network.trace_extractor().key == "suite2p"
+
+    # Settings choose the defaults; "" leaves a role empty.
+    default_plugins({"stimulator": ""})
+    observer = project.new_network("biological_network", name="Observer")
+    assert observer.stimulator() is None  # type: ignore[attr-defined]
+    assert observer.why_unavailable("stimulator") == "No stimulator is chosen."  # type: ignore[attr-defined]
+    assert observer.imager().key == "scanimage"  # type: ignore[attr-defined]
+
+    project.save(tmp_path / "roles.nseq", ALL)
+    default_plugins({})
+    loaded = Project(tmp_path / "roles.nseq")
+    again = loaded.networks[observer.id]
+    # Chosen roles are saved: changing the defaults later changes nothing.
+    assert again.plugin_key("stimulator") == ""  # type: ignore[attr-defined]
+    assert loaded.networks[network.id].plugin_key("segmenter") == "cellpose"  # type: ignore[attr-defined]
+
+
+def test_scripts_choose_the_plugins_when_creating_a_network() -> None:
+    from neuroseq.core.substrates import substrate
+
+    adapter = substrate("biological_network")
+    assert adapter is not None
+    network = adapter.create(
+        {"roles": {"stimulator": "", "segmenter": "cellpose"}}, name="Scripted"
+    )
+    assert isinstance(network, BiologicalNetwork)
+    assert network.plugin_key("stimulator") == ""
+    assert network.plugin_key("segmenter") == "cellpose"
+    network.set_plugin("trace_extractor", "")
+    assert network.trace_extractor() is None
+    with pytest.raises(ValueError):
+        network.set_plugin("microscope", "x")
+
+
+def test_networks_saved_before_the_roles_take_the_defaults() -> None:
+    from neuroseq.substrates.biological_network.state import state_from_metadata
+
+    old = state_from_metadata({"stimulator": "syscon2", "imager": ""})
+    network = BiologicalNetwork(old)
+    assert network.plugin_key("stimulator") == "syscon2"
+    # "" used to mean "the first imager": the default now, not none.
+    assert network.plugin_key("imager") == "scanimage"
+    assert network.plugin_key("segmenter") == "cellpose"

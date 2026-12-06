@@ -24,6 +24,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 from typing import Any
 
+from neuroseq.core import roles as core_roles
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.calibration import ChannelCalibration
 from neuroseq.core.calibration import InputKey
@@ -49,6 +50,7 @@ from neuroseq.core.structure import groups_from_tags
 from neuroseq.core.structure import positions_from_locators
 from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.substrates import register_substrate
+from neuroseq.substrates.biological_network import roles
 from neuroseq.substrates.biological_network.actuator import check_block
 from neuroseq.substrates.biological_network.actuator import imager_of
 from neuroseq.substrates.biological_network.actuator import recording_payload_datasets
@@ -97,6 +99,9 @@ class BiologicalNetwork(BaseNetwork):
         self.biological_network_state = (
             state if state is not None else BiologicalNetworkState()
         )
+        # Roles not chosen yet take the defaults (Settings, else the first
+        # plugin of the role); saved explicitly from now on.
+        roles.fill_defaults(self.biological_network_state)
         self._registry_key: tuple | None = None
         self._registry = NeuronRegistry()
         #: The workspace's delivery host of the stimulator (direct runs), if
@@ -104,6 +109,39 @@ class BiologicalNetwork(BaseNetwork):
         self._host: Any = None
         #: Live handles of this session's runs, by run id.
         self._handles: dict[str, RunHandle] = {}
+
+    # the four plugin roles ----------------------------------------------
+    def plugin(self, role: str) -> Any:
+        """The plugin filling ``role`` (core.roles; None: empty or
+        unavailable, see why_unavailable)."""
+        return roles.plugin_of(self.biological_network_state, role)
+
+    def plugin_key(self, role: str) -> str:
+        """The key of the plugin chosen for ``role`` ("": none)."""
+        return roles.chosen_key(self.biological_network_state, role)
+
+    def why_unavailable(self, role: str) -> str | None:
+        return roles.why_unavailable(self.biological_network_state, role)
+
+    def set_plugin(self, role: str, key: str) -> None:
+        """Choose the plugin of ``role`` by key ("": none)."""
+        if role not in roles.ROLES:
+            raise ValueError(f"Unknown role {role!r}.")
+        if self.plugin_key(role) != key:
+            setattr(self.biological_network_state, role, key)
+            self._registry_key = None
+
+    def stimulator(self) -> Any:
+        return self.plugin(core_roles.STIMULATOR)
+
+    def imager(self) -> Any:
+        return self.plugin(core_roles.IMAGER)
+
+    def segmenter(self) -> Any:
+        return self.plugin(core_roles.SEGMENTER)
+
+    def trace_extractor(self) -> Any:
+        return self.plugin(core_roles.TRACE_EXTRACTOR)
 
     # descriptive API -----------------------------------------------------
     def neurons(self) -> NeuronRegistry:
@@ -500,7 +538,20 @@ class BiologicalNetworkAdapter:
             values["execution_mode"] = config["slice_execution_mode"]
         if values.get("execution_mode") not in (HANDOFF, DIRECT):
             values["execution_mode"] = HANDOFF
+        chosen = values.get("roles")
+        values["roles"] = (
+            {r: str(k) for r, k in chosen.items() if r in roles.ROLES}
+            if isinstance(chosen, Mapping)
+            else {}
+        )
+        if not values["roles"]:
+            del values["roles"]
         return values
+
+    def apply_settings(self, values: Mapping[str, Any]) -> None:
+        """``roles``: the default plugin of each role for new networks."""
+        chosen = values.get("roles")
+        roles.set_default_plugins(dict(chosen) if isinstance(chosen, Mapping) else {})
 
     def default_config(self) -> dict[str, Any]:
         return {}

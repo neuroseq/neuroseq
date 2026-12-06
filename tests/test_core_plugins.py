@@ -58,9 +58,11 @@ def test_biological_networks_reach_their_devices_through_the_registry(tmp_path) 
     network = project.new_network("biological_network")
     state = network.biological_network_state  # type: ignore[attr-defined]
     assert stimulator_of(state).key == "syscon2" and imager_of(state).key == "scanimage"
-    stimulator_of(state)  # the defaults until a slice names its devices
+    # A plugin that is not installed leaves its role unavailable, saying why.
     state.stimulator = "no such device"
-    assert stimulator_of(state).key == "syscon2"
+    assert stimulator_of(state) is None
+    assert "not installed" in network.why_unavailable("stimulator")  # type: ignore[attr-defined]
+    state.stimulator = "syscon2"
     note = " ".join(network.capabilities().notes)
     assert "SysCon2" in note and "ScanImage" in note
 

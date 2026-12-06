@@ -1,7 +1,7 @@
 """What SysCon2 keeps per biological network: its export settings, the laser
 power look-up tables and the imported HOLO4D template (Qt-free).
 
-Stored in the network state's ``device_settings["syscon2"]``; the biological
+Stored in the network state's ``plugin_settings["syscon2"]``; the biological
 network substrate never looks inside. Archives keep the historical top-level keys
 (power_luts, syscon_export_settings, syscon2_export_template_text).
 """
@@ -71,11 +71,11 @@ class SysCon2BiologicalNetworkSettings:
 def settings_of(state: Any) -> SysCon2BiologicalNetworkSettings:
     """SysCon2's settings in a network state (``state`` may also be a project:
     its current biological network's state), created on first use."""
-    if not hasattr(state, "device_settings"):  # a project
+    if not hasattr(state, "plugin_settings"):  # a project
         state = imaging_ops().biological_network_state(state)
-    found = state.device_settings.get(KEY)
+    found = state.plugin_settings.get(KEY)
     if found is None:
-        found = state.device_settings[KEY] = SysCon2BiologicalNetworkSettings()
+        found = state.plugin_settings[KEY] = SysCon2BiologicalNetworkSettings()
     return found
 
 

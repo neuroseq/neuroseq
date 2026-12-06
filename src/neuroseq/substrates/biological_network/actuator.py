@@ -9,25 +9,25 @@ from __future__ import annotations
 
 from typing import Any
 
+from neuroseq.core import roles as core_roles
 from neuroseq.core.compile import BlockRequest
 from neuroseq.core.compile import CompileIssue
 from neuroseq.core.compile import CompileReport
 from neuroseq.core.compile import Severity
-from neuroseq.core.devices import DeviceRole
-from neuroseq.core.devices import default_device
-from neuroseq.core.devices import device
 from neuroseq.stimulation.stim import StimArray
+from neuroseq.substrates.biological_network.roles import plugin_of
+from neuroseq.substrates.biological_network.roles import why_unavailable
 from neuroseq.substrates.biological_network.state import BiologicalNetworkState
 
 
 def stimulator_of(state: BiologicalNetworkState) -> Any:
-    """The stimulator device adapter of a biological network (None: none available)."""
-    return device(state.stimulator) or default_device(DeviceRole.STIMULATOR)
+    """The stimulator of a biological network (None: none, or unavailable)."""
+    return plugin_of(state, core_roles.STIMULATOR)
 
 
 def imager_of(state: BiologicalNetworkState) -> Any:
-    """The imager device adapter of a biological network (None: none available)."""
-    return device(state.imager) or default_device(DeviceRole.IMAGER)
+    """The imager of a biological network (None: none, or unavailable)."""
+    return plugin_of(state, core_roles.IMAGER)
 
 
 def _error(code: str, message: str) -> CompileReport:
@@ -48,7 +48,8 @@ def check_block(
     if stimulator is None:
         return None, _error(
             "no_stimulator",
-            "No stimulation device is available for biological networks.",
+            why_unavailable(state, core_roles.STIMULATOR)
+            or "The network has no stimulator.",
         )
     return stimulator.check_block(state, request, stims[0])
 
