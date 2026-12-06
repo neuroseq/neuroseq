@@ -85,3 +85,24 @@ B7 Plugin author kit: neuroseq.plugin_testing (conformance tests a plugin
    worked examples) is written when the user lifts "don't touch the docs".
 
 Then: review pass; spec; mark [IMPLEMENTED].
+
+IMPLEMENTATION NOTE (2026-12-06)
+B1 6fc31586  rename; core.substrates legacy_kinds/current_kind; GuiSettings
+             reads settings stored under a former kind; preparation_id.
+B2 2e0a598e  core/roles.py (protocols, REQUIRED/OPTIONAL, conformance);
+             PluginRegistry.with_role leaves out non-conforming plugins.
+B3 bde3b9a0  substrates/biological_network/roles.py; state "roles" (None =
+             default, "" = none); plugin_settings; accessors on the network;
+             adapter apply_settings -> default plugins.
+B4 2ecfb4e3  imaging_ops role_plugin / why_role_unavailable; raw-movie
+             dialog gets the network's segmenter; deconvolve_dff(extractor=).
+B5 9eb45e54  capabilities from the roles; Stimulator.min_pulse_s (SysCon2:
+             spiral period); direct run without imager refused.
+B6 ece425eb  Setup panel Plugins section; Project.set_network_plugin;
+             NetworkPanel rebuilds panels with needs_rebuild; Settings page
+             defaults per role.
+B7           neuroseq/plugin_testing.py; neuroseq.segmentation
+             .segmentation_from_masks (shared; Cellpose delegates);
+             examples/neuroseq_plugin_template (threshold segmenter, entry
+             point, tests, README = the step-by-step guide until docs/).
+Owed: the docs/ guide (user's "don't touch the docs"); CLAUDE.md.

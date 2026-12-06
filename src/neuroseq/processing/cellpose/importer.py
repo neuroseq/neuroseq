@@ -573,17 +573,6 @@ def _load_seg_file_background_image(path: Path) -> npt.NDArray[Any] | None:
     return None
 
 
-def _prepare_background_rgb(image: npt.NDArray[Any]) -> npt.NDArray[Any]:
-    """Scale a 2D grayscale or 3D RGB(A) image into a uint8 (H, W, 3) array."""
-    image = np.asarray(image)
-    if image.ndim == 2:
-        gray = CellPoseImporter._scale_float_image_to_uint8(image)
-        return np.stack([gray, gray, gray], axis=-1)
-    if image.ndim == 3 and image.shape[-1] >= 3:
-        return CellPoseImporter._scale_float_image_to_uint8(image[..., :3])
-    raise ValueError(f"Unsupported background image shape {image.shape}")
-
-
 def segmentation_from_masks(
     masks: np.ndarray,
     background: np.ndarray,
@@ -592,14 +581,8 @@ def segmentation_from_masks(
     segmentation_path: Path | None = None,
 ) -> Segmentation:
     """Wrap label masks (0 = background, cells 1..N) and the image they were
-    drawn on as a Segmentation, with its coloured overlay."""
-    importer = CellPoseImporter()
-    importer.image_data = _prepare_background_rgb(background)
-    importer.segmentation_data = np.asarray(masks).astype(np.int32) - 1
-    unique_ids = np.unique(importer.segmentation_data)
-    importer._original_cellpose_ids = unique_ids[unique_ids >= 0]
-    importer.generate_overlay()
-    return importer.create_result(
-        image_path=image_path,
-        segmentation_path=segmentation_path,
-    )
+    drawn on as a Segmentation, with its coloured overlay (the shared
+    neuroseq.segmentation builder)."""
+    from neuroseq.segmentation import segmentation_from_masks as build
+
+    return build(masks, background, image_path, segmentation_path=segmentation_path)

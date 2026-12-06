@@ -382,3 +382,53 @@ def load_background_image(image_path: Path) -> np.ndarray | None:
         return None
     load = getattr(default_tool(ProcessingRole.SEGMENTER), "load_image", None)
     return load(Path(image_path)) if callable(load) else None
+
+
+def segmentation_from_masks(
+    masks: np.ndarray,
+    background: np.ndarray,
+    image_path: Path,
+    *,
+    segmentation_path: Path | None = None,
+    opacity: float = 0.5,
+) -> Segmentation:
+    """A Segmentation from label masks (0 = background, cells 1..N) and the
+    image they were drawn on (2D grayscale or RGB): the label image (cells
+    0..N-1, -1 background), ROI ids and a coloured overlay. For segmenter
+    plugins, whatever tool found the cells."""
+    from neuroseq.image_scaling import scale_to_uint8
+    from neuroseq.utils import neuron_indices_to_colors
+
+    image = np.asarray(background)
+    if image.ndim == 2:
+        gray = scale_to_uint8(image)
+        rgb = np.stack([gray, gray, gray], axis=-1)
+    elif image.ndim == 3 and image.shape[-1] >= 3:
+        rgb = scale_to_uint8(image[..., :3])
+    else:
+        raise ValueError(f"Unsupported background image shape {image.shape}")
+    labels = np.asarray(masks).astype(np.int32) - 1
+    unique_ids = np.unique(labels)
+    roi_ids = unique_ids[unique_ids >= 0]
+    overlay = rgb.copy()
+    if roi_ids.size:
+        colors = (neuron_indices_to_colors(roi_ids)[:, :3] * 255).astype(np.uint8)
+        blended = rgb.astype(np.float32)
+        for roi, color in zip(roi_ids, colors, strict=True):
+            cell = labels == roi
+            blended[cell] = (1 - opacity) * rgb[cell] + opacity * color.astype(
+                np.float32
+            )
+        overlay = blended.astype(np.uint8)
+    return Segmentation(
+        image_path=image_path,
+        label_image=labels,
+        overlay_image=overlay,
+        trace_data=None,
+        spike_data=None,
+        roi_ids=roi_ids,
+        mapping_strategy="Linear",
+        linear_offset=0,
+        segmentation_path=segmentation_path,
+        background_image=np.array(rgb, copy=True),
+    )
