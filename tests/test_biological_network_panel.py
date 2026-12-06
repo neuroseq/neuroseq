@@ -277,3 +277,37 @@ def test_without_a_biological_network_imports_use_the_default_plugins() -> None:
     project = Project()
     assert biological_network_ops.role_plugin(project, "segmenter").key == "cellpose"
     assert biological_network_ops.why_role_unavailable(project, "segmenter") is None
+
+
+def test_the_setup_panel_chooses_each_roles_plugin(gui: ProjectWorkspace) -> None:
+    first, _second = _two_slices(gui)
+    gui.selection.set_network_id(first.id)
+    panel: Any = gui.network_panel.setup_panels[first.id]
+    combo = panel.role_combos["stimulator"]
+    assert combo.currentData() == "syscon2"
+    assert [combo.itemData(i) for i in range(combo.count())][:2] == ["", "syscon2"]
+    assert panel.btn_stimulator.isEnabled()
+
+    combo.setCurrentIndex(combo.findData(""))
+    combo.activated.emit(combo.currentIndex())
+    assert first.plugin_key("stimulator") == ""
+    assert gui.project.dirty
+    # The panel is rebuilt for the network without a stimulator.
+    rebuilt: Any = gui.network_panel.setup_panels[first.id]
+    assert rebuilt is not panel
+    assert not rebuilt.btn_stimulator.isEnabled()
+    assert rebuilt.role_combos["stimulator"].currentData() == ""
+
+
+def test_a_missing_plugin_shows_why_in_the_setup_panel(gui: ProjectWorkspace) -> None:
+    project = Project()
+    network = BiologicalNetwork(name="Elsewhere")
+    network.set_plugin("segmenter", "labtool")
+    project.add_network(network)
+    gui.update_project(project)
+    gui.selection.set_network_id(network.id)
+    panel: Any = gui.network_panel.setup_panels[network.id]
+    combo = panel.role_combos["segmenter"]
+    assert combo.currentText() == "labtool (unavailable)"
+    assert "not installed" in panel.role_reasons["segmenter"].text()
+    assert not panel.btn_segment.isEnabled()

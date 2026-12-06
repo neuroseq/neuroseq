@@ -158,3 +158,30 @@ def test_close_closes_the_dialog(gui: ProjectWorkspace) -> None:
     buttons = dialog.findChild(QtWidgets.QDialogButtonBox)
     buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Close).click()
     assert dialog.result() == QtWidgets.QDialog.DialogCode.Accepted
+
+
+def test_the_settings_choose_the_plugins_new_biological_networks_start_with(
+    qtbot,
+) -> None:
+    from neuroseq.gui_settings import GuiSettings
+    from neuroseq.substrates.biological_network import roles
+    from neuroseq.substrates.biological_network.gui.settings_page import (
+        BiologicalNetworkSettingsPage,
+    )
+
+    settings = GuiSettings()
+    page = BiologicalNetworkSettingsPage(settings, None)
+    qtbot.addWidget(page)
+    try:
+        combo = page.role_combos["trace_extractor"]
+        combo.setCurrentIndex(combo.findData(""))
+        combo.activated.emit(combo.currentIndex())
+        assert GuiSettings().plugin_settings_of("biological_network")["roles"] == {
+            "trace_extractor": ""
+        }
+        assert roles.default_plugin_key("trace_extractor") == ""
+        combo.setCurrentIndex(combo.findData(None))
+        combo.activated.emit(combo.currentIndex())
+        assert roles.default_plugin_key("trace_extractor") == "suite2p"
+    finally:
+        roles.set_default_plugins({})

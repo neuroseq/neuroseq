@@ -1647,6 +1647,19 @@ class Project:
         setter(str(mode))
         self.mark_dirty()
 
+    def set_network_plugin(self, network_id: str, role: str, key: str) -> None:
+        """Choose the plugin filling ``role`` of a network built from plugin
+        roles (e.g. a biological network's segmenter; "" leaves it empty).
+        Saved with the project."""
+        network = self.networks[network_id]
+        setter = getattr(network, "set_plugin", None)
+        if setter is None:
+            raise ValueError(f"'{network.name}' has no plugin roles.")
+        if network.plugin_key(role) == key:  # type: ignore[attr-defined]
+            return
+        setter(role, key)
+        self.mark_dirty()
+
     def active_clock_s(self) -> float:
         """Network time of the active network (0 without networks)."""
         network = self.active_network()

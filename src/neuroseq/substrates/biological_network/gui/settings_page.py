@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from qtpy import QtWidgets
 
+from neuroseq.substrates.biological_network import roles
 from neuroseq.substrates.biological_network.adapter import DIRECT
 from neuroseq.substrates.biological_network.adapter import HANDOFF
 from neuroseq.substrates.biological_network.adapter import KIND
@@ -32,6 +33,34 @@ class BiologicalNetworkSettingsPage(QtWidgets.QWidget):
         )
         self.cmb_mode.activated.connect(self._mode_chosen)
         form.addRow("New biological networks run", self.cmb_mode)
+        # The plugin each role of a new network starts with.
+        chosen = settings.plugin_settings_of(KIND).get("roles", {})
+        self.role_combos: dict[str, QtWidgets.QComboBox] = {}
+        for role in roles.ROLES:
+            combo = QtWidgets.QComboBox(self)
+            combo.addItem("(first available)", None)
+            combo.addItem("(none)", "")
+            for plugin in roles.plugins_for(role):
+                combo.addItem(plugin.display_name, plugin.key)
+            if role in chosen:
+                if combo.findData(chosen[role]) < 0:
+                    combo.addItem(f"{chosen[role]} (unavailable)", chosen[role])
+                combo.setCurrentIndex(combo.findData(chosen[role]))
+            combo.activated.connect(
+                lambda index, r=role, c=combo: self._role_chosen(r, c.itemData(index))
+            )
+            self.role_combos[role] = combo
+            form.addRow(f"New networks' {roles.ROLE_LABELS[role].lower()}", combo)
+
+    def _role_chosen(self, role: str, key: str | None) -> None:
+        values = self.settings.plugin_settings_of(KIND)
+        chosen = dict(values.get("roles", {}))
+        if key is None:
+            chosen.pop(role, None)
+        else:
+            chosen[role] = key
+        values["roles"] = chosen
+        self.settings.set_plugin_settings(KIND, values)
 
     def _mode_chosen(self, index: int) -> None:
         values = self.settings.plugin_settings_of(KIND)

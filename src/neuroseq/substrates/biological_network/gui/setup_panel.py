@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from qtpy import QtWidgets
 
 from neuroseq.calcium_traces import extraction_methods
+from neuroseq.substrates.biological_network import roles
 from neuroseq.substrates.biological_network.actuator import imager_of
 from neuroseq.substrates.biological_network.actuator import stimulator_of
 from neuroseq.substrates.biological_network.adapter import DIRECT
@@ -69,6 +70,36 @@ class BiologicalNetworkSetupPanel(QtWidgets.QWidget):
             form.addRow(label, edit)
         layout.addWidget(group)
 
+        # Plugins: who stimulates, images, segments and extracts traces.
+        group, form = _group("Plugins", self)
+        #: Set when a role changed: the Network panel rebuilds this panel.
+        self.needs_rebuild = False
+        self.role_combos: dict[str, QtWidgets.QComboBox] = {}
+        self.role_reasons: dict[str, QtWidgets.QLabel] = {}
+        for role in roles.ROLES:
+            combo = QtWidgets.QComboBox(group)
+            combo.addItem("(none)", "")
+            for plugin in roles.plugins_for(role):
+                combo.addItem(plugin.display_name, plugin.key)
+            chosen = network.plugin_key(role)
+            if chosen and combo.findData(chosen) < 0:
+                combo.addItem(f"{chosen} (unavailable)", chosen)
+            combo.setCurrentIndex(max(0, combo.findData(chosen)))
+            combo.activated.connect(
+                lambda index, r=role, c=combo: self._plugin_chosen(r, c.itemData(index))
+            )
+            reason = QtWidgets.QLabel(group)
+            reason.setWordWrap(True)
+            reason.setStyleSheet("color: #b03030;")
+            why = network.why_unavailable(role) if chosen else None
+            reason.setText(why or "")
+            reason.setVisible(bool(why))
+            self.role_combos[role] = combo
+            self.role_reasons[role] = reason
+            form.addRow(roles.ROLE_LABELS[role], combo)
+            form.addRow(reason)
+        layout.addWidget(group)
+
         # Segmentation
         group, form = _group("Segmentation", self)
         self.lbl_segmentation = QtWidgets.QLabel(group)
@@ -79,6 +110,7 @@ class BiologicalNetworkSetupPanel(QtWidgets.QWidget):
             "Import or run a cell segmentation for this network."
         )
         self.btn_segment.clicked.connect(lambda: context.segment())
+        self.btn_segment.setEnabled(network.segmenter() is not None)
         form.addRow(self.btn_segment)
         layout.addWidget(group)
 
@@ -98,6 +130,7 @@ class BiologicalNetworkSetupPanel(QtWidgets.QWidget):
         self.btn_record.clicked.connect(
             lambda: context.show_device(getattr(imager, "key", ""))
         )
+        self.btn_record.setEnabled(imager is not None)
         form.addRow(self.btn_record)
         layout.addWidget(group)
 
@@ -129,6 +162,8 @@ class BiologicalNetworkSetupPanel(QtWidgets.QWidget):
         self.btn_stimulator.clicked.connect(
             lambda: context.show_device(getattr(stimulator, "key", ""))
         )
+        self.btn_export_settings.setEnabled(stimulator is not None)
+        self.btn_stimulator.setEnabled(stimulator is not None)
         row.addWidget(self.btn_export_settings)
         row.addWidget(self.btn_stimulator)
         form.addRow(row)
@@ -274,6 +309,12 @@ class BiologicalNetworkSetupPanel(QtWidgets.QWidget):
         video_id = item.data(256)
         if video_id:
             self.context.select_video(str(video_id))
+
+    def _plugin_chosen(self, role: str, key: str) -> None:
+        if key != self.network.plugin_key(role):
+            self.project.set_network_plugin(self.network.id, role, str(key))
+            self.needs_rebuild = True
+            self.context.refresh()
 
     def _mode_chosen(self, index: int) -> None:
         mode = self.cmb_mode.itemData(index)

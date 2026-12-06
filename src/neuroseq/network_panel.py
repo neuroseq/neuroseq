@@ -210,6 +210,11 @@ class NetworkPanel(QtWidgets.QWidget):
             if gui is not None and gui.setup_panel is not None:
                 panel = gui.setup_panel(network, project, self.context())
             self.setup_panels[network.id] = panel
+        elif getattr(self.setup_panels[network.id], "needs_rebuild", False):
+            # Its layout depends on what changed (e.g. a plugin role).
+            self._drop_panels([network.id])
+            self._fill_setup(project, network)
+            return
         else:
             panel = self.setup_panels[network.id]
             refresh = getattr(panel, "refresh", None)
