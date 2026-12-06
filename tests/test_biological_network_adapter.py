@@ -809,3 +809,37 @@ def test_a_stimulator_with_only_the_required_members_hands_off(tmp_path) -> None
         assert network.biological_network_state.pending_runs[0]["seq_path"] == ""
     finally:
         DEVICES._registry.pop("minimal", None)
+
+
+def test_a_reopened_project_without_biological_networks_keeps_the_defaults(
+    tmp_path, default_plugins
+) -> None:
+    Project().save(tmp_path / "empty.nseq", ALL)
+    default_plugins({"segmenter": ""})
+    project = Project(tmp_path / "empty.nseq")
+    biological_network_ops.add_calcium_video(project, [Path("movie.tif")], 15.0)
+    network = biological_network(project)
+    assert network is not None
+    assert network.plugin_key("segmenter") == ""  # the user's default
+
+
+def test_an_unloadable_biological_network_is_not_duplicated(
+    tmp_path, monkeypatch
+) -> None:
+    from neuroseq.core.substrates import substrate
+    from neuroseq.core.unavailable import UnavailableNetwork
+
+    project = Project()
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose({0: 2, 1: 1})
+    )
+    project.save(tmp_path / "seg.nseq", ALL)
+    adapter = substrate("biological_network")
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("a plugin's saved keys are corrupt")
+
+    monkeypatch.setattr(adapter, "from_archive", broken)
+    loaded = Project(tmp_path / "seg.nseq")
+    assert len(loaded.networks) == 1
+    assert isinstance(next(iter(loaded.networks.values())), UnavailableNetwork)

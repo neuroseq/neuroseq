@@ -7,6 +7,7 @@ from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
+from neuroseq.data_names import group_name_problem
 from neuroseq.project import Project
 
 
@@ -208,8 +209,10 @@ class AddExperimentDataDialog(QtWidgets.QDialog):
 
     def new_name_text_edited(self, text: str) -> None:
         self.experiment.name = text
-        self.lbl_error.clear()
-        self.save_button.setEnabled(True)
+        # The same rules as renaming a group (no '::', not empty, unused).
+        problem = group_name_problem(text, (e.name for e in self.existing_experiments))
+        self.lbl_error.setText(problem)
+        self.save_button.setEnabled(not problem)
 
     def _insert_mode_label(self, experiment_index: int, offset: float) -> str:
         if experiment_index < 0 or experiment_index >= len(self.existing_experiments):

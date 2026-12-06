@@ -170,6 +170,8 @@ class Project:
         # Files listed in an import dialog, by purpose (e.g. the raw calcium
         # TIFFs, #643), so reopening the dialog offers them again.
         self.import_file_lists: dict[str, list[str]] = {}
+        #: Folder the project's import dialogs used last ("" = none yet).
+        self.import_directory: str = ""
 
         self.max_ram_synapse_plot_matrix = 256
         self.max_ram_trace_plot_matrix = 256
@@ -205,6 +207,7 @@ class Project:
                         str(purpose): [str(path) for path in paths]
                         for purpose, paths in _meta.get("import_file_lists", {}).items()
                     }
+                    self.import_directory = str(_meta.get("import_directory", ""))
                     self._loaded_schema_version = int(_meta.get("schema_version", 1))
                     network_entries = list(_meta.get("networks", []))
                     arbitrary_migrated = bool(
@@ -1060,8 +1063,9 @@ class Project:
         import): undo removes them all, with what ``alongside`` changed when
         ``tracker`` tracks it (see edit_experiments).
 
-        Raises ``ValueError`` (adding nothing) if a name is already used, by an
-        existing group or twice among ``experiments``.
+        Raises ``ValueError`` (adding nothing) if a name breaks the data-name
+        rules (data_names: empty, ``'::'``, ``"Simulation"``) or is already
+        used, by an existing group or twice among ``experiments``.
         """
         names = [experiment.name for experiment in experiments]
         for name in names:
@@ -1070,6 +1074,9 @@ class Project:
                     f"Add requested but experiment '{name}' already exists"
                 )
                 raise ValueError(f"Experiment '{name}' already exists")
+            problem = group_name_problem(name, ())
+            if problem:
+                raise ValueError(problem)
         if not experiments and alongside is None:
             return
         with self.edit_experiments(names, label, tracker=tracker):
@@ -2395,6 +2402,8 @@ class Project:
                 save(self, zf, metadata, options)
             if self.import_file_lists:
                 metadata["import_file_lists"] = self.import_file_lists
+            if self.import_directory:
+                metadata["import_directory"] = self.import_directory
             entries: list[dict] = []
             for network in self.networks.values():
                 entry = {

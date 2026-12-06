@@ -160,9 +160,11 @@ def adopt_legacy_state(project: Project) -> None:
     """After loading: flat (version-2 style) network state becomes a biological
     network unless the archive had biological networks (then it duplicates
     theirs)."""
-    if current_network(project) is not None:
+    if current_network(project) is not None or _data(project).detached.is_empty():
+        # Nothing to adopt: start clean (the roles read from an old file's
+        # metadata must not reach a network created later).
         _data(project).detached = BiologicalNetworkState()
-    elif not _data(project).detached.is_empty():
+    else:
         attach_network(project)
 
 
@@ -639,9 +641,10 @@ _SEGMENTATION_ENTRIES = ("cellpose_data_v2", "cellpose_data")
 _SEGMENTATION_KEY = "cellpose_import"
 
 
-def _read_segmentation(zf: Any) -> Segmentation | None:
-    """The segmentation an archive keeps with its data: the first biological network
-    network's (current layout), else the top-level copy of older files."""
+def _read_segmentation(zf: Any, *, networks: bool = True) -> Segmentation | None:
+    """The segmentation an archive keeps with its data: the first biological
+    network's (current layout; ``networks``), else the top-level copy of
+    older files."""
     import json
 
     from neuroseq.io import load_from_zip
@@ -651,7 +654,7 @@ def _read_segmentation(zf: Any) -> Segmentation | None:
     from neuroseq.substrates.biological_network.adapter import segmentation_from_blob
 
     names = zf.namelist()
-    if "project_metadata.json" in names:
+    if networks and "project_metadata.json" in names:
         meta = json.loads(zf.read("project_metadata.json"))
         for entry in meta.get("networks", []):
             blob = f"{entry.get('dir', '')}cellpose.zip"
@@ -680,7 +683,9 @@ def begin_load(project: Project, zf: Any, metadata: dict) -> None:
         if metadata
         else BiologicalNetworkState()
     )
-    data.legacy_segmentation = _read_segmentation(zf)
+    # Only older files' top-level copy: a network's own segmentation loads
+    # with it (or stays inside it when it cannot load).
+    data.legacy_segmentation = _read_segmentation(zf, networks=False)
     if metadata and "calcium_videos" not in metadata:
         load_single_calcium_video(project, metadata)
 

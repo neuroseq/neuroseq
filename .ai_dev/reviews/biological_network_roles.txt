@@ -26,3 +26,17 @@ identical to the Cellpose path.
    (a new network's config still takes the defaults).
 9. Fixture generator scripts still imported neuroseq.substrates.slice.
    FIXED.
+
+RE-REVIEW of fa12fef8 (with the isolation/collaborator-note commits,
+2026-12-07): fixes 1-9 close their findings. Two more, FIXED:
+- Fix 8 read the whole project metadata of every reopened file as a
+  pre-roles state: a project without biological networks kept "first
+  plugin" roles in its unattached state, so the next network created from it
+  ignored the user's defaults. adopt_legacy_state now resets an unattached
+  state it does not adopt.
+- Opening a file copied a biological network's own segmentation into the
+  unattached state; when that network could not load (UnavailableNetwork) a
+  duplicate network was built from the copy. begin_load reads only the
+  top-level copy older files keep.
+Isolation commits d05b90a9..f645a8c7 and df339f87 / 4656e237 / 30c88d13:
+no findings.

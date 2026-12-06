@@ -40,9 +40,18 @@ def test_folder_is_per_project_with_global_fallback(tmp_path: pathlib.Path) -> N
 
     saved = tmp_path / "project.nseq"
     first.save(saved, SaveLoadOptions(True, True, False, True))
-    assert biological_network_ops.biological_network_state(
-        Project(saved)
-    ).device_folders[IMPORT_FOLDER] == str(folder_x)
+    reopened = Project(saved)
+    assert reopened.import_directory == str(folder_x)
+    # Remembering a folder is not biological-network data: no network.
+    assert reopened.networks == {} and first.networks == {}
+
+
+def test_folders_saved_by_older_versions_are_still_found(tmp_path) -> None:
+    project = Project()
+    biological_network_ops.add_calcium_video(project, [pathlib.Path("m.tif")], 15.0)
+    biological_network_ops.set_device_folder(project, IMPORT_FOLDER, "/old/place")
+    folders = ImportFolders(lambda: project)
+    assert folders.directory() == "/old/place"
 
 
 def test_helpers_without_folder_memory_keep_qt_default() -> None:

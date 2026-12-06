@@ -1,8 +1,9 @@
 """Start folder and file lists of the data import dialogs, remembered per
 project (#646, #643).
 
-Each project keeps the folder its import dialogs used last (in
-``Project.device_folders``, so it is saved in the ``.nseq`` file). A project
+Each project keeps the folder its import dialogs used last
+(``Project.import_directory``, saved in the ``.nseq`` file; older files kept
+it in a biological network's device folders). A project
 without one starts from the folder used last in any project
 (``GuiSettings.import_directory``). Without this, every file dialog started in
 Qt's process-wide "last visited" folder, which all open project tabs share.
@@ -48,13 +49,14 @@ class ImportFolders:
     def directory(self) -> str:
         """The folder to open the next file dialog in ("" lets Qt choose)."""
         project = self._project()
-        folder = (
-            imaging_ops()
-            .biological_network_state(project)
-            .device_folders.get(IMPORT_FOLDER, "")
-            if project
-            else ""
-        )
+        folder = project.import_directory if project is not None else ""
+        if project is not None and not folder:
+            # Saved by older versions with a biological network's state; read
+            # without creating a network.
+            ops = imaging_ops()
+            network = ops.current_network(project) if ops is not None else None
+            state = getattr(network, "biological_network_state", None)
+            folder = state.device_folders.get(IMPORT_FOLDER, "") if state else ""
         if not folder and self._settings is not None:
             folder = self._settings.import_directory
         return folder
@@ -67,9 +69,8 @@ class ImportFolders:
         folder = str(path if path.is_dir() else path.parent)
         project = self._project()
         if project is not None:
-            imaging_ops().set_device_folder(
-                project, IMPORT_FOLDER, folder, mark_dirty=False
-            )
+            # A convenience: saved with the next save, not a reason to ask.
+            project.import_directory = folder
         if self._settings is not None and self._settings.import_directory != folder:
             self._settings.import_directory = folder
 
