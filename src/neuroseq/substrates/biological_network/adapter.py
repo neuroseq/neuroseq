@@ -52,7 +52,6 @@ from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.substrates import register_substrate
 from neuroseq.substrates.biological_network import roles
 from neuroseq.substrates.biological_network.actuator import check_block
-from neuroseq.substrates.biological_network.actuator import imager_of
 from neuroseq.substrates.biological_network.actuator import recording_payload_datasets
 from neuroseq.substrates.biological_network.actuator import stimulator_of
 from neuroseq.substrates.biological_network.registry import registry_from_segmentation
@@ -67,7 +66,6 @@ KIND = "biological_network"
 VERSION = "1"
 DEFAULT_NAME = "Biological network"
 #: Shortest holographic pulse: one spiral period (ChrimsonR protocols).
-SPIRAL_PERIOD_S = 0.0166
 #: Opsins that also hyperpolarise (bidirectional constructs).
 BIDIRECTIONAL_OPSINS = ("biPOLES", "somBiPOLES")
 HANDOFF = "handoff"
@@ -190,54 +188,86 @@ class BiologicalNetwork(BaseNetwork):
         return tuple(str(o) for o in opsins)
 
     def capabilities(self) -> Capabilities:
-        inputs = [
-            InputCapability(InputModality.EXCITATORY, "mW", min_pulse_s=SPIRAL_PERIOD_S)
-        ]
-        if any(
-            b.lower() in o.lower() for o in self._opsins() for b in BIDIRECTIONAL_OPSINS
-        ):
+        """What the network can do follows from its four roles: inputs and
+        hand-off runs need a stimulator, direct runs also its direct
+        delivery and an imager; ΔF/F needs recordings (an imager or imported
+        videos) and cells (a segmenter or a segmentation); deconvolved
+        spikes a trace extractor that deconvolves."""
+        state = self.biological_network_state
+        stimulator = self.stimulator()
+        imager = self.imager()
+        inputs: list[InputCapability] = []
+        modes: set[ExecutionMode] = set()
+        if stimulator is not None:
+            unit = self._unit_calibration(stimulator)[0]
+            min_pulse_s = float(getattr(stimulator, "min_pulse_s", None) or 0.0)
             inputs.append(
-                InputCapability(
-                    InputModality.INHIBITORY, "mW", min_pulse_s=SPIRAL_PERIOD_S
-                )
+                InputCapability(InputModality.EXCITATORY, unit, min_pulse_s=min_pulse_s)
             )
+            if any(
+                b.lower() in o.lower()
+                for o in self._opsins()
+                for b in BIDIRECTIONAL_OPSINS
+            ):
+                inputs.append(
+                    InputCapability(
+                        InputModality.INHIBITORY, unit, min_pulse_s=min_pulse_s
+                    )
+                )
+            modes.add(ExecutionMode.HANDOFF)
+            if imager is not None and callable(getattr(stimulator, "deliver", None)):
+                modes.add(ExecutionMode.DIRECT)
         sample_dt = self._sample_dt_s()
+        observables: list[ObservableCapability] = []
+        records = imager is not None or bool(state.calcium_videos)
+        cells = self.segmenter() is not None or state.cell_segmentation is not None
+        if records and cells:
+            observables.append(
+                ObservableCapability(ObservableKind.DFF, "dF/F", sample_dt_s=sample_dt)
+            )
+            if callable(getattr(self.trace_extractor(), "deconvolve", None)):
+                observables.append(
+                    ObservableCapability(
+                        ObservableKind.DECONVOLVED_SPIKES,
+                        "spikes",
+                        sample_dt_s=sample_dt,
+                    )
+                )
         return Capabilities(
             inputs=tuple(inputs),
-            observables=(
-                ObservableCapability(ObservableKind.DFF, "dF/F", sample_dt_s=sample_dt),
-                ObservableCapability(
-                    ObservableKind.DECONVOLVED_SPIKES, "spikes", sample_dt_s=sample_dt
-                ),
-            ),
+            observables=tuple(observables),
             state_continuity=StateContinuity.CONTINUOUS,
-            execution_modes=frozenset({ExecutionMode.DIRECT, ExecutionMode.HANDOFF}),
+            execution_modes=frozenset(modes or {ExecutionMode.NONE}),
             checkpointable=False,
             notes=(
                 "Biological tissue cannot be reset; every block changes it.",
-                *self._device_note(),
+                *self._role_notes(),
             ),
         )
 
-    def _device_note(self) -> tuple[str, ...]:
-        stimulator = stimulator_of(self.biological_network_state)
-        imager = imager_of(self.biological_network_state)
-        if stimulator is None or imager is None:
-            return ()
-        return (
-            f"Stimulation through {stimulator.short_name}, imaging through "
-            f"{imager.short_name}.",
-        )
+    def _role_notes(self) -> tuple[str, ...]:
+        """Which plugin fills each role, or why none does."""
+        parts = []
+        for role in roles.ROLES:
+            plugin = self.plugin(role)
+            label = roles.ROLE_LABELS[role]
+            if plugin is not None:
+                name = getattr(plugin, "short_name", "") or plugin.display_name
+                parts.append(f"{label}: {name}.")
+            else:
+                parts.append(self.why_unavailable(role) or f"{label}: none.")
+        return tuple(parts)
+
+    def _unit_calibration(self, stimulator: Any) -> tuple[str, float]:
+        """(unit, gain) of 1 a.u. on the stimulator (a.u. when it does not say)."""
+        unit_calibration = getattr(stimulator, "unit_calibration", None)
+        if callable(unit_calibration):
+            return unit_calibration(self.biological_network_state)
+        return "a.u.", 1.0
 
     def calibration(self) -> Calibration:
         """1 a.u. = the stimulator's target power (its own unit)."""
-        stimulator = stimulator_of(self.biological_network_state)
-        unit_calibration = getattr(stimulator, "unit_calibration", None)
-        unit, gain = (
-            unit_calibration(self.biological_network_state)
-            if callable(unit_calibration)
-            else ("mW", 1.0)
-        )
+        unit, gain = self._unit_calibration(self.stimulator())
         defaults: dict[InputKey, ChannelCalibration] = {
             (capability.modality, None): ChannelCalibration(
                 capability.modality, unit, gain
@@ -319,6 +349,25 @@ class BiologicalNetwork(BaseNetwork):
 
     def _compile_native(self, request: BlockRequest) -> tuple[object, CompileReport]:
         block, report = check_block(self.biological_network_state, request)
+        if (
+            block is not None
+            and self.execution_mode == DIRECT
+            and ExecutionMode.DIRECT not in self.capabilities().execution_modes
+        ):
+            why = self.why_unavailable("imager") or (
+                "Its stimulator cannot deliver directly."
+            )
+            return block, report.merged(
+                CompileReport(
+                    (
+                        CompileIssue(
+                            Severity.ERROR,
+                            "no_direct_delivery",
+                            f"Direct runs need an imager and direct delivery. {why}",
+                        ),
+                    )
+                )
+            )
         if block is not None and self.execution_mode == DIRECT and self._host is None:
             name = getattr(
                 stimulator_of(self.biological_network_state), "short_name", "device"

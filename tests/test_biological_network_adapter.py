@@ -24,6 +24,7 @@ from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.substrates.biological_network import project_ops as biological_network_ops
+from neuroseq.substrates.biological_network.adapter import DIRECT
 from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 from neuroseq.substrates.biological_network.adapter import biological_network
 from neuroseq.substrates.biological_network.adapter import biological_networks
@@ -680,3 +681,49 @@ def test_networks_saved_before_the_roles_take_the_defaults() -> None:
     # "" used to mean "the first imager": the default now, not none.
     assert network.plugin_key("imager") == "scanimage"
     assert network.plugin_key("segmenter") == "cellpose"
+
+
+def test_what_a_network_can_do_follows_from_its_roles() -> None:
+    from neuroseq.core.capabilities import ExecutionMode
+    from neuroseq.stimulation.dynamic_input.active_network import rheobase_requires
+
+    network = BiologicalNetwork(name="Full")
+    full = network.capabilities()
+    assert full.execution_modes == {ExecutionMode.DIRECT, ExecutionMode.HANDOFF}
+    assert full.inputs[0].native_unit == "mW" and full.inputs[0].min_pulse_s == 0.0166
+    assert {o.kind for o in full.observables} == {
+        ObservableKind.DFF,
+        ObservableKind.DECONVOLVED_SPIKES,
+    }
+    assert any("Stimulator: SysCon2" in note for note in full.notes)
+
+    # No trace extractor: ΔF/F still, but no deconvolved spikes.
+    network.set_plugin("trace_extractor", "")
+    assert {o.kind for o in network.capabilities().observables} == {ObservableKind.DFF}
+    # No imager: hand-off only, and no ΔF/F until videos are imported.
+    network.set_plugin("imager", "")
+    caps = network.capabilities()
+    assert caps.execution_modes == {ExecutionMode.HANDOFF}
+    assert caps.observables == ()
+    network.biological_network_state.calcium_videos.append(
+        {"id": "v", "name": "rec", "paths": ["/a.tif"], "fps": 30}
+    )
+    assert [o.kind for o in network.capabilities().observables] == [ObservableKind.DFF]
+    # No stimulator: the network only observes; routines refuse it.
+    network.set_plugin("stimulator", "")
+    observer = network.capabilities()
+    assert not observer.controllable and observer.inputs == ()
+    assert observer.execution_modes == {ExecutionMode.NONE}
+    assert "No stimulator is chosen." in observer.notes
+    assert rheobase_requires(network) is not None
+
+
+def test_a_direct_run_without_an_imager_is_refused(tmp_path) -> None:
+    project = _pulse_project(tmp_path)
+    network = biological_network(project)
+    assert network is not None
+    network.set_plugin("imager", "")
+    network.set_execution_mode(DIRECT)
+    window = project.prepare_run(network.id, 800 * SYSCON_DT)
+    block = project.compile_block(network.id, window)
+    assert any(issue.code == "no_direct_delivery" for issue in block.report.issues)

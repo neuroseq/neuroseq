@@ -51,6 +51,8 @@ class Stimulator(Protocol):
     # Optional ------------------------------------------------------------
     #: Input arrays must use this sample timestep (None: any).
     sample_dt_s: float | None
+    #: Shortest pulse it can deliver (None: no limit).
+    min_pulse_s: float | None
 
     def unit_calibration(self, state: Any) -> tuple[str, float]:
         """(unit, gain): what 1 a.u. of input is on this device."""
@@ -163,6 +165,7 @@ REQUIRED: dict[str, tuple[str, ...]] = {
 OPTIONAL: dict[str, tuple[str, ...]] = {
     STIMULATOR: (
         "sample_dt_s",
+        "min_pulse_s",
         "unit_calibration",
         "summary",
         "handoff_file",

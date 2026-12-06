@@ -24,6 +24,8 @@ class SysCon2Adapter:
     roles = frozenset({DeviceRole.STIMULATOR})
     #: Input arrays it delivers must use this sample timestep (its TTL quantum).
     sample_dt_s = 0.0005208125
+    #: Pulses are at least one spiral period (holographic spiral scan).
+    min_pulse_s = 0.0166
 
     def load_settings(self, stored: Any, config: Any) -> dict:
         """``export_directory``: the default folder of exported sequences;
