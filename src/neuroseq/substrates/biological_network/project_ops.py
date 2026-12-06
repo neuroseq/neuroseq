@@ -27,6 +27,7 @@ from neuroseq.data_names import unique_name
 from neuroseq.segmentation import Segmentation
 from neuroseq.segmentation import remap_raw_roi_ids
 from neuroseq.segmentation import resolve_stimulus_to_roi
+from neuroseq.substrates.biological_network import roles
 from neuroseq.substrates.biological_network.actuator import imager_of
 from neuroseq.substrates.biological_network.registry import (
     segmentation_cell_count as cells_in,
@@ -756,3 +757,22 @@ def append_experimental_data_with_videos(
 def focused_network_id(project: Project) -> str | None:
     """The biological network biological network operations act on (see focus_biological_network)."""
     return _data(project).focused_id
+
+
+# The four plugin roles, for shared code (imaging_ops) -----------------------
+def role_plugin(project: Project, role: str) -> Any:
+    """The plugin filling ``role`` (core.roles) for the project's current
+    biological network; without one, the default plugin of the role. None:
+    the role is empty or its plugin unavailable (why_role_unavailable)."""
+    return roles.plugin_of(_role_state(project), role)
+
+
+def why_role_unavailable(project: Project, role: str) -> str | None:
+    return roles.why_unavailable(_role_state(project), role)
+
+
+def _role_state(project: Project) -> Any:
+    network = current_network(project)
+    state = getattr(network, "biological_network_state", None)
+    # Without a biological network: roles not chosen, so the defaults.
+    return state if state is not None else BiologicalNetworkState()

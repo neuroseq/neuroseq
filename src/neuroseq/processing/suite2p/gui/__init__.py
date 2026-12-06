@@ -47,12 +47,14 @@ def raw_movie_dialog(
     stim_arrays: Any = None,
     import_folders: Any = None,
     paths: Any = None,
+    segmenter: Any = None,
 ) -> Any:
     """The dialog importing raw imaging stacks (TIFFs) with this pipeline.
     Its results (experiment_name, experiment_duration, imported_data,
     imported_tif_paths, imported_fps, imported_channels,
     imported_functional_channel, new_segmentation, batch_imports) are what
-    the workspace adds to the project."""
+    the workspace adds to the project. ``segmenter``: the target network's
+    segmenter (None: the default one)."""
     from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
 
     dialog = TifImportDialog(
@@ -60,6 +62,7 @@ def raw_movie_dialog(
         cellpose_import=segmentation,
         stim_arrays=stim_arrays,
         import_folders=import_folders,
+        segmenter=segmenter,
     )
     if paths:
         dialog.add_tif_paths(paths)

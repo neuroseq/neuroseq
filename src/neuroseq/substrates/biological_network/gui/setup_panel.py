@@ -142,7 +142,8 @@ class BiologicalNetworkSetupPanel(QtWidgets.QWidget):
             "calcium response of its last pulses is captured."
         )
         self.cmb_extraction = QtWidgets.QComboBox(group)
-        for method, label in extraction_methods().items():
+        # The network's own trace extractor, or the plain ROI average.
+        for method, label in extraction_methods([network.trace_extractor()]).items():
             self.cmb_extraction.addItem(label, method)
         self.cmb_extraction.setToolTip(
             "How the ΔF/F traces of a recorded block are extracted from its movie."

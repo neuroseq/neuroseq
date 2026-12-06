@@ -39,8 +39,6 @@ from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.devices import DeviceRole
 from neuroseq.core.devices import device as device_adapter
 from neuroseq.core.network import NeuralNetwork
-from neuroseq.core.processing import ProcessingRole
-from neuroseq.core.processing import default_tool
 from neuroseq.core.substrates import imaging_ops
 from neuroseq.core.substrates import imported_data_substrate
 from neuroseq.core.substrates import substrates
@@ -2183,16 +2181,22 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     ) -> None:
         """Open the trace extractor's dialog for raw imaging stacks (TIFFs),
         optionally with ``paths`` already listed."""
-        extractor = default_tool(ProcessingRole.TRACE_EXTRACTOR)
-        make_dialog = getattr(plugin_gui_of(extractor), "raw_movie_dialog", None)
-        if make_dialog is None:
-            QtWidgets.QMessageBox.information(
-                self, "Calcium imaging", "No trace extraction tool is available."
-            )
-            return
         if not self.biological_network_views.choose_biological_network_for_import(
             "this recording"
         ):
+            return
+        # The chosen network's trace extractor (and its segmenter, for the
+        # masks the extraction uses).
+        ops = imaging_ops()
+        extractor = ops.role_plugin(self.project, "trace_extractor")
+        make_dialog = getattr(plugin_gui_of(extractor), "raw_movie_dialog", None)
+        if make_dialog is None:
+            QtWidgets.QMessageBox.information(
+                self,
+                "Calcium imaging",
+                ops.why_role_unavailable(self.project, "trace_extractor")
+                or "The trace extractor cannot import raw imaging stacks.",
+            )
             return
         dialog = make_dialog(
             self,
@@ -2200,6 +2204,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             stim_arrays=self.project.stim_arrays,
             import_folders=self.import_folders,
             paths=paths,
+            segmenter=ops.role_plugin(self.project, "segmenter"),
         )
         if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
             return
@@ -2461,11 +2466,15 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             "this segmentation"
         ):
             return
-        segmenter = default_tool(ProcessingRole.SEGMENTER)
+        ops = imaging_ops()
+        segmenter = ops.role_plugin(self.project, "segmenter")
         run_import = getattr(plugin_gui_of(segmenter), "import_segmentation", None)
         if run_import is None:
             QtWidgets.QMessageBox.information(
-                self, "Cell segmentation", "No cell segmentation tool is available."
+                self,
+                "Cell segmentation",
+                ops.why_role_unavailable(self.project, "segmenter")
+                or "The segmenter cannot import segmentations.",
             )
             return
         imported = run_import(

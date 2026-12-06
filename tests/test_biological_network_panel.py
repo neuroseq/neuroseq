@@ -244,3 +244,36 @@ def test_the_biological_network_panel_edits_how_direct_runs_record(
     # Saved with the network and shown again.
     panel.refresh()
     assert panel.spn_tail_s.value() == pytest.approx(5.0)
+
+
+def test_imports_use_the_selected_networks_own_plugins(
+    gui: ProjectWorkspace, qmessagebox_calls
+) -> None:
+    project = Project()
+    first = BiologicalNetwork(name="Network A")
+    first.set_plugin("segmenter", "")
+    first.set_plugin("trace_extractor", "")
+    project.add_network(first)
+    project.add_network(BiologicalNetwork(name="Network B"))
+    gui.update_project(project)
+    gui.selection.set_network_id(first.id)
+    ops = biological_network_ops
+    assert ops.role_plugin(gui.project, "segmenter") is None
+
+    gui.btn_import_segmentation_clicked()
+    assert qmessagebox_calls[-1]["text"] == "No segmenter is chosen."
+    gui.btn_import_tif_clicked()
+    assert qmessagebox_calls[-1]["text"] == "No trace extractor is chosen."
+
+    # The recording options offer only the network's own extractor.
+    panel: Any = gui.network_panel.setup_panels[first.id]
+    methods = [
+        panel.cmb_extraction.itemData(i) for i in range(panel.cmb_extraction.count())
+    ]
+    assert methods == ["roi_average"]
+
+
+def test_without_a_biological_network_imports_use_the_default_plugins() -> None:
+    project = Project()
+    assert biological_network_ops.role_plugin(project, "segmenter").key == "cellpose"
+    assert biological_network_ops.why_role_unavailable(project, "segmenter") is None

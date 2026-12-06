@@ -15,6 +15,7 @@ from collections.abc import Callable
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Any
 
 import numpy as np
 
@@ -43,13 +44,16 @@ ROI_AVERAGE = "roi_average"
 ExtractionMethod = str
 
 
-def extraction_methods() -> dict[str, str]:
+def extraction_methods(extractors: Any = None) -> dict[str, str]:
     """Extraction method -> label: the trace-extractor plugins that extract
-    recorded blocks (``extraction_label``), then the built-in ROI average."""
+    recorded blocks (``extraction_label``; ``extractors``: only these, e.g.
+    a network's own), then the built-in ROI average."""
+    if extractors is None:
+        extractors = tools_with_role(ProcessingRole.TRACE_EXTRACTOR)
     methods = {
         plugin.key: plugin.extraction_label
-        for plugin in tools_with_role(ProcessingRole.TRACE_EXTRACTOR)
-        if getattr(plugin, "extraction_label", "")
+        for plugin in extractors
+        if plugin is not None and str(getattr(plugin, "extraction_label", ""))
     }
     methods[ROI_AVERAGE] = "ROI average (fast)"
     return methods
@@ -211,12 +215,15 @@ def deconvolve_dff(
     *,
     threshold: float = DEFAULT_SPIKE_THRESHOLD,
     tau: float = DEFAULT_TAU,
+    extractor: Any = None,
 ) -> SpikeData:
     """Spikes of a ΔF/F trace, deconvolved by the trace-extractor plugin
     (``deconvolve``: events in ΔF/F units per frame). Every frame whose event
     reaches ``threshold`` is a spike at that frame's start, so the threshold
-    is absolute and a silent cell's noise is not scaled up into spikes."""
-    extractor = default_tool(ProcessingRole.TRACE_EXTRACTOR)
+    is absolute and a silent cell's noise is not scaled up into spikes.
+    ``extractor``: the trace extractor to use (None: the default one)."""
+    if extractor is None:
+        extractor = default_tool(ProcessingRole.TRACE_EXTRACTOR)
     if extractor is None or not callable(getattr(extractor, "deconvolve", None)):
         raise RuntimeError("No spike deconvolution is available.")
     events = extractor.deconvolve(

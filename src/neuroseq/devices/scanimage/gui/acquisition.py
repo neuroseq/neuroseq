@@ -693,7 +693,13 @@ class WorkspaceAcquisitionController(QtCore.QObject):
                 progress=pipeline_progress,
             )
             update("Deconvolving ΔF/F into spikes (OASIS)", 95)
-            return trace, deconvolve_dff(trace, threshold=block.spike_threshold)
+            # Deconvolved by the extractor that extracted the traces (ROI
+            # average: the default one).
+            return trace, deconvolve_dff(
+                trace,
+                threshold=block.spike_threshold,
+                extractor=processing_tool(block.extraction),
+            )
 
         def progressed(_percent: object) -> None:
             while updates:

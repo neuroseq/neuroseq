@@ -242,7 +242,10 @@ def test_block_is_armed_triggered_and_its_traces_extracted(setup, qtbot, mocker)
     assert extract.call_args.kwargs["remove_artefact"] is True
     assert extract.call_args.kwargs["method"] == "suite2p"
     assert deconvolve.call_args.args == (trace,)
-    assert deconvolve.call_args.kwargs == {"threshold": 0.1}
+    kwargs = deconvolve.call_args.kwargs
+    assert kwargs["threshold"] == 0.1
+    # Deconvolved by the extractor that extracted the block.
+    assert kwargs["extractor"].key == "suite2p"
     assert not controller.acquisition_in_progress
 
 

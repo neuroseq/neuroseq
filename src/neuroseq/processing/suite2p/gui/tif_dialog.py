@@ -44,6 +44,7 @@ from neuroseq.importers.importer_tif import segmentation_to_masks
 from neuroseq.importers.importer_tif import suits_artefact_suppression
 from neuroseq.importers.roi_traces import NEUROPIL_INNER_RADIUS_PX
 from neuroseq.importers.roi_traces import NEUROPIL_MIN_PIXELS
+from neuroseq.processing.suite2p.adapter import ADAPTER
 from neuroseq.processing.suite2p.importer import prepare_suite2p_spikes
 from neuroseq.processing.suite2p.importer import prepare_suite2p_traces
 from neuroseq.segmentation import Segmentation
@@ -52,7 +53,7 @@ from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.stimulation.stim import StimArray
 
 
-def _segmenter() -> Any:
+def _default_segmenter() -> Any:
     from neuroseq.core.processing import ProcessingRole
     from neuroseq.core.processing import default_tool
 
@@ -65,6 +66,7 @@ def _build_segmentation_from_pipeline(
     *,
     segmentation_path: Path | None = None,
     background_image: npt.NDArray[Any] | None = None,
+    segmenter: Any = None,
 ) -> Segmentation:
     """The pipeline's masks as a Segmentation, drawn on ``background_image``
     (e.g. the image the segmentation file was made on) when its shape
@@ -75,7 +77,8 @@ def _build_segmentation_from_pipeline(
         and background_image.shape[:2] == result.masks.shape
     ):
         source = background_image
-    return _segmenter().segmentation_from_masks(
+    segmenter = segmenter if segmenter is not None else _default_segmenter()
+    return segmenter.segmentation_from_masks(
         result.masks, source, image_path, segmentation_path=segmentation_path
     )
 
@@ -288,10 +291,13 @@ class TifImportDialog(QtWidgets.QDialog):
         cellpose_import: Segmentation | None = None,
         stim_arrays: Mapping[str, StimArray] | None = None,
         import_folders: ImportFolders | None = None,
+        segmenter: Any = None,
     ) -> None:
         super().__init__(parent)
         self.logger = logging.getLogger(__name__)
         self._import_folders = import_folders
+        #: The target network's segmenter (masks, segmentation files).
+        self._segmenter = segmenter if segmenter is not None else _default_segmenter()
 
         self.experiment_name: str = "Calcium imaging (.tif)"
         self.experiment_duration: float = 0.0
@@ -898,7 +904,7 @@ class TifImportDialog(QtWidgets.QDialog):
         """Start the segmentation tool's own GUI (to segment a projection)."""
         from neuroseq.network_gui_registry import plugin_gui_of
 
-        launch = getattr(plugin_gui_of(_segmenter()), "launch_tool", None)
+        launch = getattr(plugin_gui_of(self._segmenter), "launch_tool", None)
         if callable(launch):
             launch(self)
 
@@ -926,7 +932,7 @@ class TifImportDialog(QtWidgets.QDialog):
             return segmentation_to_masks(self._segmentation_import)
         if self._seg_file_path is None:
             raise ValueError("No _seg.npy file selected")
-        segmenter = _segmenter()
+        segmenter = self._segmenter
         self._seg_file_background_image = segmenter.segmentation_background(
             self._seg_file_path
         )
@@ -1160,6 +1166,7 @@ class TifImportDialog(QtWidgets.QDialog):
                     path,
                     segmentation_path=self._new_segmentation_path,
                     background_image=self._seg_file_background_image,
+                    segmenter=self._segmenter,
                 )
         except Exception as exc:
             self.logger.exception("Error finalising TIFF import of %s", path)
@@ -1279,6 +1286,7 @@ class TifImportDialog(QtWidgets.QDialog):
                 tif_paths[0],
                 segmentation_path=self._new_segmentation_path,
                 background_image=self._seg_file_background_image,
+                segmenter=self._segmenter,
             )
 
         self.imported_data = self._import_data(result)
@@ -1371,7 +1379,9 @@ def roi_average_import_data(
             return [trace]
         return [
             trace,
-            deconvolve_dff(trace, threshold=spike_threshold, tau=params.tau),
+            deconvolve_dff(
+                trace, threshold=spike_threshold, tau=params.tau, extractor=ADAPTER
+            ),
         ]
     if neuropil:
         values = (result.F - float(params.neuropil_coefficient) * result.Fneu).astype(
