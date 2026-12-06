@@ -24,6 +24,8 @@ class PluginRegistry[T]:
         self._registry: dict[str, T] = {}
         self._unavailable: dict[str, str] = {}
         self._discovered = False
+        #: (plugin key, role) pairs already warned about (with_role).
+        self._warned: set[tuple[str, str]] = set()
 
     # ------------------------------------------------------------ discovery
     def builtin_names(self) -> tuple[str, ...]:
@@ -80,7 +82,29 @@ class PluginRegistry[T]:
         )
 
     def with_role(self, role: Any) -> tuple[T, ...]:
-        return tuple(p for p in self.all() if role in getattr(p, "roles", ()))
+        """The plugins filling ``role``: they list it in ``roles`` and
+        provide what the role requires (core.roles); one that does not is
+        left out, with a warning once."""
+        from neuroseq.core.roles import conformance
+
+        found = []
+        for plugin in self.all():
+            if role not in getattr(plugin, "roles", ()):
+                continue
+            missing = conformance(plugin, role)
+            if missing:
+                key = (getattr(plugin, "key", repr(plugin)), str(role))
+                if key not in self._warned:
+                    self._warned.add(key)
+                    logger.warning(
+                        "Plugin %s cannot be a %s: it lacks %s",
+                        key[0],
+                        role,
+                        ", ".join(missing),
+                    )
+                continue
+            found.append(plugin)
+        return tuple(found)
 
     def unavailable(self) -> dict[str, str]:
         self._discover()
@@ -89,4 +113,5 @@ class PluginRegistry[T]:
     def reset_for_tests(self) -> None:
         self._registry.clear()
         self._unavailable.clear()
+        self._warned.clear()
         self._discovered = False

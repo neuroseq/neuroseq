@@ -13,6 +13,7 @@ from neuroseq.core.plugins import PluginRegistry
 class _Plugin:
     def __init__(self, key: str, roles=()) -> None:
         self.key = key
+        self.display_name = key
         self.roles = frozenset(roles)
 
 

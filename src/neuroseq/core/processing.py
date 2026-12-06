@@ -1,7 +1,8 @@
 """Data processing tools as plugins (Qt-free interface; see
 neuroseq.processing): cell segmentation, trace extraction, ... A tool's
 GUI (import dialogs, menu entries) is contributed from its ``gui`` package
-(``PROCESSING_GUI``)."""
+(``PROCESSING_GUI``). What each role must provide: core.roles
+(Segmenter, TraceExtractor)."""
 
 from __future__ import annotations
 
