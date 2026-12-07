@@ -496,12 +496,15 @@ class Project:
         with self.edit_experiments([name], "Rename data set"):
             old_name = datum.name
             datum.name = new_name
-            # Its observable kind is kept by data-set name.
-            if old_name in experiment.kinds:
-                experiment.kinds = {
-                    (new_name if key == old_name else key): kind
-                    for key, kind in experiment.kinds.items()
-                }
+            # Its observable kind is kept by data-set name (shared with a
+            # data set of another type of the same name: kept for that one).
+            kind = experiment.kinds.get(old_name)
+            if kind is not None:
+                kinds = dict(experiment.kinds)
+                if not any(d.name == old_name for d in experiment.data):
+                    kinds.pop(old_name)
+                kinds.setdefault(new_name, kind)
+                experiment.kinds = kinds
             self.mark_dirty()
 
     def import_project(
@@ -598,7 +601,16 @@ class Project:
             existing = self._network_of_kind(network.substrate)
             adopt = getattr(existing, "adopt", None)
             if existing is not None and callable(adopt):
+                ours = getattr(existing, "port_calibration", None)
+                ours = dict(ours) if isinstance(ours, dict) else None
                 adopt(network)
+                if components.stim_arrays is None and ours is not None:
+                    # Our input arrays stay: their calibration stays ours
+                    # (the imported model's only for ports we lack).
+                    existing.port_calibration = {  # type: ignore[attr-defined]
+                        **existing.port_calibration,  # type: ignore[attr-defined]
+                        **ours,
+                    }
                 if existing.id in self._network_sessions:
                     # Runs of the model taken over go into a new group.
                     self.start_new_session(existing.id)
@@ -1978,15 +1990,28 @@ class Project:
         start = float(readout.t0_s)
         if session and history_readout and start > 0:
             group_end = existing.duration if existing is not None else 0.0
-            if existing is None or start > group_end + 1e-9:
+            # One sample of slack: a network's clock may round past the
+            # requested stop.
+            slack = max(
+                [
+                    float(d.dt)
+                    for d in (existing.data if existing else [])
+                    if isinstance(d, TraceData)
+                ]
+                + [1e-6]
+            )
+            if existing is None or start > group_end + slack:
                 # A new session group mid-run (e.g. after its group was
                 # deleted) or a gap (a run was undone): fill it with what the
                 # network really simulated rather than inventing data.
                 readout = history_readout()
                 start = float(readout.t0_s)
         stop = float(provenance.window_s[1])
+        continuous = (
+            network.capabilities().state_continuity == StateContinuity.CONTINUOUS
+        )
         clock = float(network.clock_s())
-        if start < clock < stop - 1e-9:
+        if continuous and start <= clock < stop - 1e-9:
             # Stopped early: the data reach the network's clock only.
             stop = clock
             provenance = dataclasses.replace(
@@ -1999,7 +2024,7 @@ class Project:
             if session
             and existing is not None
             and start < existing.duration - 1e-9
-            and network.capabilities().state_continuity == StateContinuity.CONTINUOUS
+            and continuous
             else None
         )
         self._place_readout(
@@ -2048,7 +2073,9 @@ class Project:
             }
 
         existing = self.experiments.get(group)
-        if existing is not None and not _appends_only(existing, datasets, offset):
+        if existing is not None and (
+            cut_after is not None or not _appends_only(existing, datasets, offset)
+        ):
             # Overwrites earlier data (e.g. after a checkpoint restore): the
             # general path snapshots the group for undo.
             with self.edit_experiments([group], label):
@@ -2661,6 +2688,12 @@ def _cut_after(experiment: Experiment, end: float) -> None:
     experiment.timepoints = sorted(
         {t for t in experiment.timepoints if t <= end} | {end}
     )
+    # Runs of the discarded timeline (they started after ``end``).
+    experiment.runs = [
+        run
+        for run in experiment.runs
+        if float(run.get("window_s", (0.0, 0.0))[0]) < end - 1e-12
+    ]
 
 
 def _appends_only(

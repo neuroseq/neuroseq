@@ -434,6 +434,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         #: What the workspace shows (input, data sets, network); the Project
         #: tree writes it, the input editor and the data views follow it.
         self.selection = WorkspaceSelection()
+        self.selection.project_source = lambda: getattr(self, "project", None)
         self.controller = ConstrainedPanZoomController()
         self.trace_controller = ConstrainedPanZoomController()
         self.spike_controller = ConstrainedPanZoomController()
@@ -2015,6 +2016,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 for attr in ("menu_network", "menu_data"):
                     menu = getattr(self, attr, None)
                     if menu is not None:
+                        # The menu itself too: opening it would refresh its
+                        # actions (aboutToShow) and re-enable them.
+                        gated.append((menu, menu.isEnabled()))
+                        menu.setEnabled(False)
                         for action in self._iter_menu_actions(menu):
                             gated.append((action, action.isEnabled()))
                             action.setEnabled(False)
@@ -2024,9 +2029,13 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                     tree.setEnabled(False)
                 self._io_gated = gated
         else:
-            for item, was_enabled in self._io_gated:
-                item.setEnabled(was_enabled)
-            self._io_gated = []
+            gated, self._io_gated = self._io_gated, []
+            for item, was_enabled in gated:
+                # Rebuilt meanwhile (a menu's dynamic entries): gone.
+                with contextlib.suppress(RuntimeError):
+                    item.setEnabled(was_enabled)
+            if getattr(self, "project_tree", None) is not None:
+                workspace_menus.refresh_network_actions(self)
         self._set_simulation_actions_enabled(bool(enabled))
 
     def _dispatch_io_task(

@@ -132,3 +132,75 @@ def test_undoing_a_conversion_to_au_keeps_other_calibrations() -> None:
     assert network.port_calibration["other_port"] is other
     project.history.redo()
     assert network.port_calibration[stim].gain == 10.0
+
+
+def test_a_run_stopped_before_its_first_step_records_nothing_simulated() -> None:
+    project = single_lif_neuron_many_stims()
+    network = require_brian2_network(project)
+    project.run_network(0.02)
+    model = network.model
+
+    def stop_at_once(seconds, stims, report=None, **kwargs):
+        model.cancel_requested = True
+
+    run = model.run_simulation
+    model.run_simulation = stop_at_once  # type: ignore[method-assign,assignment]
+    project.run_network(0.1)
+    model.run_simulation = run  # type: ignore[method-assign]
+    group = _group(project, network.id)
+    assert np.isclose(group.duration, 0.02)
+
+
+def test_kinds_of_same_named_data_sets_survive_a_rename() -> None:
+    from neuroseq.data import Experiment
+    from neuroseq.data import SpikeData
+
+    trace = TraceData("x", np.zeros((1, 4)), np.array([0]), "mV", 0.001)
+    spikes = SpikeData("x", np.array([0]), np.array([0.001]))
+    project = Project()
+    project.add_experiment(
+        Experiment("run", 1.0, [0.0, 1.0], [trace, spikes], kinds={"x": "spikes"})
+    )
+    project.rename_experiment_data("run", trace, "y")
+    assert project.experiments["run"].kinds["x"] == "spikes"
+
+
+def test_a_model_imported_without_input_arrays_keeps_our_calibration(tmp_path) -> None:
+    from neuroseq.core.calibration import ChannelCalibration
+    from neuroseq.core.capabilities import InputModality
+    from neuroseq.save_load_options import SaveLoadOptions
+
+    source = single_lif_neuron_many_stims()
+    theirs = require_brian2_network(source)
+    theirs.port_calibration["I"] = ChannelCalibration(
+        InputModality.EXCITATORY, "pA", 5.0
+    )
+    theirs.port_calibration["J"] = ChannelCalibration(
+        InputModality.EXCITATORY, "pA", 7.0
+    )
+    source.save(tmp_path / "theirs.nseq", SaveLoadOptions(True, True, True, True))
+    target = single_lif_neuron_many_stims()
+    ours = require_brian2_network(target)
+    ours.port_calibration["I"] = ChannelCalibration(InputModality.EXCITATORY, "nA", 2.0)
+    # Only the model: our input arrays (and their calibration) stay.
+    target.import_project(
+        tmp_path / "theirs.nseq", SaveLoadOptions(False, True, False, False)
+    )
+    assert ours.port_calibration["I"].gain == 2.0
+    assert ours.port_calibration["J"].gain == 7.0
+
+
+def test_an_episodic_network_keeps_its_whole_window() -> None:
+    from tests.fake_network import spiking_capabilities
+
+    project = Project()
+    network = FakeNetwork(
+        n_neurons=2,
+        name="Chip",
+        capabilities=spiking_capabilities(),  # episodic: its clock stays 0
+        readout_factory=_voltage([0, 1]),
+        auto_complete=True,
+    )
+    project.add_network(network, activate=True)
+    project.run_network(0.02)
+    assert np.isclose(_group(project, network.id).duration, 0.02)

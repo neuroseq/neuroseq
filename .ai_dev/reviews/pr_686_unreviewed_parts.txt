@@ -60,3 +60,34 @@ C. Network-centric UI phases 9aa1072a..cb47ffc7 — 6 findings, FIXED:
 D. Isolation commits d05b90a9..f645a8c7, df339f87, 4656e237, 30c88d13 and
    the fixes fa12fef8 — no findings in the commits; two in the fixes
    (recorded in biological_network_roles.txt), FIXED.
+
+VERIFICATION of the fix commits 26db6c8e and 92789f83 (2026-12-07): A1,
+A3, A4, B1-B3, B5-B9, C2, C4, C5 and D confirmed; clock trimming checked
+against episodic Python models, biological networks and BSS-2. Nine
+problems in the fixes, all FIXED:
+1. C1 gating was undone by the Network menu's aboutToShow refresh, and the
+   restore crashed on QActions a rebuilt submenu deleted (leaving everything
+   gated). The menus themselves are disabled; restore skips deleted actions
+   and refreshes the Network actions.
+2. The import dialog's name check disabled Import in append mode (the name
+   of the group appended to is taken on purpose). Checked for new groups
+   only.
+3. The selection noted what it showed only in reconcile: a click then a
+   rename jumped to older data. Noted on every change (project_source).
+4. An imported model's calibrations overrode ours although our input arrays
+   stayed. Ours win unless the input arrays are imported too.
+5. A run stopped before its first step kept the requested window
+   (start <= clock now).
+6. The restore cut was skipped on the append fast path and kept the
+   discarded runs' provenance. Always the undoable path; runs pruned.
+7. The gap refill misfired when a network's clock rounds past the stop
+   (copying the whole history every run). One sample of slack.
+8. ScanImage could name an acquisition group against the name rules.
+   unique_experiment_name.
+9. A data-set rename moved a kind shared with a same-named data set of
+   another type. Kept for that one.
+Noted: cancel_count counts any cancelled job of the tab; the comparison's
+content match (pre-tick only) skips arrays with NaN.
+Found while fixing 5 (private BSS-2 test): episodic networks keep clock 0,
+so start <= clock cut their runs to nothing. Early-stop trimming and the
+restore cut apply to continuous networks only (test added).

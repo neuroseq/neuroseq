@@ -29,6 +29,10 @@ def test_add_experiment_data_dialog(
 
     # Matching experiment name at dialog open should preselect append mode itself
     assert dialog.rad_append.isChecked()
+    # ... and appending to that existing group is allowed (its name is taken
+    # on purpose).
+    assert "already exists" not in dialog.lbl_error.text()
+    assert dialog.save_button.isEnabled() == (dialog.lbl_error.text() == "")
 
     # Switch to option to insert into new experiment that we will input a name for ourselves...
     dialog.rad_new.setChecked(True)

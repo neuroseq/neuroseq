@@ -106,3 +106,20 @@ def test_the_selection_follows_a_renamed_group_and_data_set() -> None:
     project.history.undo()
     selection.reconcile(project)
     assert selection.trace == "B :: tB"
+
+
+def test_a_clicked_selection_is_followed_through_a_rename() -> None:
+    from neuroseq.data import TraceData
+
+    project = Project()
+    for group in ("A", "B"):
+        trace = TraceData("v", np.zeros((1, 4)), np.array([0]), "mV", 0.001)
+        project.add_experiment(Experiment(group, 1.0, [0.0, 1.0], [trace]))
+    selection = WorkspaceSelection()
+    selection.project_source = lambda: project
+    selection.set("trace", "A :: v")
+    selection.reconcile(project)
+    selection.set("trace", "B :: v")  # clicked; no reconcile in between
+    project.rename_experiment("B", "C")
+    selection.reconcile(project)
+    assert selection.trace == "C :: v"

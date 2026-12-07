@@ -209,6 +209,8 @@ class AddExperimentDataDialog(QtWidgets.QDialog):
 
     def new_name_text_edited(self, text: str) -> None:
         self.experiment.name = text
+        if self.rad_append.isChecked():
+            return  # appending: the append check decides (_refresh_append_error)
         # The same rules as renaming a group (no '::', not empty, unused).
         problem = group_name_problem(text, (e.name for e in self.existing_experiments))
         self.lbl_error.setText(problem)

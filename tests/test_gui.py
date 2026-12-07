@@ -2476,9 +2476,19 @@ def test_file_menu_shortcuts_are_disabled_during_a_running_io_task(
     assert not any(a.isEnabled() for a in network_actions)
     assert not any(a.isEnabled() for a in gui._iter_menu_actions(gui.menu_data))
     assert not gui.project_tree.isEnabled()
+    assert not gui.menu_network.isEnabled()  # cannot open: no aboutToShow refresh
     gui._set_io_actions_enabled(True)
     assert [a.isEnabled() for a in network_actions] == before
     assert gui.project_tree.isEnabled()
+
+    # Dynamic menu entries rebuilt while gated do not break the restore.
+    gui._set_io_actions_enabled(False)
+    add_menu = next(
+        a.menu() for a in gui.menu_network.actions() if a.menu() is not None
+    )
+    add_menu.clear()  # deletes the gated QActions
+    gui._set_io_actions_enabled(True)
+    assert gui.menu_network.isEnabled() and gui.project_tree.isEnabled()
 
 
 def test_brian2_simulation_finish_updates_only_its_workspace(

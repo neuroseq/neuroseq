@@ -470,8 +470,9 @@ class WorkspaceAcquisitionController(QtCore.QObject):
                 project, run_id, {"experiment_name": block.group}
             )
         else:
-            if name in project.experiments:
-                name = f"{name} ({run_id[:8]})"
+            # A valid, unused group name (input array names are not
+            # restricted: '::' or "Simulation" are fixed up).
+            name = project.unique_experiment_name(name)
             project.add_experiment(
                 Experiment(
                     name=name, duration=result["duration_s"], timepoints=[], data=[]

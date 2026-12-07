@@ -73,6 +73,8 @@ class WorkspaceSelection:
         #: (data group, data set) objects each data field last showed, to
         #: follow renames (reconcile).
         self._shown_objects: dict[str, tuple[Any, Any]] = {}
+        #: The workspace's current project (to note what a selection shows).
+        self.project_source: Callable[[], Project | None] | None = None
         self.input: str | None = None
         self.trace: str | None = None
         self.spike: str | None = None
@@ -121,6 +123,11 @@ class WorkspaceSelection:
         if getattr(self, field) == value:
             return False
         setattr(self, field, value)
+        if field in DATA_FIELDS:
+            self._shown_objects.pop(field, None)
+            project = self.project_source() if self.project_source else None
+            if project is not None:
+                self._remember(project, field)
         for callback in list(self._subscribers):
             callback(field, value)
         return True
@@ -264,10 +271,12 @@ class WorkspaceSelection:
                 self._remember(project, field)
                 continue
             renamed = self._renamed(project, field, options)
+            self._shown_objects.pop(field, None)
             if renamed is not None:
                 # The group or data set was renamed (or the rename undone):
                 # keep showing it under its new name.
                 self.set(field, renamed)
+                self._remember(project, field)
                 continue
             if field == "network_id":
                 # The active network, else the first one.
