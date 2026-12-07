@@ -91,3 +91,11 @@ content match (pre-tick only) skips arrays with NaN.
 Found while fixing 5 (private BSS-2 test): episodic networks keep clock 0,
 so start <= clock cut their runs to nothing. Early-stop trimming and the
 restore cut apply to continuous networks only (test added).
+
+FINAL CHECK of e6b52b04: items 1-5, 8 and the episodic note confirmed. Three
+gaps, FIXED: (6) the restore cut kept the provenance of runs whose data the
+new run replaced — runs from the new run's start on are dropped; (7) the gap
+slack ignored networks recording no traces — networks may say their clock
+step (Brian2Network.clock_resolution_s); (9) a renamed data set inherited a
+kind shared with a same-named data set of another type — it stays with that
+one, the renamed set's kind is inferred.

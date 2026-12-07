@@ -499,12 +499,15 @@ class Project:
             # Its observable kind is kept by data-set name (shared with a
             # data set of another type of the same name: kept for that one).
             kind = experiment.kinds.get(old_name)
-            if kind is not None:
+            shared = any(d.name == old_name for d in experiment.data)
+            if kind is not None and not shared:
                 kinds = dict(experiment.kinds)
-                if not any(d.name == old_name for d in experiment.data):
-                    kinds.pop(old_name)
+                kinds.pop(old_name)
                 kinds.setdefault(new_name, kind)
                 experiment.kinds = kinds
+            # Shared with a same-named data set of another type: the kind is
+            # ambiguous, so it stays with that one and the renamed data set's
+            # kind is inferred from its type.
             self.mark_dirty()
 
     def import_project(
@@ -1998,6 +2001,8 @@ class Project:
                     for d in (existing.data if existing else [])
                     if isinstance(d, TraceData)
                 ]
+                # Networks recording no traces: their clock's step.
+                + [float(getattr(network, "clock_resolution_s", 0.0) or 0.0)]
                 + [1e-6]
             )
             if existing is None or start > group_end + slack:
@@ -2082,7 +2087,7 @@ class Project:
                 experiment = self.experiments[group]
                 _place_datasets(experiment, datasets, offset, duration)
                 if cut_after is not None:
-                    _cut_after(experiment, cut_after)
+                    _cut_after(experiment, cut_after, runs_from=offset)
                 annotate(experiment)
                 self.update_limits()
                 self.mark_dirty()
@@ -2667,7 +2672,7 @@ def _fits(experiment: Experiment, datasets: Sequence[Data]) -> bool:
     return True
 
 
-def _cut_after(experiment: Experiment, end: float) -> None:
+def _cut_after(experiment: Experiment, end: float, *, runs_from: float) -> None:
     """Drop what ``experiment`` holds after ``end`` (new buffers, so undo
     snapshots keep theirs)."""
     for datum in experiment.data:
@@ -2688,11 +2693,12 @@ def _cut_after(experiment: Experiment, end: float) -> None:
     experiment.timepoints = sorted(
         {t for t in experiment.timepoints if t <= end} | {end}
     )
-    # Runs of the discarded timeline (they started after ``end``).
+    # Runs whose data the new run replaced or the cut removed (they started
+    # at or after the new run's start ``runs_from``).
     experiment.runs = [
         run
         for run in experiment.runs
-        if float(run.get("window_s", (0.0, 0.0))[0]) < end - 1e-12
+        if float(run.get("window_s", (0.0, 0.0))[0]) < runs_from - 1e-12
     ]
 
 

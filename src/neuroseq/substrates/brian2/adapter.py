@@ -380,6 +380,12 @@ class Brian2Network(PortCalibrations, BaseNetwork):
     def clock_s(self) -> float:
         return float(self.model.get_sim_time_secs())
 
+    @property
+    def clock_resolution_s(self) -> float:
+        """The simulation time step: the clock may round a run's end up by
+        up to one step."""
+        return float(b2.defaultclock.dt / b2.second)
+
     def checkpoints(self) -> tuple[str, ...]:
         return tuple(self.model.checkpoints)
 

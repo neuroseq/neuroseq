@@ -163,6 +163,7 @@ def test_kinds_of_same_named_data_sets_survive_a_rename() -> None:
     )
     project.rename_experiment_data("run", trace, "y")
     assert project.experiments["run"].kinds["x"] == "spikes"
+    assert "y" not in project.experiments["run"].kinds  # inferred from its type
 
 
 def test_a_model_imported_without_input_arrays_keeps_our_calibration(tmp_path) -> None:
@@ -204,3 +205,49 @@ def test_an_episodic_network_keeps_its_whole_window() -> None:
     project.add_network(network, activate=True)
     project.run_network(0.02)
     assert np.isclose(_group(project, network.id).duration, 0.02)
+
+
+def test_a_restore_drops_the_provenance_of_replaced_runs() -> None:
+    project = single_lif_neuron_many_stims()
+    network = require_brian2_network(project)
+    project.run_network(0.03)
+    project.store_checkpoint("cp", network.id)
+    project.run_network(0.03)
+    project.run_network(0.03)
+    project.restore_checkpoint("cp", network.id)
+    project.run_network(0.05)  # longer than the gap to the next run
+    starts = [round(r["window_s"][0], 6) for r in _group(project, network.id).runs]
+    assert starts == [0.0, 0.03]
+
+
+def test_clock_rounding_is_not_taken_for_a_gap() -> None:
+    from neuroseq.core.capabilities import StateContinuity
+    from neuroseq.data import SpikeData
+    from tests.fake_network import spiking_capabilities
+
+    def spikes(block) -> Readout:
+        start, _stop = block.request.window_s
+        data = SpikeData("spikes", np.array([0]), np.array([start]))
+        return Readout([data], {"spikes": ObservableKind.SPIKES}, t0_s=start)
+
+    class Rounding(FakeNetwork):
+        clock_resolution_s = 1e-4
+        history_calls = 0
+
+        def history_readout(self) -> Readout:
+            self.history_calls += 1
+            return Readout([], {}, t0_s=0.0)
+
+    network = Rounding(
+        n_neurons=1,
+        name="Spikes only",
+        capabilities=spiking_capabilities(StateContinuity.CONTINUOUS),
+        readout_factory=spikes,
+        auto_complete=True,
+    )
+    project = Project()
+    project.add_network(network, activate=True)
+    project.run_network(0.01235)
+    network._clock += 5e-5  # the simulator rounded up to its step
+    project.run_network(0.01)
+    assert network.history_calls == 0
