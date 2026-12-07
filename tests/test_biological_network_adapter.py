@@ -98,6 +98,31 @@ def test_in_place_changes_reach_a_biological_network() -> None:
     }
 
 
+def test_roi_zero_has_a_position() -> None:
+    # Stored label images keep cells 0..N-1 with -1 background, so ROI 0
+    # is a cell and its neuron gets a centroid too.
+    labels = np.full((6, 8), -1, dtype=np.int32)
+    labels[1:3, 1:3] = 0  # centroid (1.5, 1.5)
+    labels[4, 6] = 1  # centroid (6, 4)
+    segmentation = Segmentation(
+        image_path=Path("fov.png"),
+        label_image=labels,
+        overlay_image=np.zeros((6, 8, 3), dtype=np.uint8),
+        trace_data=None,
+        spike_data=None,
+        roi_ids=np.array([0, 1], dtype=np.int32),
+        stimulus_to_roi=None,
+        mapping_strategy=None,
+    )
+    network = BiologicalNetwork(BiologicalNetworkState(cell_segmentation=segmentation))
+    neurons = list(network.neurons())
+    assert [n.locator.data["roi"] for n in neurons] == [0, 1]
+    assert (neurons[0].locator.data["x"], neurons[0].locator.data["y"]) == (1.5, 1.5)
+    assert (neurons[1].locator.data["x"], neurons[1].locator.data["y"]) == (6.0, 4.0)
+    positions = network.structure().positions
+    assert positions is not None and not np.isnan(positions).any()
+
+
 def test_neurons_come_from_the_segmentation() -> None:
     network = BiologicalNetwork(BiologicalNetworkState(cell_segmentation=_cellpose()))
     neurons = list(network.neurons())

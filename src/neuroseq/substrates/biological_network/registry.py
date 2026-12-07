@@ -59,18 +59,19 @@ def _roi_ids(cell_segmentation: Segmentation, n: int) -> list[int | None]:
 
 
 def _centroids(segmentation: np.ndarray | None) -> dict[int, tuple[float, float]]:
-    """(x, y) pixel centroid of each positive label."""
+    """(x, y) pixel centroid of each label >= 0 (stored label images keep
+    cells 0..N-1 with -1 background; only the ROIs a neuron names are used)."""
     if segmentation is None:
         return {}
     labels = np.asarray(segmentation)
     if labels.ndim != 2 or labels.size == 0:
         return {}
     flat = labels.ravel().astype(np.int64)
-    positive = flat > 0
-    if not positive.any():
+    cells = flat >= 0
+    if not cells.any():
         return {}
-    ys, xs = np.divmod(np.flatnonzero(positive), labels.shape[1])
-    ids = flat[positive]
+    ys, xs = np.divmod(np.flatnonzero(cells), labels.shape[1])
+    ids = flat[cells]
     counts = np.bincount(ids)
     sum_x = np.bincount(ids, weights=xs)
     sum_y = np.bincount(ids, weights=ys)
