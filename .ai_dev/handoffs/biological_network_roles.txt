@@ -1,5 +1,5 @@
-BIOLOGICAL NETWORK: four plugin roles, "slice" renamed
-====================================================
+BIOLOGICAL NETWORK: four plugin roles, "slice" renamed  [IMPLEMENTED]
+=====================================================================
 Branch: substrate_agnostic_refactor (PR #686; user: "Add to PR #686").
 Date: 2026-12-06.
 
