@@ -1,5 +1,5 @@
-ui_network_centric_04_slice_panel — a slice network's segmentation, imaging and delivery in one place
-====================================================================================================
+ui_network_centric_04_slice_panel — a slice network's segmentation, imaging and delivery in one place  [IMPLEMENTED]
+====================================================================================================================
 
 Read ui_network_centric_00_overview.txt first. Depends on: 03.
 CONTRACT-LEVEL handoff.

@@ -1,5 +1,5 @@
-ui_network_centric_08_settings_and_welcome — app settings vs substrate settings; starting a project
-====================================================================================================
+ui_network_centric_08_settings_and_welcome — app settings vs substrate settings; starting a project  [IMPLEMENTED]
+==================================================================================================================
 
 Read ui_network_centric_00_overview.txt first. Depends on: 02, 03.
 CONTRACT-LEVEL handoff.

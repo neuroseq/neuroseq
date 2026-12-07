@@ -1,5 +1,5 @@
-ui_network_centric_05_network_structure_view — what a network is made of, for any substrate
-==========================================================================================
+ui_network_centric_05_network_structure_view — what a network is made of, for any substrate  [IMPLEMENTED]
+==========================================================================================================
 
 Read ui_network_centric_00_overview.txt first (U3). Depends on: 01, 03.
 CONTRACT-LEVEL handoff.

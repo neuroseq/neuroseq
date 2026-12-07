@@ -1,5 +1,5 @@
-ui_network_centric_02_run_bar_and_menus — run the active network; menus by object
-==================================================================================
+ui_network_centric_02_run_bar_and_menus — run the active network; menus by object  [IMPLEMENTED]
+================================================================================================
 
 Read ui_network_centric_00_overview.txt first (U4, §3). Depends on: 01.
 LINE-LEVEL for the menus (verify against the code after 01).

@@ -1,5 +1,5 @@
-ui_network_centric_07_routines_on_the_active_network — routines run where Run runs
-==================================================================================
+ui_network_centric_07_routines_on_the_active_network — routines run where Run runs  [IMPLEMENTED]
+=================================================================================================
 
 Read ui_network_centric_00_overview.txt first (U4). Depends on: 02, 03,
 04. Finishes substrate_agnostic_09's deferred part. CONTRACT-LEVEL.

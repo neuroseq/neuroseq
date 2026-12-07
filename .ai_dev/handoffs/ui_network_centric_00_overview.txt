@@ -1,5 +1,5 @@
-ui_network_centric_00_overview — a UI that shows Inputs → Networks → Data
-=========================================================================
+ui_network_centric_00_overview — a UI that shows Inputs → Networks → Data  [IMPLEMENTED]
+========================================================================================
 
 MASTER document of the UI rework that follows the substrate-agnostic
 refactor (PR #686, handoffs substrate_agnostic_00…12). Read it in full,

@@ -1,5 +1,5 @@
-ui_network_centric_06_data_provenance — every dataset says where it came from
-=============================================================================
+ui_network_centric_06_data_provenance — every dataset says where it came from  [IMPLEMENTED]
+============================================================================================
 
 Read ui_network_centric_00_overview.txt first. Depends on: 01.
 CONTRACT-LEVEL handoff.

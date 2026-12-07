@@ -1,5 +1,5 @@
-ui_network_centric_01_project_tree — one tree for inputs, networks, data and links
-==================================================================================
+ui_network_centric_01_project_tree — one tree for inputs, networks, data and links  [IMPLEMENTED]
+=================================================================================================
 
 Read ui_network_centric_00_overview.txt first (U1, §3, §4). LINE-LEVEL
 handoff (code as of 2026-12-02, head 5c514537; verify before editing).

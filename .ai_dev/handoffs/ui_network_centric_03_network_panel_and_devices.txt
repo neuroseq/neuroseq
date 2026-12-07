@@ -1,5 +1,5 @@
-ui_network_centric_03_network_panel_and_devices — the selected network's panel; rigs in the status bar
-====================================================================================================
+ui_network_centric_03_network_panel_and_devices — the selected network's panel; rigs in the status bar  [IMPLEMENTED]
+=====================================================================================================================
 
 Read ui_network_centric_00_overview.txt first (U2, §3, §4). Depends on:
 01, 02. CONTRACT-LEVEL handoff.
