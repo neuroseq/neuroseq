@@ -66,9 +66,11 @@ def test_a_run_after_an_undone_run_stores_the_real_history() -> None:
     project.run_network(0.02)
     project.history.undo()
     project.run_network(0.01)
-    traces = _group(project, network.id).data[0].traces
+    group = _group(project, network.id)
+    traces = group.data[0].traces
     assert traces.shape[1] == 600
     assert np.unique(traces[0, 300:500]).size > 1  # simulated, not held
+    assert len(group.runs) == 2  # the earlier run's provenance is kept
 
 
 def _voltage(indices: list[int]):

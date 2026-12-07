@@ -1991,6 +1991,7 @@ class Project:
             existing = None
         history_readout = getattr(network, "history_readout", None)
         start = float(readout.t0_s)
+        refilled = False
         if session and history_readout and start > 0:
             group_end = existing.duration if existing is not None else 0.0
             # One sample of slack: a network's clock may round past the
@@ -2011,6 +2012,7 @@ class Project:
                 # network really simulated rather than inventing data.
                 readout = history_readout()
                 start = float(readout.t0_s)
+                refilled = True
         stop = float(provenance.window_s[1])
         continuous = (
             network.capabilities().state_continuity == StateContinuity.CONTINUOUS
@@ -2030,6 +2032,8 @@ class Project:
             and existing is not None
             and start < existing.duration - 1e-9
             and continuous
+            # The whole history replaces the group: no timeline discarded.
+            and not refilled
             else None
         )
         self._place_readout(
