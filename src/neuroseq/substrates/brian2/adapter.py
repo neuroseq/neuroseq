@@ -39,7 +39,6 @@ from neuroseq.core.compile import CompileIssue
 from neuroseq.core.compile import CompileReport
 from neuroseq.core.compile import Severity
 from neuroseq.core.compile import StimArrayLike
-from neuroseq.core.id_assignment import IdAssignment
 from neuroseq.core.network import BaseNetwork
 from neuroseq.core.network import NetworkState
 from neuroseq.core.network import NeuralNetwork
@@ -374,9 +373,6 @@ class Brian2Network(PortCalibrations, BaseNetwork):
         """Whether the model reads the stim array ``stim_name``."""
         return stim_name in referenced_ports(self.model)
 
-    def default_id_assignment(self) -> IdAssignment:
-        return IdAssignment.identity(int(self.model.get_defined_neuron_count()))
-
     def clock_s(self) -> float:
         return float(self.model.get_sim_time_secs())
 
@@ -441,9 +437,6 @@ class Brian2Network(PortCalibrations, BaseNetwork):
         return {"b2": b2, "model": self.model}
 
     # compile / submit -------------------------------------------------------
-    def _port_of(self, stim: StimArrayLike) -> str | None:
-        return stim.name
-
     def _compile_native(self, request: BlockRequest) -> tuple[object, CompileReport]:
         issues: list[CompileIssue] = []
         names = {stim.name for stim in request.stim_arrays}

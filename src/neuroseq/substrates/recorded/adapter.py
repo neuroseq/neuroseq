@@ -13,6 +13,7 @@ from collections.abc import Callable
 from collections.abc import Mapping
 from typing import Any
 
+from neuroseq.core.calibration import Calibration
 from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.capabilities import ObservableCapability
@@ -61,6 +62,10 @@ class RecordedNetwork(BaseNetwork):
             execution_modes=frozenset({ExecutionMode.NONE}),
             notes=("Imported data; NeuroSeq does not control this network.",),
         )
+
+    def calibration(self) -> Calibration:
+        """No inputs, so nothing to calibrate."""
+        return Calibration()
 
     def include_data(self, n_neurons: int, kinds: tuple[str, ...]) -> None:
         """Grow to cover a newly attached data group."""

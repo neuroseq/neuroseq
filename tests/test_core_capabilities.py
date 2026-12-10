@@ -73,3 +73,13 @@ def test_controllable() -> None:
 def test_round_trip_through_json() -> None:
     caps = _capabilities()
     assert Capabilities.from_dict(json.loads(json.dumps(caps.to_dict()))) == caps
+
+
+def test_runnable_and_unit_flag_round_trip() -> None:
+    from dataclasses import replace
+
+    assert Capabilities().runnable
+    assert not Capabilities(execution_modes=frozenset({ExecutionMode.NONE})).runnable
+    caps = replace(_capabilities(), checks_units_itself=True)
+    assert Capabilities.from_dict(json.loads(json.dumps(caps.to_dict()))) == caps
+    assert not Capabilities.from_dict({}).checks_units_itself

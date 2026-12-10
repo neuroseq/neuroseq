@@ -150,3 +150,70 @@ def test_describe_and_default_id_assignment() -> None:
     description = net.describe()
     assert description["name"] == "N" and description["neurons"] == 3
     assert net.default_id_assignment() == IdAssignment.identity(3)
+
+
+def test_base_network_requires_the_description() -> None:
+    from neuroseq.core.network import BaseNetwork
+
+    class Bare(BaseNetwork):
+        pass
+
+    with pytest.raises(TypeError, match="abstract"):
+        Bare()  # type: ignore[abstract]
+
+
+def test_no_network_overrides_the_shared_lifecycle() -> None:
+    """Every concrete network (public substrates, private ones when
+    installed, test fakes) runs blocks through BaseNetwork's lifecycle."""
+    from neuroseq.core import substrates
+    from neuroseq.core.network import BaseNetwork
+
+    substrates.substrates()  # import every adapter module that can load
+    final = (
+        "state",
+        "on_state_changed",
+        "_set_state",
+        "_fault",
+        "prepare",
+        "compile",
+        "submit",
+        "_refusal",
+    )
+    seen: list[type] = []
+    todo = list(BaseNetwork.__subclasses__())
+    while todo:
+        cls = todo.pop()
+        seen.append(cls)
+        todo.extend(cls.__subclasses__())
+        for name in final:
+            assert getattr(cls, name) is getattr(BaseNetwork, name), (cls, name)
+    assert len(seen) >= 6
+
+
+def test_a_network_without_execution_modes_refuses_blocks() -> None:
+    from neuroseq.core.capabilities import ExecutionMode
+
+    net = FakeNetwork(
+        capabilities=Capabilities(
+            observables=CAPS.observables,
+            execution_modes=frozenset({ExecutionMode.NONE}),
+        )
+    )
+    block = net.compile(_request())
+    assert [i.code for i in block.report.errors] == ["not_runnable"]
+    with pytest.raises(ValueError, match="compile errors"):
+        net.submit(block)
+    assert net.state() == NetworkState.READY
+    assert net.submitted == []
+
+
+def test_recorded_network_refuses_blocks() -> None:
+    from neuroseq.substrates.recorded.adapter import RecordedNetwork
+
+    net = RecordedNetwork(n_neurons=4, kinds=("spikes",))
+    net.prepare()
+    block = net.compile(_request())
+    assert [i.code for i in block.report.errors] == ["not_runnable"]
+    with pytest.raises(ValueError):
+        net.submit(block)
+    assert net.state() == NetworkState.READY

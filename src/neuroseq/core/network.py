@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import logging
 import uuid
+from abc import ABC
+from abc import abstractmethod
 from collections.abc import Callable
 from enum import StrEnum
 from typing import Any
 from typing import Protocol
+from typing import final
 from typing import runtime_checkable
 
 from neuroseq.core.calibration import Calibration
@@ -15,7 +18,9 @@ from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.compile import BlockRequest
 from neuroseq.core.compile import CompiledBlock
+from neuroseq.core.compile import CompileIssue
 from neuroseq.core.compile import CompileReport
+from neuroseq.core.compile import Severity
 from neuroseq.core.compile import StimArrayLike
 from neuroseq.core.compile import block_content_hash
 from neuroseq.core.compile import generic_checks
@@ -65,10 +70,24 @@ def new_network_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
-class BaseNetwork:
+class BaseNetwork(ABC):
     """State machine and compile/submit plumbing shared by all adapters.
 
-    Subclasses implement the ``_native`` hooks and the descriptive methods.
+    Every member falls in one of three groups, the same for every network:
+
+    - shared lifecycle (``state``, listeners, ``prepare``/``compile``/
+      ``submit``): ``@final``, never overridden, so every substrate runs
+      blocks through the same checks and state changes;
+    - required description (``neurons``, ``capabilities``, ``calibration``):
+      abstract, every network implements them;
+    - optional, with a default (clock, checkpoints, structure, executor,
+      ``describe``, the ``_native`` hooks): overridden only where the
+      network's capabilities say so (``checkpointable``, a runnable
+      execution mode, ...).
+
+    A network that cannot run (state UNAVAILABLE, or no execution mode
+    besides NONE) gets a compile error and failed handles from the shared
+    lifecycle; it needs no overrides for that.
     """
 
     substrate = "base"
@@ -87,16 +106,17 @@ class BaseNetwork:
         self._state_listeners: list[Callable[[NetworkState], None]] = []
         self._fault_message: str | None = None
 
-    # descriptive API (override) ------------------------------------------
-    def neurons(self) -> NeuronRegistry:
-        return NeuronRegistry()
+    # required description ------------------------------------------------
+    @abstractmethod
+    def neurons(self) -> NeuronRegistry: ...
 
-    def capabilities(self) -> Capabilities:
-        return Capabilities()
+    @abstractmethod
+    def capabilities(self) -> Capabilities: ...
 
-    def calibration(self) -> Calibration:
-        return Calibration()
+    @abstractmethod
+    def calibration(self) -> Calibration: ...
 
+    # optional, with a default --------------------------------------------
     def default_id_assignment(self) -> IdAssignment:
         return IdAssignment.from_registry(self.neurons())
 
@@ -131,8 +151,10 @@ class BaseNetwork:
 
     def set_executor(self, executor: TaskExecutor) -> None:
         """Networks that run work in the background take the app's executor."""
+        return None  # optional: networks that run work in-process ignore it
 
-    # state ---------------------------------------------------------------
+    # shared lifecycle (final) -------------------------------------------
+    @final
     def state(self) -> NetworkState:
         return self._state
 
@@ -140,9 +162,11 @@ class BaseNetwork:
     def fault_message(self) -> str | None:
         return self._fault_message
 
+    @final
     def on_state_changed(self, callback: Callable[[NetworkState], None]) -> None:
         self._state_listeners.append(callback)
 
+    @final
     def _set_state(self, state: NetworkState) -> None:
         if state == self._state:
             return
@@ -155,11 +179,12 @@ class BaseNetwork:
             except Exception:
                 logger.exception("Network state listener raised")
 
+    @final
     def _fault(self, message: str) -> None:
         self._fault_message = message
         self._set_state(NetworkState.FAULTED)
 
-    # lifecycle -----------------------------------------------------------
+    @final
     def prepare(self) -> RunHandle:
         if self._state in (NetworkState.READY, NetworkState.RUNNING):
             return RunHandle.done()
@@ -181,12 +206,19 @@ class BaseNetwork:
             self._fault(handle.error or "Preparation failed.")
         return handle
 
+    @final
     def compile(self, request: BlockRequest) -> CompiledBlock:
+        refusal = self._refusal()
+        if refusal is not None:
+            code, message = refusal
+            return CompiledBlock(
+                request,
+                self.id,
+                CompileReport((CompileIssue(Severity.ERROR, code, message),)),
+                block_content_hash(request),
+            )
         report = generic_checks(
-            request,
-            self.capabilities(),
-            self._calibration_for_checks(request),
-            self._port_of,
+            request, self.capabilities(), self.calibration(), _port_of
         )
         payload: object = None
         if report.ok:
@@ -201,7 +233,10 @@ class BaseNetwork:
             self._execution_mode(request),
         )
 
+    @final
     def submit(self, block: CompiledBlock) -> RunHandle:
+        if self._state == NetworkState.UNAVAILABLE:
+            return RunHandle.failed(self._fault_message or "Network unavailable.")
         if block.network_id != self.id:
             raise ValueError(f"Block was compiled for network {block.network_id}.")
         if not block.report.ok:
@@ -222,14 +257,17 @@ class BaseNetwork:
             on_status(handle.status)
         return handle
 
-    # hooks (override) ----------------------------------------------------
-    def _port_of(self, stim: StimArrayLike) -> str | None:
+    @final
+    def _refusal(self) -> tuple[str, str] | None:
+        """Why this network compiles no block at all, as (code, message)."""
+        if self._state == NetworkState.UNAVAILABLE:
+            reason = self._fault_message or "Network unavailable."
+            return "substrate_unavailable", f"'{self.name}' cannot run here: {reason}"
+        if not self.capabilities().runnable:
+            return "not_runnable", f"'{self.name}' cannot run blocks."
         return None
 
-    def _calibration_for_checks(self, request: BlockRequest) -> Calibration:
-        """Calibration the generic checks compare array units against."""
-        return self.calibration()
-
+    # optional native hooks (runnable networks override) ------------------
     def _execution_mode(self, request: BlockRequest) -> ExecutionMode:
         """How a block compiled now will run."""
         return ExecutionMode.DIRECT
@@ -241,4 +279,12 @@ class BaseNetwork:
         return None, CompileReport()
 
     def _submit_native(self, block: CompiledBlock) -> RunHandle:
-        raise NotImplementedError
+        """Run the block; every network with a runnable execution mode
+        implements this (the shared lifecycle never calls it otherwise)."""
+        raise NotImplementedError(f"{self.substrate} networks cannot run blocks.")
+
+
+def _port_of(stim: StimArrayLike) -> str | None:
+    """The port an array drives: its name. Networks without named ports
+    declare inputs and calibrations with port None, which match any name."""
+    return stim.name

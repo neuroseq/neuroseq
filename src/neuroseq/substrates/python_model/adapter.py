@@ -45,7 +45,6 @@ from neuroseq.core.compile import CompileIssue
 from neuroseq.core.compile import CompileReport
 from neuroseq.core.compile import Severity
 from neuroseq.core.compile import StimArrayLike
-from neuroseq.core.id_assignment import IdAssignment
 from neuroseq.core.network import BaseNetwork
 from neuroseq.core.network import NetworkState
 from neuroseq.core.network import NeuralNetwork
@@ -187,9 +186,6 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
             n = max(int(stim.values.shape[1]) for stim in self.stim_arrays.values())
         return NeuronRegistry.range(n, KIND)
 
-    def default_id_assignment(self) -> IdAssignment:
-        return IdAssignment.identity(len(self.neurons()))
-
     def capabilities(self) -> Capabilities:
         inputs = tuple(
             InputCapability(
@@ -238,9 +234,6 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
         }
 
     # compile / submit -----------------------------------------------------------
-    def _port_of(self, stim: StimArrayLike) -> str | None:
-        return stim.name
-
     def _compile_native(self, request: BlockRequest) -> tuple[object, CompileReport]:
         issues: list[CompileIssue] = []
         if self.simulate_function is None:

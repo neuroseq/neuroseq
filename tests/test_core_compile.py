@@ -253,3 +253,18 @@ def test_content_hash_is_stable_and_sensitive() -> None:
             IdAssignment((NeuronId(0), NeuronId(2), NeuronId(1))),
         )
     )
+
+
+def test_networks_that_check_units_themselves_skip_the_unit_check() -> None:
+    from dataclasses import replace
+
+    cal = Calibration().with_default((EXC, None), ChannelCalibration(EXC, "mV", 1.0))
+    caps = Capabilities(
+        inputs=(InputCapability(EXC, "mV"),), observables=CAPS.observables
+    )
+    request = BlockRequest(
+        (_stim("in", units="opto"),), (0.0, 1.0), IdAssignment.identity(3)
+    )
+    assert "native_unit_mismatch" in _codes(generic_checks(request, caps, cal))
+    own = replace(caps, checks_units_itself=True)
+    assert "native_unit_mismatch" not in _codes(generic_checks(request, own, cal))

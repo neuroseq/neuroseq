@@ -140,10 +140,18 @@ class Capabilities:
     #: The network computes its responses (a model), so its data is
     #: simulated rather than delivered to or recorded from a preparation.
     simulated: bool = False
+    #: The network reads arrays that are not in a.u. itself (for example as
+    #: fractions of its full scale), so the generic unit check skips them.
+    checks_units_itself: bool = False
+
+    @property
+    def runnable(self) -> bool:
+        """The network can run blocks (some execution mode besides NONE)."""
+        return bool(self.execution_modes - {ExecutionMode.NONE})
 
     @property
     def controllable(self) -> bool:
-        return bool(self.inputs) and bool(self.execution_modes - {ExecutionMode.NONE})
+        return bool(self.inputs) and self.runnable
 
     def input_for(
         self, modality: InputModality, port: str | None = None
@@ -173,6 +181,7 @@ class Capabilities:
             "max_block_s": self.max_block_s,
             "notes": list(self.notes),
             "simulated": self.simulated,
+            "checks_units_itself": self.checks_units_itself,
         }
 
     @classmethod
@@ -192,4 +201,5 @@ class Capabilities:
             payload.get("max_block_s"),
             tuple(payload.get("notes", ())),
             bool(payload.get("simulated", False)),
+            bool(payload.get("checks_units_itself", False)),
         )

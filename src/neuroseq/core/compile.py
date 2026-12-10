@@ -222,7 +222,7 @@ def generic_checks(
         values = np.asarray(stim.values)[window_rows(stim, request.window_s)]
         # Values in a.u. have no fixed range (a negative current is a
         # negative value); limits of a device are its adapter's to check.
-        if stim.units != ARBITRARY_UNIT:
+        if stim.units != ARBITRARY_UNIT and not capabilities.checks_units_itself:
             cal = calibration.lookup(modality, port)
             if cal is not None and cal.native_unit != stim.units:
                 issues.append(
