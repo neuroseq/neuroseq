@@ -26,6 +26,8 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "neuroseq"
 
 #: (file, member) probes that stay for now, with the reason.
 ALLOWED_PROBES: dict[tuple[str, str], str] = {}
+#: The author kits: they inspect adapters and plugins that may be broken.
+KITS = ("substrate_testing.py", "plugin_testing.py")
 #: Expressions that hold a network or an adapter (other objects, e.g. a
 #: device plugin or a user's simulator module, keep their own contracts).
 NETWORK_OR_ADAPTER = re.compile(
@@ -38,6 +40,8 @@ def _probes() -> list[tuple[str, int, str]]:
     found = []
     for path in sorted(SRC.rglob("*.py")):
         relative = path.relative_to(SRC).as_posix()
+        if relative in KITS:
+            continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if (
@@ -139,7 +143,7 @@ def test_no_code_probes_a_plugin_member_by_name() -> None:
     violations = []
     for path in sorted(SRC.rglob("*.py")):
         relative = path.relative_to(SRC).as_posix()
-        if relative == "plugin_testing.py":
+        if relative in KITS:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
