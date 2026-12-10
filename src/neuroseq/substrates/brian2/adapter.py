@@ -13,6 +13,7 @@ import logging
 import pickle
 import re
 import zipfile
+from collections.abc import Callable
 from collections.abc import Iterable
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ from typing import Any
 import brian2 as b2
 import numpy as np
 
+from neuroseq.core.backends import ExecutorBackend
 from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.calibration import ChannelCalibration
@@ -162,7 +164,13 @@ class Brian2Network(PortCalibrations, BaseNetwork):
     ) -> None:
         super().__init__(network_id=network_id, name=name, state=NetworkState.READY)
         self.model = model if model is not None else B2Model()
-        self._executor = executor or SynchronousExecutor()
+        #: Runs blocks on the app's background job (set_executor). The model
+        #: may be replaced, so the backend reaches it through self.
+        self._backend = ExecutorBackend(
+            self._simulate,
+            executor or SynchronousExecutor(),
+            request_cancel=lambda: self.model.request_cancel(),
+        )
         #: Stim arrays known to the project, for port modalities/units. Set
         #: by the project before compile/capability queries.
         self.stim_arrays: Mapping[str, StimArrayLike] = {}
@@ -191,7 +199,7 @@ class Brian2Network(PortCalibrations, BaseNetwork):
             self._set_state(NetworkState.READY)
 
     def set_executor(self, executor: TaskExecutor) -> None:
-        self._executor = executor
+        self._backend.set_executor(executor)
 
     def has_state(self) -> bool:
         return bool(self.model.has_simulation_data())
@@ -518,35 +526,36 @@ class Brian2Network(PortCalibrations, BaseNetwork):
     def _submit_native(self, block: CompiledBlock) -> RunHandle:
         plan = block.payload
         assert isinstance(plan, Brian2RunPlan)
-        handle = RunHandle(canceller=self.model.request_cancel)
-        handle._running()
 
-        def task(progress: Any) -> None:
-            def report(
-                elapsed: object, completed: object, start: object, duration: object
-            ) -> None:
-                progress(float(completed))  # type: ignore[arg-type]
-
-            self.model.run_simulation(plan.duration_s, plan.stim_arrays, report)
-
-        def on_done(_result: object) -> None:
+        def to_readout(_result: object) -> Readout:
             try:
                 readout = self.harvest(plan.t0_s, self.clock_s())
             except Exception as exc:  # pragma: no cover - defensive
-                handle._fail(f"Reading the simulation results failed: {exc}")
-                return
+                raise RuntimeError(
+                    f"Reading the simulation results failed: {exc}"
+                ) from exc
             if self.model.cancel_requested:
                 # Keep what was simulated before Cancel, as the live view did.
                 readout.notes.append(f"Cancelled at {self.clock_s():g} s.")
-            handle._finish(readout)
+            return readout
 
-        self._executor.run(
-            task,
-            on_done=on_done,
-            on_failed=handle._fail,
-            cancel=self.model.request_cancel,
-        )
-        return handle
+        return self._backend.run(plan, to_readout)
+
+    def _simulate(
+        self,
+        plan: Brian2RunPlan,
+        progress: Callable[[float], None],
+        cancelled: Callable[[], bool],
+    ) -> None:
+        """Run a block; Cancel stops the model (request_cancel) and the run
+        keeps what was simulated."""
+
+        def report(
+            elapsed: object, completed: object, start: object, duration: object
+        ) -> None:
+            progress(float(completed))  # type: ignore[arg-type]
+
+        self.model.run_simulation(plan.duration_s, plan.stim_arrays, report)
 
     # readout ------------------------------------------------------------------
     def harvest(self, t0: float, t1: float) -> Readout:

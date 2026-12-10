@@ -17,7 +17,6 @@ from __future__ import annotations
 import copy
 import json
 import logging
-import threading
 from collections.abc import Callable
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -27,6 +26,8 @@ from typing import Any
 import numpy as np
 
 from neuroseq.background_jobs import SimulationCancelledError
+from neuroseq.core.backends import CANCELLED
+from neuroseq.core.backends import ExecutorBackend
 from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.calibration import ChannelCalibration
@@ -72,7 +73,33 @@ KIND = "python_model"
 VERSION = "1"
 logger = logging.getLogger(__name__)
 
-_CANCELLED = object()
+
+@dataclass(frozen=True)
+class _SimulateJob:
+    simulate: Callable[..., Any]
+    plan: PythonRunPlan
+    params: Mapping[str, Any]
+
+
+def _simulate(
+    job: _SimulateJob, report: Callable[[float], None], cancelled: Callable[[], bool]
+) -> object:
+    """Run a block with the user's simulate(); CANCELLED when cancelled."""
+
+    def progress(fraction: float) -> None:
+        if cancelled():
+            raise SimulationCancelledError("user cancelled")
+        report(float(fraction))
+
+    plan = job.plan
+    try:
+        if accepts_progress(job.simulate):
+            return job.simulate(
+                plan.stims_dict, plan.seconds, params=job.params, progress=progress
+            )
+        return job.simulate(plan.stims_dict, plan.seconds, params=job.params)
+    except SimulationCancelledError:
+        return CANCELLED
 
 
 @dataclass
@@ -115,7 +142,8 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
         self.simulator: Any = None
         self.simulate_function: Callable[..., Any] | None = None
         self.stim_arrays: Mapping[str, StimArrayLike] = {}
-        self._executor = executor or SynchronousExecutor()
+        #: Runs blocks on the app's background job (set_executor).
+        self._backend = ExecutorBackend(_simulate, executor or SynchronousExecutor())
         #: Seconds run so far; the clock of models without their own.
         self.time_run_s = 0.0
         #: a.u. -> native per stims_dict key; uncalibrated a.u. pass through.
@@ -153,7 +181,7 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
         return params_flat(self.params)
 
     def set_executor(self, executor: TaskExecutor) -> None:
-        self._executor = executor
+        self._backend.set_executor(executor)
 
     def migrate(self, project: Project) -> None:
         """Let the simulator adjust a just-loaded project (e.g. old stim units)."""
@@ -284,43 +312,18 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
         assert isinstance(plan, PythonRunPlan)
         simulate = self.simulate_function
         assert simulate is not None
-        cancel_event = threading.Event()
-        handle = RunHandle(canceller=cancel_event.set)
-        handle._running()
-        params = self.params_flat()
-        with_progress = accepts_progress(simulate)
+        # Taken now, on the network's thread: the run happens elsewhere.
+        job = _SimulateJob(simulate, plan, self.params_flat())
 
-        def task(report: Callable[[float], None]) -> object:
-            def progress(fraction: float) -> None:
-                if cancel_event.is_set():
-                    raise SimulationCancelledError("user cancelled")
-                report(float(fraction))
-
-            try:
-                if with_progress:
-                    return simulate(
-                        plan.stims_dict, plan.seconds, params=params, progress=progress
-                    )
-                return simulate(plan.stims_dict, plan.seconds, params=params)
-            except SimulationCancelledError:
-                return _CANCELLED
-
-        def on_done(result: object) -> None:
-            if result is _CANCELLED:
-                handle._cancelled()
-                return
+        def to_readout(result: object) -> Readout:
             if not isinstance(result, Experiment):
-                handle._fail(
+                raise TypeError(
                     f"simulate() returned {type(result).__name__}, not an Experiment."
                 )
-                return
             self.time_run_s += plan.seconds
-            handle._finish(self._readout(result, plan.t0_s))
+            return self._readout(result, plan.t0_s)
 
-        self._executor.run(
-            task, on_done=on_done, on_failed=handle._fail, cancel=cancel_event.set
-        )
-        return handle
+        return self._backend.run(job, to_readout)
 
     def _readout(self, experiment: Experiment, t0: float) -> Readout:
         declared = self._declared_kinds()
