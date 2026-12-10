@@ -208,7 +208,7 @@ def test_a_network_without_execution_modes_refuses_blocks() -> None:
 
 
 def test_recorded_network_refuses_blocks() -> None:
-    from neuroseq.substrates.recorded.adapter import RecordedNetwork
+    from neuroseq.substrates.recorded.network import RecordedNetwork
 
     net = RecordedNetwork(n_neurons=4, kinds=("spikes",))
     net.prepare()

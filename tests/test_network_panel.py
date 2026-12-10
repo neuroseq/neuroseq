@@ -14,7 +14,7 @@ from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 from neuroseq.substrates.brian2.adapter import add_brian2_network
 from neuroseq.substrates.python_model.adapter import add_python_model_network
-from neuroseq.substrates.recorded.adapter import RecordedNetwork
+from neuroseq.substrates.recorded.network import RecordedNetwork
 
 
 @pytest.fixture

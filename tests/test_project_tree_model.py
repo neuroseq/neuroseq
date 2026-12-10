@@ -19,7 +19,7 @@ from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 from neuroseq.substrates.brian2.adapter import add_brian2_network
-from neuroseq.substrates.recorded.adapter import RecordedNetwork
+from neuroseq.substrates.recorded.network import RecordedNetwork
 
 
 def _three_network_project(test_experiments: list[Experiment]) -> Project:

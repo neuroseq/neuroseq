@@ -9,7 +9,7 @@ from qtpy import QtWidgets
 if TYPE_CHECKING:
     from neuroseq.network_gui_registry import NetworkPanelContext
     from neuroseq.project import Project
-    from neuroseq.substrates.recorded.adapter import RecordedNetwork
+    from neuroseq.substrates.recorded.network import RecordedNetwork
 
 
 class RecordedSetupPanel(QtWidgets.QWidget):

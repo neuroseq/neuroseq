@@ -21,9 +21,9 @@ from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.substrates.python_model import loading
-from neuroseq.substrates.python_model.adapter import PythonModelNetwork
 from neuroseq.substrates.python_model.adapter import add_python_model_network
 from neuroseq.substrates.python_model.adapter import python_model_network
+from neuroseq.substrates.python_model.network import PythonModelNetwork
 
 LOADER = "neuroseq.substrates.python_model.loading.importlib.import_module"
 ALL = SaveLoadOptions(True, True, True, True)

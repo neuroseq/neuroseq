@@ -19,7 +19,7 @@ from neuroseq.run_bar_state import NOT_RUNNABLE
 from neuroseq.run_bar_state import RunBarState
 from neuroseq.substrates.biological_network.adapter import biological_network
 from neuroseq.substrates.brian2.adapter import add_brian2_network
-from neuroseq.substrates.recorded.adapter import RecordedNetwork
+from neuroseq.substrates.recorded.network import RecordedNetwork
 from neuroseq.workspace_menus import refresh_network_actions
 from tests.fake_network import FakeNetwork
 from tests.fake_network import spiking_capabilities

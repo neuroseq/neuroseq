@@ -8,9 +8,9 @@ from pytestqt.qtbot import QtBot
 from qtpy import QtCore
 from qtpy import QtGui
 
-from neuroseq.substrates.python_model.adapter import PythonModelNetwork
 from neuroseq.substrates.python_model.gui.params_editor import PythonModelParamsDialog
 from neuroseq.substrates.python_model.gui.params_editor import PythonModelParamsTree
+from neuroseq.substrates.python_model.network import PythonModelNetwork
 
 
 @pytest.fixture

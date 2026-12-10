@@ -30,9 +30,9 @@ from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.substrates.brian2.adapter import require_brian2_network
-from neuroseq.substrates.python_model.adapter import PythonModelNetwork
 from neuroseq.substrates.python_model.adapter import add_python_model_network
 from neuroseq.substrates.python_model.adapter import python_model_network
+from neuroseq.substrates.python_model.network import PythonModelNetwork
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 

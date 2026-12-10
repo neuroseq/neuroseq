@@ -18,7 +18,7 @@ from neuroseq.data import TraceData
 from neuroseq.data_kinds import infer_kind
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
-from neuroseq.substrates.recorded.adapter import RecordedNetwork
+from neuroseq.substrates.recorded.network import RecordedNetwork
 
 ALL = SaveLoadOptions(True, True, True, True)
 

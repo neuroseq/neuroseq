@@ -12,7 +12,7 @@ from neuroseq.substrates.python_model.gui.params_editor import PythonModelParams
 if TYPE_CHECKING:
     from neuroseq.network_gui_registry import NetworkPanelContext
     from neuroseq.project import Project
-    from neuroseq.substrates.python_model.adapter import PythonModelNetwork
+    from neuroseq.substrates.python_model.network import PythonModelNetwork
 
 
 class PythonModelSetupPanel(QtWidgets.QWidget):

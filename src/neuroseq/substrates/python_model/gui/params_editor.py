@@ -12,7 +12,7 @@ from qtpy import QtCore
 from qtpy import QtGui
 from qtpy import QtWidgets
 
-from neuroseq.substrates.python_model.adapter import PythonModelNetwork
+from neuroseq.substrates.python_model.network import PythonModelNetwork
 
 
 class PythonModelParamsTree(ParameterTree):
