@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from qtpy import QtCore
 from qtpy import QtWidgets
 
+from neuroseq.core.calibration import PortCalibrations
 from neuroseq.icon_manager import icons
 from neuroseq.network_calibration_dialog import NetworkCalibrationEditor
 from neuroseq.network_gui_registry import NetworkPanelContext
@@ -226,7 +227,7 @@ class NetworkPanel(QtWidgets.QWidget):
 
     def _fill_calibration(self, project: Project, network: NeuralNetwork) -> None:
         self.calibration_editor = None
-        if hasattr(network, "port_calibration"):
+        if isinstance(network, PortCalibrations):
             widget = QtWidgets.QWidget()
             layout = QtWidgets.QVBoxLayout(widget)
             layout.setContentsMargins(0, 0, 0, 0)
@@ -248,12 +249,15 @@ class NetworkPanel(QtWidgets.QWidget):
 
     def apply_calibration(self) -> None:
         editor = self.calibration_editor
-        if editor is None or self.project is None or self.network is None:
+        network = self.network
+        if editor is None or self.project is None:
+            return
+        if not isinstance(network, PortCalibrations):
             return
         calibrations = editor.read()
         if calibrations is None:
             return
-        self.network.port_calibration = dict(calibrations)  # type: ignore[attr-defined]
+        network.port_calibration = dict(calibrations)
         self.project.mark_dirty()
 
     def _fill_links(self, project: Project, network: NeuralNetwork) -> None:

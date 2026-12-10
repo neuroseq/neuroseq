@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from qtpy import QtCore
 from qtpy import QtWidgets
 
+from neuroseq.core.extensions import KeepsImagingState
 from neuroseq.core.substrates import imaging_ops
 from neuroseq.core.substrates import imaging_substrate
 from neuroseq.importers.biological_network_target import NEW_BIOLOGICAL_NETWORK
@@ -54,7 +55,7 @@ class BiologicalNetworkViewsController(QtCore.QObject):
         networks = [
             n
             for n in self.ws.project.networks.values()
-            if hasattr(n, "biological_network_state")
+            if isinstance(n, KeepsImagingState)
         ]
         if selected in networks or len(networks) < 2:
             return True

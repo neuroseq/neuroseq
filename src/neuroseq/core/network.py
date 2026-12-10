@@ -7,7 +7,9 @@ import uuid
 from abc import ABC
 from abc import abstractmethod
 from collections.abc import Callable
+from collections.abc import Mapping
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any
 from typing import Protocol
 from typing import final
@@ -26,6 +28,7 @@ from neuroseq.core.compile import block_content_hash
 from neuroseq.core.compile import generic_checks
 from neuroseq.core.id_assignment import IdAssignment
 from neuroseq.core.neurons import NeuronRegistry
+from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunStatus
 from neuroseq.core.runs import TaskExecutor
@@ -64,6 +67,36 @@ class NeuralNetwork(Protocol):
     def restore(self, name: str) -> None: ...
     def describe(self) -> dict[str, Any]: ...
     def on_state_changed(self, callback: Callable[[NetworkState], None]) -> None: ...
+
+    # Optional members: BaseNetwork has a default for each ----------------
+    @property
+    def fault_message(self) -> str | None:
+        """Why the network is FAULTED or UNAVAILABLE (None otherwise)."""
+
+    @property
+    def job_texts(self) -> Mapping[str, str]:
+        """Texts of the background job running its blocks
+        ("preparing", "running"; missing keys use generic texts)."""
+
+    @property
+    def title_hint(self) -> str:
+        """A window and tab title it suggests ("" for none)."""
+
+    @property
+    def clock_resolution_s(self) -> float | None:
+        """The step its clock moves in (None: not fixed)."""
+
+    def structure(self) -> NetworkStructure: ...
+    def set_executor(self, executor: TaskExecutor) -> None: ...
+    def attach_host(self, host: Any) -> None: ...
+    def set_stim_arrays(self, arrays: Mapping[str, StimArrayLike]) -> None: ...
+    def input_extension(self) -> str | None: ...
+    def pending_runs(self) -> list[dict[str, Any]]: ...
+    def history_readout(self) -> Readout | None: ...
+    def groups_driven_by(self, stim_name: str) -> tuple[str, ...]: ...
+    def include_data(self, n_neurons: int, kinds: tuple[str, ...]) -> None: ...
+    def migrate(self, project: Any) -> None: ...
+    def console_namespace(self) -> dict[str, Any]: ...
 
 
 def new_network_id() -> str:
@@ -152,6 +185,60 @@ class BaseNetwork(ABC):
     def set_executor(self, executor: TaskExecutor) -> None:
         """Networks that run work in the background take the app's executor."""
         return None  # optional: networks that run work in-process ignore it
+
+    #: Texts of the background job running its blocks ("preparing",
+    #: "running"); missing keys use generic texts.
+    job_texts: Mapping[str, str] = MappingProxyType({})
+
+    @property
+    def title_hint(self) -> str:
+        """A window and tab title it suggests (e.g. a model's name)."""
+        return ""
+
+    @property
+    def clock_resolution_s(self) -> float | None:
+        """The step its clock moves in: a run may end up to one step late."""
+        return None
+
+    def attach_host(self, host: Any) -> None:
+        """The workspace's delivery host, for networks that deliver through a
+        device (direct runs of a biological network)."""
+        return None
+
+    def set_stim_arrays(self, arrays: Mapping[str, StimArrayLike]) -> None:
+        """The project's stim arrays, for networks that read port
+        information (names, units) from them before a run."""
+        return None
+
+    def input_extension(self) -> str | None:
+        """How the project extends input arrays for a run past their end
+        ("pad", "tile"); None: pad continuous networks, else nothing."""
+        return None
+
+    def pending_runs(self) -> list[dict[str, Any]]:
+        """Handed-off runs waiting for their recording to be imported."""
+        return []
+
+    def history_readout(self) -> Readout | None:
+        """Everything it recorded so far, to refill a session group
+        (None: it keeps no history)."""
+        return None
+
+    def groups_driven_by(self, stim_name: str) -> tuple[str, ...]:
+        """Its neuron groups the input ``stim_name`` drives."""
+        return ()
+
+    def include_data(self, n_neurons: int, kinds: tuple[str, ...]) -> None:
+        """Imported data of ``n_neurons`` and ``kinds`` was attached to it."""
+        return None
+
+    def migrate(self, project: Any) -> None:
+        """Adjust a just-loaded project (e.g. units of an older file)."""
+        return None
+
+    def console_namespace(self) -> dict[str, Any]:
+        """Names it adds to the Python console."""
+        return {}
 
     # shared lifecycle (final) -------------------------------------------
     @final

@@ -172,6 +172,10 @@ class PortCalibrations:
     port_calibration: dict[str, ChannelCalibration]
     uncalibrated_arbitrary: ChannelCalibration | None = None
 
+    def consumes(self, port: str) -> bool:
+        """Whether the network reads the input array named ``port``."""
+        raise NotImplementedError
+
     def set_port_calibration(self, port: str, calibration: ChannelCalibration) -> None:
         self.port_calibration[port] = calibration
 

@@ -17,6 +17,7 @@ import numpy as np
 
 from neuroseq.analysis_plugins import builtin_plugin_names
 from neuroseq.analysis_plugins import user_plugins_directory
+from neuroseq.core.extensions import Inspectable
 from neuroseq.core.substrates import imaging_ops
 from neuroseq.project import Project
 
@@ -280,12 +281,14 @@ class ReadAccess:
             root.update(dict.fromkeys(PRIVATE_PROJECT_SECTIONS, PRIVATE_DATA_NOTICE))
         # The project's model network (Brian2) supplies the browsable model.
         network: Any = next(
-            (n for n in project.networks.values() if hasattr(n, "inspection_tree")),
+            (n for n in project.networks.values() if isinstance(n, Inspectable)),
             None,
         )
         root["model"] = network.inspection_tree() if network is not None else {}
-        plain = getattr(network, "inspection_value", lambda value: value)
-        units_of = getattr(network, "inspection_units", lambda value: None)
+        plain = network.inspection_value if network is not None else lambda value: value
+        units_of = (
+            network.inspection_units if network is not None else lambda value: None
+        )
         # Read runtime state only when requested, rather than copying it each turn.
         if path and path[0] == "runtime_state":
             if self.is_busy is not None and self.is_busy():

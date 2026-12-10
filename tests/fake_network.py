@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from neuroseq.core.calibration import Calibration
+from neuroseq.core.calibration import PortCalibrations
 from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.compile import CompiledBlock
@@ -99,6 +100,18 @@ class FakeNetwork(BaseNetwork):
             handle = self.pending
             self.pending = self._pending_block = None
             handle._cancelled()
+
+
+class FakePortNetwork(PortCalibrations, FakeNetwork):
+    """A FakeNetwork whose inputs are named ports: it reads ``ports`` only."""
+
+    def __init__(self, *, ports: tuple[str, ...] = (), **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.ports = ports
+        self.port_calibration = {}
+
+    def consumes(self, port: str) -> bool:
+        return port in self.ports
 
 
 class FakeAdapter(BaseAdapter):

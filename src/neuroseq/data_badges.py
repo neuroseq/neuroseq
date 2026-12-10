@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import Any
 
+from neuroseq.core.calibration import PortCalibrations
 from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.network_colors import NO_NETWORK
 from neuroseq.network_colors import network_color
@@ -207,5 +208,6 @@ def stim_header(project: Project, stim: StimArray) -> str:
 def _reads(network: NeuralNetwork, stim_name: str) -> bool:
     if not network.capabilities().execution_modes - {ExecutionMode.NONE}:
         return False
-    consumes = getattr(network, "consumes", None)
-    return bool(consumes(stim_name)) if callable(consumes) else True
+    if isinstance(network, PortCalibrations):
+        return network.consumes(stim_name)
+    return True

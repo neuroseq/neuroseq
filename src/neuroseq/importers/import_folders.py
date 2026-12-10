@@ -19,6 +19,7 @@ import pathlib
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from neuroseq.core.extensions import KeepsImagingState
 from neuroseq.core.substrates import imaging_ops
 
 if TYPE_CHECKING:
@@ -55,7 +56,11 @@ class ImportFolders:
             # without creating a network.
             ops = imaging_ops()
             network = ops.current_network(project) if ops is not None else None
-            state = getattr(network, "biological_network_state", None)
+            state = (
+                network.biological_network_state
+                if isinstance(network, KeepsImagingState)
+                else None
+            )
             folder = state.device_folders.get(IMPORT_FOLDER, "") if state else ""
         if not folder and self._settings is not None:
             folder = self._settings.import_directory

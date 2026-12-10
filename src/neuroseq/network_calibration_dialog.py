@@ -28,8 +28,7 @@ class NetworkCalibrationEditor(QtWidgets.QWidget):
     ) -> None:
         super().__init__(parent)
         self.network = network
-        consumes = getattr(network, "consumes", lambda name: True)
-        self._ports = [name for name in stim_arrays if consumes(name)]
+        self._ports = [name for name in stim_arrays if network.consumes(name)]
         self._stim_arrays = stim_arrays
 
         layout = QtWidgets.QVBoxLayout(self)

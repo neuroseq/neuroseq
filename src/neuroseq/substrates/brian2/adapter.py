@@ -370,6 +370,10 @@ class Brian2Network(PortCalibrations, BaseNetwork):
             )
         )
 
+    def set_stim_arrays(self, arrays: Mapping[str, StimArrayLike]) -> None:
+        """The project's stim arrays: port units and modalities come from them."""
+        self.stim_arrays = arrays
+
     def consumes(self, stim_name: str) -> bool:
         """Whether the model reads the stim array ``stim_name``."""
         return stim_name in referenced_ports(self.model)

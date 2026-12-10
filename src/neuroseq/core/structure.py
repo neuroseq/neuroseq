@@ -13,7 +13,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
 from typing import TYPE_CHECKING
-from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -53,14 +52,6 @@ class NetworkStructure:
             if neuron_id in members
         ]
         return min(containing)[1] if containing else ""
-
-
-def network_structure(network: Any) -> NetworkStructure:
-    """``network.structure()`` when the network offers it, else its neurons."""
-    structure = getattr(network, "structure", None)
-    if callable(structure):
-        return structure()
-    return NetworkStructure(network.neurons())
 
 
 def positions_from_locators(

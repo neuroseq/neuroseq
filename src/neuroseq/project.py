@@ -27,12 +27,17 @@ import numpy as np
 
 from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.calibration import ChannelCalibration
+from neuroseq.core.calibration import PortCalibrations
 from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.capabilities import modality_for_stim_type
 from neuroseq.core.compile import BlockRequest
 from neuroseq.core.compile import CompiledBlock
+from neuroseq.core.extensions import AdoptsImports
+from neuroseq.core.extensions import AwaitsImports
+from neuroseq.core.extensions import HasPluginRoles
+from neuroseq.core.extensions import SwitchesExecutionMode
 from neuroseq.core.links import LinkKind
 from neuroseq.core.links import NetworkLink
 from neuroseq.core.links import NeuronMap
@@ -592,18 +597,21 @@ class Project:
         for network in components.networks:
             # An imported model replaces ours where the network can adopt it.
             existing = self._network_of_kind(network.substrate)
-            adopt = getattr(existing, "adopt", None)
-            if existing is not None and callable(adopt):
-                ours = getattr(existing, "port_calibration", None)
-                ours = dict(ours) if isinstance(ours, dict) else None
-                adopt(network)
-                if components.stim_arrays is None and ours is not None:
+            if isinstance(existing, AdoptsImports):
+                ours = (
+                    dict(existing.port_calibration)
+                    if isinstance(existing, PortCalibrations)
+                    else None
+                )
+                existing.adopt(network)
+                if (
+                    components.stim_arrays is None
+                    and ours is not None
+                    and isinstance(existing, PortCalibrations)
+                ):
                     # Our input arrays stay: their calibration stays ours
                     # (the imported model's only for ports we lack).
-                    existing.port_calibration = {  # type: ignore[attr-defined]
-                        **existing.port_calibration,  # type: ignore[attr-defined]
-                        **ours,
-                    }
+                    existing.port_calibration = {**existing.port_calibration, **ours}
                 if existing.id in self._network_sessions:
                     # Runs of the model taken over go into a new group.
                     self.start_new_session(existing.id)
@@ -1643,12 +1651,11 @@ class Project:
             experiment.network_id = network_id
             experiment.kinds = {**inferred, **experiment.kinds}
         network = self.networks.get(network_id or "")
-        include = getattr(network, "include_data", None)
-        if callable(include):
+        if network is not None:
             neurons = max(
                 (_experiment_data_neuron_count(d) for d in experiment.data), default=0
             )
-            include(neurons, tuple(experiment.kinds.values()))
+            network.include_data(neurons, tuple(experiment.kinds.values()))
             self.update_limits()
         self.mark_dirty()
 
@@ -1680,12 +1687,11 @@ class Project:
         """Run the network's next blocks directly or hand them off (networks
         that offer both, e.g. a biological network). Saved with the project."""
         network = self.networks[network_id]
-        setter = getattr(network, "set_execution_mode", None)
-        if setter is None:
+        if not isinstance(network, SwitchesExecutionMode):
             raise ValueError(f"'{network.name}' has a single execution mode.")
-        if getattr(network, "execution_mode", None) == str(mode):
+        if network.execution_mode == str(mode):
             return
-        setter(str(mode))
+        network.set_execution_mode(str(mode))
         self.mark_dirty()
 
     def set_network_plugin(self, network_id: str, role: str, key: str) -> None:
@@ -1693,12 +1699,11 @@ class Project:
         roles (e.g. a biological network's segmenter; "" leaves it empty).
         Saved with the project."""
         network = self.networks[network_id]
-        setter = getattr(network, "set_plugin", None)
-        if setter is None:
+        if not isinstance(network, HasPluginRoles):
             raise ValueError(f"'{network.name}' has no plugin roles.")
-        if network.plugin_key(role) == key:  # type: ignore[attr-defined]
+        if network.plugin_key(role) == key:
             return
-        setter(role, key)
+        network.set_plugin(role, key)
         self.mark_dirty()
 
     def active_clock_s(self) -> float:
@@ -1737,8 +1742,7 @@ class Project:
 
     def sync_network_inputs(self, network: NeuralNetwork) -> None:
         """Networks that read port information from the stim arrays get them."""
-        if hasattr(network, "stim_arrays"):
-            network.stim_arrays = self.stim_arrays  # type: ignore[attr-defined]
+        network.set_stim_arrays(self.stim_arrays)
 
     def session_group_name(self, network_id: str) -> str:
         """The data group a network's runs are stored in.
@@ -1772,15 +1776,10 @@ class Project:
         self.sync_network_inputs(network)
         clock = float(network.clock_s())
         lengths_before = self._stim_array_lengths()
-        extension = getattr(network, "input_extension", None)
-        mode = (
-            extension()
-            if callable(extension)
-            else (
-                "pad"
-                if network.capabilities().state_continuity == StateContinuity.CONTINUOUS
-                else "none"
-            )
+        mode = network.input_extension() or (
+            "pad"
+            if network.capabilities().state_continuity == StateContinuity.CONTINUOUS
+            else "none"
         )
         if mode == "tile":
             # Some models repeat periodic stimuli rather than pad.
@@ -1863,11 +1862,13 @@ class Project:
         network ``network_id`` handed off: record the run's provenance on it
         and finish the run (one undoable step for the group)."""
         network = self.networks[network_id]
+        if not isinstance(network, AwaitsImports):
+            raise ValueError(f"'{network.name}' does not hand runs off.")
         experiment = self.experiments[group]
-        pending = network.pending_run(run_id)  # type: ignore[attr-defined]
+        pending = network.pending_run(run_id)
         # The import is the block's readout (a routine measures it), timed from
         # the block's start like the recording.
-        record = network.complete_pending(  # type: ignore[attr-defined]
+        record = network.complete_pending(
             run_id,
             Readout(
                 list(experiment.data),
@@ -1980,10 +1981,9 @@ class Project:
             # session group, never dropping the run's data.
             group = self.start_new_session(network.id)
             existing = None
-        history_readout = getattr(network, "history_readout", None)
         start = float(readout.t0_s)
         refilled = False
-        if session and history_readout and start > 0:
+        if session and start > 0:
             group_end = existing.duration if existing is not None else 0.0
             # One sample of slack: a network's clock may round past the
             # requested stop.
@@ -1994,16 +1994,18 @@ class Project:
                     if isinstance(d, TraceData)
                 ]
                 # Networks recording no traces: their clock's step.
-                + [float(getattr(network, "clock_resolution_s", 0.0) or 0.0)]
+                + [float(network.clock_resolution_s or 0.0)]
                 + [1e-6]
             )
             if existing is None or start > group_end + slack:
                 # A new session group mid-run (e.g. after its group was
                 # deleted) or a gap (a run was undone): fill it with what the
                 # network really simulated rather than inventing data.
-                readout = history_readout()
-                start = float(readout.t0_s)
-                refilled = True
+                history = network.history_readout()
+                if history is not None:
+                    readout = history
+                    start = float(readout.t0_s)
+                    refilled = True
         stop = float(provenance.window_s[1])
         continuous = (
             network.capabilities().state_continuity == StateContinuity.CONTINUOUS
@@ -2238,13 +2240,12 @@ class Project:
                 )
         return network
 
-    def _calibrated_consumers(self, stim_name: str) -> list[NeuralNetwork]:
+    def _calibrated_consumers(self, stim_name: str) -> list[PortCalibrations]:
         """Networks with port calibrations that read ``stim_name``."""
         return [
             network
             for network in self.networks.values()
-            if hasattr(network, "set_port_calibration")
-            and getattr(network, "consumes", lambda name: False)(stim_name)
+            if isinstance(network, PortCalibrations) and network.consumes(stim_name)
         ]
 
     def _migrate_to_arbitrary(self) -> None:
@@ -2287,7 +2288,7 @@ class Project:
                     )
                     continue
             for network in consumers:
-                network.set_port_calibration(  # type: ignore[attr-defined]
+                network.set_port_calibration(
                     stim.name, ChannelCalibration(modality, stim.units, gain)
                 )
             stim.values = arbitrary
@@ -2302,7 +2303,7 @@ class Project:
         if stim.units != ARBITRARY_UNIT:
             return values
         for network in self._calibrated_consumers(stim_name):
-            calibration = network.port_calibration.get(stim_name)  # type: ignore[attr-defined]
+            calibration = network.port_calibration.get(stim_name)
             if calibration is not None and calibration.native_unit != ARBITRARY_UNIT:
                 return calibration.from_native(values)
         return values
@@ -2321,8 +2322,7 @@ class Project:
         # Only this port's entry: other calibration edits made meanwhile
         # (outside the history) survive an undo/redo.
         old_calibrations = [
-            network.port_calibration.get(stim_name)  # type: ignore[attr-defined]
-            for network in consumers
+            network.port_calibration.get(stim_name) for network in consumers
         ]
         new_values = (old_values.astype(np.float64) / gain).astype(np.float32)
 
@@ -2330,7 +2330,7 @@ class Project:
             current = self.stim_arrays[stim_name]
             current.values, current.units = new_values, ARBITRARY_UNIT
             for network in consumers:
-                network.set_port_calibration(  # type: ignore[attr-defined]
+                network.set_port_calibration(
                     stim_name, ChannelCalibration(modality, old_units, gain)
                 )
             self.mark_dirty()
@@ -2339,7 +2339,7 @@ class Project:
             current = self.stim_arrays[stim_name]
             current.values, current.units = old_values, old_units
             for network, saved in zip(consumers, old_calibrations, strict=True):
-                ports = network.port_calibration  # type: ignore[attr-defined]
+                ports = network.port_calibration
                 if saved is None:
                     ports.pop(stim_name, None)
                 else:
@@ -2357,11 +2357,8 @@ class Project:
         A failing migration leaves the data as stored."""
         self._adopt_networks()
         for network in list(self.networks.values()):
-            migrate = getattr(network, "migrate", None)
-            if not callable(migrate):
-                continue
             try:
-                migrate(self)
+                network.migrate(self)
             except Exception:
                 self.logger.exception(f"Migration of network {network.name!r} failed")
 
@@ -2419,7 +2416,9 @@ class Project:
     def _migrate_v2_simulation(self, network: NeuralNetwork) -> None:
         """Pre-refactor archives showed Brian2's monitors as a live
         "Simulation" view; store that data once, as a normal data group."""
-        readout = network.history_readout()  # type: ignore[attr-defined]
+        readout = network.history_readout()
+        if readout is None:
+            return
         provenance = RunProvenance(
             run_id="migrated-v2",
             network_id=network.id,

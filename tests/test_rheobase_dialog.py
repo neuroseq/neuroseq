@@ -20,6 +20,7 @@ from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from tests.fake_network import FakeNetwork
+from tests.fake_network import FakePortNetwork
 from tests.fake_network import spiking_capabilities
 from tests.fake_network import threshold_readout
 from tests.wait_timeout import WAIT_TIMEOUT_MS
@@ -1089,9 +1090,13 @@ def test_new_arrays_are_offered_only_to_networks_reading_any_array(
     project, _editor, dialog = _make_dialog(qtbot)
     dialog.start()
     # A model reading named input arrays would never read a new one.
-    _network(project).consumes = (  # type: ignore[attr-defined]
-        lambda name: name == "Exc_stimulation"
+    model = FakePortNetwork(
+        ports=("Exc_stimulation",),
+        n_neurons=2,
+        capabilities=spiking_capabilities(StateContinuity.CONTINUOUS),
     )
+    project.add_network(model)
+    project.set_active_network(model.id)
     dialog.start()
     assert offers == [True, False]
 

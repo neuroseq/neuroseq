@@ -17,6 +17,7 @@ from qtpy import QtWidgets
 
 from neuroseq import theme as theme_module
 from neuroseq.core.calibration import ARBITRARY_UNIT
+from neuroseq.core.calibration import PortCalibrations
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
@@ -1056,9 +1057,8 @@ class RheobaseDialog(SelfRaisingDialog):
         # choose their inputs by name (a model reading named ports would not
         # read the new array).
         network = target.network
-        offer_new = network is not None and not callable(
-            getattr(network, "consumes", None)
-        )
+        # Networks without named input ports read whatever array runs.
+        offer_new = network is not None and not isinstance(network, PortCalibrations)
         choice = confirm_start_routine(self, self.editor, offer_new=offer_new)
         if choice == "cancel":
             self._append_log("Routine cancelled.")

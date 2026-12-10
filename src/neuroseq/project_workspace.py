@@ -35,9 +35,11 @@ from neuroseq.biological_network_views_controller import (
     BiologicalNetworkViewsController,
 )
 from neuroseq.console_widget import ConsoleWidget
+from neuroseq.core.calibration import PortCalibrations
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.devices import DeviceRole
 from neuroseq.core.devices import device as device_adapter
+from neuroseq.core.extensions import KeepsImagingState
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.substrates import imaging_ops
 from neuroseq.core.substrates import imported_data_substrate
@@ -957,7 +959,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             # The imaging views and imaging imports follow the selected biological network.
             network = self.project.networks[value]
             if (
-                hasattr(network, "biological_network_state")
+                isinstance(network, KeepsImagingState)
                 and imaging_ops().focused_network_id(self.project) != value
             ):
                 imaging_ops().focus_biological_network(self.project, value)
@@ -1935,7 +1937,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         choices: list[tuple[str, str, str]] = []
         for network in self.project.networks.values():
-            for run in getattr(network, "pending_runs", lambda: [])():
+            for run in network.pending_runs():
                 seq = pathlib.Path(run["seq_path"]).name
                 choices.append(
                     (
@@ -2130,7 +2132,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def edit_network_calibration(self) -> None:
         """Edit a.u. -> native calibration of the active network's inputs."""
         network = self.project.active_network()
-        if network is None or not hasattr(network, "port_calibration"):
+        if not isinstance(network, PortCalibrations):
             QtWidgets.QMessageBox.information(
                 self,
                 "Network calibration",
@@ -2140,7 +2142,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         dialog = NetworkCalibrationDialog(network, self.project.stim_arrays, self)
         if not dialog.exec():
             return
-        network.port_calibration = dict(dialog.calibrations)  # type: ignore[attr-defined]
+        network.port_calibration = dict(dialog.calibrations)
         self.project.mark_dirty()
 
     def _acquire_simulation_guard(self) -> bool:
@@ -3419,7 +3421,7 @@ def _networks_title(project: Project) -> str:
     """What the networks suggest as a window and tab title (a network's
     ``title_hint``, e.g. a Brian2 model's name), or ""."""
     for network in project.networks.values():
-        hint = str(getattr(network, "title_hint", "") or "")
+        hint = str(network.title_hint or "")
         if hint:
             return hint
     return ""

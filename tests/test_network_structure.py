@@ -14,7 +14,6 @@ from neuroseq.core.neurons import NeuronLocator
 from neuroseq.core.neurons import NeuronRegistry
 from neuroseq.core.structure import NetworkStructure
 from neuroseq.core.structure import groups_from_tags
-from neuroseq.core.structure import network_structure
 from neuroseq.core.structure import positions_from_locators
 from neuroseq.data import SynapseData
 from neuroseq.project import Project
@@ -59,9 +58,9 @@ def test_core_helpers() -> None:
     np.testing.assert_array_equal(positions[1], [3, 4])
 
 
-def test_a_network_without_structure_reports_its_neurons() -> None:
+def test_a_network_without_its_own_structure_reports_its_neurons() -> None:
     fake = FakeNetwork(n_neurons=3)
-    structure = network_structure(fake)
+    structure = fake.structure()
     assert len(structure.neurons) == 3
     assert structure.connectivity is None and structure.positions is None
 
@@ -73,7 +72,7 @@ def test_brian2_structure_has_groups_and_connectivity_after_a_run(qtbot: QtBot) 
     project = default_project()
     network = project.network_of_kind("brian2")
     assert network is not None
-    structure = network_structure(network)
+    structure = network.structure()
     assert {k: len(v) for k, v in structure.groups.items()} == {
         "P": 10,
         "Pe": 8,
@@ -89,7 +88,7 @@ def test_brian2_structure_has_groups_and_connectivity_after_a_run(qtbot: QtBot) 
         lambda: handle.status not in (RunStatus.PENDING, RunStatus.RUNNING),
         timeout=WAIT_TIMEOUT_MS * 4,
     )
-    matrix = network_structure(network).connectivity.static()  # type: ignore[union-attr]
+    matrix = network.structure().connectivity.static()  # type: ignore[union-attr]
     assert matrix is not None and matrix.shape == (10, 10)
     assert np.count_nonzero(matrix) > 0
 
@@ -201,12 +200,12 @@ def test_a_python_model_may_report_its_structure() -> None:
     from neuroseq.substrates.python_model.adapter import PythonModelNetwork
 
     network = PythonModelNetwork("neuroseq:sinus_offset", name="Sinus")
-    assert network_structure(network).connectivity is None
+    assert network.structure().connectivity is None
     matrix = np.eye(len(network.neurons()))
     network.simulator = SimpleNamespace(
         structure=lambda neurons: NetworkStructure(
             neurons, connectivity=ConnectivitySource(static=lambda: matrix)
         )
     )
-    reported = network_structure(network).connectivity
+    reported = network.structure().connectivity
     assert reported is not None and reported.static() is matrix

@@ -221,6 +221,10 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
     def calibration(self) -> Calibration:
         return self.calibration_for_ports(dict(self.stim_arrays))
 
+    def set_stim_arrays(self, arrays: Mapping[str, StimArrayLike]) -> None:
+        """The project's stim arrays: port units and modalities come from them."""
+        self.stim_arrays = arrays
+
     def consumes(self, stim_name: str) -> bool:
         """A Python model receives every stim array."""
         return True

@@ -292,9 +292,7 @@ class ConsoleWidget(ReplWidget):
         for key in ("b2", "model"):
             self.namespace_dict.pop(key, None)
         for network in project.networks.values():
-            contribute = getattr(network, "console_namespace", None)
-            if contribute is not None:
-                self.namespace_dict.update(contribute())
+            self.namespace_dict.update(network.console_namespace())
 
     def namespace(self) -> dict[str, Any]:
         return self.namespace_dict

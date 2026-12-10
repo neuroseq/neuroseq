@@ -22,6 +22,7 @@ from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.capabilities import StateContinuity
+from neuroseq.core.extensions import SwitchesExecutionMode
 from neuroseq.stimulation.dynamic_input.routine_session import (
     spike_response_requirement,
 )
@@ -90,7 +91,11 @@ class RoutineTarget:
             return "no network"
         mode = ""
         # Networks that can deliver directly or hand blocks off say which.
-        current = getattr(self.network, "execution_mode", None)
+        current = (
+            self.network.execution_mode
+            if isinstance(self.network, SwitchesExecutionMode)
+            else None
+        )
         modes = self.network.capabilities().execution_modes
         if current is not None and ExecutionMode.HANDOFF in modes:
             mode = ", " + ("direct" if current == ExecutionMode.DIRECT else "hand-off")

@@ -257,7 +257,7 @@ class RunController(QtCore.QObject):
         texts = {
             "preparing": f"Preparing {network.name}…",
             "running": f"Running {network.name}…",
-            **dict(getattr(network, "job_texts", None) or {}),
+            **dict(network.job_texts),
         }
         return WorkspaceTaskExecutor(
             self.ws,
@@ -273,10 +273,8 @@ class RunController(QtCore.QObject):
         this tab's."""
         host = self.ws.stimulator_host()
         for network in self.ws.project.networks.values():
-            network.set_executor(self.executor_for(network))  # type: ignore[attr-defined]
-            attach_host = getattr(network, "attach_host", None)
-            if attach_host is not None:
-                attach_host(host)
+            network.set_executor(self.executor_for(network))
+            network.attach_host(host)
 
     def run_on_network(
         self,
@@ -305,10 +303,8 @@ class RunController(QtCore.QObject):
         try:
             # On this thread: padding may clear the undo history, which
             # notifies widgets.
-            attach_host = getattr(network, "attach_host", None)
-            if attach_host is not None:
-                # Biological networks deliver direct runs through this tab's host.
-                attach_host(self.ws.stimulator_host())
+            # Biological networks deliver direct runs through this tab's host.
+            network.attach_host(self.ws.stimulator_host())
             window = project.prepare_run(
                 network.id, simulation_time, self.ws.settings.stim_padding_secs
             )
@@ -329,7 +325,7 @@ class RunController(QtCore.QObject):
         accepted = self._accept_compile_warnings(network.id, block.report)
         if accepted is None:
             return
-        network.set_executor(self.executor_for(network))  # type: ignore[attr-defined]
+        network.set_executor(self.executor_for(network))
         try:
             handle = project.submit_block(
                 block, accepted_issue_codes=accepted, broadcast_id=broadcast_id

@@ -17,7 +17,6 @@ from qtpy import QtCore
 from qtpy import QtWidgets
 
 from neuroseq.core.structure import NetworkStructure
-from neuroseq.core.structure import network_structure
 from neuroseq.data import SynapseData
 
 if TYPE_CHECKING:
@@ -105,7 +104,7 @@ class NetworkStructureView(QtWidgets.QWidget):
             self.connectivity_source = "selected" if selected_synapse else ""
             return
         try:
-            structure = network_structure(network)
+            structure = network.structure()
         except Exception:  # a broken model must not break the window
             structure = NetworkStructure(network.neurons())
         self.structure = structure

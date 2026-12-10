@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from neuroseq.core.capabilities import ExecutionMode
+from neuroseq.core.extensions import SwitchesExecutionMode
 from neuroseq.core.network import NetworkState
 
 if TYPE_CHECKING:
@@ -34,7 +35,9 @@ def network_mode(network: NeuralNetwork) -> ExecutionMode | None:
     modes = network.capabilities().execution_modes - {ExecutionMode.NONE}
     if not modes:
         return None
-    current = getattr(network, "execution_mode", None)
+    current = (
+        network.execution_mode if isinstance(network, SwitchesExecutionMode) else None
+    )
     if current is not None:
         try:
             return ExecutionMode(current)
@@ -48,10 +51,7 @@ def unavailable_reason(network: NeuralNetwork) -> str | None:
     if not network.capabilities().execution_modes - {ExecutionMode.NONE}:
         return NOT_RUNNABLE
     if network.state() == NetworkState.UNAVAILABLE:
-        reason = getattr(network, "reason", None) or getattr(
-            network, "fault_message", None
-        )
-        return reason or f"{network.name} is unavailable."
+        return network.fault_message or f"{network.name} is unavailable."
     return None
 
 
@@ -136,7 +136,7 @@ class RunBarState:
             for mode in (ExecutionMode.DIRECT, ExecutionMode.HANDOFF)
             if mode in capabilities.execution_modes
         )
-        fault = getattr(network, "fault_message", None) or None
+        fault = network.fault_message or None
         why_not = unavailable_reason(network)
         if why_not is None and busy:
             why_not = busy_reason
@@ -147,7 +147,7 @@ class RunBarState:
                 str(run.get("label", run["run_id"])),
                 str(run.get("seq_path", "")),
             )
-            for run in getattr(network, "pending_runs", lambda: [])()
+            for run in network.pending_runs()
         )
         return cls(
             network.id,

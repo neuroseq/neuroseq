@@ -106,7 +106,7 @@ def runnable(network: NeuralNetwork) -> bool:
 
 
 def network_fault(network: NeuralNetwork) -> str | None:
-    return getattr(network, "fault_message", None) or getattr(network, "reason", None)
+    return network.fault_message
 
 
 def network_summary(network: NeuralNetwork) -> str:

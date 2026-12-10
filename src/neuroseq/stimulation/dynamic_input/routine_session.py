@@ -16,6 +16,7 @@ from typing import Any
 
 import numpy as np
 
+from neuroseq.core.calibration import PortCalibrations
 from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.capabilities import StateContinuity
@@ -99,11 +100,12 @@ class RoutineSession:
         window = self.window(stim_name, start, stop)
         # Networks reading several input arrays (ports of a model) get all
         # they read; the routine's array comes first.
-        consumes = getattr(network, "consumes", None)
         others = [
             name
             for name in self.project.stim_arrays
-            if name != stim_name and callable(consumes) and consumes(name)
+            if name != stim_name
+            and isinstance(network, PortCalibrations)
+            and network.consumes(name)
         ]
         block = self.project.compile_block(
             self.network_id, window, [stim_name, *others], label
@@ -133,8 +135,7 @@ class RoutineSession:
     def driven_groups(self, stim_name: str) -> tuple[str, ...]:
         """The network's neuron groups the input ``stim_name`` drives (empty
         when the network has no groups or does not say)."""
-        driven = getattr(self.network, "groups_driven_by", None)
-        return tuple(driven(stim_name)) if callable(driven) else ()
+        return tuple(self.network.groups_driven_by(stim_name))
 
     def run_next(self, stim_name: str, seconds: float, *, label: str = "") -> RunHandle:
         """Run the next ``seconds`` of ``stim_name`` from the network's clock

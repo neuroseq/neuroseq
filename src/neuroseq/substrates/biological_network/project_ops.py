@@ -19,6 +19,7 @@ from dataclasses import field
 from typing import TYPE_CHECKING
 from typing import Any
 
+from neuroseq.core.extensions import KeepsImagingState
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.substrates import imaging_substrate
 from neuroseq.data import SpikeData
@@ -79,7 +80,7 @@ def focus_biological_network(project: Project, network_id: str | None) -> None:
     an explicit network act on (the GUI: the one selected in the Project
     tree). Ignored unless it is a biological network."""
     network = project.networks.get(network_id or "")
-    if network is not None and hasattr(network, "biological_network_state"):
+    if isinstance(network, KeepsImagingState):
         _data(project).focused_id = network.id
 
 
@@ -88,14 +89,10 @@ def current_network(project: Project) -> NeuralNetwork | None:
     network, else the first biological network."""
     for candidate in (_data(project).focused_id, project.active_network_id):
         network = project.networks.get(candidate or "")
-        if network is not None and hasattr(network, "biological_network_state"):
+        if isinstance(network, KeepsImagingState):
             return network
     return next(
-        (
-            n
-            for n in project.networks.values()
-            if hasattr(n, "biological_network_state")
-        ),
+        (n for n in project.networks.values() if isinstance(n, KeepsImagingState)),
         None,
     )
 
@@ -782,6 +779,10 @@ def why_role_unavailable(project: Project, role: str) -> str | None:
 
 def _role_state(project: Project) -> Any:
     network = current_network(project)
-    state = getattr(network, "biological_network_state", None)
+    state = (
+        network.biological_network_state
+        if isinstance(network, KeepsImagingState)
+        else None
+    )
     # Without a biological network: roles not chosen, so the defaults.
     return state if state is not None else BiologicalNetworkState()

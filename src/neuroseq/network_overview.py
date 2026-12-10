@@ -30,7 +30,7 @@ def overview_rows(project: Project, network: NeuralNetwork) -> list[tuple[str, s
     """(label, value) rows, in display order."""
     capabilities = network.capabilities()
     state = str(network.state())
-    reason = getattr(network, "fault_message", None) or getattr(network, "reason", None)
+    reason = network.fault_message
     if reason:
         state += f" — {reason}"
     active = project.active_network()
