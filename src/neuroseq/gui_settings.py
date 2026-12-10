@@ -11,6 +11,7 @@ from typing import Any
 from platformdirs import user_config_dir
 
 from neuroseq import theme as theme_module
+from neuroseq.core.substrates import set_developer_mode
 from neuroseq.core.substrates import substrates
 
 _FIJI_AUTODETECT_PATHS = (
@@ -129,6 +130,8 @@ class GuiSettings:
     project_tree_width: int = 260
     #: The Network panel (right of the plots) is shown.
     network_panel_visible: bool = True
+    #: Menus also offer developer-only substrates (the template substrate).
+    developer_mode: bool = False
 
     def __init__(self) -> None:
         self.logger: logging.Logger
@@ -143,6 +146,7 @@ class GuiSettings:
             self.__dict__["plugin_settings"] = _load_plugin_settings({})
         for key, adapter in _plugins():
             self._apply_plugin_settings(key, adapter)
+        set_developer_mode(self.developer_mode)
 
     def plugin_settings_of(self, kind: str) -> dict:
         """A copy of the settings of the plugin ``kind`` (substrate or device)."""
@@ -199,6 +203,8 @@ class GuiSettings:
 
     def __setattr__(self, prop, val):
         super().__setattr__(prop, val)
+        if prop == "developer_mode":
+            set_developer_mode(bool(val))
         # Write only this key: other GuiSettings instances (e.g. a settings
         # dialog) may have changed other keys since this one was loaded.
         self.save_config_settings(only=prop)
@@ -227,6 +233,7 @@ class GuiSettings:
             "project_tree_visible": self.project_tree_visible,
             "project_tree_width": self.project_tree_width,
             "network_panel_visible": self.network_panel_visible,
+            "developer_mode": self.developer_mode,
         }
 
     def save_config_settings(self, only: str | None = None) -> None:
@@ -290,6 +297,9 @@ class GuiSettings:
             tree_visible = config.get("project_tree_visible", True)
             if isinstance(tree_visible, bool):
                 self.__dict__["project_tree_visible"] = tree_visible
+            developer = config.get("developer_mode", False)
+            if isinstance(developer, bool):
+                self.__dict__["developer_mode"] = developer
             panel_visible = config.get("network_panel_visible", True)
             if isinstance(panel_visible, bool):
                 self.__dict__["network_panel_visible"] = panel_visible

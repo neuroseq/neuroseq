@@ -265,7 +265,14 @@ def lab_devices() -> list[LabDevice]:
 
 def addable_substrate_guis() -> dict[str, SubstrateGui]:
     """The substrates "Add network" offers."""
-    return {k: g for k, g in substrate_guis().items() if g.add is not None}
+    from neuroseq.core.substrates import offered
+    from neuroseq.core.substrates import substrate
+
+    def shown(kind: str) -> bool:
+        adapter = substrate(kind)
+        return adapter is None or offered(adapter)
+
+    return {k: g for k, g in substrate_guis().items() if g.add is not None and shown(k)}
 
 
 def substrate_icon(kind: str) -> str:

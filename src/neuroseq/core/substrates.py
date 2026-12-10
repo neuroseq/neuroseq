@@ -97,6 +97,9 @@ class BaseAdapter(ABC):
     always_saved: bool = False
     #: Folders of analysis plugins it brings.
     analysis_plugin_dirs: tuple[Any, ...] = ()
+    #: Offered in menus only in developer mode (e.g. the template substrate);
+    #: scripts and saved projects can always use it.
+    developer_only: bool = False
 
     @property
     def default_network_name(self) -> str:
@@ -228,6 +231,20 @@ def private_adapter(kind: str, module: str, display_name: str) -> BaseAdapter:
     if not isinstance(adapter, BaseAdapter) or adapter.kind != kind:
         raise ImportError(f"{module} has no ADAPTER of kind {kind!r}.")
     return adapter
+
+
+_developer_mode = False
+
+
+def set_developer_mode(on: bool) -> None:
+    """Offer developer-only substrates in menus (the app's developer setting)."""
+    global _developer_mode
+    _developer_mode = bool(on)
+
+
+def offered(adapter: BaseAdapter) -> bool:
+    """Whether menus offer ``adapter`` ("Add network", "New project with")."""
+    return _developer_mode or not adapter.developer_only
 
 
 _registry: dict[str, BaseAdapter] = {}

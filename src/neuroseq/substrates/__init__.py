@@ -14,4 +14,5 @@ BUILTIN: tuple[str, ...] = (
     "bss2",
     "biological_network",
     "recorded",
+    "template",
 )

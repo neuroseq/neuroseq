@@ -71,6 +71,16 @@ class GeneralPage(QtWidgets.QWidget):
             lambda v: setattr(settings, "max_ram_trace_plot_matrix", int(v))
         )
         form.addRow("Trace plot RAM limit", self.spn_trace_ram)
+        self.chk_developer = QtWidgets.QCheckBox("Offer developer substrates", self)
+        self.chk_developer.setChecked(bool(settings.developer_mode))
+        self.chk_developer.setToolTip(
+            "Also offer substrates meant for developers in “Add network” and "
+            "“New project with…”: the template substrate to copy for a new one."
+        )
+        self.chk_developer.toggled.connect(
+            lambda on: setattr(settings, "developer_mode", bool(on))
+        )
+        form.addRow("Developer mode", self.chk_developer)
 
 
 class SettingsDialog(QtWidgets.QDialog):
