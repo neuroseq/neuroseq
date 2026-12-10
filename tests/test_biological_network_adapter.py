@@ -415,6 +415,70 @@ def test_sanity_problems_are_compile_issues(tmp_path) -> None:
     assert "syscon2_export" in {i.code for i in block.report.errors}
 
 
+def _power_project(tmp_path, units: str, level: float, target_mw: float) -> Project:
+    from dataclasses import replace
+
+    from neuroseq.devices.syscon2.export_service import default_export_settings
+
+    project = _pulse_project(tmp_path)
+    stim = project.stim_arrays["pulses"]
+    stim.units = units
+    stim.values[stim.values > 0] = level
+    settings_of(project).export_settings = replace(
+        default_export_settings(project), target_power_mw=target_mw
+    )
+    return project
+
+
+def _compile_all(project: Project):
+    network = biological_network(project)
+    assert network is not None
+    return project.compile_block(
+        network.id, project.prepare_run(network.id, 800 * SYSCON_DT)
+    )
+
+
+def test_arrays_in_mw_are_delivered_as_fractions_of_the_target_power(tmp_path) -> None:
+    block = _compile_all(_power_project(tmp_path, "mW", 15.0, target_mw=30.0))
+    assert block.report.ok, block.report.summary()
+    delivered = block.payload.stim
+    assert delivered.units == "a.u."
+    assert float(delivered.values.max()) == pytest.approx(0.5)
+    assert not block.report.warnings
+
+
+def test_power_above_the_target_is_reported(tmp_path) -> None:
+    for units, level in (("mW", 45.0), ("a.u.", 1.5)):
+        block = _compile_all(_power_project(tmp_path, units, level, target_mw=30.0))
+        assert block.report.ok
+        (issue,) = [i for i in block.report.warnings if i.code == "above_target_power"]
+        assert "45 mW" in issue.message
+
+
+def test_arrays_in_other_units_cannot_be_delivered(tmp_path) -> None:
+    from neuroseq.core.compile import BlockRequest
+    from neuroseq.devices.syscon2.stimulator import check_block
+
+    project = _power_project(tmp_path, "nA", 1.0, target_mw=30.0)
+    network = biological_network(project)
+    assert network is not None
+    request = BlockRequest(
+        (project.stim_arrays["pulses"],),
+        (0.0, 800 * SYSCON_DT),
+        network.default_id_assignment(),
+    )
+    # The shared check already refuses nA; the stimulator refuses it as well,
+    # since its exporter would read the values as intensities.
+    assert "native_unit_mismatch" in {
+        i.code for i in network.compile(request).report.errors
+    }
+    block, report = check_block(
+        network.biological_network_state, request, project.stim_arrays["pulses"]
+    )
+    assert block is None
+    assert "syscon2_units" in {i.code for i in report.errors}
+
+
 class _FakeHost(QtCore.QObject):
     block_completed = QtCore.Signal(object, object)
     block_failed = QtCore.Signal(object, str)

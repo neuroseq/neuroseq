@@ -9,6 +9,10 @@ import tempfile
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+
+from neuroseq.core.calibration import ARBITRARY_UNIT
+from neuroseq.core.calibration import normalized_unit
 from neuroseq.core.compile import BlockRequest
 from neuroseq.core.compile import CompileIssue
 from neuroseq.core.compile import CompileReport
@@ -26,6 +30,55 @@ from neuroseq.stimulation.stim import StimArray
 
 #: Where a network state remembers its export folder (device_folders).
 EXPORT_FOLDER = "syscon_export"
+#: The native unit of a SysCon2 input: laser power on the sample.
+POWER_UNIT = "mW"
+
+
+def target_power_mw(settings: SysconExportSettings | None) -> float:
+    """What 1 a.u. is on SysCon2: the export settings' target power."""
+    return float(getattr(settings, "target_power_mw", 1.0) or 1.0)
+
+
+def as_intensity(
+    stim: StimArray, target_mw: float
+) -> tuple[StimArray | None, list[CompileIssue]]:
+    """``stim`` as the exporter reads it: intensities, 1 = the target power.
+
+    The exporter never looks at units, so an array in mW is divided by the
+    target power here; other units cannot be delivered. Values above the
+    target power are reported, because the exporter clips them to it.
+    """
+    units = normalized_unit(stim.units)
+    if units == ARBITRARY_UNIT:
+        values = np.asarray(stim.values, dtype=np.float32)
+    elif units == POWER_UNIT:
+        values = (np.asarray(stim.values, dtype=np.float64) / target_mw).astype(
+            np.float32
+        )
+    else:
+        return None, [
+            CompileIssue(
+                Severity.ERROR,
+                "syscon2_units",
+                f"'{stim.name}' is in {stim.units!r}; SysCon2 takes a.u. "
+                f"(1 a.u. = the target power, {target_mw:g} mW) or mW.",
+                stim.name,
+            )
+        ]
+    issues = []
+    peak = float(values.max()) if values.size else 0.0
+    if peak > 1.0 + 1e-6:
+        issues.append(
+            CompileIssue(
+                Severity.WARNING,
+                "above_target_power",
+                f"'{stim.name}' asks for up to {peak * target_mw:g} mW, but SysCon2 "
+                f"delivers at most the target power ({target_mw:g} mW).",
+                stim.name,
+            )
+        )
+    intensity = StimArray(stim.name, stim.stim_type, values, ARBITRARY_UNIT, stim.dt)
+    return intensity, issues
 
 
 @dataclass(frozen=True)
@@ -88,6 +141,11 @@ def check_block(
             CompileIssue(Severity.ERROR, "syscon2_export", str(exc), stim.name)
         )
         return None, CompileReport(tuple(issues))
+    intensity, unit_issues = as_intensity(windowed, target_power_mw(settings))
+    issues += unit_issues
+    if intensity is None:
+        return None, CompileReport(tuple(issues))
+    windowed = intensity
     block = Syscon2Block(
         windowed, settings, request.window_s, request.label or stim.name
     )

@@ -70,9 +70,10 @@ class SysCon2Adapter:
     def unit_calibration(self, state: Any) -> tuple[str, float]:
         """(unit, gain): 1 a.u. = the export settings' target power."""
         from neuroseq.devices.syscon2.biological_network_settings import settings_of
+        from neuroseq.devices.syscon2.stimulator import POWER_UNIT
+        from neuroseq.devices.syscon2.stimulator import target_power_mw
 
-        settings = settings_of(state).export_settings
-        return "mW", float(getattr(settings, "target_power_mw", 1.0) or 1.0)
+        return POWER_UNIT, target_power_mw(settings_of(state).export_settings)
 
     def summary(self, state: Any) -> list[tuple[str, str]]:
         """(title, text) rows a network's Setup section shows about SysCon2."""
