@@ -55,6 +55,7 @@ from neuroseq.core.runs import SynchronousExecutor
 from neuroseq.core.runs import TaskExecutor
 from neuroseq.core.structure import NetworkStructure
 from neuroseq.core.substrates import ArchivePayload
+from neuroseq.core.substrates import BaseAdapter
 from neuroseq.core.substrates import LegacyNetwork
 from neuroseq.core.substrates import register_substrate
 from neuroseq.data import Experiment
@@ -346,7 +347,7 @@ def default_name(source: str) -> str:
     return f"Python model ({source.rsplit('/', 1)[-1]})"
 
 
-class PythonModelAdapter:
+class PythonModelAdapter(BaseAdapter):
     kind = KIND
     display_name = "Python model"
     version = VERSION

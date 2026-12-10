@@ -201,8 +201,8 @@ class Project:
                     _meta = json.loads(zf.read("project_metadata.json"))
                 # Substrates read what they keep outside networks (e.g. the
                 # flat network-state keys of older archives) before the networks load.
-                for begin in self._substrate_hooks("begin_project_load"):
-                    begin(self, zf, _meta)
+                for adapter in substrates():
+                    adapter.begin_project_load(self, zf, _meta)
                 if _meta:
                     self.import_file_lists = {
                         str(purpose): [str(path) for path in paths]
@@ -231,8 +231,8 @@ class Project:
                 for link in (NetworkLink.from_dict(e) for e in link_entries)
                 if link.source_id in self.networks and link.target_id in self.networks
             ]
-            for finish in self._substrate_hooks("finish_project_load"):
-                finish(self)
+            for adapter in substrates():
+                adapter.finish_project_load(self)
             self._migrate_networks()
             if not arbitrary_migrated:
                 self._migrate_to_arbitrary()
@@ -242,12 +242,6 @@ class Project:
         # yields a clean baseline, regardless of anything above that
         # happened to route through a mutating method.
         self.dirty = False
-
-    @staticmethod
-    def _substrate_hooks(name: str) -> list[Callable]:
-        """The substrates' adapter methods ``name`` (those that have it)."""
-        hooks = (getattr(adapter, name, None) for adapter in substrates())
-        return [hook for hook in hooks if callable(hook)]
 
     def mark_dirty(self) -> None:
         """Flag this project as having changes not yet saved to filepath.
@@ -561,30 +555,26 @@ class Project:
                 # A version-2 file: its models in the old layout.
                 self.logger.info("  - importing the networks' models")
                 for adapter in substrates():
-                    read = getattr(adapter, "read_v2_archive", None)
-                    if callable(read):
-                        components.networks.extend(
-                            legacy.network
-                            for legacy in read(
-                                zf,
-                                {},
-                                [],
-                                report,
-                                include_state=options.include_simulation_data,
-                                require_model=False,
-                            )
+                    components.networks.extend(
+                        legacy.network
+                        for legacy in adapter.read_v2_archive(
+                            zf,
+                            {},
+                            [],
+                            report,
+                            include_state=options.include_simulation_data,
+                            require_model=False,
                         )
+                    )
             if options.include_experimental_data:
                 self.logger.info("  - importing experimental data")
                 components.experiments = load_from_zip("experimental_data", zf)
                 # What substrates keep with the data (e.g. the segmentation
                 # its ROI ids refer to).
                 for adapter in substrates():
-                    read_extras = getattr(adapter, "read_import_state", None)
-                    if callable(read_extras):
-                        extras = read_extras(zf)
-                        if extras is not None:
-                            components.substrate_extras[adapter.kind] = extras
+                    extras = adapter.read_import_state(zf)
+                    if extras is not None:
+                        components.substrate_extras[adapter.kind] = extras
             if options.include_stim_arrays:
                 self.logger.info("  - importing input arrays")
                 components.stim_arrays = load_from_zip("stim_arrays", zf)
@@ -649,9 +639,8 @@ class Project:
             # Data saved without Cellpose data has no ids to match; keep ours.
             for kind, extras in components.substrate_extras.items():
                 adapter = substrate(kind)
-                apply_extras = getattr(adapter, "apply_import_state", None)
-                if callable(apply_extras):
-                    apply_extras(self, extras)
+                if adapter is not None:
+                    adapter.apply_import_state(self, extras)
         if components.stim_arrays is not None:
             self.stim_arrays = components.stim_arrays
         self.update_limits()
@@ -918,8 +907,10 @@ class Project:
             )
             n_stim_neurons = int(stim_array.values.shape[1])
             self.max_neurons = max(self.max_neurons, n_stim_neurons)
-        for hint in self._substrate_hooks("neuron_count_hint"):
-            self.max_neurons = max(self.max_neurons, int(hint(self)))
+        for adapter in substrates():
+            self.max_neurons = max(
+                self.max_neurons, int(adapter.neuron_count_hint(self))
+            )
 
     def issues_with_appending_experimental_data(
         self,
@@ -1436,8 +1427,8 @@ class Project:
                     datum.values = datum.values[
                         np.ix_(valid_ids_arr, valid_ids_arr, np.arange(n_timesteps))
                     ]
-        for trimmed in self._substrate_hooks("neurons_trimmed"):
-            trimmed(self, kept_ids)
+        for adapter in substrates():
+            adapter.neurons_trimmed(self, kept_ids)
 
     def loop_stim_arrays(self, n_loops: int) -> None:
         """Tile every stim array's values along the time axis."""
@@ -1535,7 +1526,7 @@ class Project:
             reason = unavailable_substrates().get(kind)
             raise ValueError(reason or f"Unknown substrate '{kind}'.")
         if name is None:
-            base = getattr(adapter, "default_network_name", adapter.display_name)
+            base = adapter.default_network_name
             name = unique_name(base, (n.name for n in self.networks.values()))
         network = adapter.create(
             {**adapter.default_config(), **(config or {})}, name=name
@@ -1548,7 +1539,7 @@ class Project:
         It becomes the active network when ``activate`` is set, or when there
         is none yet and blocks can run on it."""
         adapter = substrate(network.substrate)
-        limit = getattr(adapter, "max_per_project", None) if adapter else None
+        limit = adapter.max_per_project if adapter else None
         same_kind = [
             n for n in self.networks.values() if n.substrate == network.substrate
         ]
@@ -2378,20 +2369,14 @@ class Project:
         """A substrate adapter may offer ``adopt(network) -> NeuralNetwork |
         None``: the network of another kind it now stands for (e.g. a model
         that used to run as a Python model), with the same id and name."""
-        adopters = [
-            adapter
-            for adapter in substrates()
-            if callable(getattr(adapter, "adopt", None))
-        ]
-        if not adopters:
-            return
+        adopters = substrates()
         replaced: dict[str, NeuralNetwork] = {}
         for network_id, network in self.networks.items():
             for adapter in adopters:
                 if adapter.kind == network.substrate:
                     continue
                 try:
-                    replacement = adapter.adopt(network)  # type: ignore[attr-defined]
+                    replacement = adapter.adopt(network)
                 except Exception:
                     self.logger.exception(
                         f"{adapter.display_name} could not take over {network.name!r}"
@@ -2420,10 +2405,7 @@ class Project:
         """Networks of a version-2 archive, as each substrate reads them
         (``read_v2_archive``)."""
         for adapter in substrates():
-            read = getattr(adapter, "read_v2_archive", None)
-            if not callable(read):
-                continue
-            for legacy in read(zf, metadata, entries, report):
+            for legacy in adapter.read_v2_archive(zf, metadata, entries, report):
                 self.networks[legacy.network.id] = legacy.network
                 if legacy.activate:
                     self.active_network_id = legacy.network.id
@@ -2508,8 +2490,8 @@ class Project:
         with zipfile.ZipFile(filepath, "w", zipfile.ZIP_DEFLATED) as zf:
             metadata: dict = {"schema_version": 3}
             # What substrates keep outside networks.
-            for save in self._substrate_hooks("save_project_state"):
-                save(self, zf, metadata, options)
+            for each in substrates():
+                each.save_project_state(self, zf, metadata, options)
             if self.import_file_lists:
                 metadata["import_file_lists"] = self.import_file_lists
             if self.import_directory:
@@ -2522,7 +2504,7 @@ class Project:
                     "kind": network.substrate,
                 }
                 adapter = substrate(network.substrate)
-                always_saved = bool(getattr(adapter, "always_saved", False))
+                always_saved = adapter is not None and adapter.always_saved
                 if not options.include_model and not always_saved:
                     entries.append({**entry, "excluded": True})
                     continue

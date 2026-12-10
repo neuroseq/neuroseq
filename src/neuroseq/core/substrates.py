@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import importlib
 import logging
+from abc import ABC
+from abc import abstractmethod
 from collections.abc import Callable
 from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
 from importlib import metadata
 from typing import Any
-from typing import Protocol
 
 from neuroseq.core.network import NeuralNetwork
 
@@ -63,14 +64,55 @@ class LegacyNetwork:
     store_history: bool = False
 
 
-class SubstrateAdapter(Protocol):
+class BaseAdapter(ABC):
+    """What a substrate's adapter is: every adapter subclasses this.
+
+    The four abstract methods and the identity attributes are required.
+    Everything else is optional: it has a default here that means "this
+    substrate has nothing to add", and the app calls it unconditionally.
+    ``core.extensions.CONTRACT`` lists every member with its meaning.
+    """
+
+    # Identity (required) -------------------------------------------------
     kind: str
     display_name: str
     version: str
-    max_per_project: int | None
 
+    # Identity and registry (optional) --------------------------------------
+    #: Networks of this kind one project may hold (None: no limit).
+    max_per_project: int | None = None
+    #: Kinds this substrate was saved as before a rename.
+    legacy_kinds: tuple[str, ...] = ()
+    #: Created in every new project (File > New with defaults).
+    in_new_projects: bool = False
+    #: Module holding its SUBSTRATE_GUI (None: the ``gui`` package next to
+    #: the adapter's module).
+    gui_module: str | None = None
+    #: Its networks keep the project's imaging state (segmentation, videos);
+    #: ``ops`` is then what projects do with them.
+    holds_imaging_state: bool = False
+    #: Its networks stand for imported recordings.
+    holds_imported_data: bool = False
+    #: Saved even when the user leaves network definitions out.
+    always_saved: bool = False
+    #: Folders of analysis plugins it brings.
+    analysis_plugin_dirs: tuple[Any, ...] = ()
+
+    @property
+    def default_network_name(self) -> str:
+        """The name of a new network of this kind (made unique)."""
+        return self.display_name
+
+    @property
+    def ops(self) -> Any:
+        """Project operations of an imaging substrate (holds_imaging_state)."""
+        return None
+
+    # Networks (required) ---------------------------------------------------
+    @abstractmethod
     def default_config(self) -> dict[str, Any]: ...
 
+    @abstractmethod
     def create(
         self,
         config: Mapping[str, Any],
@@ -79,12 +121,13 @@ class SubstrateAdapter(Protocol):
         network_id: str | None = None,
     ) -> NeuralNetwork: ...
 
+    @abstractmethod
     def to_archive(
         self, network: NeuralNetwork, *, include_state: bool = True
     ) -> ArchivePayload:
         """``include_state``: also save run state (e.g. Brian2 checkpoints)."""
-        ...
 
+    @abstractmethod
     def from_archive(
         self,
         payload: ArchivePayload,
@@ -94,13 +137,78 @@ class SubstrateAdapter(Protocol):
         report: Callable[[int], None] | None = None,
     ) -> NeuralNetwork: ...
 
+    # App lifecycle and settings (optional) ------------------------------------
+    def on_app_start(self) -> None:
+        """Called once when the application starts."""
+        return None
+
+    def load_settings(
+        self, stored: Mapping[str, Any] | None, config: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Its app-level settings, cleaned (``config``: the whole config
+        file, for keys an older version kept elsewhere)."""
+        return dict(stored) if isinstance(stored, Mapping) else {}
+
+    def apply_settings(self, values: Mapping[str, Any]) -> None:
+        """Use changed app-level settings."""
+        return None
+
+    # Projects (optional) --------------------------------------------------------
+    def adopt(self, network: NeuralNetwork) -> NeuralNetwork | None:
+        """A network of this kind replacing ``network`` of another kind
+        (e.g. one saved before this substrate existed); None keeps it."""
+        return None
+
+    def read_v2_archive(
+        self,
+        zf: Any,
+        metadata: Mapping[str, Any],
+        entries: list[dict],
+        report: Any = None,
+        *,
+        include_state: bool = True,
+        require_model: bool = True,
+    ) -> list[LegacyNetwork]:
+        """Its networks in a version-2 archive."""
+        return []
+
+    def begin_project_load(self, project: Any, zf: Any, metadata: dict) -> None:
+        """Before a project's networks load: read what it keeps outside them."""
+        return None
+
+    def finish_project_load(self, project: Any) -> None:
+        """After a project's networks and links loaded."""
+        return None
+
+    def save_project_state(
+        self, project: Any, zf: Any, metadata: dict, options: Any
+    ) -> None:
+        """Before a project is written: store what it keeps outside networks."""
+        return None
+
+    def read_import_state(self, zf: Any) -> Any:
+        """What it keeps with imported data (None: nothing)."""
+        return None
+
+    def apply_import_state(self, project: Any, extras: Any) -> None:
+        """Use what read_import_state() returned."""
+        return None
+
+    def neurons_trimmed(self, project: Any, kept_ids: list[int]) -> None:
+        """The project dropped neurons; ``kept_ids`` remain."""
+        return None
+
+    def neuron_count_hint(self, project: Any) -> int:
+        """Neurons the project implies through this substrate (0: none)."""
+        return 0
+
 
 class PrivateBackendMissing(ImportError):
     """A substrate whose implementation is a private package that is not
     installed (its public adapter only names it)."""
 
 
-def private_adapter(kind: str, module: str, display_name: str) -> SubstrateAdapter:
+def private_adapter(kind: str, module: str, display_name: str) -> BaseAdapter:
     """The adapter a private package ``module`` implements for ``kind``.
 
     Public NeuroSeq ships only a thin adapter module for substrates whose
@@ -117,25 +225,30 @@ def private_adapter(kind: str, module: str, display_name: str) -> SubstrateAdapt
             f"{display_name} needs the private package '{top}', available on request."
         ) from None
     adapter = getattr(loaded, "ADAPTER", None)
-    if getattr(adapter, "kind", None) != kind:
+    if not isinstance(adapter, BaseAdapter) or adapter.kind != kind:
         raise ImportError(f"{module} has no ADAPTER of kind {kind!r}.")
-    return adapter  # type: ignore[return-value]
+    return adapter
 
 
-_registry: dict[str, SubstrateAdapter] = {}
+_registry: dict[str, BaseAdapter] = {}
 #: A renamed substrate's former kind -> its kind (adapter.legacy_kinds).
 _legacy_kinds: dict[str, str] = {}
 _unavailable: dict[str, str] = {}
 _discovered = False
 
 
-def register_substrate(adapter: SubstrateAdapter) -> None:
-    """Register ``adapter``; its optional ``legacy_kinds`` (kinds it was
-    saved as before a rename) find it too."""
+def register_substrate(adapter: BaseAdapter) -> None:
+    """Register ``adapter``; its ``legacy_kinds`` (kinds it was saved as
+    before a rename) find it too."""
+    if not isinstance(adapter, BaseAdapter):
+        raise TypeError(
+            f"{type(adapter).__name__} is not a substrate adapter: subclass "
+            "neuroseq.core.substrates.BaseAdapter."
+        )
     if adapter.kind in _registry and _registry[adapter.kind] is not adapter:
         raise ValueError(f"A substrate of kind {adapter.kind!r} is already registered.")
     _registry[adapter.kind] = adapter
-    for legacy in getattr(adapter, "legacy_kinds", ()):
+    for legacy in adapter.legacy_kinds:
         _legacy_kinds[legacy] = adapter.kind
 
 
@@ -183,13 +296,13 @@ def _discover() -> None:
             logger.warning("Substrate plugin %s unavailable: %s", entry_point.name, exc)
 
 
-def substrate(kind: str) -> SubstrateAdapter | None:
+def substrate(kind: str) -> BaseAdapter | None:
     """The adapter of ``kind`` (also found by a kind it had before a rename)."""
     _discover()
     return _registry.get(_legacy_kinds.get(kind, kind))
 
 
-def substrates() -> tuple[SubstrateAdapter, ...]:
+def substrates() -> tuple[BaseAdapter, ...]:
     """The registered adapters: the bundled ones in ``BUILTIN`` order (the
     menu order), then plugins in registration order."""
     _discover()
@@ -199,28 +312,25 @@ def substrates() -> tuple[SubstrateAdapter, ...]:
     )
 
 
-def imaging_substrate() -> SubstrateAdapter | None:
+def imaging_substrate() -> BaseAdapter | None:
     """The substrate whose networks keep a project's imaging state
     (segmentation, calcium videos, delivery settings: an adapter with
     ``holds_imaging_state``), if one is available."""
-    return next(
-        (a for a in substrates() if getattr(a, "holds_imaging_state", False)), None
-    )
+    return next((a for a in substrates() if a.holds_imaging_state), None)
 
 
 def imaging_ops() -> Any:
     """What projects do with the imaging substrate's networks (the biological
     adapter's ``ops``: calcium videos, segmentation, acquisitions, ...);
     None when no substrate keeps imaging state."""
-    return getattr(imaging_substrate(), "ops", None)
+    adapter = imaging_substrate()
+    return adapter.ops if adapter is not None else None
 
 
-def imported_data_substrate() -> SubstrateAdapter | None:
+def imported_data_substrate() -> BaseAdapter | None:
     """The substrate whose networks stand for imported recordings (an
     adapter with ``holds_imported_data``), if one is available."""
-    return next(
-        (a for a in substrates() if getattr(a, "holds_imported_data", False)), None
-    )
+    return next((a for a in substrates() if a.holds_imported_data), None)
 
 
 def unavailable_substrates() -> dict[str, str]:

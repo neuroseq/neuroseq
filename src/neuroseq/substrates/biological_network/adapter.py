@@ -49,6 +49,7 @@ from neuroseq.core.structure import NetworkStructure
 from neuroseq.core.structure import groups_from_tags
 from neuroseq.core.structure import positions_from_locators
 from neuroseq.core.substrates import ArchivePayload
+from neuroseq.core.substrates import BaseAdapter
 from neuroseq.core.substrates import register_substrate
 from neuroseq.substrates.biological_network import roles
 from neuroseq.substrates.biological_network.actuator import check_block
@@ -548,7 +549,7 @@ def segmentation_from_blob(data: bytes) -> Any:
         return load_from_zip("cellpose", memory).get("cellpose_import")
 
 
-class BiologicalNetworkAdapter:
+class BiologicalNetworkAdapter(BaseAdapter):
     kind = KIND
     #: Saved as "slice" before the rename (old files and config keys).
     legacy_kinds = ("slice",)

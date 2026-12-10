@@ -64,7 +64,7 @@ def new_blank_project(with_default_networks: bool = True) -> Project:
 
     project = Project()
     for adapter in substrates() if with_default_networks else ():
-        if getattr(adapter, "in_new_projects", False):
+        if adapter.in_new_projects:
             project.new_network(adapter.kind)
     project.add_stim_array(
         StimArray(

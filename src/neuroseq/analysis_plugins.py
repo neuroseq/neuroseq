@@ -141,7 +141,7 @@ def _substrate_plugin_directories() -> list[Path]:
 
     directories = []
     for adapter in substrates():
-        for directory in getattr(adapter, "analysis_plugin_dirs", ()):
+        for directory in adapter.analysis_plugin_dirs:
             path = Path(directory)
             if path.is_dir():
                 directories.append(path)

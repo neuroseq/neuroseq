@@ -277,7 +277,7 @@ def add_unavailable_reason(project: Project, kind: str) -> str | None:
     adapter = substrate(kind)
     if adapter is None:
         return unavailable_substrates().get(kind, "This substrate is not available.")
-    limit = getattr(adapter, "max_per_project", None)
+    limit = adapter.max_per_project
     count = sum(1 for n in project.networks.values() if n.substrate == kind)
     if limit is not None and count >= limit:
         return f"A project holds at most {limit} {adapter.display_name} network(s)."
@@ -287,7 +287,7 @@ def add_unavailable_reason(project: Project, kind: str) -> str | None:
 def gui_module_name(adapter: Any) -> str:
     """The module holding an adapter's ``SUBSTRATE_GUI``: its ``gui_module``,
     else the ``gui`` package next to the adapter's module."""
-    explicit = getattr(adapter, "gui_module", None)
+    explicit = getattr(adapter, "gui_module", None)  # devices too: phase 1b
     if explicit:
         return str(explicit)
     return type(adapter).__module__.rpartition(".")[0] + ".gui"

@@ -53,6 +53,7 @@ from neuroseq.core.runs import TaskExecutor
 from neuroseq.core.structure import ConnectivitySource
 from neuroseq.core.structure import NetworkStructure
 from neuroseq.core.substrates import ArchivePayload
+from neuroseq.core.substrates import BaseAdapter
 from neuroseq.core.substrates import LegacyNetwork
 from neuroseq.core.substrates import register_substrate
 from neuroseq.data import SpikeData
@@ -630,7 +631,7 @@ class Brian2Network(PortCalibrations, BaseNetwork):
         return self.harvest(0.0, self.clock_s())
 
 
-class Brian2Adapter:
+class Brian2Adapter(BaseAdapter):
     kind = KIND
     display_name = "Brian2 model"
     #: A blank "New project" starts with an empty Brian2 model.

@@ -167,9 +167,7 @@ def main(
         from neuroseq.core.substrates import substrates
 
         for adapter in substrates():
-            start = getattr(adapter, "on_app_start", None)
-            if callable(start):
-                start()
+            adapter.on_app_start()
         logging.basicConfig(
             level=log_level,
             format="%(asctime)s :: %(levelname)s :: %(name)s :: %(funcName)s :: %(message)s",

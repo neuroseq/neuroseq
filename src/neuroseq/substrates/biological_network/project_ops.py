@@ -144,7 +144,7 @@ def attach_network(project: Project) -> NeuralNetwork | None:
     adapter = imaging_substrate()
     if adapter is None:
         return None
-    base = getattr(adapter, "default_network_name", adapter.display_name)
+    base = adapter.default_network_name
     network = adapter.create(
         {}, name=unique_name(base, (n.name for n in project.networks.values()))
     )

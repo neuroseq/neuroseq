@@ -1260,7 +1260,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             gui = guis.get(network.substrate)
         else:
             kind = next(
-                (a.kind for a in substrates() if getattr(a, "in_new_projects", False)),
+                (a.kind for a in substrates() if a.in_new_projects),
                 None,
             )
             gui = guis.get(kind) if kind is not None else None

@@ -23,6 +23,7 @@ from neuroseq.core.neurons import NeuronRegistry
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.substrates import ArchivePayload
+from neuroseq.core.substrates import BaseAdapter
 
 
 class FakeNetwork(BaseNetwork):
@@ -100,7 +101,7 @@ class FakeNetwork(BaseNetwork):
             handle._cancelled()
 
 
-class FakeAdapter:
+class FakeAdapter(BaseAdapter):
     kind = "fake"
     display_name = "Fake"
     version = "1"

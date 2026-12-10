@@ -22,6 +22,7 @@ from neuroseq.core.network import BaseNetwork
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.neurons import NeuronRegistry
 from neuroseq.core.substrates import ArchivePayload
+from neuroseq.core.substrates import BaseAdapter
 from neuroseq.core.substrates import register_substrate
 
 KIND = "recorded"
@@ -73,7 +74,7 @@ class RecordedNetwork(BaseNetwork):
         self.kinds = tuple(dict.fromkeys((*self.kinds, *kinds)))
 
 
-class RecordedAdapter:
+class RecordedAdapter(BaseAdapter):
     kind = KIND
     display_name = "Recorded data"
     #: Imported data groups get a network of this kind when the user asks
