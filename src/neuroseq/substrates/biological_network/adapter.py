@@ -43,6 +43,8 @@ from neuroseq.core.compile import Severity
 from neuroseq.core.network import BaseNetwork
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.neurons import NeuronRegistry
+from neuroseq.core.roles import Deconvolves
+from neuroseq.core.roles import DeliversDirectly
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.structure import NetworkStructure
@@ -83,7 +85,7 @@ DEFAULT_DIRECT_OPTIONS: dict[str, Any] = {
 
 def _plugin_name(plugin: Any) -> str:
     """A plugin's short name, else its display name."""
-    return getattr(plugin, "short_name", "") or getattr(plugin, "display_name", "")
+    return str(plugin.short_name) if plugin is not None else ""
 
 
 class BiologicalNetwork(BaseNetwork):
@@ -206,7 +208,7 @@ class BiologicalNetwork(BaseNetwork):
         modes: set[ExecutionMode] = set()
         if stimulator is not None:
             unit = self._unit_calibration(stimulator)[0]
-            min_pulse_s = float(getattr(stimulator, "min_pulse_s", None) or 0.0)
+            min_pulse_s = float(stimulator.min_pulse_s or 0.0)
             inputs.append(
                 InputCapability(InputModality.EXCITATORY, unit, min_pulse_s=min_pulse_s)
             )
@@ -221,7 +223,7 @@ class BiologicalNetwork(BaseNetwork):
                     )
                 )
             modes.add(ExecutionMode.HANDOFF)
-            if imager is not None and callable(getattr(stimulator, "deliver", None)):
+            if imager is not None and isinstance(stimulator, DeliversDirectly):
                 modes.add(ExecutionMode.DIRECT)
         sample_dt = self._sample_dt_s()
         observables: list[ObservableCapability] = []
@@ -231,7 +233,7 @@ class BiologicalNetwork(BaseNetwork):
             observables.append(
                 ObservableCapability(ObservableKind.DFF, "dF/F", sample_dt_s=sample_dt)
             )
-            if callable(getattr(self.trace_extractor(), "deconvolve", None)):
+            if isinstance(self.trace_extractor(), Deconvolves):
                 observables.append(
                     ObservableCapability(
                         ObservableKind.DECONVOLVED_SPIKES,
@@ -258,7 +260,7 @@ class BiologicalNetwork(BaseNetwork):
             plugin = self.plugin(role)
             label = roles.ROLE_LABELS[role]
             if plugin is not None:
-                name = getattr(plugin, "short_name", "") or plugin.display_name
+                name = plugin.short_name
                 parts.append(f"{label}: {name}.")
             else:
                 parts.append(self.why_unavailable(role) or f"{label}: none.")
@@ -266,10 +268,9 @@ class BiologicalNetwork(BaseNetwork):
 
     def _unit_calibration(self, stimulator: Any) -> tuple[str, float]:
         """(unit, gain) of 1 a.u. on the stimulator (a.u. when it does not say)."""
-        unit_calibration = getattr(stimulator, "unit_calibration", None)
-        if callable(unit_calibration):
-            return unit_calibration(self.biological_network_state)
-        return "a.u.", 1.0
+        if stimulator is None:
+            return "a.u.", 1.0
+        return stimulator.unit_calibration(self.biological_network_state)
 
     def calibration(self) -> Calibration:
         """1 a.u. = the stimulator's target power (its own unit)."""
@@ -308,7 +309,7 @@ class BiologicalNetwork(BaseNetwork):
         extractor = self.trace_extractor()
         if options["extraction"] not in (
             DEFAULT_DIRECT_OPTIONS["extraction"],
-            getattr(extractor, "key", None),
+            extractor.key if extractor is not None else None,
         ):
             options["extraction"] = DEFAULT_DIRECT_OPTIONS["extraction"]
         return options
@@ -384,9 +385,8 @@ class BiologicalNetwork(BaseNetwork):
                 )
             )
         if block is not None and self.execution_mode == DIRECT and self._host is None:
-            name = getattr(
-                stimulator_of(self.biological_network_state), "short_name", "device"
-            )
+            stimulator = stimulator_of(self.biological_network_state)
+            name = stimulator.short_name if stimulator is not None else "device"
             report = report.merged(
                 CompileReport(
                     (
@@ -422,12 +422,12 @@ class BiologicalNetwork(BaseNetwork):
     def _hand_off(self, payload: Any, result: Any, content_hash: str) -> RunHandle:
         handle = RunHandle()
         stimulator = stimulator_of(self.biological_network_state)
-        handoff_file = getattr(stimulator, "handoff_file", None)
+        handoff_file = stimulator.handoff_file(result) if stimulator else None
         self.biological_network_state.pending_runs.append(
             {
                 "run_id": handle.run_id,
                 "label": payload.label,
-                "seq_path": str(handoff_file(result)) if callable(handoff_file) else "",
+                "seq_path": str(handoff_file) if handoff_file else "",
                 "stim_array": payload.stim.name,
                 "content_hash": content_hash,
                 "window_s": [float(payload.window_s[0]), float(payload.window_s[1])],
@@ -437,11 +437,9 @@ class BiologicalNetwork(BaseNetwork):
         self._handles[handle.run_id] = handle
         self._advance_clock(payload)
         handle._await_import()
-        instructions = getattr(stimulator, "handoff_instructions", None)
         handle._report_progress(
-            instructions(result)
-            if callable(instructions)
-            else (
+            (stimulator.handoff_instructions(result) if stimulator else None)
+            or (
                 f"Block written by {_plugin_name(stimulator)}. Run and record it, "
                 "then import the recording and attach it to this run."
             )

@@ -123,7 +123,8 @@ def plugin_gui_modules() -> list[Any]:
     from neuroseq.core.processing import tools
 
     modules = []
-    for adapter in (*devices(), *tools()):
+    plugins: tuple[Any, ...] = (*devices(), *tools())
+    for adapter in plugins:
         name = gui_module_name(adapter)
         try:
             modules.append(importlib.import_module(name))
@@ -287,9 +288,8 @@ def add_unavailable_reason(project: Project, kind: str) -> str | None:
 def gui_module_name(adapter: Any) -> str:
     """The module holding an adapter's ``SUBSTRATE_GUI``: its ``gui_module``,
     else the ``gui`` package next to the adapter's module."""
-    explicit = getattr(adapter, "gui_module", None)  # devices too: phase 1b
-    if explicit:
-        return str(explicit)
+    if adapter.gui_module:
+        return str(adapter.gui_module)
     return type(adapter).__module__.rpartition(".")[0] + ".gui"
 
 

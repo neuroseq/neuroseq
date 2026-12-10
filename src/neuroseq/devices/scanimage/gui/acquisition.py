@@ -34,6 +34,8 @@ from neuroseq.calcium_traces import deconvolve_dff
 from neuroseq.calcium_traces import extract_recording_dff
 from neuroseq.calcium_traces import functional_channel_mean
 from neuroseq.core.processing import tool as processing_tool
+from neuroseq.core.roles import Deconvolves
+from neuroseq.core.roles import TraceExtractor
 from neuroseq.core.substrates import imaging_ops
 from neuroseq.data import Experiment
 from neuroseq.devices.scanimage.files import STIMULUS_SUFFIX
@@ -698,9 +700,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             # average: the default one); one that cannot deconvolve gives
             # traces without spikes.
             extractor = processing_tool(block.extraction)
-            if extractor is not None and not callable(
-                getattr(extractor, "deconvolve", None)
-            ):
+            if extractor is not None and not isinstance(extractor, Deconvolves):
                 return trace, None
             return trace, deconvolve_dff(
                 trace, threshold=block.spike_threshold, extractor=extractor
@@ -807,7 +807,11 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             f"Extracting ΔF/F traces and spikes of {experiment}"
             f"{f' with {extractor.display_name}' if extractor is not None else ''}…"
         )
-        method = extractor.extraction_label if extractor is not None else "ROI average"
+        method = (
+            cast(TraceExtractor, extractor).extraction_label
+            if extractor is not None
+            else "ROI average"
+        )
         self.block_recording_note.emit(
             run_id,
             f"Extracting ΔF/F traces with {method}; stimulation artefact "

@@ -92,7 +92,7 @@ class EditStimDialog(QDialog):
                 device.sample_dt_s,
             )
             for device in devices_with_role(DeviceRole.STIMULATOR)
-            if getattr(device, "sample_dt_s", None)
+            if device.sample_dt_s
         )
         for label, seconds in (
             *stimulator_steps,

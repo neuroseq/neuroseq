@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import pytest
 
 from neuroseq.core import roles
 from neuroseq.core.devices import REGISTRY as DEVICES
+from neuroseq.core.devices import BaseDeviceAdapter
 from neuroseq.core.devices import DeviceRole
 from neuroseq.core.devices import devices
 from neuroseq.core.devices import devices_with_role
@@ -15,7 +17,7 @@ from neuroseq.core.processing import tools
 
 
 def test_the_bundled_plugins_fill_their_roles() -> None:
-    plugins = [*devices(), *tools()]
+    plugins: list[Any] = [*devices(), *tools()]
     assert {str(r) for p in plugins for r in p.roles} == set(roles.ROLES)
     for plugin in plugins:
         for role in plugin.roles:
@@ -27,7 +29,7 @@ def test_every_role_lists_its_members() -> None:
         assert set(roles.REQUIRED[role]).isdisjoint(roles.OPTIONAL[role])
 
 
-class _HalfStimulator:
+class _HalfStimulator(BaseDeviceAdapter):
     key = "half"
     display_name = "Half a stimulator"
     roles = frozenset({DeviceRole.STIMULATOR})

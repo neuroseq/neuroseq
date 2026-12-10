@@ -102,9 +102,8 @@ def state_to_metadata(state: BiologicalNetworkState) -> dict[str, Any]:
     # Unclaimed keys first: a plugin that is available again writes its own.
     metadata: dict[str, Any] = dict(state.unclaimed_metadata)
     for plugin in all_plugins():
-        to_metadata = getattr(plugin, "state_to_metadata", None)
-        if callable(to_metadata) and plugin.key in state.plugin_settings:
-            metadata.update(to_metadata(state.plugin_settings[plugin.key]))
+        if plugin.key in state.plugin_settings:
+            metadata.update(plugin.state_to_metadata(state.plugin_settings[plugin.key]))
     if state.calcium_videos:
         metadata["calcium_videos"] = state.calcium_videos
         metadata["selected_calcium_video_id"] = state.selected_calcium_video_id
@@ -197,29 +196,25 @@ def state_from_metadata(
             )
             setattr(state, role, old_key or first_plugin_key(role) or None)
     for plugin in all_plugins():
-        from_metadata = getattr(plugin, "state_from_metadata", None)
-        if callable(from_metadata):
-            settings = from_metadata(metadata)
-            if settings is not None:
-                state.plugin_settings[plugin.key] = settings
+        settings = plugin.state_from_metadata(metadata)
+        if settings is not None:
+            state.plugin_settings[plugin.key] = settings
     if keep_unclaimed:
         claimed = set(_NETWORK_KEYS)
         for plugin in all_plugins():
             # A device claims the keys it writes; one with no settings here
             # claims the keys it would read (none were saved, or all empty).
-            claims = getattr(plugin, "state_metadata_keys", None)
-            if callable(claims):
-                claimed.update(claims())
-            elif plugin.key in state.plugin_settings:
-                to_metadata = getattr(plugin, "state_to_metadata", None)
-                if callable(to_metadata):
-                    claimed.update(to_metadata(state.plugin_settings[plugin.key]))
+            claimed.update(plugin.state_metadata_keys())
+            if plugin.key in state.plugin_settings:
+                claimed.update(
+                    plugin.state_to_metadata(state.plugin_settings[plugin.key])
+                )
         state.unclaimed_metadata = {
             key: value for key, value in metadata.items() if key not in claimed
         }
     state.device_folders = dict(metadata.get("device_folders", {}))
     imager = plugin_of(state, "imager")
-    compact_index = getattr(imager, "compact_index", None) or (lambda index: index)
+    compact_index = imager.compact_index if imager is not None else lambda index: index
     state.imaging_acquisitions = list(metadata.get("imaging_acquisitions", []))
     for acquisition in state.imaging_acquisitions:
         if "recording" in acquisition:

@@ -1,9 +1,10 @@
 """A cell segmenter as a NeuroSeq plugin (role: segmenter).
 
-The adapter is the only thing NeuroSeq talks to. It names its key, the name
-shown in the UI and the roles it fills, and provides the members
-neuroseq.core.roles lists for those roles (Segmenter: read_segmentation,
-segmentation_from_masks, load_image; optional segmentation_background).
+The adapter is the only thing NeuroSeq talks to. It subclasses
+BaseProcessingPlugin, names its key, the name shown in the UI and the roles
+it fills, and provides the members neuroseq.core.roles lists for those roles
+(Segmenter: read_segmentation, segmentation_from_masks, load_image;
+segmentation_background has a default on the base class).
 Replace the threshold logic with calls into your own tool.
 """
 
@@ -14,12 +15,13 @@ from typing import Any
 
 import numpy as np
 
+from neuroseq.core.processing import BaseProcessingPlugin
 from neuroseq.core.processing import ProcessingRole
 from neuroseq.segmentation import Segmentation
 from neuroseq.segmentation import segmentation_from_masks
 
 
-class ThresholdSegmenter:
+class ThresholdSegmenter(BaseProcessingPlugin):
     key = "threshold"
     display_name = "Threshold (example)"
     version = "1"

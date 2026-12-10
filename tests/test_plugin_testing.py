@@ -9,8 +9,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from neuroseq.core.devices import BaseDeviceAdapter
 from neuroseq.core.devices import devices
 from neuroseq.core.processing import REGISTRY as TOOLS
+from neuroseq.core.processing import BaseProcessingPlugin
 from neuroseq.core.processing import ProcessingRole
 from neuroseq.core.processing import tools
 from neuroseq.plugin_testing import assert_conforms
@@ -79,6 +81,10 @@ def test_the_kit_names_every_problem() -> None:
     assert "segmenter: segmentation_from_masks must be a method" in problems
     assert any(p.startswith("segmenter: read_segmentation takes 1") for p in problems)
     assert any(p.startswith("unknown role 'telepathy'") for p in problems)
+    assert any(
+        "must subclass neuroseq.core.processing.BaseProcessingPlugin" in p
+        for p in problems
+    )
     with pytest.raises(AssertionError, match="Plugin broken"):
         assert_conforms(_Broken())
 
@@ -94,7 +100,7 @@ def test_saved_settings_survive_a_round_trip() -> None:
     assert saved == {"syscon2_export_template_text": "PROTOCOL template"}
 
 
-class _KeywordOwnerStimulator:
+class _KeywordOwnerStimulator(BaseDeviceAdapter):
     key = "kw"
     display_name = "Keyword owner"
     roles = frozenset({"stimulator"})
@@ -120,12 +126,33 @@ def test_a_plugin_spanning_both_families_needs_two_entry_points() -> None:
     assert entry_point_groups(both) == {"neuroseq.devices", "neuroseq.processing"}
 
 
-def test_a_plugin_registered_in_one_family_says_so_for_the_other(template) -> None:
+class _ImagerThatSegments(BaseDeviceAdapter, BaseProcessingPlugin):
+    """A plugin of both families: it must be registered in both groups."""
+
+    key = "threshold"
+    display_name = "Imager that segments"
+    roles = frozenset({"imager", "segmenter"})
+
+    def read_segmentation(self, path):
+        return None
+
+    def segmentation_from_masks(self, masks, background, image_path):
+        return None
+
+    def load_image(self, path):
+        return None
+
+
+def test_a_plugin_of_both_families_subclasses_both_bases() -> None:
+    assert plugin_problems(_ImagerThatSegments()) == []
+
+
+def test_a_plugin_registered_in_one_family_says_so_for_the_other() -> None:
     from neuroseq.core.devices import REGISTRY as DEVICES
     from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 
     DEVICES._discover()
-    DEVICES.register(template)  # a segmenter under the device entry point
+    DEVICES.register(_ImagerThatSegments())  # only under the device entry point
     try:
         network = BiologicalNetwork(name="Mine")
         network.set_plugin("segmenter", "threshold")

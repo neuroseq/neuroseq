@@ -17,10 +17,12 @@ logger = logging.getLogger(__name__)
 
 
 class PluginRegistry[T]:
-    def __init__(self, package: str, entry_point_group: str) -> None:
+    def __init__(self, package: str, entry_point_group: str, base: type[T]) -> None:
         #: Package whose ``BUILTIN`` names the bundled plugins (in order).
         self.package = package
         self.entry_point_group = entry_point_group
+        #: The class every plugin of this family subclasses.
+        self.base = base
         self._registry: dict[str, T] = {}
         self._unavailable: dict[str, str] = {}
         self._discovered = False
@@ -35,6 +37,11 @@ class PluginRegistry[T]:
         return tuple(f"{self.package}.{name}.adapter" for name in self.builtin_names())
 
     def register(self, plugin: T) -> None:
+        if not isinstance(plugin, self.base):
+            raise TypeError(
+                f"{type(plugin).__name__} is not a {self.entry_point_group} "
+                f"plugin: subclass {self.base.__module__}.{self.base.__name__}."
+            )
         key = plugin.key  # type: ignore[attr-defined]
         if key in self._registry and self._registry[key] is not plugin:
             raise ValueError(f"A plugin with key {key!r} is already registered.")
@@ -89,11 +96,11 @@ class PluginRegistry[T]:
 
         found = []
         for plugin in self.all():
-            if role not in getattr(plugin, "roles", ()):
+            if role not in plugin.roles:  # type: ignore[attr-defined]
                 continue
             missing = conformance(plugin, role)
             if missing:
-                key = (getattr(plugin, "key", repr(plugin)), str(role))
+                key = (plugin.key, str(role))  # type: ignore[attr-defined]
                 if key not in self._warned:
                     self._warned.add(key)
                     logger.warning(

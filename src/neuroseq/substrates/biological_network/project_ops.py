@@ -499,8 +499,7 @@ def load_single_calcium_video(project: Project, meta: dict) -> None:
     recording = acquisition_recording(project, (index or {}).get("run_id"))
     if recording is None and index is not None and "frames" in index:
         imager = imager_of(biological_network_state(project))
-        compact = getattr(imager, "compact_index", None)
-        recording = compact(index) if callable(compact) else index
+        recording = imager.compact_index(index) if imager is not None else index
     paths = meta.get("calcium_video_paths") or (recording or {}).get("paths", [])
     if not paths:
         return

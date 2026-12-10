@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
+from typing import cast
 
 import numpy as np
 
@@ -23,6 +24,8 @@ from neuroseq.core.processing import ProcessingRole
 from neuroseq.core.processing import default_tool
 from neuroseq.core.processing import tool
 from neuroseq.core.processing import tools_with_role
+from neuroseq.core.roles import Deconvolves
+from neuroseq.core.roles import TraceExtractor
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.importers.importer_tif import DEFAULT_TAU
@@ -53,7 +56,7 @@ def extraction_methods(extractors: Any = None) -> dict[str, str]:
     methods = {
         plugin.key: plugin.extraction_label
         for plugin in extractors
-        if plugin is not None and str(getattr(plugin, "extraction_label", ""))
+        if plugin is not None and str(plugin.extraction_label)
     }
     methods[ROI_AVERAGE] = "ROI average (fast)"
     return methods
@@ -160,9 +163,9 @@ def extract_recording_dff(
     tif_paths = [Path(path) for path in paths]
     if method != ROI_AVERAGE:
         extractor = tool(method)
-        if extractor is None or not callable(getattr(extractor, "extract_block", None)):
+        if extractor is None or ProcessingRole.TRACE_EXTRACTOR not in extractor.roles:
             raise ValueError(f"Unknown trace extraction method '{method}'.")
-        fluorescence, divisor, labels = extractor.extract_block(
+        fluorescence, divisor, labels = cast(TraceExtractor, extractor).extract_block(
             tif_paths,
             masks,
             params,
@@ -224,7 +227,7 @@ def deconvolve_dff(
     ``extractor``: the trace extractor to use (None: the default one)."""
     if extractor is None:
         extractor = default_tool(ProcessingRole.TRACE_EXTRACTOR)
-    if extractor is None or not callable(getattr(extractor, "deconvolve", None)):
+    if not isinstance(extractor, Deconvolves):
         raise RuntimeError("No spike deconvolution is available.")
     events = extractor.deconvolve(
         np.ascontiguousarray(trace.traces, dtype=np.float32),

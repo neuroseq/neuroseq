@@ -400,8 +400,8 @@ class CalciumVideoWidget(FPLWidget):
         self.channels_changed.emit(self._channels, self._shown_channel)
 
     def set_recording_index(self, index: dict, channel: int | None = None) -> None:
-        compact = getattr(default_device(DeviceRole.IMAGER), "compact_index", None)
-        self._recording_index = compact(index) if callable(compact) else index
+        imager = default_device(DeviceRole.IMAGER)
+        self._recording_index = imager.compact_index(index) if imager else index
         # ScanImage recordings choose their channel from their own metadata.
         self.channel_controls.setVisible(False)
         self.set_recorded_channel(channel or index["channels"][0])

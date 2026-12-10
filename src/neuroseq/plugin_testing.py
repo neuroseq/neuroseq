@@ -1,7 +1,10 @@
 """Checks a plugin package runs in its own tests (plugin author kit).
 
 A plugin fills one or more roles of a biological network (core.roles:
-stimulator, imager, segmenter, trace extractor). In the plugin's tests::
+stimulator, imager, segmenter, trace extractor) and subclasses
+core.devices.BaseDeviceAdapter (stimulator, imager) or
+core.processing.BaseProcessingPlugin (segmenter, trace extractor), or both.
+In the plugin's tests::
 
     from neuroseq.plugin_testing import assert_conforms
     from my_plugin.adapter import ADAPTER
@@ -71,6 +74,13 @@ def plugin_problems(plugin: Any) -> list[str]:
     declared = {str(r) for r in getattr(plugin, "roles", ())}
     if not declared:
         problems.append("roles is empty: the plugin fills no role")
+    for group in sorted(entry_point_groups(plugin)):
+        base = _family_base(group)
+        if not isinstance(plugin, base):
+            problems.append(
+                f"must subclass {base.__module__}.{base.__name__} "
+                f"(it fills a role of {group})"
+            )
     for role in sorted(declared - set(core_roles.ROLES)):
         problems.append(f"unknown role {role!r} (known: {', '.join(core_roles.ROLES)})")
     for role in sorted(declared & set(core_roles.ROLES)):
@@ -81,6 +91,14 @@ def plugin_problems(plugin: Any) -> list[str]:
             if name in _METHOD_ARITY and hasattr(plugin, name):
                 problems.extend(_method_problems(plugin, role, name))
     return sorted(set(problems))
+
+
+def _family_base(group: str) -> type:
+    """The class a plugin registered under entry-point ``group`` subclasses."""
+    from neuroseq.core.devices import BaseDeviceAdapter
+    from neuroseq.core.processing import BaseProcessingPlugin
+
+    return BaseDeviceAdapter if group == "neuroseq.devices" else BaseProcessingPlugin
 
 
 def _method_problems(plugin: Any, role: str, name: str) -> list[str]:

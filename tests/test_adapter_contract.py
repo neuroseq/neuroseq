@@ -25,14 +25,7 @@ from neuroseq.core.substrates import BaseAdapter
 SRC = Path(__file__).resolve().parents[1] / "src" / "neuroseq"
 
 #: (file, member) probes that stay for now, with the reason.
-ALLOWED_PROBES: dict[tuple[str, str], str] = {
-    # Device adapters share these lookups; they get their own base class in
-    # phase 1b (BaseDeviceAdapter), which removes the probes.
-    ("gui_settings.py", "legacy_kinds"): "device adapters (phase 1b)",
-    ("gui_settings.py", "load_settings"): "device adapters (phase 1b)",
-    ("gui_settings.py", "apply_settings"): "device adapters (phase 1b)",
-    ("network_gui_registry.py", "gui_module"): "device adapters (phase 1b)",
-}
+ALLOWED_PROBES: dict[tuple[str, str], str] = {}
 #: Expressions that hold a network or an adapter (other objects, e.g. a
 #: device plugin or a user's simulator module, keep their own contracts).
 NETWORK_OR_ADAPTER = re.compile(
@@ -114,3 +107,52 @@ def test_every_base_member_is_in_the_contract() -> None:
         m for m in missing if m[1] not in ("id", "name", "substrate", "adapter_version")
     ]
     assert not missing, f"Add to core.extensions.CONTRACT: {missing}"
+
+
+#: Objects that hold a device or processing plugin.
+PLUGIN = re.compile(
+    r"(^|[._])(plugin|registered|device|tool|stimulator|imager|segmenter|extractor)"
+    r"(\(\))?$|_of\(|default_(device|tool)\("
+)
+
+
+def _plugin_members() -> set[str]:
+    from neuroseq.core import roles
+    from neuroseq.core.devices import BaseDeviceAdapter
+    from neuroseq.core.processing import BaseProcessingPlugin
+
+    names = set(roles.COMMON)
+    for base in (BaseDeviceAdapter, BaseProcessingPlugin):
+        names |= {n for n in dir(base) if not n.startswith("_")}
+        names |= set(inspect.get_annotations(base))
+    for members in (*roles.REQUIRED.values(), *roles.OPTIONAL.values()):
+        names |= set(members)
+    return names
+
+
+def test_no_code_probes_a_plugin_member_by_name() -> None:
+    """Device and processing plugins subclass BaseDeviceAdapter /
+    BaseProcessingPlugin: optional members have defaults there, and direct
+    delivery / spike estimates are core.roles protocols. Only the plugin
+    kit (plugin_testing) inspects plugins that may be broken."""
+    names = _plugin_members()
+    violations = []
+    for path in sorted(SRC.rglob("*.py")):
+        relative = path.relative_to(SRC).as_posix()
+        if relative == "plugin_testing.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id in ("getattr", "hasattr")
+                and len(node.args) >= 2
+                and isinstance(node.args[1], ast.Constant)
+                and node.args[1].value in names
+                and PLUGIN.search(ast.unparse(node.args[0]))
+            ):
+                violations.append(
+                    f"{relative}:{node.lineno} probes {node.args[1].value!r}"
+                )
+    assert not violations, "\n".join(violations)

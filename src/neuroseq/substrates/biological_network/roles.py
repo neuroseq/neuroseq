@@ -92,7 +92,7 @@ def why_unavailable(state: Any, role: str) -> str | None:
     if registered is None:
         return f"The {label} '{key}' is not installed on this computer."
     missing = core_roles.conformance(registered, role)
-    if role not in {str(r) for r in getattr(registered, "roles", ())}:
+    if role not in {str(r) for r in registered.roles}:
         return f"{registered.display_name} cannot be a {label}."
     if not missing:
         # Registered for its other roles only (one entry-point group).

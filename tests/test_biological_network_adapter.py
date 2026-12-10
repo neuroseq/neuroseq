@@ -13,6 +13,7 @@ from qtpy import QtCore
 
 from neuroseq.core.capabilities import InputModality
 from neuroseq.core.capabilities import ObservableKind
+from neuroseq.core.devices import BaseDeviceAdapter
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.roles import ROLES
 from neuroseq.devices.syscon2 import biological_network_settings as syscon2_settings
@@ -859,7 +860,7 @@ def test_direct_runs_extract_only_with_the_networks_own_extractor() -> None:
     assert network.direct_options()["extraction"] == "roi_average"
 
 
-class _MinimalStimulator:
+class _MinimalStimulator(BaseDeviceAdapter):
     """Fills the stimulator role with the required members only."""
 
     key = "minimal"

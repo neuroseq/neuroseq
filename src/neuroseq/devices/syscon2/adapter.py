@@ -11,12 +11,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from neuroseq.core.devices import BaseDeviceAdapter
 from neuroseq.core.devices import DeviceRole
 
 KEY = "syscon2"
 
 
-class SysCon2Adapter:
+class SysCon2Adapter(BaseDeviceAdapter):
     key = KEY
     display_name = "SysCon2 (HOLO4D)"
     short_name = "SysCon2"

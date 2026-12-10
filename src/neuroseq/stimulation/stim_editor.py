@@ -1300,11 +1300,11 @@ class StimEditor(QtWidgets.QWidget):
         from neuroseq.core.devices import default_device
 
         stimulator = default_device(DeviceRole.STIMULATOR)
-        sample_dt = getattr(stimulator, "sample_dt_s", None)
+        sample_dt = stimulator.sample_dt_s if stimulator is not None else None
         if self.project is None or self.current_stim_modifier is None:
             return False
         stim = self.current_stim_modifier.stim_array
-        if not sample_dt:
+        if stimulator is None or not sample_dt:
             return True
         dt = float(sample_dt)
         if stim_dt_matches(stim.dt, dt):

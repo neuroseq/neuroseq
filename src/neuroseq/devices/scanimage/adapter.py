@@ -10,12 +10,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from neuroseq.core.devices import BaseDeviceAdapter
 from neuroseq.core.devices import DeviceRole
 
 KEY = "scanimage"
 
 
-class ScanImageAdapter:
+class ScanImageAdapter(BaseDeviceAdapter):
     key = KEY
     display_name = "ScanImage (imaging)"
     short_name = "ScanImage"

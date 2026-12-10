@@ -21,6 +21,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 from typing import Protocol
+from typing import runtime_checkable
 
 #: Role names (the values of DeviceRole / ProcessingRole).
 STIMULATOR = "stimulator"
@@ -153,6 +154,23 @@ class TraceExtractor(Protocol):
         ...
 
 
+@runtime_checkable
+class DeliversDirectly(Protocol):
+    """A stimulator that delivers blocks itself (direct runs), not only
+    writes them for a person to run (hand-off)."""
+
+    def deliver(
+        self, host: Any, block: Any, result: Any, options: dict, owner: object
+    ) -> bool: ...
+
+
+@runtime_checkable
+class Deconvolves(Protocol):
+    """A trace extractor that also estimates spikes."""
+
+    def deconvolve(self, traces: Any, *, tau: float, fs: float) -> Any: ...
+
+
 #: Members each role needs.
 REQUIRED: dict[str, tuple[str, ...]] = {
     STIMULATOR: ("check_block", "write_block"),
@@ -161,7 +179,9 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     TRACE_EXTRACTOR: ("extraction_label", "extract_block"),
 }
 
-#: Members a role may offer (callers check before using them).
+#: Members a role may offer: defaults on BaseDeviceAdapter /
+#: BaseProcessingPlugin, except deliver and deconvolve, whose presence turns
+#: on direct runs and spike estimates (DeliversDirectly, Deconvolves).
 OPTIONAL: dict[str, tuple[str, ...]] = {
     STIMULATOR: (
         "sample_dt_s",

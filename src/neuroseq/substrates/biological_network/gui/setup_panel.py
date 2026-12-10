@@ -28,8 +28,8 @@ def mode_text(network: BiologicalNetwork) -> dict[str, str]:
     """How the run modes read for this network's devices."""
     stimulator = stimulator_of(network.biological_network_state)
     imager = imager_of(network.biological_network_state)
-    deliver = getattr(stimulator, "short_name", "the stimulator")
-    record = getattr(imager, "short_name", "the imager")
+    deliver = stimulator.short_name if stimulator is not None else "the stimulator"
+    record = imager.short_name if imager is not None else "the imager"
     return {
         HANDOFF: "hand-off (write the stimulator's files; run and record by hand)",
         DIRECT: f"direct (deliver with {deliver} and record with {record})",
@@ -123,12 +123,12 @@ class BiologicalNetworkSetupPanel(QtWidgets.QWidget):
         form.addRow(self.videos)
         self.btn_record = QtWidgets.QPushButton("Record…", group)
         imager = imager_of(network.biological_network_state)
-        imager_name = getattr(imager, "short_name", "imager")
+        imager_name = imager.short_name if imager is not None else "imager"
         self.btn_record.setToolTip(
             f"Open the {imager_name} controls to record this network."
         )
         self.btn_record.clicked.connect(
-            lambda: context.show_device(getattr(imager, "key", ""))
+            lambda: context.show_device(imager.key if imager is not None else "")
         )
         self.btn_record.setEnabled(imager is not None)
         form.addRow(self.btn_record)
@@ -145,10 +145,12 @@ class BiologicalNetworkSetupPanel(QtWidgets.QWidget):
         # What the stimulator reports about this network (its settings, files).
         self.summary_labels: dict[str, QtWidgets.QLabel] = {}
         stimulator = stimulator_of(network.biological_network_state)
-        summary = getattr(stimulator, "summary", None)
-        for title, _text in (
-            summary(network.biological_network_state) if callable(summary) else ()
-        ):
+        rows = (
+            stimulator.summary(network.biological_network_state)
+            if stimulator is not None
+            else []
+        )
+        for title, _text in rows:
             label = QtWidgets.QLabel(group)
             label.setWordWrap(True)
             self.summary_labels[title] = label
@@ -156,11 +158,13 @@ class BiologicalNetworkSetupPanel(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         self.btn_export_settings = QtWidgets.QPushButton("Export settings…", group)
         self.btn_export_settings.clicked.connect(lambda: context.open_export_settings())
-        name = getattr(stimulator, "short_name", "Stimulator")
+        name = stimulator.short_name if stimulator is not None else "Stimulator"
         self.btn_stimulator = QtWidgets.QPushButton(f"{name}…", group)
         self.btn_stimulator.setToolTip(f"Open the {name} controls.")
         self.btn_stimulator.clicked.connect(
-            lambda: context.show_device(getattr(stimulator, "key", ""))
+            lambda: context.show_device(
+                stimulator.key if stimulator is not None else ""
+            )
         )
         self.btn_export_settings.setEnabled(stimulator is not None)
         self.btn_stimulator.setEnabled(stimulator is not None)
@@ -263,8 +267,8 @@ class BiologicalNetworkSetupPanel(QtWidgets.QWidget):
             self.chk_remove_artefact,
         ):
             widget.blockSignals(False)
-        summary = getattr(stimulator_of(state), "summary", None)
-        for title, text in summary(state) if callable(summary) else ():
+        stimulator = stimulator_of(state)
+        for title, text in stimulator.summary(state) if stimulator is not None else ():
             if title in self.summary_labels:
                 self.summary_labels[title].setText(text)
         self.pending.clear()

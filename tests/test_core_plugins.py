@@ -6,11 +6,12 @@ import types
 import pytest
 
 from neuroseq.core import devices as core_devices
+from neuroseq.core.devices import BaseDeviceAdapter
 from neuroseq.core.devices import DeviceRole
 from neuroseq.core.plugins import PluginRegistry
 
 
-class _Plugin:
+class _Plugin(BaseDeviceAdapter):
     def __init__(self, key: str, roles=()) -> None:
         self.key = key
         self.display_name = key
@@ -30,13 +31,46 @@ def test_registry_finds_builtins_in_order_and_records_failures(
             sys.modules, f"neuroseq_test_plugins.{name}", types.ModuleType("x")
         )
         monkeypatch.setitem(sys.modules, module.__name__, module)
-    registry: PluginRegistry = PluginRegistry("neuroseq_test_plugins", "none.group")
+    registry: PluginRegistry = PluginRegistry(
+        "neuroseq_test_plugins", "none.group", BaseDeviceAdapter
+    )
     registry.register(_Plugin("plugin"))
     assert [p.key for p in registry.all()] == ["b", "a", "plugin"]
     assert [p.key for p in registry.with_role(DeviceRole.IMAGER)] == ["b", "a"]
     assert "neuroseq_test_plugins.broken.adapter" in registry.unavailable()
     with pytest.raises(ValueError):
         registry.register(_Plugin("a"))
+
+
+class _DuckTypedPlugin:
+    key = "duck"
+    display_name = "Duck"
+    roles = frozenset({DeviceRole.IMAGER})
+
+
+def test_plugins_must_subclass_their_family_base(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    registry: PluginRegistry = PluginRegistry(
+        "neuroseq_test_no_builtins", "none.group", BaseDeviceAdapter
+    )
+    monkeypatch.setitem(
+        sys.modules, "neuroseq_test_no_builtins", types.ModuleType("no_builtins")
+    )
+    with pytest.raises(TypeError, match="BaseDeviceAdapter"):
+        registry.register(_DuckTypedPlugin())  # type: ignore[arg-type]
+
+    class EntryPoint:
+        name = "duck"
+
+        def load(self):
+            return _DuckTypedPlugin
+
+    monkeypatch.setattr(
+        "neuroseq.core.plugins.metadata.entry_points", lambda group: [EntryPoint()]
+    )
+    assert registry.get("duck") is None
+    assert "BaseDeviceAdapter" in registry.unavailable()["duck"]
 
 
 def test_device_lookup_handles_unknown_keys() -> None:
@@ -71,5 +105,7 @@ def test_the_bundled_processing_tools_are_registered() -> None:
     from neuroseq.core.processing import ProcessingRole
     from neuroseq.core.processing import default_tool
 
-    assert default_tool(ProcessingRole.SEGMENTER).key == "cellpose"
-    assert default_tool(ProcessingRole.TRACE_EXTRACTOR).key == "suite2p"
+    segmenter = default_tool(ProcessingRole.SEGMENTER)
+    extractor = default_tool(ProcessingRole.TRACE_EXTRACTOR)
+    assert segmenter is not None and segmenter.key == "cellpose"
+    assert extractor is not None and extractor.key == "suite2p"

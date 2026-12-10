@@ -6,10 +6,12 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Any
+from typing import cast
 
 import numpy as np
 import numpy.typing as npt
 
+from neuroseq.core.roles import Segmenter
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 
@@ -380,8 +382,10 @@ def load_background_image(image_path: Path) -> np.ndarray | None:
 
     if not Path(image_path).exists():
         return None
-    load = getattr(default_tool(ProcessingRole.SEGMENTER), "load_image", None)
-    return load(Path(image_path)) if callable(load) else None
+    segmenter = default_tool(ProcessingRole.SEGMENTER)
+    if segmenter is None:
+        return None
+    return cast(Segmenter, segmenter).load_image(Path(image_path))
 
 
 def segmentation_from_masks(

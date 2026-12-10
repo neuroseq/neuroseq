@@ -9,12 +9,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from neuroseq.core.processing import BaseProcessingPlugin
 from neuroseq.core.processing import ProcessingRole
 
 KEY = "cellpose"
 
 
-class CellposeAdapter:
+class CellposeAdapter(BaseProcessingPlugin):
     key = KEY
     display_name = "Cellpose"
     version = "1"

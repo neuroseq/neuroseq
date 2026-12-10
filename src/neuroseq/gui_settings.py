@@ -86,12 +86,11 @@ def _load_plugin_settings(config: dict) -> dict:
     for key, adapter in _plugins():
         raw = stored.get(key)
         # A renamed substrate's settings stored under its former kind.
-        for legacy in getattr(adapter, "legacy_kinds", ()):
+        for legacy in adapter.legacy_kinds:
             if raw is None:
                 raw = stored.get(legacy)
             result.pop(legacy, None)
-        load = getattr(adapter, "load_settings", None)
-        values = load(raw, config) if callable(load) else raw
+        values = adapter.load_settings(raw, config)
         if isinstance(values, dict) and values:
             result[key] = _without_secrets(values)
         else:
@@ -175,9 +174,7 @@ class GuiSettings:
             )
 
     def _apply_plugin_settings(self, key: str, adapter) -> None:
-        apply = getattr(adapter, "apply_settings", None)
-        if callable(apply):
-            apply(self.plugin_settings_of(key))
+        adapter.apply_settings(self.plugin_settings_of(key))
 
     def add_recent_project(self, path: str) -> None:
         """Record ``path`` as the most recently opened/saved project file,

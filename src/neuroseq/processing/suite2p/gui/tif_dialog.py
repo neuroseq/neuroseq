@@ -933,9 +933,8 @@ class TifImportDialog(QtWidgets.QDialog):
         if self._seg_file_path is None:
             raise ValueError("No _seg.npy file selected")
         segmenter = self._segmenter
-        background = getattr(segmenter, "segmentation_background", None)
-        self._seg_file_background_image = (
-            background(self._seg_file_path) if callable(background) else None
+        self._seg_file_background_image = segmenter.segmentation_background(
+            self._seg_file_path
         )
         return segmenter.read_segmentation(self._seg_file_path)
 

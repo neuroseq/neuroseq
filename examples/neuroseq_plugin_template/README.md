@@ -20,10 +20,16 @@ a package: a threshold segmenter.
 
 1. **Copy this folder** and rename the package (`neuroseq_threshold_segmenter`)
    and the project name in `pyproject.toml`.
-2. **Write the adapter** (`adapter.py`): an object with `key`, `display_name`,
-   `roles` and the members its roles need. `neuroseq/core/roles.py` lists them
-   with their signatures (`REQUIRED`, `OPTIONAL`, and the `Stimulator`,
-   `Imager`, `Segmenter`, `TraceExtractor` protocols):
+2. **Write the adapter** (`adapter.py`): a subclass of
+   `neuroseq.core.processing.BaseProcessingPlugin` (segmenters, trace
+   extractors) or `neuroseq.core.devices.BaseDeviceAdapter` (stimulators,
+   imagers) with `key`, `display_name`, `roles` and the members its roles
+   need. NeuroSeq refuses a plugin that does not subclass its base class.
+   The optional members have defaults on the base class; override the ones
+   your plugin offers. `deliver` and `deconvolve` have none: providing them
+   turns on direct runs and spike estimates. `neuroseq/core/roles.py` lists
+   the members with their signatures (`REQUIRED`, `OPTIONAL`, and the
+   `Stimulator`, `Imager`, `Segmenter`, `TraceExtractor` protocols):
 
    | Role            | Required                                                     | Optional                                                                                                                                     |
    | --------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -32,7 +38,8 @@ a package: a threshold segmenter.
    | Segmenter       | `read_segmentation`, `segmentation_from_masks`, `load_image` | `segmentation_background`                                                                                                                    |
    | Trace extractor | `extraction_label`, `extract_block`                          | `deconvolve` (spikes)                                                                                                                        |
 
-   One adapter may fill several roles. Keep it free of Qt; GUI parts
+   One adapter may fill several roles; one filling roles of both kinds
+   subclasses both base classes. Keep it free of Qt; GUI parts
    (connection controls, settings pages, import dialogs) go in a `gui`
    package, see `neuroseq/network_gui_registry.py`.
 

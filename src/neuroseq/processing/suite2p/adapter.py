@@ -9,12 +9,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from neuroseq.core.processing import BaseProcessingPlugin
 from neuroseq.core.processing import ProcessingRole
 
 KEY = "suite2p"
 
 
-class Suite2pAdapter:
+class Suite2pAdapter(BaseProcessingPlugin):
     key = KEY
     display_name = "Suite2p"
     version = "1"
