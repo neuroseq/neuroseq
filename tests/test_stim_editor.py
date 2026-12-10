@@ -1531,7 +1531,9 @@ def test_stim_editor_actions(
     n_timestamps = 20
     project = Project()
     arr = np.ones((n_timestamps, n_neurons))
-    selection = np.random.randint(3, size=(5, 2))
+    # Fixed, and holding the maximum 2: "paste inverted" mirrors around the
+    # copied values' maximum (random values without a 2 made this flaky).
+    selection = np.array([[0, 2], [1, 0], [2, 1], [0, 0], [1, 2]])
     selection_inverted = 2 - selection
     arr[2:7, 1:3] = selection
     project.stim_arrays = {
