@@ -917,7 +917,7 @@ class Project:
 
     def update_limits(self):
         self.max_time_secs = max(
-            (_to_seconds(network.clock_s()) for network in self.networks.values()),
+            (_to_seconds(network.clock_head_s()) for network in self.networks.values()),
             default=0.0,
         )
         self.max_neurons = max(
@@ -1735,10 +1735,10 @@ class Project:
         network.set_plugin(role, key)
         self.mark_dirty()
 
-    def active_clock_s(self) -> float:
+    def active_clock_head_s(self) -> float:
         """Network time of the active network (0 without networks)."""
         network = self.active_network()
-        return float(network.clock_s()) if network is not None else 0.0
+        return float(network.clock_head_s()) if network is not None else 0.0
 
     def network_of_kind(self, kind: str) -> NeuralNetwork | None:
         """The first network of a substrate kind, if any."""
@@ -1746,10 +1746,10 @@ class Project:
 
     _network_of_kind = network_of_kind
 
-    def network_clock_s(self, kind: str) -> float:
+    def network_clock_head_s(self, kind: str) -> float:
         """Clock of the first network of ``kind`` (0 if there is none)."""
         network = self.network_of_kind(kind)
-        return float(network.clock_s()) if network is not None else 0.0
+        return float(network.clock_head_s()) if network is not None else 0.0
 
     def session_group_of_kind(self, kind: str) -> str | None:
         """Session data group of the first network of ``kind``, if any."""
@@ -1767,7 +1767,9 @@ class Project:
 
     def simulated_until_s(self) -> float:
         """The furthest any network has run (0 without networks)."""
-        return max((float(n.clock_s()) for n in self.networks.values()), default=0.0)
+        return max(
+            (float(n.clock_head_s()) for n in self.networks.values()), default=0.0
+        )
 
     @property
     def stim_arrays(self) -> dict[str, StimArray]:
@@ -1817,7 +1819,7 @@ class Project:
         """
         network = self.networks[network_id]
         self.sync_network_inputs(network)
-        clock = float(network.clock_s())
+        clock = float(network.clock_head_s())
         lengths_before = self._stim_array_lengths()
         capabilities = network.capabilities()
         mode = capabilities.input_extension or (
@@ -2058,7 +2060,7 @@ class Project:
         continuous = (
             network.capabilities().state_continuity == StateContinuity.CONTINUOUS
         )
-        clock = float(network.clock_s())
+        clock = float(network.clock_head_s())
         if continuous and start <= clock < stop - 1e-9:
             # Stopped early: the data reach the network's clock only.
             stop = clock
@@ -2483,7 +2485,7 @@ class Project:
             execution_mode=ExecutionMode.DIRECT,
             stim_arrays=(),
             content_hash="",
-            window_s=(0.0, float(network.clock_s())),
+            window_s=(0.0, float(network.clock_head_s())),
             started_at="",
         )
         self.store_readout(network, readout, provenance)

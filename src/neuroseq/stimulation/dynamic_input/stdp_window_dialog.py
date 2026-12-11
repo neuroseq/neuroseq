@@ -953,7 +953,7 @@ class StdpWindowDialog(SelfRaisingDialog):
         if self._reset_mode():
             assert self._session is not None
             network = self._session.network
-            self._baseline_sample = int(np.ceil(network.clock_s() / stim.dt))
+            self._baseline_sample = int(np.ceil(network.clock_head_s() / stim.dt))
             self._point_start = self._baseline_sample
             self._checkpoint = f"STDP window baseline {id(self)}"
             assert isinstance(network, Checkpointable)  # reset mode needs it

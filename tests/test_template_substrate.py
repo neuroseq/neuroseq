@@ -62,7 +62,7 @@ def test_a_driven_neuron_spikes_and_the_others_rest() -> None:
     voltage = next(d for d in handle.readout.datasets if isinstance(d, TraceData))
     assert voltage.traces.shape == (3, 1000) and voltage.units == "mV"
     np.testing.assert_allclose(voltage.traces[1:], -65.0)
-    assert network.clock_s() == pytest.approx(0.1)
+    assert network.clock_head_s() == pytest.approx(0.1)
 
 
 def test_runs_continue_from_the_networks_state() -> None:
@@ -116,9 +116,9 @@ def test_checkpoints_restore_the_state() -> None:
     project, network = _project()
     network.checkpoint("start")
     _run(project, network)
-    assert network.clock_s() > 0
+    assert network.clock_head_s() > 0
     network.restore("start")
-    assert network.clock_s() == 0.0
+    assert network.clock_head_s() == 0.0
     np.testing.assert_allclose(network.state_arrays()["v"], -65.0)
 
 
@@ -130,7 +130,7 @@ def test_state_and_checkpoints_survive_saving(tmp_path) -> None:
     project.save(path, SaveLoadOptions(True, True, True, True))
     loaded = Project(path).networks[network.id]
     assert isinstance(loaded, TemplateNetwork)
-    assert loaded.clock_s() == pytest.approx(0.05)
+    assert loaded.clock_head_s() == pytest.approx(0.05)
     assert loaded.checkpoints() == ("half",)
     np.testing.assert_allclose(loaded.state_arrays()["v"], network.state_arrays()["v"])
 

@@ -40,7 +40,7 @@ def overview_rows(project: Project, network: NeuralNetwork) -> list[tuple[str, s
         ("Substrate", network.substrate),
         ("State", state),
         ("Active", "yes (Run acts on it)" if network is active else "no"),
-        ("Clock", f"{network.clock_s():g} s"),
+        ("Clock", f"{network.clock_head_s():g} s"),
         ("Neurons", str(len(network.neurons()))),
     ]
     inputs = [

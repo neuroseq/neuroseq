@@ -371,7 +371,7 @@ class Brian2Network(PortCalibrations, BaseNetwork):
         """Whether the model reads the stim array ``stim_name``."""
         return stim_name in referenced_ports(self.model)
 
-    def clock_s(self) -> float:
+    def clock_head_s(self) -> float:
         return float(self.model.get_sim_time_secs())
 
     def checkpoints(self) -> tuple[str, ...]:
@@ -441,7 +441,7 @@ class Brian2Network(PortCalibrations, BaseNetwork):
         start, stop = request.window_s
         dts = [float(stim.dt) for stim in request.stim_arrays]
         tolerance = min(dts) / 2 if dts else 1e-9
-        clock = self.clock_s()
+        clock = self.clock_head_s()
         if abs(start - clock) > tolerance:
             issues.append(
                 CompileIssue(
@@ -505,14 +505,14 @@ class Brian2Network(PortCalibrations, BaseNetwork):
 
         def to_readout(_result: object) -> Readout:
             try:
-                readout = self.harvest(plan.t0_s, self.clock_s())
+                readout = self.harvest(plan.t0_s, self.clock_head_s())
             except Exception as exc:  # pragma: no cover - defensive
                 raise RuntimeError(
                     f"Reading the simulation results failed: {exc}"
                 ) from exc
             if self.model.cancel_requested:
                 # Keep what was simulated before Cancel, as the live view did.
-                readout.notes.append(f"Cancelled at {self.clock_s():g} s.")
+                readout.notes.append(f"Cancelled at {self.clock_head_s():g} s.")
             return readout
 
         return self._backend.run(plan, to_readout)
@@ -617,7 +617,7 @@ class Brian2Network(PortCalibrations, BaseNetwork):
     def history_readout(self) -> Readout:
         """Everything the monitors hold, from t = 0 (fills a new session group
         without inventing data before the current run)."""
-        return self.harvest(0.0, self.clock_s())
+        return self.harvest(0.0, self.clock_head_s())
 
 
 class Brian2Adapter(BaseAdapter):
@@ -762,7 +762,7 @@ class Brian2Adapter(BaseAdapter):
         # view; their data is stored once, as a normal data group.
         return [
             LegacyNetwork(
-                network, store_history=entry is None and network.clock_s() > 0
+                network, store_history=entry is None and network.clock_head_s() > 0
             )
         ]
 

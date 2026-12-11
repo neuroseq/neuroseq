@@ -53,7 +53,7 @@ class NeuralNetwork(Protocol):
     def calibration(self) -> Calibration: ...
     def default_id_assignment(self) -> IdAssignment: ...
     def state(self) -> NetworkState: ...
-    def clock_s(self) -> float: ...
+    def clock_head_s(self) -> float: ...
     def prepare(self) -> RunHandle: ...
     def compile(self, request: BlockRequest) -> CompiledBlock: ...
     def submit(self, block: CompiledBlock) -> RunHandle: ...
@@ -123,7 +123,7 @@ class BaseNetwork(ABC):
     def default_id_assignment(self) -> IdAssignment:
         return IdAssignment.from_registry(self.neurons())
 
-    def clock_s(self) -> float:
+    def clock_head_s(self) -> float:
         return 0.0
 
     def structure(self) -> NetworkStructure:
@@ -140,7 +140,7 @@ class BaseNetwork(ABC):
             "state": str(self._state),
             "neurons": len(self.neurons()),
             "capabilities": self.capabilities().to_dict(),
-            "clock_s": self.clock_s(),
+            "clock_head_s": self.clock_head_s(),
         }
 
     def set_executor(self, executor: TaskExecutor) -> None:

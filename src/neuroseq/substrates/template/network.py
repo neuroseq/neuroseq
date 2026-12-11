@@ -122,7 +122,7 @@ class TemplateNetwork(PortCalibrations, BaseNetwork):
         return stim is not None and modality_for_stim_type(int(stim.stim_type)) in SIGNS
 
     # optional members ---------------------------------------------------------------
-    def clock_s(self) -> float:
+    def clock_head_s(self) -> float:
         return self._clock
 
     def structure(self) -> NetworkStructure:

@@ -281,7 +281,7 @@ CONTRACT: tuple[ContractEntry, ...] = (
         "default",
         """
         default_id_assignment: which neuron each stimulus channel drives
-        clock_s: its clock
+        clock_head_s: where its next block starts (its clock)
         structure: positions, groups and connectivity
         describe: an inspectable summary
         fault_message: why it is faulted or unavailable

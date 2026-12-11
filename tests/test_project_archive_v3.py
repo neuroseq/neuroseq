@@ -57,7 +57,7 @@ def test_networks_are_saved_in_their_own_folders(tmp_path: pathlib.Path) -> None
     loaded = Project(path)
     restored = require_brian2_network(loaded)
     assert restored.id == network.id
-    assert restored.clock_s() == pytest.approx(network.clock_s())
+    assert restored.clock_head_s() == pytest.approx(network.clock_head_s())
     assert loaded.session_group_name(restored.id) == project.session_group_name(
         network.id
     )

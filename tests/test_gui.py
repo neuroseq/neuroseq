@@ -2329,7 +2329,7 @@ def test_gui_simulate_and_playback(
         gui.show()
     assert gui.heatmap_widget.idx == 0
     # The run bar shows the active network\'s clock (no "Continue" wording).
-    assert gui.run_bar.state.clock_s == 0
+    assert gui.run_bar.state.clock_head_s == 0
     assert gui.run_bar.action_run.text() == "Run"
     simulation_time_s = 0.2
     # mock getText to return the desired simulation time
@@ -2357,7 +2357,7 @@ def test_gui_simulate_and_playback(
         lambda: gui.heatmap_widget.idx == n_timesteps - 1,
         timeout=WAIT_TIMEOUT_MS,
     )
-    assert gui.run_bar.state.clock_s > 0
+    assert gui.run_bar.state.clock_head_s > 0
     assert gui.run_bar.lbl_clock.text().startswith("clock ")
     assert gui.trace_widget.timeline is not None
     assert gui.stim_editor.stim_widget.timeline.t == approx(simulation_time_ms, rel=2)
@@ -4485,7 +4485,7 @@ def test_gui_checkpoints(
     qtbot.addWidget(gui)
     qtbot.waitUntil(lambda: gui.isVisible(), timeout=WAIT_TIMEOUT_MS)
     # The run bar shows the active network\'s clock (no "Continue" wording).
-    assert gui.run_bar.state.clock_s == 0
+    assert gui.run_bar.state.clock_head_s == 0
     assert gui.run_bar.action_run.text() == "Run"
     assert len(qmessagebox_calls) == 0
     gui.run_controller.restore_checkpoint()
@@ -4506,7 +4506,7 @@ def test_gui_checkpoints(
     )
     gui.run_controller.run_for()
     _wait_for_brian2_simulation(qtbot, gui)
-    assert gui.run_bar.state.clock_s > 0
+    assert gui.run_bar.state.clock_head_s > 0
     assert gui.run_bar.lbl_clock.text().startswith("clock ")
     assert require_brian2_network(gui.project).model.network["M"].t[-1] == approx(
         simulation_time, rel=1e-2
@@ -4520,7 +4520,7 @@ def test_gui_checkpoints(
     gui.run_controller.restore_checkpoint()
     assert "Brian2 model (before restore)" in gui.project.experiments
     # The run bar shows the active network\'s clock (no "Continue" wording).
-    assert gui.run_bar.state.clock_s == 0
+    assert gui.run_bar.state.clock_head_s == 0
     assert gui.run_bar.action_run.text() == "Run"
     assert len(require_brian2_network(gui.project).model.network["M"].t) == 0
 

@@ -806,7 +806,7 @@ def test_weight_mode_places_the_first_pairing_after_the_baseline_run(
     monkeypatch.setattr(dialog, "_read_synapse_weight", lambda readout: 6.0)
     dialog.start()
     _complete(dialog)  # the baseline run
-    clock = network.clock_s()
+    clock = network.clock_head_s()
     assert clock > 0.0
     pairing = network.submitted[-1]
     assert pairing.request.window_s[0] >= clock - 1e-9

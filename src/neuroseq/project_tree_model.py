@@ -163,7 +163,7 @@ def _network_node(
     is_runnable = runnable(network)
     tooltip = [
         f"{network.name}: {network.substrate} network, "
-        f"{len(network.neurons())} neurons, clock {network.clock_s():g} s",
+        f"{len(network.neurons())} neurons, clock {network.clock_head_s():g} s",
     ]
     if network is active:
         tooltip.append("Active: Run acts on this network.")

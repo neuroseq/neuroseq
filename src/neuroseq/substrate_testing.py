@@ -163,8 +163,8 @@ def _description_problems(adapter: BaseAdapter, network: BaseNetwork) -> list[st
         problems.append("capabilities() does not survive to_dict()/from_dict()")
     if not _json_safe(network.describe()):
         problems.append("describe() is not JSON-safe")
-    if not isinstance(network.clock_s(), float | int):
-        problems.append("clock_s() must return a number")
+    if not isinstance(network.clock_head_s(), float | int):
+        problems.append("clock_head_s() must return a number")
     return problems
 
 

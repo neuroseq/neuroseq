@@ -205,7 +205,7 @@ def test_network_state_and_registry() -> None:
     assert project.active_network() is network
     project.run_network(0.01)
     assert network.state() == NetworkState.READY
-    assert network.clock_s() == pytest.approx(0.01)
+    assert network.clock_head_s() == pytest.approx(0.01)
 
 
 def test_cancelled_run_keeps_what_was_simulated() -> None:

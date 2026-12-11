@@ -250,7 +250,7 @@ def test_runs_are_stored_one_after_the_other() -> None:
     project, network = _simulating_project(simulate)
     project.run_network(0.05, network.id)
     project.run_network(0.03, network.id)
-    assert network.clock_s() == pytest.approx(0.08)
+    assert network.clock_head_s() == pytest.approx(0.08)
     assert network.capabilities().state_continuity == StateContinuity.EPISODIC
     group = project.experiments[project.session_group_name(network.id)]
     trace = next(d for d in group.data if isinstance(d, TraceData))
@@ -297,7 +297,7 @@ def test_cancel_stores_nothing() -> None:
     handle = project.run_network(0.01, network.id)
     assert handle.status == RunStatus.CANCELLED
     assert project.session_group_name(network.id) not in project.experiments
-    assert network.clock_s() == 0.0
+    assert network.clock_head_s() == 0.0
 
 
 def test_a_simulate_returning_no_experiment_fails() -> None:

@@ -43,7 +43,7 @@ def test_submit_runs_and_returns_to_ready() -> None:
     assert net.state() == NetworkState.RUNNING and handle.status == RunStatus.RUNNING
     net.complete()
     assert net.state() == NetworkState.READY and handle.status == RunStatus.DONE
-    assert net.clock_s() == 0.5
+    assert net.clock_head_s() == 0.5
 
 
 def test_submit_refuses_when_not_ready_or_with_errors() -> None:

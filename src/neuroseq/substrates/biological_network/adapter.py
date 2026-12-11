@@ -269,7 +269,7 @@ class BiologicalNetwork(BaseNetwork):
         )
         return description
 
-    def clock_s(self) -> float:
+    def clock_head_s(self) -> float:
         return float(self.biological_network_state.clock_s)
 
     # execution -----------------------------------------------------------

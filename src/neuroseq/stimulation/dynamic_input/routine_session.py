@@ -88,7 +88,7 @@ class RoutineSession:
         begin, end = start * dt, stop * dt
         capabilities = self.network.capabilities()
         if capabilities.state_continuity == StateContinuity.CONTINUOUS:
-            begin = min(begin, float(self.network.clock_s()))
+            begin = min(begin, float(self.network.clock_head_s()))
         return begin, end
 
     def submit(
@@ -130,7 +130,7 @@ class RoutineSession:
         if self.network.capabilities().state_continuity != StateContinuity.CONTINUOUS:
             return int(sample)
         dt = float(self.project.stim_arrays[stim_name].dt)
-        clock_sample = int(np.ceil(float(self.network.clock_s()) / dt - 1e-9))
+        clock_sample = int(np.ceil(float(self.network.clock_head_s()) / dt - 1e-9))
         return max(int(sample), clock_sample)
 
     def driven_groups(self, stim_name: str) -> tuple[str, ...]:
@@ -144,7 +144,7 @@ class RoutineSession:
         """Run the next ``seconds`` of ``stim_name`` from the network's clock
         (continuous networks: a routine appends a block, then runs it)."""
         dt = float(self.project.stim_arrays[stim_name].dt)
-        start = int(round(float(self.network.clock_s()) / dt))
+        start = int(round(float(self.network.clock_head_s()) / dt))
         stop = start + max(1, int(round(float(seconds) / dt)))
         return self.submit(stim_name, start, stop, label=label)
 

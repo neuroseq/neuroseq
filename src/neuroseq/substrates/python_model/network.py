@@ -164,7 +164,7 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
             self.simulator, "simulated_time_seconds"
         )
 
-    def clock_s(self) -> float:
+    def clock_head_s(self) -> float:
         if self._keeps_state():
             return float(self.simulator.simulated_time_seconds)
         return float(self.time_run_s)
@@ -239,7 +239,7 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
         start, stop = request.window_s
         dts = [float(stim.dt) for stim in request.stim_arrays]
         tolerance = min(dts) / 2 if dts else 1e-9
-        clock = self.clock_s()
+        clock = self.clock_head_s()
         if abs(start - clock) > tolerance:
             issues.append(
                 CompileIssue(

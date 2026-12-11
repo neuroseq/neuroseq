@@ -83,7 +83,7 @@ class RunBarState:
     network_name: str
     substrate: str
     state: str
-    clock_s: float
+    clock_head_s: float
     fault: str | None
     #: None: Run is possible now; else the reason shown on the disabled control.
     why_not: str | None
@@ -101,7 +101,7 @@ class RunBarState:
 
     @property
     def clock_text(self) -> str:
-        return f"clock {self.clock_s:.3g} s" if self.network_id else ""
+        return f"clock {self.clock_head_s:.3g} s" if self.network_id else ""
 
     @classmethod
     def from_project(
@@ -158,7 +158,7 @@ class RunBarState:
             network.name,
             network.substrate,
             str(network.state()),
-            float(network.clock_s()),
+            float(network.clock_head_s()),
             fault,
             why_not,
             offered if len(offered) > 1 else (),

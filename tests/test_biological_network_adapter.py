@@ -367,7 +367,7 @@ def test_a_handed_off_block_writes_the_seq_and_waits(tmp_path) -> None:
         seq.stem,
     )
     assert seq.read_bytes() == direct.seq_path.read_bytes()
-    assert network.clock_s() == pytest.approx(800 * SYSCON_DT)
+    assert network.clock_head_s() == pytest.approx(800 * SYSCON_DT)
 
 
 def test_pending_runs_survive_a_restart_and_attach_to_an_import(tmp_path) -> None:

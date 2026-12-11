@@ -69,7 +69,7 @@ class FakeNetwork(BaseNetwork):
     def default_id_assignment(self) -> IdAssignment:
         return IdAssignment.from_registry(self._registry)
 
-    def clock_s(self) -> float:
+    def clock_head_s(self) -> float:
         return self._clock
 
     def _submit_native(self, block: CompiledBlock) -> RunHandle:

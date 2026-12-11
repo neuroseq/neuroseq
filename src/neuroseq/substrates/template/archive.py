@@ -38,7 +38,7 @@ def to_payload(network: Any, *, include_state: bool) -> ArchivePayload:
         "schema": SCHEMA,
         "config": network.config.to_dict(),
         "ports": network.port_calibration_dict(),
-        "clock_s": network.clock_s() if include_state else 0.0,
+        "clock_s": network.clock_head_s() if include_state else 0.0,
         "checkpoints": list(network.checkpoints()) if include_state else [],
     }
     blobs: dict[str, bytes] = {}
