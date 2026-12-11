@@ -7,7 +7,7 @@ from qtpy import QtCore
 
 from neuroseq.background_jobs import BackgroundIOWorker
 from neuroseq.background_jobs import BackgroundJob
-from neuroseq.background_jobs import EliseProtocolWorker
+from neuroseq.background_jobs import ProgressWorker
 from neuroseq.background_jobs import wait_for_jobs
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
@@ -103,7 +103,7 @@ def test_cancellation_retains_ownership_until_task_returns(qtbot, job):
         assert release.wait(WAIT_TIMEOUT_MS / 1000)
         progress(0.5)
 
-    worker = EliseProtocolWorker(run, {}, cancel_event)
+    worker = ProgressWorker(run, {}, cancel_event)
     job.start(
         worker,
         on_progress=lambda _: None,
@@ -155,7 +155,7 @@ def test_stop_cancels_protocol_without_delivering_ui_callbacks(qtbot, job):
         progress(0.5)
 
     job.start(
-        EliseProtocolWorker(run, {}, cancel_event),
+        ProgressWorker(run, {}, cancel_event),
         on_progress=callbacks.append,
         on_finished=callbacks.append,
         on_failed=callbacks.append,

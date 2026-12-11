@@ -5,6 +5,7 @@ import pytest
 from pytestqt.qtbot import QtBot
 from qtpy import QtCore
 
+from neuroseq import detached_panels
 from neuroseq import theme
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
@@ -456,22 +457,22 @@ def test_workspace_trace_context_menu_opens_comparison_dialog(qtbot: QtBot) -> N
     assert window.windowTitle().startswith("Trace comparison - ")
 
     # Joining into a new array lists it in the data selectors; undo removes it.
-    shown_before = gui.cmb_trace.currentText()
+    shown_before = gui.selection.trace or ""
     dialog = gui._compare_traces(gui.project.get_data("Rep 1 :: dF/F", TraceData), [0])
     dialog.select_all_arrays_button.click()
     dialog.view_buttons[ComparisonView.CONCATENATED].setChecked(True)
     dialog.add_to_project_checkbox.setChecked(True)
     dialog.accept()
     new_name = "Concatenated: Rep 1 + Rep 2 :: dF/F"
-    combo_items = [gui.cmb_trace.itemText(i) for i in range(gui.cmb_trace.count())]
+    combo_items = gui.selection.options(gui.project, "trace")
     assert new_name in combo_items
-    assert gui.cmb_trace.currentText() == shown_before
+    assert (gui.selection.trace or "") == shown_before
     gui.project.history.undo()
-    combo_items = [gui.cmb_trace.itemText(i) for i in range(gui.cmb_trace.count())]
+    combo_items = gui.selection.options(gui.project, "trace")
     assert new_name not in combo_items
 
     # Detached copies of the trace panel and the all-data panel are wired too.
-    fresh = gui._build_fresh_trace_widget()
+    fresh = detached_panels.build_fresh_trace_widget(gui)
     qtbot.addWidget(fresh)
     assert fresh.receivers(fresh.compare_traces_requested) == 1
     data_trace = gui.data_widget.trace_widget
@@ -530,3 +531,27 @@ def test_open_separate_windows_syncs_locked_value_ranges(qtbot: QtBot) -> None:
     first, second = dialog.comparison_windows
     assert first.value_range(1) == second.value_range(1)
     assert first.time_range == second.time_range
+
+
+def test_a_downsampled_view_is_compared_at_full_resolution(qtbot, monkeypatch) -> None:
+    from neuroseq.data import Experiment
+    from neuroseq.data import TraceData
+    from neuroseq.project import Project
+    from neuroseq.visualization.trace_comparison_window import _current_array_name
+
+    project = Project()
+    full = TraceData(
+        "v", np.arange(40, dtype=float).reshape(2, 20), np.array([0, 1]), "mV", 0.001
+    )
+    project.add_experiment(Experiment("run", 0.02, [0.0, 0.02], [full]))
+    # The view shows a plotting copy (every other sample), a new object.
+    shown = TraceData("v", full.traces[:, ::2].copy(), full.indices, "mV", 0.002)
+    monkeypatch.setattr(
+        project,
+        "get_data",
+        lambda name, kind: TraceData(
+            "v", full.traces[:, ::2].copy(), full.indices, "mV", 0.002
+        ),
+    )
+    assert _current_array_name(project, ["run :: v"], shown) == "run :: v"
+    assert project.get_full_resolution_trace("run :: v") is full

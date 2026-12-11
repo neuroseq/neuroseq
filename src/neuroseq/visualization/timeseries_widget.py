@@ -4,8 +4,8 @@ import logging
 import math
 from collections.abc import Iterable
 
-import brian2.numpy_ as np
 import fastplotlib as fpl
+import numpy as np
 import pygfx
 from fastplotlib import Graphic
 from qtpy import QtCore

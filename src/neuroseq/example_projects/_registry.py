@@ -8,14 +8,25 @@ ExampleProjectGenerator = Callable[[], Project]
 example_projects: dict[str, dict[str, ExampleProjectGenerator]] = {}
 
 
-def register_example_project(name: str, section: str):
+#: The kind of network each example uses (example name -> menu label of
+#: "By network kind"); examples not listed use Brian2 models.
+example_kinds: dict[str, str] = {}
+
+
+def register_example_project(name: str, section: str, kind: str | None = None):
     """
     Decorator used to register example project generator functions so that they will be displayed in the GUI
+
+    Substrate packages may register examples too (when their adapter module
+    is imported by the substrate registry).
 
     Args:
         name: The name shown in the GUI (e.g., "Non-linear").
         section: Submenu section in "Open example project".
+        kind: Group of "By network kind" (default: Brian2 models).
     """
+    if kind is not None:
+        example_kinds[name] = kind
 
     def decorator(func: ExampleProjectGenerator) -> ExampleProjectGenerator:
         @wraps(func)

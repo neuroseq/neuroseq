@@ -11,17 +11,18 @@ import pathlib
 import numpy as np
 from PIL import Image
 
-from neuroseq.export.exporter_syscon2 import generate_syscon2_sequence_text
-from neuroseq.importers.importer_cellpose import AreasOfInterestConfig
-from neuroseq.importers.importer_cellpose import CellPoseImporter
-from neuroseq.importers.importer_cellpose import CircleAOI
-from neuroseq.importers.importer_cellpose import SquareAOI
-from neuroseq.importers.importer_cellpose import generate_aoi_stimulus_mapping
+from neuroseq.devices.syscon2.exporter import generate_syscon2_sequence_text
+from neuroseq.processing.cellpose.importer import CellPoseImporter
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.segmentation import AreasOfInterestConfig
+from neuroseq.segmentation import CircleAOI
+from neuroseq.segmentation import SquareAOI
+from neuroseq.segmentation import generate_aoi_stimulus_mapping
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.visualization_support.cellpose_ids import compute_cell_centroids
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
+from neuroseq.visualization_support.cell_ids import compute_cell_centroids
 from tests.test_exporter_syscon2 import _template_header
 
 here = pathlib.Path(__file__).parent
@@ -67,7 +68,9 @@ stim = StimArray(
 )
 project = Project()
 project.stim_arrays = {"stim": stim}
-project.cellpose_data = result
+biological_network_ops.set_biological_network_field(
+    project, "cell_segmentation", result
+)
 project.save(here / "legacy.nseq", SaveLoadOptions(True, True, False, True))
 
 seq_text, _ = generate_syscon2_sequence_text(
@@ -84,5 +87,5 @@ seq_text, _ = generate_syscon2_sequence_text(
 print("aoi mapping", aoi_mapping)
 print(
     "stored segmentation flipped:",
-    np.array_equal(result.segmentation_array, np.flipud(masks - 1)),
+    np.array_equal(result.label_image, np.flipud(masks - 1)),
 )

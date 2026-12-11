@@ -9,6 +9,7 @@ import pytest
 
 from neuroseq.example_projects import two_hh_neurons_with_plasticity
 from neuroseq.stimulation.dynamic_input.stdp_window_dialog import StdpWindowDialog
+from neuroseq.substrates.brian2.adapter import require_brian2_network
 
 # Real Hodgkin-Huxley sweeps run several Brian2 simulation segments using the
 # NumPy backend. Allow slower CI runners more than the default 60 seconds.
@@ -21,7 +22,6 @@ class _BrianEditor:
         self.routine_running = False
         self.routine_stim_name: str | None = None
         self.stimulation_host = None
-        self.bss2_host = None
         self.current_stim_modifier = SimpleNamespace(
             stim_array=project.stim_arrays["Exc_stimulation"]
         )
@@ -65,7 +65,15 @@ class _BrianEditor:
 
     def _target_samples(self) -> int:
         stim = self.current_stim_modifier.stim_array
-        return max(1, int(np.ceil(self.project.b2_model.get_sim_time_secs() / stim.dt)))
+        return max(
+            1,
+            int(
+                np.ceil(
+                    require_brian2_network(self.project).model.get_sim_time_secs()
+                    / stim.dt
+                )
+            ),
+        )
 
     def reset_stim_array(self) -> None:
         # Mirrors StimEditor.reset_stim_array(): trim the array back to the
@@ -83,6 +91,9 @@ class _BrianEditor:
     def current_stim_array_has_unsimulated_tail(self) -> bool:
         stim = self.current_stim_modifier.stim_array
         return bool(np.any(stim.values[self._target_samples() :, :]))
+
+    def trim_stim_array_after(self, end_seconds: float) -> None:
+        self.trimmed_after = end_seconds
 
     def focus_time_range(self, start: float, stop: float) -> None:
         self.focused_ranges.append((start, stop))
@@ -106,7 +117,7 @@ def test_stdp_window_closed_loop_measures_ltd_and_ltp_on_real_model(
     qtbot, monkeypatch
 ) -> None:
     project = two_hh_neurons_with_plasticity()
-    b2_model = project.b2_model
+    b2_model = require_brian2_network(project).model
     b2_model.define_init("P", "v", "El")
     b2_model.define_init("P", "ge", "0*nS")
     b2_model.define_init("P", "gi", "0*nS")
@@ -128,12 +139,6 @@ def test_stdp_window_closed_loop_measures_ltd_and_ltp_on_real_model(
         lambda *args, **kwargs: "clear",
     )
 
-    def run(seconds: float) -> None:
-        b2_model.run_simulation(seconds, project.stim_arrays)
-        dialog.simulation_finished()
-
-    dialog.simulation_requested.connect(run)
-
     # Continuous mode: append-and-run-forward, no checkpoints.
     dialog.cmb_sweep_mode.setCurrentText(dialog.CONTINUOUS_MODE)
     dialog.spn_presynaptic.setValue(0)
@@ -154,7 +159,11 @@ def test_stdp_window_closed_loop_measures_ltd_and_ltp_on_real_model(
     result_by_delta = dict(dialog._results)
     assert result_by_delta[-30.0] < 0.0
     assert result_by_delta[30.0] > 0.0
-    assert dialog.cmb_trace.currentText().startswith("Simulation :: ")
+    # The readouts came from the model, into the run's own data group.
+    network = require_brian2_network(project)
+    assert any(
+        name.startswith(f"{network.name} STDP window ") for name in project.experiments
+    )
     assert project.stim_arrays["Exc_stimulation"].values.shape[0] > 2000
     assert editor.reset_count >= 1
     assert b2_model.checkpoints == ["Initial state"]
@@ -163,7 +172,7 @@ def test_stdp_window_closed_loop_measures_ltd_and_ltp_on_real_model(
 def test_stdp_window_weight_readout_measures_ltd_and_ltp(qtbot, monkeypatch) -> None:
     """The direct-weight readout traces the window without needing an EPSP."""
     project = two_hh_neurons_with_plasticity()
-    b2_model = project.b2_model
+    b2_model = require_brian2_network(project).model
     b2_model.define_init("P", "v", "El")
     b2_model.define_init("P", "ge", "0*nS")
     b2_model.define_init("P", "gi", "0*nS")
@@ -176,12 +185,6 @@ def test_stdp_window_weight_readout_measures_ltd_and_ltp(qtbot, monkeypatch) -> 
         "neuroseq.stimulation.dynamic_input.stdp_window_dialog.confirm_start_routine",
         lambda *args, **kwargs: "continue",
     )
-
-    def run(seconds: float) -> None:
-        b2_model.run_simulation(seconds, project.stim_arrays)
-        dialog.simulation_finished()
-
-    dialog.simulation_requested.connect(run)
 
     # Reset mode (the default): each Δt is measured from the baseline weight via
     # a store/restore checkpoint, giving a clean window on the real synapse.

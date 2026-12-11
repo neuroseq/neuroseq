@@ -1,0 +1,18 @@
+digraph G { rankdir=LR; bgcolor=white; pad=0.3; nodesep=0.35; ranksep=0.6;
+fontname="Liberation Sans"; node [fontname="Liberation Sans", fontsize=11, shape=box, style="rounded,filled", fillcolor="#F4F6F8", color="#5B6770"]; edge [fontname="Liberation Sans", fontsize=10, color="#5B6770"];
+P [label="Project", fillcolor="#FFE8CC", fontsize=13];
+B [label="b2_model (always exactly one)\nBrian2 built into load, save, run,\neditor, console, routines", fillcolor="#D6E6F7"];
+X [label="external simulate function\n(at most one)", fillcolor="#D5F0EC"];
+F [label="flat biological fields\ncellpose data, calcium videos,\nacquisitions, power LUTs,\nSysCon export settings", fillcolor="#DDF2D8"];
+S [label="stim arrays\n(columns = bare indices;\nnames = Brian2 equation names)"];
+E [label="data groups\n(no record of which network\nor protocol produced them)"];
+V [label="\"Simulation\" group\n= live view of Brian2 monitors", style="rounded,dashed,filled", fillcolor="#D6E6F7"];
+P -> {B X F S E};
+B -> V [style=dashed];
+subgraph cluster_h { label="three different host interfaces"; fontname="Liberation Sans"; fontsize=11; color="#B0B8BF"; style="rounded,dashed";
+H1 [label="SimulationHost\nrequest_simulation / append_block", fillcolor="#D6E6F7"];
+H2 [label="SysCon2StimulationHost\n+ BlockAcquisition (ScanImage)", fillcolor="#DDF2D8"];
+H3 [label="Bss2StimulationHost", fillcolor="#E7DDF5"]; }
+R [label="routine dialogs\nswitch on target strings:\nSIMULATION / SYSCON2 / BSS2", fillcolor="#FDE2E2"];
+R -> {H1 H2 H3};
+}

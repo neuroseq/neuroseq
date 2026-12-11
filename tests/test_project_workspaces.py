@@ -11,17 +11,24 @@ from qtpy import QtWidgets
 from neuroseq.background_jobs import SimulationGuard
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
+from neuroseq.device_control.workspace_devices import WorkspaceDevices
+from neuroseq.devices.syscon2.session import SysCon2Session
 from neuroseq.gui import Gui
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.workspace_devices import WorkspaceDevices
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
+from neuroseq.substrates.brian2.adapter import add_brian2_network
+from neuroseq.substrates.brian2.adapter import require_brian2_network
+from neuroseq.substrates.python_model.adapter import add_python_model_network
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
 def _project() -> Project:
     project = Project()
+    # As the blank startup project: an (empty) Brian2 model to run.
+    add_brian2_network(project)
     project.add_stim_array(
         StimArray("input", StimType.Excitation, np.zeros((500, 2)), "nS", 0.01)
     )
@@ -74,7 +81,7 @@ def test_tabs_keep_complete_workspaces_and_undo_history(window, monkeypatch):
         "time_slider",
         "console_widget",
         "chat_widget",
-        "syscon2_panel",
+        "device_tools",
         "custom_analysis_widget",
         "static_input_controller",
         "dynamic_input_controller",
@@ -113,8 +120,8 @@ def test_shared_data_history_refreshes_workspace_and_detaches_replaced_project(w
     data_name = next(
         name for name in project.get_data_names(TraceData) if "imported" in name
     )
-    assert workspace.cmb_trace.findText(data_name) >= 0
-    workspace.cmb_trace.setCurrentText(data_name)
+    assert data_name in workspace.selection.options(workspace.project, "trace")
+    workspace.selection.set_trace(data_name)
     assert workspace.stim_editor.action_undo.isEnabled()
     workspace._set_simulation_actions_enabled(False)
     assert not workspace.stim_editor.action_undo.isEnabled()
@@ -123,7 +130,7 @@ def test_shared_data_history_refreshes_workspace_and_detaches_replaced_project(w
     workspace._set_simulation_actions_enabled(True)
     workspace.stim_editor.action_undo.trigger()
     assert "imported" not in project.experiments
-    assert workspace.cmb_trace.findText(data_name) == -1
+    assert data_name not in workspace.selection.options(workspace.project, "trace")
     rebuilds: list[object] = []
     original_set_project = workspace.stim_editor.set_project
 
@@ -136,12 +143,12 @@ def test_shared_data_history_refreshes_workspace_and_detaches_replaced_project(w
     del workspace.stim_editor.set_project
     assert len(rebuilds) == 1  # one stim-editor rebuild per undo/redo
     assert "imported" in project.experiments
-    assert workspace.cmb_trace.findText(data_name) >= 0
+    assert data_name in workspace.selection.options(workspace.project, "trace")
     replacement = _project()
     workspace.update_project(replacement)
     project.history.undo()
     assert workspace.project is replacement
-    assert workspace.cmb_trace.findText(data_name) == -1
+    assert data_name not in workspace.selection.options(workspace.project, "trace")
     assert not workspace.stim_editor.action_undo.isEnabled()
 
 
@@ -154,13 +161,12 @@ def test_hidden_workspace_receives_its_own_background_result(
     def simulate(*args, **kwargs):
         started.set()
         release.wait(WAIT_TIMEOUT_MS / 1000)
-        return Experiment("result", 0.1, [], [])
+        trace = TraceData("v", np.ones((1, 10), np.float32), np.arange(1), "mV", 0.01)
+        return Experiment("result", 0.1, [0.0, 0.1], [trace])
 
-    first.project.external_simulate_function = simulate
-    monkeypatch.setattr(
-        first, "_append_experimental_data", first.project.add_experiment
-    )
-    first._do_external_simulation(0.1)
+    network = add_python_model_network(first.project, "neuroseq:sinus_offset")
+    network.simulator, network.simulate_function = None, simulate
+    first.run_controller.run_on_network(0.1, network.id)
     qtbot.waitUntil(started.is_set, timeout=WAIT_TIMEOUT_MS)
     second = window._add_workspace(_project())
     try:
@@ -169,8 +175,9 @@ def test_hidden_workspace_receives_its_own_background_result(
     finally:
         release.set()
     qtbot.waitUntil(lambda: not first._background_job.busy, timeout=WAIT_TIMEOUT_MS)
-    assert "result" in first.project.experiments
-    assert "result" not in second.project.experiments
+    group = first.project.session_group_name(network.id)
+    assert group in first.project.experiments
+    assert group not in second.project.experiments
     assert window.active_workspace is second
 
 
@@ -188,7 +195,7 @@ def test_tab_reordering_keeps_project_identity_and_close_releases_only_its_owner
     assert second._disposed
     assert not first._disposed
     assert window.active_workspace is first
-    assert not first.syscon2_panel._manager._closed
+    assert not first.device_tools["syscon2"]._manager._closed
 
 
 def test_hidden_playback_pauses_and_workspaces_share_the_scanimage_connection(
@@ -201,7 +208,9 @@ def test_hidden_playback_pauses_and_workspaces_share_the_scanimage_connection(
     second = window._add_workspace(_project())
     assert not first.time_slider.timer.isActive()
     assert first.time_slider.t_ms == 1200
-    assert first.scanimage_connection is second.scanimage_connection
+    assert first.devices.connection("scanimage") is second.devices.connection(
+        "scanimage"
+    )
 
 
 def test_close_application_checks_unsaved_hidden_projects(window, monkeypatch):
@@ -319,11 +328,11 @@ def test_recording_workspace_stays_open_until_its_acquisition_ends(
     window, mocker, qmessagebox_calls, tmp_path
 ):
     workspace = window.active_workspace
-    connection = window.devices.scanimage
+    connection = window.devices.connection("scanimage")
     mocker.patch.object(connection.process, "write")
     connection.connected = True
     try:
-        workspace.acquisition_controller.start_scanimage_recording(
+        workspace.device_tools["scanimage"].start_scanimage_recording(
             {
                 "run_id": "pending-run",
                 "name": "Run",
@@ -333,7 +342,7 @@ def test_recording_workspace_stays_open_until_its_acquisition_ends(
                 "frames": 4,
             }
         )
-        assert workspace.acquisition_controller.acquisition_in_progress
+        assert workspace.device_tools["scanimage"].acquisition_in_progress
         window._close_tab(0)
         assert not workspace._disposed
         assert window.active_workspace is workspace
@@ -342,8 +351,13 @@ def test_recording_workspace_stays_open_until_its_acquisition_ends(
         # release the workspace (it used to stay "in progress" forever).
         connection._reply({"id": connection._serial, "error": "volume unsupported"})
         assert connection.run_id is None
-        assert not workspace.acquisition_controller.run_ids
-        assert workspace.project.imaging_acquisitions[0]["status"] == "failed"
+        assert not workspace.device_tools["scanimage"].run_ids
+        assert (
+            biological_network_ops.biological_network_state(
+                workspace.project
+            ).imaging_acquisitions[0]["status"]
+            == "failed"
+        )
         workspace.project.dirty = False
         window._close_tab(0)
         assert workspace._disposed
@@ -353,8 +367,8 @@ def test_recording_workspace_stays_open_until_its_acquisition_ends(
 
 def test_disconnected_unknown_run_does_not_block_closing(window, mocker):
     workspace = window.active_workspace
-    connection = window.devices.scanimage
-    workspace.acquisition_controller.run_ids.add("lost")
+    connection = window.devices.connection("scanimage")
+    workspace.device_tools["scanimage"].run_ids.add("lost")
     connection.run_id = "lost"
     try:
         # The helper died: the run stays reconcilable on reconnect, but
@@ -362,7 +376,7 @@ def test_disconnected_unknown_run_does_not_block_closing(window, mocker):
         assert not workspace.close_blockers()
     finally:
         connection.run_id = None
-        workspace.acquisition_controller.run_ids.clear()
+        workspace.device_tools["scanimage"].run_ids.clear()
 
 
 def _start_job(workspace, *, cancellable=True, honour_cancel=True):
@@ -385,7 +399,7 @@ def test_application_close_lists_all_blockers_and_stops_nothing(
     first = window.active_workspace
     second = window._add_workspace(_project())
     release, results = _start_job(first)
-    second.syscon2_panel._execution_phase = "running"
+    second.device_tools["syscon2"]._execution_phase = "running"
     try:
         assert not window.close()
         assert len(qmessagebox_calls) == 1
@@ -395,7 +409,7 @@ def test_application_close_lists_all_blockers_and_stops_nothing(
         assert first._background_job.busy and not release.is_set()
         assert not first._disposed and not second._disposed
     finally:
-        second.syscon2_panel._execution_phase = "idle"
+        second.device_tools["syscon2"]._execution_phase = "idle"
         release.set()
         qtbot.waitUntil(lambda: not first._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     assert results == ["done"]
@@ -472,9 +486,11 @@ class _Manager(QtCore.QObject):
 def test_shared_syscon_connection_routes_replies_to_requesting_workspace(
     qapp, monkeypatch
 ):
-    monkeypatch.setattr("neuroseq.workspace_devices.SysCon2ConnectionManager", _Manager)
+    monkeypatch.setattr(
+        "neuroseq.devices.syscon2.session.SysCon2ConnectionManager", _Manager
+    )
     devices = WorkspaceDevices()
-    first, second = devices.syscon_session(devices), devices.syscon_session(devices)
+    first, second = SysCon2Session(devices, devices), SysCon2Session(devices, devices)
     replies, failures = [], []
     first.command_finished.connect(
         lambda name, result: replies.append(("first", name, result))
@@ -485,9 +501,15 @@ def test_shared_syscon_connection_routes_replies_to_requesting_workspace(
     second.command_failed.connect(lambda name, error: failures.append((name, error)))
     first.submit("sequence_manager.import.1", lambda client: None)
     second.submit("sequence_manager.import.1", lambda client: None)
-    devices.syscon.command_finished.emit(devices.syscon.requests[0], "A")
-    devices.syscon.command_finished.emit(devices.syscon.requests[1], "B")
-    devices.syscon.command_failed.emit(devices.syscon.requests[1], "error")
+    devices.connection("syscon2").manager.command_finished.emit(
+        devices.connection("syscon2").manager.requests[0], "A"
+    )
+    devices.connection("syscon2").manager.command_finished.emit(
+        devices.connection("syscon2").manager.requests[1], "B"
+    )
+    devices.connection("syscon2").manager.command_failed.emit(
+        devices.connection("syscon2").manager.requests[1], "error"
+    )
     assert replies == [
         ("first", "sequence_manager.import.1", "A"),
         ("second", "sequence_manager.import.1", "B"),
@@ -495,10 +517,15 @@ def test_shared_syscon_connection_routes_replies_to_requesting_workspace(
     assert failures == [("sequence_manager.import.1", "error")]
     # A callback already queued before disconnect may still reach the session.
     QtCore.QTimer.singleShot(
-        0, lambda: first._finished(devices.syscon.requests[0], "queued reply")
+        0,
+        lambda: first._finished(
+            devices.connection("syscon2").manager.requests[0], "queued reply"
+        ),
     )
     first.shutdown()
-    devices.syscon.command_finished.emit(devices.syscon.requests[0], "late")
+    devices.connection("syscon2").manager.command_finished.emit(
+        devices.connection("syscon2").manager.requests[0], "late"
+    )
     qapp.processEvents()
     assert len(replies) == 2
     second.shutdown()
@@ -513,24 +540,28 @@ def test_brian2_simulations_are_serialized_across_workspaces(
     release = threading.Event()
     runs = []
     monkeypatch.setattr(
-        first.project,
+        require_brian2_network(first.project).model,
         "run_simulation",
         lambda *args, **kwargs: release.wait(WAIT_TIMEOUT_MS / 1000),
     )
     monkeypatch.setattr(
-        second.project, "run_simulation", lambda *args, **kwargs: runs.append(1)
+        require_brian2_network(second.project).model,
+        "run_simulation",
+        lambda *args, **kwargs: runs.append(1),
     )
-    first._do_brian2_simulation_threaded(0.1)
+    first.run_controller.run_on_network(0.1)
     assert first._background_job.busy
     try:
-        second._do_brian2_simulation_threaded(0.1)
+        second.run_controller.run_on_network(0.1)
         assert not second._background_job.busy
         label = first._tab_label_for(first.project)
         assert f"'{label}' is already simulating" in qmessagebox_calls[-1]["text"]
         # External simulators may drive Brian2 too and take the same guard.
-        second.project.external_simulate_function = lambda *args, **kwargs: None
-        second._do_external_simulation(0.1)
+        external = add_python_model_network(second.project, "neuroseq:sinus_offset")
+        external.simulate_function = lambda *args, **kwargs: None
+        second.run_controller.run_on_network(0.1, external.id)
         assert not second._background_job.busy
+        second.project.remove_network(external.id)
         # I/O stays per workspace.
         assert second._dispatch_io_task(lambda report: None, "Saving", lambda _: None)
         qtbot.waitUntil(
@@ -539,10 +570,9 @@ def test_brian2_simulations_are_serialized_across_workspaces(
     finally:
         release.set()
     qtbot.waitUntil(lambda: not first._background_job.busy, timeout=WAIT_TIMEOUT_MS)
-    second._do_brian2_simulation_threaded(0.1)
+    second.run_controller.run_on_network(0.1)
     qtbot.waitUntil(lambda: not second._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     assert runs == [1]
-    second.project.external_simulate_function = None
 
 
 def test_simulation_guard_is_released_on_failure_cancel_and_close(
@@ -553,32 +583,38 @@ def test_simulation_guard_is_released_on_failure_cancel_and_close(
     def fail(*args, **kwargs):
         raise RuntimeError("diverged")
 
-    monkeypatch.setattr(workspace.project, "run_simulation", fail)
-    workspace._do_brian2_simulation_threaded(0.1)
+    monkeypatch.setattr(
+        require_brian2_network(workspace.project).model, "run_simulation", fail
+    )
+    workspace.run_controller.run_on_network(0.1)
     assert SimulationGuard.held_by() is workspace
     qtbot.waitUntil(lambda: not workspace._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     assert SimulationGuard.held_by() is None
 
     cancelled = threading.Event()
     monkeypatch.setattr(
-        workspace.project,
+        require_brian2_network(workspace.project).model,
         "run_simulation",
         lambda *a, **k: cancelled.wait(WAIT_TIMEOUT_MS / 1000),
     )
-    monkeypatch.setattr(workspace.project, "request_cancel_simulation", cancelled.set)
-    workspace._do_brian2_simulation_threaded(0.1)
+    monkeypatch.setattr(
+        require_brian2_network(workspace.project).model, "request_cancel", cancelled.set
+    )
+    workspace.run_controller.run_on_network(0.1)
     workspace._cancel_background_job()
     qtbot.waitUntil(lambda: not workspace._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     assert SimulationGuard.held_by() is None
 
     closing = threading.Event()
     monkeypatch.setattr(
-        workspace.project,
+        require_brian2_network(workspace.project).model,
         "run_simulation",
         lambda *a, **k: closing.wait(WAIT_TIMEOUT_MS / 1000),
     )
-    monkeypatch.setattr(workspace.project, "request_cancel_simulation", closing.set)
-    workspace._do_brian2_simulation_threaded(0.1)
+    monkeypatch.setattr(
+        require_brian2_network(workspace.project).model, "request_cancel", closing.set
+    )
+    workspace.run_controller.run_on_network(0.1)
     window._close_tab(0)
     qtbot.waitUntil(lambda: workspace._disposed, timeout=WAIT_TIMEOUT_MS)
     assert SimulationGuard.held_by() is None
@@ -589,9 +625,9 @@ def test_first_frame_timeout_belongs_to_the_workspace_that_started_the_run(
 ):
     first = window.active_workspace
     second = window._add_workspace(_project())
-    connection = window.devices.scanimage
+    connection = window.devices.connection("scanimage")
     command = mocker.patch.object(connection, "command", return_value=True)
-    first.acquisition_controller.start_scanimage_recording(
+    first.device_tools["scanimage"].start_scanimage_recording(
         {
             "run_id": "a",
             "name": "Run",
@@ -609,14 +645,14 @@ def test_first_frame_timeout_belongs_to_the_workspace_that_started_the_run(
                 "run": {"id": "a", "state": "waiting_for_first_frame"},
             }
         )
-        assert first.scanimage_controls._waiting_since is not None
-        assert second.scanimage_controls._waiting_since is None
+        assert first.imaging_controls._waiting_since is not None
+        assert second.imaging_controls._waiting_since is None
         # Even a stale timer in another workspace must not abort this run.
-        second.scanimage_controls._waiting_since = -1e9
-        second.scanimage_controls._check_first_frame_timeout()
+        second.imaging_controls._waiting_since = -1e9
+        second.imaging_controls._check_first_frame_timeout()
         assert all(call.args[0] != "abort" for call in command.call_args_list)
-        first.scanimage_controls._waiting_since = -1e9
-        first.scanimage_controls._check_first_frame_timeout()
+        first.imaging_controls._waiting_since = -1e9
+        first.imaging_controls._check_first_frame_timeout()
         command.assert_called_with("abort")
     finally:
         connection.run_id = None

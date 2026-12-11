@@ -1,7 +1,8 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
+from dataclasses import field
 
-import brian2.numpy_ as np
+import numpy as np
 from numpy.typing import NDArray
 
 
@@ -23,17 +24,18 @@ class TraceData:
     """
 
     name: str
-    traces: NDArray[np.float32]
-    indices: NDArray[np.uint32]
+    # Any float/integer arrays are accepted; __post_init__ stores float32/uint32.
+    traces: NDArray[np.floating]
+    indices: NDArray[np.integer]
     units: str
     dt: float
-    raw_cellpose_ids: NDArray[np.uint32] | None = None
+    raw_roi_ids: NDArray[np.integer] | None = None
 
     def __post_init__(self) -> None:
         self.traces = np.asarray(self.traces, dtype=np.float32)
         self.indices = np.asarray(self.indices, dtype=np.uint32)
-        if self.raw_cellpose_ids is not None:
-            self.raw_cellpose_ids = np.asarray(self.raw_cellpose_ids, dtype=np.uint32)
+        if self.raw_roi_ids is not None:
+            self.raw_roi_ids = np.asarray(self.raw_roi_ids, dtype=np.uint32)
 
     def rows_for_neurons(
         self, neurons: slice | Iterable[int] | None
@@ -78,15 +80,16 @@ class SpikeData:
     """
 
     name: str
-    spike_indices: NDArray[np.uint32]
-    spike_times: NDArray[np.float32]
-    raw_cellpose_ids: NDArray[np.uint32] | None = None
+    # Any integer/float arrays are accepted; __post_init__ stores uint32/float32.
+    spike_indices: NDArray[np.integer]
+    spike_times: NDArray[np.floating]
+    raw_roi_ids: NDArray[np.integer] | None = None
 
     def __post_init__(self) -> None:
         self.spike_indices = np.asarray(self.spike_indices, dtype=np.uint32)
         self.spike_times = np.asarray(self.spike_times, dtype=np.float32)
-        if self.raw_cellpose_ids is not None:
-            self.raw_cellpose_ids = np.asarray(self.raw_cellpose_ids, dtype=np.uint32)
+        if self.raw_roi_ids is not None:
+            self.raw_roi_ids = np.asarray(self.raw_roi_ids, dtype=np.uint32)
 
 
 @dataclass
@@ -129,3 +132,9 @@ class Experiment:
     timepoints: list[float]
     data: list[Data]
     description: str = ""
+    #: Network whose runs produced this group (None: imported/legacy data).
+    network_id: str | None = None
+    #: One RunProvenance.to_dict() per run stored here.
+    runs: list[dict] = field(default_factory=list)
+    #: Dataset name -> ObservableKind value (membrane_voltage, dff, ...).
+    kinds: dict[str, str] = field(default_factory=dict)

@@ -66,6 +66,45 @@ def _install_interrupt_handlers(
     return timer
 
 
+def _plugin_cli_modules() -> list[Any]:
+    """The ``cli`` modules of the device and processing plugins: command-line
+    options (CLI_OPTIONS) and the tasks they run (handle_cli)."""
+    import importlib
+
+    from neuroseq.core.devices import devices
+    from neuroseq.core.processing import tools
+
+    modules = []
+    for adapter in (*devices(), *tools()):
+        name = type(adapter).__module__.rpartition(".")[0] + ".cli"
+        try:
+            module = importlib.import_module(name)
+        except ModuleNotFoundError as exc:
+            if exc.name == name:
+                continue  # the plugin has no command-line part
+            logging.getLogger(__name__).warning(f"Plugin CLI {name} unavailable: {exc}")
+            continue
+        except Exception as exc:
+            # A broken plugin must not keep NeuroSeq from starting.
+            logging.getLogger(__name__).warning(f"Plugin CLI {name} unavailable: {exc}")
+            continue
+        if not callable(getattr(module, "handle_cli", None)):
+            logging.getLogger(__name__).warning(
+                f"Plugin CLI {name} ignored: it has no handle_cli()"
+            )
+            continue
+        modules.append(module)
+    return modules
+
+
+def _with_plugin_options(command: Any) -> Any:
+    """Add the plugins' command-line options to ``command``."""
+    for module in reversed(_plugin_cli_modules()):
+        for option in reversed(getattr(module, "CLI_OPTIONS", ())):
+            command = option(command)
+    return command
+
+
 @click.command()
 @click.option(
     "--log-level",
@@ -84,135 +123,17 @@ def _install_interrupt_handlers(
     help="Log to this file instead of the console",
     show_default=True,
 )
-@click.option(
-    "--generate-cellpose-test-data",
-    "test_cellpose_image_path",
-    default=None,
-    type=click.Path(path_type=pathlib.Path, dir_okay=False, writable=True),
-    help=(
-        "Generate a synthetic Cellpose test TIFF at this path and matching "
-        "segmentation .npy, then exit."
-    ),
-)
-@click.option(
-    "--cellpose-segmentation-output",
-    "test_cellpose_segmentation_path",
-    default=None,
-    type=click.Path(path_type=pathlib.Path, dir_okay=False, writable=True),
-    help=(
-        "Optional output path for generated Cellpose segmentation .npy "
-        "(requires --generate-cellpose-test-data)."
-    ),
-)
-@click.option(
-    "--cellpose-grid-rows",
-    default=10,
-    type=click.IntRange(min=1),
-    show_default=True,
-    help="Number of target rows in generated Cellpose test data.",
-)
-@click.option(
-    "--cellpose-grid-cols",
-    default=10,
-    type=click.IntRange(min=1),
-    show_default=True,
-    help="Number of target columns in generated Cellpose test data.",
-)
-@click.option(
-    "--cellpose-radius",
-    default=10,
-    type=click.IntRange(min=1),
-    show_default=True,
-    help="Circle radius in pixels for generated Cellpose test data.",
-)
-@click.option(
-    "--cellpose-gap",
-    default=10,
-    type=click.IntRange(min=0),
-    show_default=True,
-    help="Gap in pixels between adjacent circles in generated Cellpose test data.",
-)
-@click.option(
-    "--cellpose-square-size",
-    default=None,
-    type=click.IntRange(min=1),
-    help=(
-        "Optional square output size in pixels for generated Cellpose test data. "
-        "When set, radius and gap are auto-fitted while preserving rows/cols."
-    ),
-)
-@click.option(
-    "--cellpose-preserve-radius-gap/--cellpose-auto-fit-radius-gap",
-    default=False,
-    show_default=True,
-    help=(
-        "When --cellpose-square-size is set, preserve the provided "
-        "--cellpose-radius and --cellpose-gap instead of auto-fitting them."
-    ),
-)
-@click.option(
-    "--cellpose-preserve-radius-auto-gap",
-    is_flag=True,
-    default=False,
-    show_default=True,
-    help=(
-        "When --cellpose-square-size is set, preserve --cellpose-radius and "
-        "auto-fit only --cellpose-gap."
-    ),
-)
+@_with_plugin_options
 @click.argument("filename", required=False)
 def main(
     log_level: str,
     log_file: pathlib.Path | None,
-    test_cellpose_image_path: pathlib.Path | None,
-    test_cellpose_segmentation_path: pathlib.Path | None,
-    cellpose_grid_rows: int,
-    cellpose_grid_cols: int,
-    cellpose_radius: int,
-    cellpose_gap: int,
-    cellpose_square_size: int | None,
-    cellpose_preserve_radius_gap: bool,
-    cellpose_preserve_radius_auto_gap: bool,
     filename: str | None,
+    **plugin_options: Any,
 ) -> None:
-    if test_cellpose_segmentation_path is not None and test_cellpose_image_path is None:
-        raise click.UsageError(
-            "--cellpose-segmentation-output requires --generate-cellpose-test-data"
-        )
-    if cellpose_preserve_radius_gap and cellpose_square_size is None:
-        raise click.UsageError(
-            "--cellpose-preserve-radius-gap requires --cellpose-square-size"
-        )
-    if cellpose_preserve_radius_auto_gap and cellpose_square_size is None:
-        raise click.UsageError(
-            "--cellpose-preserve-radius-auto-gap requires --cellpose-square-size"
-        )
-    if cellpose_preserve_radius_gap and cellpose_preserve_radius_auto_gap:
-        raise click.UsageError(
-            "--cellpose-preserve-radius-gap and --cellpose-preserve-radius-auto-gap "
-            "cannot be used together"
-        )
-
-    if test_cellpose_image_path is not None:
-        from neuroseq.cellpose_test_data import save_cellpose_test_data
-
-        image_path, segmentation_path = save_cellpose_test_data(
-            test_cellpose_image_path,
-            segmentation_path=test_cellpose_segmentation_path,
-            rows=cellpose_grid_rows,
-            cols=cellpose_grid_cols,
-            radius=cellpose_radius,
-            gap=cellpose_gap,
-            square_size=cellpose_square_size,
-            preserve_radius_gap=cellpose_preserve_radius_gap,
-            preserve_radius_auto_gap=cellpose_preserve_radius_auto_gap,
-        )
-        click.echo(
-            "Generated Cellpose test data:\n"
-            f"- image: {image_path}\n"
-            f"- segmentation: {segmentation_path}"
-        )
-        return
+    for module in _plugin_cli_modules():
+        if module.handle_cli(plugin_options):
+            return  # the plugin's command-line task ran instead of the GUI
 
     from qtpy import API_NAME
     from qtpy import QtCore
@@ -243,9 +164,10 @@ def main(
     app._interrupt_timer = _install_interrupt_handlers(app)
     splash = _show_loading_splash(app)
     try:
-        from neuroseq.utils import init_brian2_logging
+        from neuroseq.core.substrates import substrates
 
-        init_brian2_logging()
+        for adapter in substrates():
+            adapter.on_app_start()
         logging.basicConfig(
             level=log_level,
             format="%(asctime)s :: %(levelname)s :: %(name)s :: %(funcName)s :: %(message)s",

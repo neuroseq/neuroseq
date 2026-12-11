@@ -102,7 +102,7 @@ window 50 ms.
 
 Drives one synapse's EPSP to a target relative to its initial size (Brian2
 only). Try it in **File → Open example project → Network → Two Hodgkin-Huxley
-Neurons with STDP** with array `Exc_stimulation`, trace `Simulation :: P / v`,
+Neurons with STDP** with array `Exc_stimulation`, trace `Brian2 model :: P / v`,
 presynaptic 0, postsynaptic 1.
 
 1. Five presynaptic probe pulses, 100 ms apart; their mean EPSP is the 100 %

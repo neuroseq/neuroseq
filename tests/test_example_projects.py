@@ -11,13 +11,18 @@ from neuroseq.example_projects import default_project
 from neuroseq.example_projects import getting_started_project
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
+from neuroseq.substrates.brian2.adapter import brian2_network
+from neuroseq.substrates.brian2.adapter import require_brian2_network
+from neuroseq.substrates.python_model.adapter import python_model_network
+from tests.public_plugins import is_public_module
 
 project_generators = [
     pytest.param(project_generator, id=f"{section}/{name}")
     for section, section_projects in example_projects.example_projects.items()
     for name, project_generator in section_projects.items()
-    # Examples of private packages (given on request) are tested there.
-    if project_generator.__module__.startswith("neuroseq.")
+    # Examples of private substrate packages are tested there.
+    if is_public_module(project_generator.__module__)
 ] + [
     # Public factories deliberately kept out of the example menu (since
     # 85d9cc5, "test all example models, not just the ones ... exposed in the
@@ -38,7 +43,7 @@ def test_example_project_menu_preserves_sections_and_order() -> None:
             [
                 name
                 for name, generator in projects.items()
-                if generator.__module__.startswith("neuroseq.")
+                if is_public_module(generator.__module__)
             ],
         )
         for section, projects in example_projects.example_projects.items()
@@ -62,6 +67,7 @@ def test_example_project_menu_preserves_sections_and_order() -> None:
                 "Locally Connected Network",
                 "Sinus Offset External Simulator",
                 "PyNN AdEx Neuromorphic Network",
+                "Brian2 run as a Python model",
             ],
         ),
         ("Optogenetics", ["ChR2 in HEK293"]),
@@ -71,32 +77,41 @@ def test_example_project_menu_preserves_sections_and_order() -> None:
 @pytest.mark.parametrize("project_generator", project_generators)
 def test_example_projects(project_generator, tmp_path: pathlib.Path) -> None:
     project = project_generator()
-    # do a short simulation
-    project.run_simulation(0.001)
+    network = brian2_network(project)
+    if network is not None:
+        # do a short simulation
+        project.run_network(0.001)
+    else:
+        # External-model examples run a Python-model network instead.
+        assert python_model_network(project) is not None
     # check we can save and re-load the model
     save_options = SaveLoadOptions(True, True, True, True)
     project.save(tmp_path / "model.nseq", save_options)
     model2 = Project(tmp_path / "model.nseq")
     # check saved model matches original
     assert list(model2.stim_arrays.keys()) == list(project.stim_arrays.keys())
-    assert list(model2.b2_model.parameters.keys()) == list(
-        project.b2_model.parameters.keys()
-    )
-    assert list(model2.b2_model.neurongroups.keys()) == list(
-        project.b2_model.neurongroups.keys()
-    )
-    assert list(model2.b2_model.synapses.keys()) == list(
-        project.b2_model.synapses.keys()
-    )
-    assert list(model2.b2_model.monitors.keys()) == list(
-        project.b2_model.monitors.keys()
-    )
-    assert list(model2.b2_model.initials.keys()) == list(
-        project.b2_model.initials.keys()
-    )
-    assert list(model2.b2_model.functions.keys()) == list(
-        project.b2_model.functions.keys()
-    )
+    sources = [
+        n.source
+        for n in (python_model_network(project), python_model_network(model2))
+        if n
+    ]
+    assert len(set(sources)) <= 1
+    if network is None:
+        assert brian2_network(model2) is None
+        return
+    loaded = brian2_network(model2)
+    assert loaded is not None
+    for attribute in (
+        "parameters",
+        "neurongroups",
+        "synapses",
+        "monitors",
+        "initials",
+        "functions",
+    ):
+        assert list(getattr(loaded.model, attribute).keys()) == list(
+            getattr(network.model, attribute).keys()
+        )
 
 
 def test_default_project_uses_10_neurons_and_sequential_stimulus() -> None:
@@ -106,11 +121,19 @@ def test_default_project_uses_10_neurons_and_sequential_stimulus() -> None:
     assert list(project.stim_arrays.keys()) == ["stimulus"]
     assert stimulus.values.shape == (1180, 10)
     assert stimulus.units == "1"
-    assert project.b2_model.neurongroups["P"]["neuronnumber"] == 10
-    assert project.b2_model.parameters["g_exc"] / b2.nS == pytest.approx(400)
-    assert project.b2_model.initials["Cee"]["wee"] == "1*nS"
-    assert "g_exc * stimulus(t, i)" in project.b2_model.neurongroups["P"]["model"]
-    assert "stimulus_inh" not in project.b2_model.neurongroups["P"]["model"]
+    assert require_brian2_network(project).model.neurongroups["P"]["neuronnumber"] == 10
+    assert require_brian2_network(project).model.parameters[
+        "g_exc"
+    ] / b2.nS == pytest.approx(400)
+    assert require_brian2_network(project).model.initials["Cee"]["wee"] == "1*nS"
+    assert (
+        "g_exc * stimulus(t, i)"
+        in require_brian2_network(project).model.neurongroups["P"]["model"]
+    )
+    assert (
+        "stimulus_inh"
+        not in require_brian2_network(project).model.neurongroups["P"]["model"]
+    )
 
     pulse_n = int(round(0.100 / stimulus.dt))
     gap_n = int(round(0.018 / stimulus.dt))
@@ -131,9 +154,9 @@ def test_default_project_stimulus_pulses_evoke_spikes() -> None:
     its own 100ms stimulus pulse - the stims did not visibly "bump up"
     activity at all. Every neuron must spike during its own pulse window."""
     project = default_project()
-    project.run_simulation(1.18)
+    project.run_network(1.18)
 
-    spike_monitor = project.b2_model.network["spike"]
+    spike_monitor = require_brian2_network(project).model.network["spike"]
     spike_indices = np.asarray(spike_monitor.i[:])
     spike_times = np.asarray(spike_monitor.t[:] / b2.second)
 
@@ -159,23 +182,30 @@ def test_getting_started_project_bundles_a_cell_segmentation() -> None:
     plain default_project() (also used as the app's blank "New Project"
     template) must not carry it, or every new project would open with
     someone else's imaging data already attached."""
-    assert default_project().cellpose_data is None
+    assert (
+        biological_network_ops.biological_network_state(
+            default_project()
+        ).cell_segmentation
+        is None
+    )
 
     project = getting_started_project()
 
-    cellpose_data = project.cellpose_data
-    assert cellpose_data is not None
-    assert cellpose_data.segmentation_array is not None
-    assert cellpose_data.overlay_image is not None
-    assert cellpose_data.image_path.exists()
+    cell_segmentation = biological_network_ops.biological_network_state(
+        project
+    ).cell_segmentation
+    assert cell_segmentation is not None
+    assert cell_segmentation.label_image is not None
+    assert cell_segmentation.overlay_image is not None
+    assert cell_segmentation.image_path.exists()
 
-    n_neurons = project.b2_model.neurongroups["P"]["neuronnumber"]
-    mapping = cellpose_data.stimulus_to_cellpose_mapping
+    n_neurons = require_brian2_network(project).model.neurongroups["P"]["neuronnumber"]
+    mapping = cell_segmentation.stimulus_to_roi
     assert mapping is not None
     assert set(mapping.keys()) == set(range(n_neurons))
     # more cells are detected than the model has neurons - only the first
     # n_neurons should be mapped, not every one of them
-    unique_ids = np.unique(cellpose_data.segmentation_array)
+    unique_ids = np.unique(cell_segmentation.label_image)
     n_detected_cells = int(np.sum(unique_ids >= 0))
     assert n_detected_cells > n_neurons
     # max_neurons must follow the mapping, not the full segmentation, or the
@@ -192,10 +222,15 @@ def test_adex_example_has_adapting_spike_train() -> None:
     )
     assert list(project.stim_arrays) == ["I_external"]
     assert project.stim_arrays["I_external"].units == "pA"
-    assert "w += b_adex" in project.b2_model.neurongroups["neuron"]["reset"]
+    assert (
+        "w += b_adex"
+        in require_brian2_network(project).model.neurongroups["neuron"]["reset"]
+    )
 
-    project.run_simulation(1.0)
-    spike_times = np.asarray(project.b2_model.network["spikes"].t / b2.second)
+    project.run_network(1.0)
+    spike_times = np.asarray(
+        require_brian2_network(project).model.network["spikes"].t / b2.second
+    )
     intervals = np.diff(spike_times)
 
     assert len(spike_times) >= 4
@@ -204,7 +239,7 @@ def test_adex_example_has_adapting_spike_train() -> None:
 
 def test_hh_stdp_example_is_two_neuron_and_potentiates() -> None:
     project = example_projects.hh_neuron_with_plasticity()
-    model = project.b2_model
+    model = require_brian2_network(project).model
 
     # 2-neuron layout: neuron 0 excitatory/pre (Pe), neuron 1 inhibitory/post (Pi)
     assert model.neurongroups["P"]["neuronnumber"] == 2
@@ -218,7 +253,7 @@ def test_hh_stdp_example_is_two_neuron_and_potentiates() -> None:
     assert len(model.network["Ce"]) == 1
 
     # the pre-before-post pairing protocol potentiates the plastic weight
-    project.run_simulation(project.suggested_simulation_time_seconds())
+    project.run_network(project.suggested_simulation_time_seconds())
     we = np.asarray(model.network["synapse"].we).ravel() / float(b2.nS)
     assert we[-1] > we[0]
 
@@ -236,7 +271,7 @@ def test_hh_stdp_example_has_no_autapses_and_reciprocal_wiring() -> None:
     # The excitatory plastic synapse Ce runs 0 -> 1; the inhibitory Ci provides
     # feedback 1 -> 0. Neither should contain a self-connection (autapse).
     project = example_projects.hh_neuron_with_plasticity()
-    model = project.b2_model
+    model = require_brian2_network(project).model
     model.assemble_network()
 
     ce_pairs, ce_autapses = _abs_synapse_pairs(model, "Ce")
@@ -252,7 +287,7 @@ def test_hh_stdp_example_no_autapses_after_resize() -> None:
     # The gid-based condition must stay autapse-free when the network is resized
     # (subgroups start at non-zero offsets, which broke the old "i != j").
     project = example_projects.hh_neuron_with_plasticity()
-    model = project.b2_model
+    model = require_brian2_network(project).model
     model.functions["neurongroups"]["P"]["neuronnumber"]["modify"](40)
     model.assemble_network()
 

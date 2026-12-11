@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from neuroseq.export import syscon2_export_service as service
+from neuroseq.devices.syscon2 import export_service as service
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 
@@ -12,7 +12,8 @@ from neuroseq.stimulation.stim import StimType
 def export_input(mocker):
     stim = StimArray("stim", StimType.External, np.ones((64, 2)), "", 0.0005208125)
     settings = service.SysconExportSettings(config_text="template", target_power_mw=0)
-    project = SimpleNamespace(cellpose_data=None, power_luts={})
+    # The exporter reads a network state (or a project's current one).
+    project = SimpleNamespace(cell_segmentation=None, plugin_settings={})
     sanity = SimpleNamespace(is_valid=True, errors=[], fix_messages=[], warnings=[])
     mocker.patch.object(service, "check_syscon2_input_sanity", return_value=sanity)
     report = SimpleNamespace(debug_csv_text="debug", exported_neuron_ids=frozenset({1}))
@@ -155,7 +156,7 @@ def test_amplitude_sweeps_need_a_target_power_and_lut(
 
 
 def test_target_above_the_lut_maximum_is_flagged(export_input, tmp_path, mocker):
-    from neuroseq.export.power_lut import PowerLut
+    from neuroseq.devices.syscon2.power_lut import PowerLut
 
     project, stim, _, _, generate = export_input
     lut = PowerLut("1100 nm", ((0.0, 0.0), (100.0, 49.0)))
@@ -200,7 +201,7 @@ def test_routine_blocks_need_every_target_mapped(export_input, tmp_path):
     [(), ((float("nan"), 1),), ((50, float("inf")),), ((101, 1),), ((20, -1),)],
 )
 def test_invalid_calibration_cannot_export(export_input, tmp_path, mocker, tuples):
-    from neuroseq.export.power_lut import PowerLut
+    from neuroseq.devices.syscon2.power_lut import PowerLut
 
     project, stim, _, _, generate = export_input
     mocker.patch.object(service, "_power_lut", return_value=PowerLut("bad", tuples))

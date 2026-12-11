@@ -7,17 +7,19 @@ import numpy as np
 import pytest
 from qtpy import QtWidgets
 
-import neuroseq.workspace_acquisition_controller as controller_module
+import neuroseq.devices.scanimage.gui.acquisition as controller_module
+from neuroseq.block_recording import BlockRecording
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.device_control.scanimage_connection import ScanImageConnection
-from neuroseq.device_control.syscon2_stimulation_host import BlockRecording
-from neuroseq.export.syscon2_export_service import SysconExportSettings
+from neuroseq.devices.scanimage.connection import ScanImageConnection
+from neuroseq.devices.scanimage.gui.acquisition import WorkspaceAcquisitionController
+from neuroseq.devices.syscon2.export_service import SysconExportSettings
+from neuroseq.devices.syscon2.stimulation_host import export_settings_record
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.workspace_acquisition_controller import WorkspaceAcquisitionController
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -27,15 +29,17 @@ def setup(qtbot, tmp_config_dir, tmp_path, mocker):
     qtbot.addWidget(parent)
     connection = ScanImageConnection(parent)
     project = Project()
-    project.device_folders["scanimage_recording"] = str(tmp_path)
+    biological_network_ops.biological_network_state(project).device_folders[
+        "scanimage_recording"
+    ] = str(tmp_path)
     stim = StimArray("Stim", StimType.External, np.ones((10, 2)), "", 0.001)
     controller = WorkspaceAcquisitionController(
         connection,
         GuiSettings(),
         project=lambda: project,
         current_stim=lambda: stim,
-        export_settings=lambda: SysconExportSettings(
-            config_text="long template", target_power_mw=3.0
+        stimulator_record=lambda: export_settings_record(
+            SysconExportSettings(config_text="long template", target_power_mw=3.0)
         ),
         video_widgets=lambda: [],
         parent=parent,
@@ -59,18 +63,26 @@ def _block(seconds: float = 1.0) -> BlockRecording:
         "rheobase",
         stim,
         tail_s=2.0,
-        seq_path="D:/runs/rheobase_001.seq",
-        syscon_sequence="neuroseq\\rheobase_001.seq",
+        stimulator_record={
+            "block": {
+                "seq_path": "D:/runs/rheobase_001.seq",
+                "syscon_sequence": "neuroseq\\rheobase_001.seq",
+            }
+        },
     )
 
 
 def _ready_for_blocks(s) -> None:
     s.connection.connected = True
     s.connection._last_status = {"fps": 30.0}
-    s.project.cellpose_data = Mock(
-        stimulus_to_cellpose_mapping=None,
-        segmentation_array=np.array([[-1, 0]]),
-        mapping_strategy=None,
+    biological_network_ops.set_biological_network_field(
+        s.project,
+        "cell_segmentation",
+        Mock(
+            stimulus_to_roi=None,
+            label_image=np.array([[-1, 0]]),
+            mapping_strategy=None,
+        ),
     )
 
 
@@ -85,7 +97,7 @@ def test_disposal_is_idempotent(qtbot, tmp_config_dir):
         GuiSettings(),
         project=Project,
         current_stim=lambda: None,
-        export_settings=lambda: None,
+        stimulator_record=lambda: {},
         video_widgets=lambda: [],
         parent=parent,
     )
@@ -118,7 +130,9 @@ def test_recording_metadata_is_small_and_readable(setup):
     assert "config_text" not in manifest["syscon_export_settings"]
     assert manifest["syscon_export_settings"]["target_power_mw"] == 3.0
     assert len(json.dumps(manifest)) < 2000
-    assert s.project.imaging_acquisitions == [manifest]
+    assert biological_network_ops.biological_network_state(
+        s.project
+    ).imaging_acquisitions == [manifest]
 
 
 def test_status_of_a_run_the_project_no_longer_has_is_ignored(setup):
@@ -139,7 +153,9 @@ def test_recording_folder_belongs_to_the_project(setup, tmp_path):
     other.mkdir()
     controls.directory_edit.setText(str(other))
     controls._directory_edited()
-    assert s.project.device_folders["scanimage_recording"] == str(other)
+    assert biological_network_ops.biological_network_state(s.project).device_folders[
+        "scanimage_recording"
+    ] == str(other)
 
 
 def test_block_recording_needs_connection_rate_and_segmentation(setup):
@@ -148,7 +164,9 @@ def test_block_recording_needs_connection_rate_and_segmentation(setup):
     assert "Connect to ScanImage" in controller.block_recording_unavailable()
     s.connection.connected = True
     assert "Cellpose" in controller.block_recording_unavailable()
-    s.project.cellpose_data = Mock()
+    biological_network_ops.set_biological_network_field(
+        s.project, "cell_segmentation", Mock()
+    )
     assert "frame rate" in controller.block_recording_unavailable()
     s.connection._last_status = {"fps": 30.0}
     assert controller.block_recording_unavailable() is None
@@ -224,7 +242,10 @@ def test_block_is_armed_triggered_and_its_traces_extracted(setup, qtbot, mocker)
     assert extract.call_args.kwargs["remove_artefact"] is True
     assert extract.call_args.kwargs["method"] == "suite2p"
     assert deconvolve.call_args.args == (trace,)
-    assert deconvolve.call_args.kwargs == {"threshold": 0.1}
+    kwargs = deconvolve.call_args.kwargs
+    assert kwargs["threshold"] == 0.1
+    # Deconvolved by the extractor that extracted the block.
+    assert kwargs["extractor"].key == "suite2p"
     assert not controller.acquisition_in_progress
 
 
@@ -278,7 +299,6 @@ def test_armed_block_that_never_finishes_fails_at_its_deadline(
     _ready_for_blocks(s)
     # Block 0.1 s + tail 2 s: a margin of -2 s leaves a 0.1 s deadline.
     monkeypatch.setattr(controller_module, "BLOCK_DEADLINE_MARGIN_S", -2.0)
-    monkeypatch.setattr(controller_module, "RUN_START_ALLOWANCE_S", 0.0)
     run_id = s.controller.arm_block(_block(0.1))
     s.connection.run_id = run_id
     with qtbot.waitSignal(
@@ -346,11 +366,13 @@ def test_tab_first_frame_timeout_leaves_block_recordings_alone(setup):
 def test_block_deadline_allows_for_a_second_upload(setup):
     """The recording is armed before SysCon2 runs the block, and that run may
     upload the sequence again first: a slow upload must not hit the TTL deadline."""
-    from neuroseq.device_control.syscon2_stimulation_host import UPLOAD_TIMEOUT_S
+    import dataclasses
 
     s = setup
     _ready_for_blocks(s)
-    recording = _block(0.1)
+    # The stimulator says how long its preparation may take (SysCon2: a
+    # second upload).
+    recording = dataclasses.replace(_block(0.1), start_allowance_s=33.0)
     run_id = s.controller.arm_block(recording)
     s.controller.scanimage_status(
         {"run": {"id": run_id, "state": "waiting_for_first_frame"}}
@@ -360,7 +382,7 @@ def test_block_deadline_allows_for_a_second_upload(setup):
         recording.duration_s
         + recording.tail_s
         + controller_module.BLOCK_DEADLINE_MARGIN_S
-        + UPLOAD_TIMEOUT_S
+        + 33.0
     )
     s.controller.abort_block(run_id)
 
@@ -529,6 +551,36 @@ def test_blocks_of_a_run_make_one_continuous_trace_and_spike_dataset(
     np.testing.assert_allclose(spikes.spike_times, [0.5, 2.5])
 
 
+def test_a_network_run_recording_hands_its_data_back_unstored(setup, qtbot, mocker):
+    """Biological network runs (refactor phase 08): the project stores the readout."""
+    s = setup
+    _ready_for_blocks(s)
+    trace = TraceData("dF/F", np.ones((1, 90)), np.array([0]), "dF/F", 1 / 30)
+    spikes = SpikeData("Deconvolved spikes", np.array([0]), np.array([0.5]))
+    mocker.patch.object(controller_module, "extract_recording_dff", return_value=trace)
+    mocker.patch.object(controller_module, "deconvolve_dff", return_value=spikes)
+    experiments_before = set(s.project.experiments)
+    run_id = s.controller.arm_block(dataclasses.replace(_block(), store_data=False))
+    arguments = s.command.call_args.args[1]
+    with qtbot.waitSignal(
+        s.controller.block_recorded, timeout=WAIT_TIMEOUT_MS
+    ) as recorded:
+        s.controller.scanimage_recording_ready(
+            _ready_result(run_id, arguments, s.folder)
+        )
+    payload = recorded.args[1]
+    assert payload["block_trace"] is trace and payload["block_spikes"] is spikes
+    assert payload["trace"] is None
+    assert set(s.project.experiments) == experiments_before
+    # The movie still belongs to the slice's imaging data.
+    assert any(
+        v.get("run_id") == run_id
+        for v in biological_network_ops.biological_network_state(
+            s.project
+        ).calcium_videos
+    )
+
+
 def test_block_measures_the_functional_channel_of_the_scanimage_tab(
     setup, qtbot, mocker
 ):
@@ -621,7 +673,7 @@ def test_showing_a_recording_does_not_change_the_functional_channel(setup):
     s = setup
     controls = s.controller.controls
     controls.channel_spin.setValue(2)
-    shown = s.controller.recorded_scanimage_channel({"channels": [1]}, 2)
+    shown = s.controller.recorded_imaging_channel({"channels": [1]}, 2)
     assert shown == 1
     assert controls.channel_spin.value() == 2
 
@@ -698,7 +750,9 @@ def test_block_metadata_records_the_settings_it_was_delivered_with(setup):
     s = setup
     _ready_for_blocks(s)
     delivered = SysconExportSettings(config_text="cfg", target_power_mw=42.0)
-    block = dataclasses.replace(_block(), export_settings=delivered)
+    block = dataclasses.replace(
+        _block(), stimulator_record=export_settings_record(delivered)
+    )
     s.controller.arm_block(block)
     manifest = s.command.call_args.args[1]["manifest"]
     assert manifest["syscon_export_settings"]["target_power_mw"] == 42.0
@@ -713,7 +767,9 @@ def test_a_project_without_a_folder_starts_from_the_default_and_keeps_it(
     controls = s.controller.controls
     default = tmp_path / "default"
     default.mkdir()
-    controls.settings.scanimage_recording_directory = str(default)
+    controls.settings.set_plugin_setting(
+        "scanimage", "recording_directory", str(default)
+    )
     other = tmp_path / "previous"
     other.mkdir()
     controls.set_directory(str(other))
@@ -723,7 +779,9 @@ def test_a_project_without_a_folder_starts_from_the_default_and_keeps_it(
     assert controls.directory_edit.text() == str(default)
     request = controls.recording_request(frames=4, external_trigger=False)
     s.controller.start_scanimage_recording(request)
-    assert fresh.device_folders["scanimage_recording"] == str(default)
+    assert biological_network_ops.biological_network_state(fresh).device_folders[
+        "scanimage_recording"
+    ] == str(default)
 
 
 def test_leaving_the_folder_field_unchanged_does_not_dirty_the_project(setup):
@@ -799,8 +857,12 @@ def test_grab_fov_records_averages_and_hands_the_image_to_segmentation(setup, qt
     np.testing.assert_allclose(tifffile.imread(image_path), 50.0)  # channel 2
     # A snapshot for segmentation, not a recording to analyse.
     assert s.project.experiments == {}
-    assert s.project.calcium_videos == []
-    record = s.project.imaging_acquisitions[-1]
+    assert (
+        biological_network_ops.biological_network_state(s.project).calcium_videos == []
+    )
+    record = biological_network_ops.biological_network_state(
+        s.project
+    ).imaging_acquisitions[-1]
     assert record["fov_image"] == str(image_path)
 
 
@@ -934,8 +996,8 @@ def test_slow_suite2p_extraction_is_noted_and_the_block_carries_on(
     logged = notes()
     assert logged[0].startswith("Recording complete: ")
     assert logged[1] == (
-        "Extracting ΔF/F traces with Suite2p (motion correction, neuropil "
-        "subtraction); stimulation artefact removed."
+        "Extracting ΔF/F traces with Suite2p (motion-corrected, neuropil-"
+        "corrected); stimulation artefact removed."
     )
     assert logged[-2].startswith("Traces extracted in ")
     # The motion correction is reported before the block completes.
@@ -1013,3 +1075,48 @@ def test_extraction_steps_are_reported_for_the_log_and_progress_bar(
         "Traces extracted in " + notes[-1].split("Traces extracted in ", 1)[1]
     )
     assert "2 cells, 90 frames; 1 deconvolved spike(s)." in notes[-1]
+
+
+def test_an_extractor_without_deconvolution_gives_traces_only(setup, qtbot, mocker):
+    """A trace extractor may lack the optional deconvolve: the block keeps its
+    ΔF/F traces and has no spikes (the run does not fail)."""
+    s = setup
+    _ready_for_blocks(s)
+    trace = TraceData("dF/F", np.zeros((1, 90)), np.array([0]), "dF/F", 1 / 30)
+    mocker.patch.object(controller_module, "extract_recording_dff", return_value=trace)
+    deconvolve = mocker.patch.object(controller_module, "deconvolve_dff")
+    no_spikes = type(
+        "Extractor",
+        (),
+        {
+            "key": "suite2p",
+            "display_name": "No deconvolution",
+            "extraction_label": "Without spikes",
+        },
+    )()
+    mocker.patch.object(controller_module, "processing_tool", return_value=no_spikes)
+    controller = s.controller
+    run_id = controller.arm_block(_block(1.0))
+    arguments = s.command.call_args.args[1]
+    controller.scanimage_status(
+        {"run": {"id": run_id, "state": "waiting_for_first_frame"}}
+    )
+    tif = str(s.folder / f"{arguments['stem']}_00001.tif")
+    with qtbot.waitSignal(
+        controller.block_recorded, timeout=WAIT_TIMEOUT_MS
+    ) as recorded:
+        controller.scanimage_recording_ready(
+            {
+                "run_id": run_id,
+                "status": "completed",
+                "paths": [tif],
+                "fps": 30.0,
+                "duration_s": 3.0,
+                "channels": [1, 2],
+            }
+        )
+    payload = recorded.args[1]
+    assert payload["block_trace"] is trace
+    assert payload["block_spikes"] is None and payload["spikes"] is None
+    assert not deconvolve.called
+    assert trace in s.project.experiments[arguments["name"]].data

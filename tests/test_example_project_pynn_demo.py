@@ -20,6 +20,7 @@ from neuroseq.example_models import pynn_demo
 from neuroseq.example_models.pynn_demo import (
     _channels_to_neurons as channels_to_neurons,
 )
+from neuroseq.substrates.python_model.adapter import require_python_model_network
 
 
 def test_pynn_demo_example_project_registered() -> None:
@@ -37,9 +38,11 @@ def test_pynn_demo_example_project_builds_without_pynn() -> None:
 
     assert project.project_name == "PyNN AdEx Neuromorphic Network"
     assert project.project_section == "Network"
-    assert project.external_simulate_path == "neuroseq:pynn_demo"
-    assert callable(project.external_simulate_function)
-    assert project.external_simulate_params["backend"]["default"] == "brian2"
+    assert require_python_model_network(project).source == "neuroseq:pynn_demo"
+    assert callable(require_python_model_network(project).simulate_function)
+    assert (
+        require_python_model_network(project).params["backend"]["default"] == "brian2"
+    )
 
     assert "opsin" in project.stim_arrays
     stim = project.stim_arrays["opsin"]
@@ -55,13 +58,14 @@ def test_pynn_demo_example_simulate_runs() -> None:
     factory = example_projects["Network"]["PyNN AdEx Neuromorphic Network"]
     project = factory()
     stim = project.stim_arrays["opsin"]
-    assert project.external_simulate_function is not None
+    simulate = require_python_model_network(project).simulate_function
+    assert simulate is not None
 
     stims_dict = {"opsin": {"array": stim.values, "dt": stim.dt}}
-    exp = project.external_simulate_function(
+    exp = simulate(
         stims_dict,
         simulation_time=0.3,
-        params=project.external_simulate_params_flat(),
+        params=require_python_model_network(project).params_flat(),
     )
 
     by_name = {d.name: d for d in exp.data}

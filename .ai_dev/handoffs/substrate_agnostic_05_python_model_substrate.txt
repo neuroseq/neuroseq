@@ -1,0 +1,138 @@
+substrate_agnostic_05_python_model_substrate — external simulate functions, ELiSe and PyNN as networks
+=======================================================================================================
+
+Read substrate_agnostic_00_overview.txt first. Depends on: 04 (a+b).
+May run in parallel with 06. CONTRACT-LEVEL handoff: re-read the code at
+implementation time and refine file paths/lines; contracts, behaviour
+changes, acceptance and DO NOT are binding.
+
+
+CONTEXT (as of 2026-12-01; verify)
+────────────────────────────────────────────────────────────────────────────────
+
+  • Project carries external_simulate_path ("neuroseq:<module>" or a .py
+    path), external_simulate_params (param-tree dicts), external_simulator
+    (object from module.get_simulator() / module.NN()), and
+    external_simulate_function (ExternalSimulateFn: (stims_dict,
+    simulation_time, params) → Experiment). load_NN resolves them;
+    loading calls simulator.migrate_project(project) if present (ELiSe).
+  • Workspace: _do_external_simulation + ExternalSimWorker thread,
+    connect_external_simulation_function(_with_brian2),
+    _load_external_simulation_function; results are appended with
+    _append_experimental_data.
+  • Users: model_editor.py (external params tree), elise_support/
+    workflows.py (checks path == "neuroseq:elise", reads params),
+    llm/read_access.py, example projects sinus_offset / pynn_demo / elise,
+    ~17 test files (see `grep -rl external_simulat tests`).
+  • pynn_demo can run on PyNN's brian2 backend or on BrainScaleS-2 —
+    it is still ONE python_model network; its backend is a parameter.
+
+
+TARGET
+────────────────────────────────────────────────────────────────────────────────
+
+  substrates/python_model/
+      adapter.py      PythonModelNetwork(BaseNetwork), PythonModelAdapter
+                      (kind "python_model", max_per_project None)
+      loading.py      resolve(source) → (simulator | None, simulate_fn) —
+                      today's load_NN logic, moved verbatim
+      params.py       the param-tree dict helpers (flatten etc.)
+      gui/params_editor.py   the external-params part of model_editor.py,
+                      split out (model_editor.py stays Brian2-only)
+
+  Network config (persisted in the network manifest, NOT on Project):
+      {"source": "neuroseq:elise" | "/abs/path.py", "params": {...}}
+  The network re-resolves the source on load; failure → the network is
+  FAULTED with the reason (not Unavailable: the adapter exists), and
+  save keeps the config.
+
+  Optional simulator protocol (duck-typed; document in adapter.py):
+      simulate(stims_dict, simulation_time, params) -> Experiment   (required)
+      capabilities() -> core Capabilities                            (optional)
+      neuron_count() -> int                                          (optional)
+      simulated_time_seconds -> float                                (optional;
+          present → CONTINUOUS and clock_s uses it, else EPISODIC and
+          clock_s is 0)
+      migrate_network(network, project) -> None                      (replaces
+          migrate_project; keep calling migrate_project for one release
+          if migrate_network is absent, with a deprecation log line)
+      describe() -> dict                                              (optional)
+      observable_kinds() -> dict[dataset name, ObservableKind]        (optional;
+          default OTHER, with "v"/"V" units heuristics as today's views use)
+  Default capabilities when the simulator gives none: one input per
+  modality present in the project's stim arrays, native units = their
+  units (identity calibration as Brian2 had in 04), DIRECT, not
+  checkpointable.
+
+  Execution: _submit_native runs simulate() via the TaskExecutor (the
+  ExternalSimWorker logic moves into the executor path; delete the
+  bespoke worker once its tests are ported). The returned Experiment's
+  datasets become the Readout (t0 = window start); the project stores
+  them in the network's session group like Brian2 readouts.
+  Cancellation: keep today's SimulationCancelledError mechanism, routed
+  through the handle's canceller.
+
+  ELiSe: elise_support/ checks `network.substrate == "python_model" and
+  network.config["source"] == "neuroseq:elise"` through a helper
+  `elise_support.workflows.elise_network(project) -> PythonModelNetwork | None`
+  (only place that knows the source string). example_models/elise.py
+  migrate_project → migrate_network.
+
+  Workspace/menus: "Connect external simulation function…" becomes "Add
+  network → Python model…" (file chooser or built-in list). Until phase
+  10's Networks pane exists, keep the existing menu entries but have them
+  create/replace the project's python_model network. "Run external input
+  function" runs on that network through the same _run_on_network path
+  as Brian2 (one run path for all substrates).
+
+  Archive: v2 metadata keys external_simulate_path / _params migrate to a
+  python_model network on load (in the v2 loader); v3 writes them only
+  inside networks/<id>/manifest.json. Extend test_archive_compat
+  (v2_external_model.nseq).
+
+
+INTENDED BEHAVIOUR CHANGES
+────────────────────────────────────────────────────────────────────────────────
+
+  1. A project can now hold a Brian2 network AND one or more python_model
+     networks side by side (previously one external function per project).
+  2. External results land in the network's session group instead of a
+     group the simulate function named; keep the function's own group
+     name as the dataset-name prefix if it differs, so analyses that look
+     for dataset names still find them. Decide after reading
+     _append_experimental_data and the ELiSe analysis plugins; document.
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • sinus_offset, pynn_demo (brian2 backend) and ELiSe (when installed)
+    example projects run and produce the same arrays as before (numerical
+    equality test written before the change).
+  • ELiSe protocol dialog, workflows and kinetics-migration tests pass.
+  • Project has no external_simulate_* attributes; grep is empty outside
+    substrates/python_model and the v2 loader.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not change the simulate() signature that third-party scripts use.
+  • Do not import elise or pyNN at module import time (keep lazy imports).
+  • Do not move example_models/ (still the built-in sources).
+
+
+IMPLEMENTATION NOTES (2026-12-01)
+────────────────────────────────────────────────────────────────────────────────
+
+  • Behaviour change 2 resolved: results always go to the network's session
+    group (no add-data dialog); the model's own group name is kept as a
+    readout note in the run provenance. ELiSe plugins look datasets up by
+    name, so they are unaffected.
+  • Models without simulated_time_seconds use the total time run as their
+    clock, so consecutive runs are stored one after another.
+  • Run always runs the ACTIVE network; adding/connecting a Python model
+    makes it active (before, an external function took precedence).
+  • Schema-3 files keep external_simulate_path/params metadata for one
+    release (older versions still find the model).
+  • CLAUDE.md/docs not updated yet (user asked to leave docs for now).

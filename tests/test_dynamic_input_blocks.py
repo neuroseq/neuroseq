@@ -49,9 +49,8 @@ def _stim(n_samples: int = 0, dt: float = 0.001, n_neurons: int = 2) -> SimpleNa
 
 def test_run_to_sample_has_one_dt_floor() -> None:
     stim = SimpleNamespace(dt=0.001)
-    project = SimpleNamespace(b2_model=SimpleNamespace(get_sim_time_secs=lambda: 0.01))
-    assert run_to_sample(project, stim, 10) == 0.001  # type: ignore[arg-type]
-    assert run_to_sample(project, stim, 25) == pytest.approx(0.015)  # type: ignore[arg-type]
+    assert run_to_sample(0.01, stim, 10) == 0.001  # type: ignore[arg-type]
+    assert run_to_sample(0.01, stim, 25) == pytest.approx(0.015)  # type: ignore[arg-type]
 
 
 def test_place_block_pads_ahead_by_ten_blocks_and_focuses_camera() -> None:

@@ -1,0 +1,263 @@
+substrate_agnostic_01_numpy_and_brian2_confinement — numpy hygiene + brian2 import rule, no behaviour change
+=============================================================================================================
+
+Read substrate_agnostic_00_overview.txt first (decision D7, rule R3).
+
+This is chunk 1 of the substrate-agnostic refactor. It is mechanical:
+modules that only need numpy stop importing it through Brian2, and a test
+starts enforcing where brian2 may be imported, with an allowlist that
+later phases shrink to zero. It also adds one safety net (GOAL 5):
+reference archives written by the pre-refactor code.
+
+
+CONTEXT
+────────────────────────────────────────────────────────────────────────────────
+
+65 modules under src/neuroseq/ start with `import brian2.numpy_ as np`.
+`brian2.numpy_` is NOT plain numpy: it re-exports numpy but replaces 28
+functions with Brian2's unit-aware wrappers (verified on the current
+venv):
+
+    arange arccos arccosh arcsin arcsinh arctan arctanh bool cos cosh
+    diagonal dot exp expm1 linspace log log10 log1p ones_like ptp ravel
+    sin sinh tan tanh trace where zeros_like
+
+It also defines `exprel`, `float` and `complex`, which plain numpy 2.x
+does not have. No LIST A file uses np.exprel / np.float / np.complex
+(checked); re-check with grep after regenerating the list.
+
+For plain ndarrays the wrappers return the same values as numpy. They
+differ only when a brian2 Quantity is passed. So a module may switch to
+`import numpy as np` iff no Quantity can reach those calls. That is true
+for every module below except the three kept on the allowlist.
+
+
+GOAL
+────────────────────────────────────────────────────────────────────────────────
+
+1. In every file of LIST A replace
+
+       import brian2.numpy_ as np
+   with
+       import numpy as np
+
+   and fix isort order (ruff, force-single-line). Nothing else changes in
+   those files.
+
+2. `synthetic_data_dialog.py` stops importing brian2:
+   line ≈715 `noise_amplitude_with_units = noise_amplitude * b2.mV`
+   becomes `noise_amplitude_volts = noise_amplitude * 1e-3` (b2.mV is
+   1e-3 V and the traces are in volts; np.random.normal receives a plain
+   float either way). Rename the variable at its one use. Remove
+   `import brian2 as b2` if it has no other use (verify with grep).
+
+3. `llm/read_access.py`: keep as is in this chunk (it inspects
+   b2.TimedArray / b2.Quantity on the model; phase 04 moves that into the
+   Brian2 adapter's `describe_for_llm`). It goes on the allowlist.
+
+4. Add `tests/test_brian2_confinement.py` (rule R3):
+     • walk src/neuroseq/**/*.py with ast (reuse `_runtime_imports` and
+       `_is_type_checking` from tests/test_import_layering.py by moving
+       them into a small `tests/import_scan.py` helper module imported by
+       both tests — do not copy them);
+     • a module violates the rule if any runtime import is `brian2` or
+       `brian2.*` (including imports nested in functions — the existing
+       visitor already descends into function bodies; keep that);
+     • exempt prefixes: `substrates/brian2/`, `example_projects/`,
+       `example_models/` (the first does not exist yet — that is fine);
+     • ALLOWLIST (exact relative paths, to be emptied by phases 03/04):
+           b2_model.py
+           b2_units.py
+           console_widget.py
+           gui_settings.py
+           io.py
+           llm/read_access.py
+           model_editor.py
+           project_workspace.py
+           utils.py
+     • a second test asserts every ALLOWLIST entry still imports brian2
+       (so the list cannot silently go stale: when a later phase removes
+       the import, it must also remove the entry).
+
+5. Freeze reference archives written by the PRE-REFACTOR code (this
+   chunk is the last one in which Project is unchanged). Add
+   `tests/data/archives/make_v2_archives.py` (run by hand, not by pytest;
+   document the command in its docstring) that writes, with today's
+   Project API:
+       v2_brian2_simulated.nseq   default_project example, run 0.2 s, one
+                                  extra checkpoint "after run", saved with
+                                  all SaveLoadOptions on
+       v2_brian2_model_only.nseq  single_lif_neuron example, never run,
+                                  include_simulation_data off
+       v2_bio_only.nseq           Project() with a TraceData + SpikeData data
+                                  group, a calcium video record, a power LUT,
+                                  SysCon export settings and cellpose data
+                                  (reuse cellpose_test_data / conftest
+                                  builders), model untouched
+       v2_external_model.nseq     sinus_offset example after one external run
+   plus `tests/data/archives/v2_expected.json`: for each archive the stim
+   array names/shapes, data group names with dataset names/shapes, Brian2
+   sim time, checkpoint names, neuron count, and a sha256 of each
+   dataset's values. Commit both. Add `tests/test_archive_compat.py` that
+   loads each archive with the current code and checks it against
+   v2_expected.json. Later phases change HOW these load (networks,
+   materialised readouts) but must keep this test passing, extending the
+   expectations only where a handoff lists an intended behaviour change.
+   Keep the archives small (< 1 MB each; shorten runs if needed).
+
+6. Also sweep tests/: test modules may import brian2 freely (fixtures
+   build B2Models), but replace `import brian2.numpy_ as np` with
+   `import numpy as np` in tests that do not handle Quantities. Leave a
+   test untouched if in doubt — tests are not covered by the rule.
+
+
+LIST A — switch to plain numpy (46 files, relative to src/neuroseq/)
+────────────────────────────────────────────────────────────────────────────────
+
+  data.py  epsp_detection.py  spike_detection.py
+  workspace_acquisition_controller.py
+  elise_support/workflows.py
+  export/exporter_igor2.py  export/exporter_syscon2.py
+  export/igor2_single_wave_export_dialog.py
+  export/stimulation_generator_dialog.py  export/syscon2_export_service.py
+  importers/importer_cellpose.py  importers/importer_patch_clamp_data.py
+  importers/importer_suite2p.py  importers/importer_syscon2.py
+  importers/importer_tif.py
+  importers/patch_clamp_data_input_import_dialog.py
+  importers/patch_clamp_data_output_import_dialog.py
+  importers/suite2p_import_dialog.py
+  resources/analysis_plugins/advanced_mean_activity.py
+  resources/analysis_plugins/elise_learning_curves.py
+  resources/analysis_plugins/elise_target_mse.py
+  resources/analysis_plugins/epsp_amplitudes.py
+  resources/analysis_plugins/mean_activity.py
+  resources/analysis_plugins/membrane_parameters.py
+  resources/analysis_plugins/replay_mse.py
+  stimulation/stim.py  stimulation/stim_editor.py
+  stimulation/dynamic_input/dynamic_input_blocks.py
+  stimulation/dynamic_input/dynamic_input_measurement.py
+  stimulation/dynamic_input/dynamic_input_routine.py
+  stimulation/dynamic_input/rheobase.py
+  stimulation/dynamic_input/rheobase_dialog.py
+  stimulation/dynamic_input/stdp_synaptic_tuning_dialog.py
+  stimulation/dynamic_input/stdp_window.py
+  stimulation/dynamic_input/stdp_window_dialog.py
+  visualization/cell_overlay_widget.py  visualization/custom_analysis_widget.py
+  visualization/heatmap_widget.py  visualization/spatial_footprint_widget.py
+  visualization/spike_widget.py  visualization/timeseries_widget.py
+  visualization/trace_widget.py
+  visualization_support/cellpose_ids.py
+  visualization_support/constrained_pan_zoom_controller.py
+  visualization_support/footprint_colors.py
+  visualization_support/spatial_footprint_state.py
+
+  Regenerate the list before editing — it must equal:
+
+    grep -rlE "^\s*import brian2\.numpy_ as np" --include=*.py src/neuroseq \
+      | grep -vE "/(b2_model|b2_units|utils|project_workspace|console_widget)\.py$|example_(projects|models)/"
+
+  If the grep returns a file not in LIST A, check by hand whether a
+  Quantity can reach one of the 28 wrapped functions; if not, include it;
+  if unsure, put it on the allowlist and say so in the PR.
+
+  Special care (read each before switching):
+   • stim_editor.py, stimulation/dynamic_input/dynamic_input_blocks.py
+     (≈ line 83) and the three *_dialog.py routine files call
+     `project.b2_model.get_sim_time_secs()`. That returns a float, not a
+     Quantity — check `B2Model.get_sim_time_secs` (b2_model.py ≈2608)
+     and confirm before switching.
+   • stimulation/stim.py: `StimArray.__post_init__` uses np.asarray +
+     float32 only; safe.
+   • analysis plugins are user-visible examples; they must keep running
+     in the plugin test-suite unchanged.
+
+
+KEPT ON brian2.numpy_ IN THIS CHUNK (allowlisted, see GOAL 4)
+────────────────────────────────────────────────────────────────────────────────
+
+  utils.py            construct_synapse_matrix takes a b2.StateMonitor;
+                      init_brian2_logging sets b2.prefs. Moved in 03.
+  project_workspace.py progress callback receives b2.Quantity; codegen
+                      backend preference. Cleaned in 03/04.
+  console_widget.py   injects b2 into the console namespace. Phase 04
+                      lets the active Brian2 adapter contribute console
+                      names instead.
+
+
+FILES TO CHANGE
+────────────────────────────────────────────────────────────────────────────────
+
+  46 files of LIST A                (import line only)
+  synthetic_data_dialog.py          (b2.mV → 1e-3, drop brian2 import)
+  tests/import_scan.py              (new: shared AST helpers)
+  tests/test_import_layering.py     (import helpers from import_scan)
+  tests/test_brian2_confinement.py  (new)
+  tests/data/archives/*             (new: make_v2_archives.py, 4 archives,
+                                     v2_expected.json)
+  tests/test_archive_compat.py      (new)
+  tests used to `brian2.numpy_` that don't need it (optional sweep)
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • `uv run pytest` green with the same pass/skip counts as before
+    (≈18 skips without elise problems — see CLAUDE.md note).
+  • tests/test_brian2_confinement.py passes: the AST scan finds runtime
+    brian2 imports only in allowlisted files, b2_model.py, b2_units.py,
+    example_projects/ and example_models/. (Use the AST test, not a text
+    grep: a grep for "brian2" also hits __main__.py, which only mentions
+    init_brian2_logging, and later the substrates.brian2 import paths.)
+  • Synthetic-data export test (tests/test_synthetic_data_dialog*.py):
+    same noise SD as before for the same seed.
+  • ruff + mypy clean.
+  • tests/test_archive_compat.py passes against the committed archives.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not move any file in this chunk (phase 03 does the moves).
+  • Do not change any function body except synthetic_data_dialog's noise.
+  • Do not add a numpy compatibility shim module (`neuroseq.np` or
+    similar). Plain `import numpy as np` everywhere.
+  • Do not touch example_projects/ or example_models/.
+
+
+IMPLEMENTATION NOTES (2026-12-01)
+────────────────────────────────────────────────────────────────────────────────
+
+  • mypy treats brian2.numpy_ as untyped (Any), so `np.*` annotations in
+    the LIST A modules were effectively unchecked. Switching to real numpy
+    surfaced 45 type errors. None were runtime failures (full suite green
+    before and after); they were fixed without behaviour change:
+      - data.py TraceData/SpikeData and stimulation/stim.py StimArray
+        annotate their array fields with what the constructor accepts
+        (NDArray[np.floating] / NDArray[np.integer]); __post_init__ still
+        stores float32 / uint32. This removed ~20 call-site errors.
+      - narrowing asserts in custom_analysis_widget.py and
+        stimulation_generator_dialog.py; copy_values annotation and a
+        float() in stim_editor.py (numpy-2 promotion keeps float32).
+      - tests: a typed pixel helper in test_spatial_footprint_widget.py
+        (fastplotlib annotates ImageGraphic.data as ndarray; at runtime it
+        is a buffer feature with .value), an assert in
+        test_custom_analysis_widget.py, a reasoned type: ignore in
+        test_exporter_syscon2.py.
+  • The pre-commit mypy runs in an isolated env without neuroseq
+    installed: a TEST file checked alone sees neuroseq as Any, but checked
+    together with any src file it gets real types. Some test errors
+    (the 17 ImageGraphic `.value` ones) pre-date this phase and appear
+    whenever such a test is staged with any src file. Expect the same in
+    later phases; fix them when they surface.
+  • The 27 Brian2-free test modules were swapped; 6 (conftest,
+    test_b2model, test_project, test_example_projects, test_io,
+    test_stim_editor) still use brian2.numpy_ because they build or
+    inspect Brian2 objects.
+  • Reference archives: generate with
+    `uv run python -m tests.data.archives.make_v2_archives` (module form,
+    from the repo root). Fingerprint logic lives in
+    tests/archive_fingerprint.py — later phases adapt THAT module to the
+    new Project API, not v2_expected.json. A listed-but-empty Brian2
+    dataset (never-run model) is recorded as null.
+  • Test counts: 3099 → 3114 passed (+10 confinement, +5 archive compat),
+    18 skipped before and after.

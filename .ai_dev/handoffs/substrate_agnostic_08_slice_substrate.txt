@@ -1,0 +1,250 @@
+substrate_agnostic_08_slice_substrate — a slice + field of view as a NeuralNetwork
+===============================================================================
+
+Read substrate_agnostic_00_overview.txt first (D1, D2, 3.5, 3.6).
+Depends on: 04, 06. CONTRACT-LEVEL handoff. This is the largest
+hardware phase; it may be split into 08a (state move + registry, no
+execution change) and 08b (execution through submit, handoff mode,
+device leases). Decide when refining; keep each PR releasable.
+
+
+WHAT A SLICE NETWORK IS (D1)
+────────────────────────────────────────────────────────────────────────────────
+
+One organotypic slice seen through ONE field of view with one interface
+configuration: holographic stimulation (SysCon2/HOLO4D) as the actuator,
+two-photon imaging (ScanImage) as the sensor, and an extraction pipeline
+(suite2p/ROI average → ΔF/F, OASIS → deconvolved spikes) turning
+recordings into readouts. Imaging another FOV of the same slice = a new
+network, linked "same_tissue" (phase 11 builds the link UI; this phase
+only stores biological metadata that makes the link possible later:
+slice id, FOV origin/zoom/stage position where ScanImage provides them).
+
+
+STATE THAT MOVES OFF Project (verify the list against project.py)
+────────────────────────────────────────────────────────────────────────────────
+
+  cellpose_data                 → network.segmentation (+ remap logic:
+                                  remap_cellpose_indices, trim_to_mapped_neurons,
+                                  cellpose_neuron_count)
+  calcium_videos, selected_calcium_video_id, calcium_video_* helpers
+                                → network.videos
+  imaging_acquisitions          → network.acquisitions (ScanImage run records)
+  power_luts                    → network.power_luts (per wavelength)
+  syscon_export_settings        → network.export_settings
+  syscon2_export_template_text  → network.export_template
+  device_folders                → network.device_folders
+  Biological metadata (new)     → network.preparation: {slice_id, DIV,
+                                  indicator, opsin(s), notes, fov: {…}}
+
+  import_file_lists stays on Project (it is import-dialog memory, not
+  network state). Experiments stay on Project (D3).
+
+  Project keeps NO compatibility properties. Every caller goes through
+  `slice_network = project.network(id)` (or a helper in
+  substrates/slice/adapter.py: `slice_networks(project)`), cast-checked.
+  Expect many call sites in importers (tif, suite2p, cellpose dialogs),
+  visualization (cell overlay, spatial footprint, calcium video player),
+  export (SysCon2 export dialog/service), workspace_acquisition_controller,
+  syscon2_panel, scanimage_controls. Importers that create segmentation
+  or videos now ask which slice network to attach to (default: the active
+  slice network; "New slice network…" if none) — keep this to a combo box
+  in each dialog; phase 12 unifies.
+
+
+TARGET PACKAGE
+────────────────────────────────────────────────────────────────────────────────
+
+  substrates/slice/
+      adapter.py        SliceNetwork(BaseNetwork), SliceAdapter (kind "slice")
+      state.py          Qt-free dataclasses for the moved state + to/from manifest
+      registry.py       Cellpose segmentation → NeuronRegistry (locator
+                        {"roi": raw_id, "x": cx, "y": cy}, tags e.g. "opsin+"
+                        when the red channel / tdTomato marks it — only if
+                        that information exists today; do not invent it)
+      actuator.py       SysCon2 actuator: compile (BlockRequest → .seq via
+                        export/exporter_syscon2) and deliver (upload, arm, run)
+                        — the run sequencing from SysCon2StimulationHost
+      sensor.py         ScanImage sensor: arm/record/abort a block recording
+                        — the BlockAcquisition protocol, implemented today by
+                        WorkspaceAcquisitionController, becomes this module's
+                        interface; the controller stays the Qt owner of the
+                        ScanImage connection and implements it
+      readout.py        extraction (importers/importer_scanimage_traces.py
+                        is the existing Qt-free part; reuse, don't copy)
+      gui/              SysCon2 panel + ScanImage controls as the network's
+                        setup panel; calibration/power editor
+
+  device_control/ keeps syscon2_client, syscon2_connection_manager,
+  syscon2_protocol, scanimage_connection, scanimage_engine_worker,
+  scanimage_files (transports). workspace_devices.py (app-level sessions)
+  is TOP LEVEL today (src/neuroseq/workspace_devices.py): move it into
+  device_control/ in this phase (git mv, clean break, update imports and
+  monkeypatch targets) since the lease API is added to it here.
+  syscon2_stimulation_host.py is dissolved into actuator.py + adapter.py.
+
+  Capabilities:
+    inputs: EXCITATORY (ChrimsonR; native "mW"), INHIBITORY only if the
+      preparation declares a bidirectional opsin (somBiPOLES); min_pulse_s
+      = spiral period (export settings; 0.0166 s default), min_dt_s from
+      the export timeline resolution, max_simultaneous = max spots
+      (export settings / heating budget).
+    observables: DFF and DECONVOLVED_SPIKES for registry neurons;
+      FLUORESCENCE raw optional; sample_dt_s = 1/fps.
+    state_continuity CONTINUOUS (biology cannot be reset); checkpointable
+    False; execution_modes {DIRECT, HANDOFF}; typical_block_latency_s =
+    minutes (extraction).
+  Calibration: EXCITATORY gain = target_power_mw (per-neuron overrides
+    allowed); native_max = LUT max power. Compile: drive → mW → LUT
+    inversion → laser fraction (existing exporter code).
+  Heating budget: a compile check "power_budget_exceeded" (WARNING; ERROR
+    above a configurable hard limit) from Σ simultaneous mW — today's
+    sanity checks already estimate this; port them as CompileIssues.
+
+  Execution modes:
+    DIRECT  = today's "automatic" routine delivery: lease SysCon2 and
+              ScanImage sessions (fail fast if another project tab holds
+              either), upload .seq, arm recording, run, wait, extract,
+              Readout.
+    HANDOFF = today's manual export: compile writes the .seq (+ overview
+              + sidecar) into the network's run directory; the RunHandle
+              goes AWAITING_IMPORT; importing the matching recording
+              (ScanImage TIFF or traces) through the TIF/Suite2p import
+              dialogs offers "attach to pending run <label>", which
+              completes the handle with the imported Readout and the
+              run's provenance. Pending handoff runs persist in the
+              network manifest ("pending_runs") so they survive a restart.
+
+  Device leases: add to WorkspaceDevices a lease API
+     lease(kind, holder_label) -> Lease | None; Lease.release(); and a
+     signal for lease changes. Sessions already serialise commands; the
+     lease prevents two project tabs from interleaving blocks on one rig.
+
+
+MIGRATION
+────────────────────────────────────────────────────────────────────────────────
+
+  v2 archives and v3 archives written before this phase: if ANY of the
+  moved fields is present, create one SliceNetwork named "Slice" (or the
+  project name) holding them; set preparation fields unknown. Map
+  experiments created from those videos/acquisitions to that network
+  (experiment.network_id) where the acquisition record names the group;
+  leave the rest unattached. test_archive_compat v2_bio_only.nseq must
+  load into exactly one slice network with identical content.
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • All SysCon2/ScanImage tests (stimulation host, acquisition controller,
+    exporter, connection manager, panel, scanimage controls) pass,
+    rewritten against SliceNetwork where they targeted the host.
+  • A rheobase run on the fake SysCon2 + fake acquisition (existing
+    tests/fake_stimulation_host.py) produces the same data group contents.
+  • Exporting a stim array to .seq produces byte-identical files to the
+    pre-phase exporter for the same settings (golden-file test).
+  • Project has none of the moved attributes.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not change the .seq format or exporter maths.
+  • Do not merge two FOVs into one network.
+  • Do not make ScanImage or SysCon2 connections per project; they stay
+    app-level and are leased.
+
+
+IMPLEMENTATION NOTES — 08a (2026-12-01)
+────────────────────────────────────────────────────────────────────────────────
+
+  Split as suggested: 08a moves the state and adds the registry; 08b moves
+  execution (actuator/sensor/readout, HANDOFF, leases).
+
+  • substrates/slice/: state.py (SliceState + state_to_metadata /
+    state_from_metadata, the same key layout as the version-2 flat
+    metadata), registry.py (Cellpose → NeuronRegistry, locator kind
+    "cellpose_roi" with {"index", "roi", "x", "y"}; cellpose_neuron_count
+    moved here from project.py), adapter.py (SliceNetwork, SliceAdapter,
+    slice_networks / slice_network helpers). No "opsin+" tags: nothing
+    records per-ROI opsin expression today.
+  • DEVIATION — Project keeps the eight attribute names (cellpose_data,
+    calcium_videos, selected_calcium_video_id, imaging_acquisitions,
+    power_luts, syscon_export_settings, syscon2_export_template_text,
+    device_folders) as properties that read/write the CURRENT slice
+    network's state (active network if it is a slice, else the first
+    slice network). Removing them would have touched ~400 call sites in
+    importers/visualization/export/device_control, which R4 forbids from
+    importing substrates anyway; the properties keep R4 intact. Remove
+    them in phase 10/12 when per-network panels pick their network
+    explicitly.
+  • Without a slice network the state is held on the project ("detached")
+    and becomes a slice network named "Slice" the moment it holds
+    anything (setter or the next read after an in-place change). That
+    implicit network does not become active and does not clear the undo
+    history.
+  • Slice networks are not runnable yet: execution_modes {NONE}, compile
+    is an ERROR "slice_delivery_via_panel". Project.active_network() falls
+    back to the first RUNNABLE network, and loading sets
+    active_network_id only to a runnable one, so a slice never steals Run.
+  • Archive: networks/<id>/manifest.json "state" + "cellpose.zip" blob
+    (written with "Data groups", as before — the data's Cellpose ids
+    refer to it). Slice networks are saved even without "Networks
+    (definitions)" (adapter attribute always_saved). The current slice
+    network's state is also written as the version-2 flat keys and
+    cellpose_data_v2 for one release; on load these are adopted as a
+    slice network only when the archive has none (v2 and early v3).
+  • Fingerprint gained "slice_networks"; v2_bio_only loads into exactly
+    one slice network, the others into none.
+  • Not done in 08a: importer "attach to which slice network" combo boxes
+    (they write through the properties into the current slice network);
+    experiment.network_id mapping for migrated recordings (acquisition
+    records do not name their data group reliably).
+
+
+IMPLEMENTATION NOTES — 08b (2026-12-01)
+────────────────────────────────────────────────────────────────────────────────
+
+  • workspace_devices.py moved to device_control/ (git mv; imports and
+    monkeypatch targets updated). docs/ and CLAUDE.md still name the old
+    path: the user asked not to touch docs for now — update them later.
+  • Leases: WorkspaceDevices.lease(kind, holder, label) -> DeviceLease or
+    the reason ("SysCon2 is busy (project B)."); nested leases by the same
+    holder; lease_changed(kind). SysCon2Session.lease delegates. The
+    SysCon2 host leases "syscon2" (+ "scanimage" when recording) per block
+    and releases them when the block ends or waits for a manual import.
+    The panel's holder id is per tab. BSS-2 does not lease yet (its
+    connection already refuses concurrent runs).
+  • core: CompiledBlock.execution_mode (BaseNetwork._execution_mode hook);
+    Project.submit_block records it in the provenance.
+  • substrates/slice/actuator.py: compile = a dry-run export into a temp
+    folder through the unchanged export_stim_array (SliceState passes as
+    the "project": it reads only cellpose_data, power_luts and the
+    template); exporter errors → ERROR "syscon2_export", its warnings →
+    WARNING "syscon2_sanity". Submit writes the .seq into
+    <syscon_export folder>/<network name>/<label>_<timestamp>.seq — byte
+    identical to a direct export (test).
+  • SliceNetwork execution_modes {DIRECT, HANDOFF}; slice_state
+    .execution_mode picks one (default "handoff"; no GUI switch yet —
+    phase 10's network panel).
+      HANDOFF: pending_runs persisted in the manifest; the handle is
+      AWAITING_IMPORT; Project.attach_import_to_pending_run(network, run,
+      group) records HANDOFF provenance on the imported group and finishes
+      the live handle (data stays in the imported group, not copied into
+      a session group). The workspace offers this after a Suite2p/TIF
+      import when pending runs exist (one QInputDialog, not a combo in
+      each dialog).
+      DIRECT: the workspace attaches its SysCon2StimulationHost
+      (host.deliver_exported, new); BlockRecording.store_data=False makes
+      the acquisition controller hand the traces back instead of storing
+      them; the readout (ΔF/F → DFF, spikes → DECONVOLVED_SPIKES, t0 =
+      window start) goes into the network's session group.
+  • DEVIATION — SysCon2StimulationHost is NOT dissolved yet: the routine
+    dialogs (stimulation/, which may not import substrates) still drive it
+    directly. Phase 09 moves routines onto project.submit_block and then
+    dissolves it. sensor.py/readout.py were not needed as separate
+    modules: the acquisition controller stays the sensor implementation
+    and importers/importer_scanimage_traces.py the extraction.
+  • Not done: importer "which slice network" combo boxes (current slice
+    network is used); power_budget_exceeded as its own code (the
+    exporter's warnings already cover power/LUT problems).

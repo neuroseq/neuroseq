@@ -1,0 +1,12 @@
+digraph G { rankdir=TB; bgcolor=white; pad=0.3; nodesep=0.35; ranksep=0.4;
+fontname="Liberation Sans"; node [fontname="Liberation Sans", fontsize=11, shape=box, style="rounded,filled", fillcolor="#F4F6F8", color="#5B6770"]; edge [fontname="Liberation Sans", fontsize=10, color="#5B6770"];
+p [label="Choose a network\n(only those whose capabilities suit the routine)", fillcolor="#FFE8CC"];
+d [label="Routine decides next block\ne.g. rheobase: next amplitude by bisection"];
+c [label="Adapt to capabilities\nmin pulse, time resolution, drive hint in native units"];
+s [label="compile + submit block", fillcolor="#FFF9E8"];
+w [label="Wait for readout\n(ms on BSS-2, s on Brian2, minutes on a slice)"];
+a [label="Analyse readout\nspike? EPSP amplitude?"];
+q [label="Converged?", shape=diamond, style=filled, fillcolor="#FFF4D6"];
+f [label="Finish: one data group with every block\nand its provenance", fillcolor="#DDF2D8"];
+p->d->c->s->w->a->q; q->d [label="no"]; q->f [label="yes"];
+}

@@ -7,6 +7,7 @@ from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
+from neuroseq.data_names import group_name_problem
 from neuroseq.project import Project
 
 
@@ -25,6 +26,10 @@ def describe_experiment(experiment: Experiment) -> str:
     for datum in experiment.data:
         description += f"  - {describe_data(datum)}\n"
     return description
+
+
+#: cmb_network data of "New recorded network…".
+NEW_RECORDED_NETWORK = "__new_recorded__"
 
 
 class AddExperimentDataDialog(QtWidgets.QDialog):
@@ -82,6 +87,23 @@ class AddExperimentDataDialog(QtWidgets.QDialog):
         self.layout.addWidget(self.append_box)
         self.append_box.setVisible(False)
 
+        # Which network the data came from (refactor phase 12).
+        network_row = QtWidgets.QHBoxLayout()
+        network_row.addWidget(QtWidgets.QLabel("Recorded from network:"))
+        self.cmb_network = QtWidgets.QComboBox()
+        self.cmb_network.addItem("None", None)
+        for network in getattr(project, "networks", {}).values():
+            self.cmb_network.addItem(
+                f"{network.name} ({network.substrate})", network.id
+            )
+        self.cmb_network.addItem("New recorded network…", NEW_RECORDED_NETWORK)
+        self.cmb_network.setToolTip(
+            "The network this data comes from: a biological network imaged in this project, "
+            "or a new 'recorded' network for data NeuroSeq did not control."
+        )
+        network_row.addWidget(self.cmb_network)
+        self.layout.addLayout(network_row)
+
         self.lbl_error = QtWidgets.QLabel("")
         self.lbl_error.setStyleSheet("color: red")
         self.layout.addWidget(self.lbl_error)
@@ -108,6 +130,12 @@ class AddExperimentDataDialog(QtWidgets.QDialog):
         self.cancel_button.clicked.connect(self.reject)
         self._apply_default_selection()
         self.resize(800, 600)
+
+    @property
+    def network_choice(self) -> str | None:
+        """A network id, NEW_RECORDED_NETWORK, or None."""
+        data = self.cmb_network.currentData()
+        return str(data) if data else None
 
     def _apply_default_selection(self) -> None:
         if not self.existing_experiments:
@@ -181,8 +209,12 @@ class AddExperimentDataDialog(QtWidgets.QDialog):
 
     def new_name_text_edited(self, text: str) -> None:
         self.experiment.name = text
-        self.lbl_error.clear()
-        self.save_button.setEnabled(True)
+        if self.rad_append.isChecked():
+            return  # appending: the append check decides (_refresh_append_error)
+        # The same rules as renaming a group (no '::', not empty, unused).
+        problem = group_name_problem(text, (e.name for e in self.existing_experiments))
+        self.lbl_error.setText(problem)
+        self.save_button.setEnabled(not problem)
 
     def _insert_mode_label(self, experiment_index: int, offset: float) -> str:
         if experiment_index < 0 or experiment_index >= len(self.existing_experiments):

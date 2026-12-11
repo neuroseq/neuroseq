@@ -23,6 +23,7 @@ from collections.abc import Callable
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+import numpy as np
 from matplotlib.lines import Line2D
 from qtpy import QtCore
 from qtpy import QtWidgets
@@ -30,8 +31,6 @@ from qtpy import QtWidgets
 from neuroseq import theme as theme_module
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
-from neuroseq.data_names import SIMULATION_GROUP
-from neuroseq.data_names import split_data_name
 from neuroseq.visualization.trace_comparison_dialog import TraceComparisonDialog
 from neuroseq.visualization.trace_comparison_views import ComparisonPopup
 from neuroseq.visualization.trace_comparison_views import ConcatenatedTraceWindow
@@ -155,18 +154,23 @@ class TraceComparisonWindow(ComparisonPopup):
 def _current_array_name(
     project: Project, names: Sequence[str], data: TraceData | None
 ) -> str | None:
-    """The project data name under which ``data`` is listed, if any."""
+    """The project data name under which ``data`` is listed, if any.
+    ``data`` is what a view shows: the stored array, or for a large array a
+    copy downsampled for plotting (a new object each time), so it is matched
+    by content as well."""
     if data is None:
         return None
-    for name in names:
-        # Simulated traces are rebuilt on every get_data() and carry their
-        # full project name; imported arrays are returned as stored.
-        if name == data.name:
+    shown_arrays = {name: project.get_data(name, TraceData) for name in names}
+    for name, shown in shown_arrays.items():
+        if shown is data:
             return name
-    for name in names:
+    for name, shown in shown_arrays.items():
         if (
-            split_data_name(name)[0] != SIMULATION_GROUP
-            and project.get_data(name, TraceData) is data
+            shown is not None
+            and shown.name == data.name
+            and float(shown.dt) == float(data.dt)
+            and np.array_equal(shown.indices, data.indices)
+            and np.array_equal(shown.traces, data.traces)
         ):
             return name
     return None
@@ -211,10 +215,9 @@ def open_trace_comparison(
     neuron_ids = sorted({int(i) for i in data.indices}) if data is not None else []
 
     def _load(name: str) -> TraceData | None:
-        # Imported arrays are read as stored; nothing is written back.
-        if name == current and data is not None:
-            return data
-        return project.get_data(name, TraceData)
+        # Full resolution (views may show a downsampled copy): compared and
+        # concatenated as stored; nothing is written back.
+        return project.get_full_resolution_trace(name)
 
     def _dt(name: str) -> float | None:
         loaded = _load(name)

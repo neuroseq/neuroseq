@@ -6,8 +6,8 @@ from PIL import Image
 from pytestqt.qtbot import QtBot
 from qtpy import QtWidgets
 
-from neuroseq.importers.cellpose_import_dialog import CUSTOM_AOI_STRATEGY
-from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
+from neuroseq.processing.cellpose.gui.import_dialog import CUSTOM_AOI_STRATEGY
+from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -134,7 +134,7 @@ def test_cellpose_dialog_linear_offset_preview_mapping(tmp_path, qtbot: QtBot):
     _select_mapping_strategy(dialog, "Linear")
     dialog.linear_offset_spin.setValue(3)
 
-    mapping = dialog.overlay_widget.stimulus_to_cellpose_mapping or {}
+    mapping = dialog.overlay_widget.stimulus_to_roi or {}
     original_ids = dialog.importer._original_cellpose_ids
     assert original_ids is not None
     min_original_id = int(np.min(original_ids))
@@ -157,7 +157,7 @@ def test_cellpose_dialog_custom_mapping_restores_on_reopen(tmp_path, qtbot: QtBo
     qtbot.addWidget(reopened)
     assert reopened._get_mapping_strategy() == "Custom"
     assert reopened.custom_mapping_line.text().replace(" ", "") == "1:4,2:1"
-    assert reopened.overlay_widget.stimulus_to_cellpose_mapping == mapping
+    assert reopened.overlay_widget.stimulus_to_roi == mapping
 
     screen = reopened._get_screen_for_window()
     assert screen is not None
@@ -170,7 +170,7 @@ def test_cellpose_dialog_custom_mapping_restores_on_reopen(tmp_path, qtbot: QtBo
 def _original_ids(dialog: CellposeImportDialog) -> list[int]:
     ids = dialog.importer._original_cellpose_ids
     assert ids is not None
-    return sorted(int(cellpose_id) for cellpose_id in ids)
+    return sorted(int(cell_id) for cell_id in ids)
 
 
 def test_dialog_cell_selection_is_not_restricted_to_a_single_button(
@@ -221,14 +221,10 @@ def test_manual_click_assigns_by_order_and_fills_in_the_rest(
     clicked_id = original_ids[-1]
     dialog.overlay_widget.neuron_clicked.emit(clicked_id)
 
-    remaining = [
-        cellpose_id for cellpose_id in original_ids if cellpose_id != clicked_id
-    ]
+    remaining = [cell_id for cell_id in original_ids if cell_id != clicked_id]
     expected = {0: clicked_id}
-    expected.update(
-        {stim_id + 1: cellpose_id for stim_id, cellpose_id in enumerate(remaining)}
-    )
-    assert dialog.overlay_widget.stimulus_to_cellpose_mapping == expected
+    expected.update({stim_id + 1: cell_id for stim_id, cell_id in enumerate(remaining)})
+    assert dialog.overlay_widget.stimulus_to_roi == expected
 
 
 def test_manual_click_again_undoes_it(tmp_path, qtbot: QtBot) -> None:
@@ -244,9 +240,9 @@ def test_manual_click_again_undoes_it(tmp_path, qtbot: QtBot) -> None:
 
     assert dialog._manual_click_order == []
     identity_mapping = {
-        stim_id: cellpose_id for stim_id, cellpose_id in enumerate(original_ids)
+        stim_id: cell_id for stim_id, cell_id in enumerate(original_ids)
     }
-    assert dialog.overlay_widget.stimulus_to_cellpose_mapping == identity_mapping
+    assert dialog.overlay_widget.stimulus_to_roi == identity_mapping
 
 
 def test_manual_click_clear_button_resets_order(tmp_path, qtbot: QtBot) -> None:
@@ -261,9 +257,9 @@ def test_manual_click_clear_button_resets_order(tmp_path, qtbot: QtBot) -> None:
 
     assert dialog._manual_click_order == []
     identity_mapping = {
-        stim_id: cellpose_id for stim_id, cellpose_id in enumerate(original_ids)
+        stim_id: cell_id for stim_id, cell_id in enumerate(original_ids)
     }
-    assert dialog.overlay_widget.stimulus_to_cellpose_mapping == identity_mapping
+    assert dialog.overlay_widget.stimulus_to_roi == identity_mapping
 
 
 def test_manual_click_ignored_while_checkbox_unchecked(tmp_path, qtbot: QtBot) -> None:
@@ -341,15 +337,15 @@ def test_annotate_mean_tiff_populates_file_selection(tmp_path, qtbot: QtBot, moc
     np.save(segmentation_path, segmentation)
 
     mocker.patch(
-        "neuroseq.importers.cellpose_import_dialog.getopenfilename",
+        "neuroseq.processing.cellpose.gui.import_dialog.getopenfilename",
         return_value=(str(image_path), ""),
     )
     mocker.patch(
-        "neuroseq.importers.cellpose_import_dialog.importlib.util.find_spec",
+        "neuroseq.processing.cellpose.gui.import_dialog.importlib.util.find_spec",
         return_value=object(),
     )
     annotate = mocker.patch(
-        "neuroseq.cellpose_annotation.annotate_mean_fluorescence_tiff",
+        "neuroseq.processing.cellpose.annotation.annotate_mean_fluorescence_tiff",
         return_value=(segmentation_path, mask_path),
     )
 
@@ -380,15 +376,15 @@ def test_annotate_mean_tiff_uses_selected_cellpose_model(
     np.save(segmentation_path, segmentation)
 
     mocker.patch(
-        "neuroseq.importers.cellpose_import_dialog.getopenfilename",
+        "neuroseq.processing.cellpose.gui.import_dialog.getopenfilename",
         return_value=(str(image_path), ""),
     )
     mocker.patch(
-        "neuroseq.importers.cellpose_import_dialog.importlib.util.find_spec",
+        "neuroseq.processing.cellpose.gui.import_dialog.importlib.util.find_spec",
         return_value=object(),
     )
     annotate = mocker.patch(
-        "neuroseq.cellpose_annotation.annotate_mean_fluorescence_tiff",
+        "neuroseq.processing.cellpose.annotation.annotate_mean_fluorescence_tiff",
         return_value=(segmentation_path, mask_path),
     )
     dialog.cellpose_model_combo.setCurrentText("cpsam_v2")
@@ -417,19 +413,19 @@ def test_annotate_mean_tiff_accepts_a_png_snapshot(
     np.save(segmentation_path, segmentation)
 
     mocker.patch(
-        "neuroseq.importers.cellpose_import_dialog.getopenfilename",
+        "neuroseq.processing.cellpose.gui.import_dialog.getopenfilename",
         return_value=(str(image_path), ""),
     )
     mocker.patch(
-        "neuroseq.importers.cellpose_import_dialog.importlib.util.find_spec",
+        "neuroseq.processing.cellpose.gui.import_dialog.importlib.util.find_spec",
         return_value=object(),
     )
     annotate = mocker.patch(
-        "neuroseq.cellpose_annotation.annotate_mean_fluorescence_tiff",
+        "neuroseq.processing.cellpose.annotation.annotate_mean_fluorescence_tiff",
         return_value=(segmentation_path, mask_path),
     )
     tiff_frame_count = mocker.patch(
-        "neuroseq.cellpose_annotation.tiff_frame_count",
+        "neuroseq.processing.cellpose.annotation.tiff_frame_count",
     )
 
     dialog._annotate_mean_tiff()
@@ -451,16 +447,18 @@ def test_annotate_multiframe_tiff_explains_averaging(
     Image.fromarray(np.zeros((6, 6), dtype=np.uint8)).save(image_path)
 
     mocker.patch(
-        "neuroseq.importers.cellpose_import_dialog.getopenfilename",
+        "neuroseq.processing.cellpose.gui.import_dialog.getopenfilename",
         return_value=(str(image_path), ""),
     )
     mocker.patch(
-        "neuroseq.importers.cellpose_import_dialog.importlib.util.find_spec",
+        "neuroseq.processing.cellpose.gui.import_dialog.importlib.util.find_spec",
         return_value=object(),
     )
-    mocker.patch("neuroseq.cellpose_annotation.tiff_frame_count", return_value=600)
     mocker.patch(
-        "neuroseq.cellpose_annotation.annotate_mean_fluorescence_tiff",
+        "neuroseq.processing.cellpose.annotation.tiff_frame_count", return_value=600
+    )
+    mocker.patch(
+        "neuroseq.processing.cellpose.annotation.annotate_mean_fluorescence_tiff",
         side_effect=RuntimeError("stop after notice"),
     )
 
@@ -504,7 +502,7 @@ def test_linear_mapping_has_adjustable_shapes_that_leave_it_unchanged(
     imported = dialog.get_imported_data()
     assert imported is not None
     assert imported.mapping_strategy == "Linear"
-    assert imported.stimulus_to_cellpose_mapping is None
+    assert imported.stimulus_to_roi is None
     assert imported.aoi_config is not None
     assert imported.aoi_config.square.x == pytest.approx(1.0, abs=0.01)
 
@@ -527,15 +525,15 @@ def test_brightness_is_adjusted_before_segmentation(
     segmentation_path = tmp_path / "mean_fluorescence_cpsam_seg.npy"
     np.save(segmentation_path, np.zeros((6, 6), dtype=np.int32))
     mocker.patch(
-        "neuroseq.importers.cellpose_import_dialog.getopenfilename",
+        "neuroseq.processing.cellpose.gui.import_dialog.getopenfilename",
         return_value=(str(image_path), ""),
     )
     mocker.patch(
-        "neuroseq.importers.cellpose_import_dialog.importlib.util.find_spec",
+        "neuroseq.processing.cellpose.gui.import_dialog.importlib.util.find_spec",
         return_value=object(),
     )
     annotate = mocker.patch(
-        "neuroseq.cellpose_annotation.annotate_mean_fluorescence_tiff",
+        "neuroseq.processing.cellpose.annotation.annotate_mean_fluorescence_tiff",
         return_value=(segmentation_path, tmp_path / "masks.png"),
     )
     chosen = DisplayRange(40, 200)
@@ -601,11 +599,11 @@ def test_auto_brightness_is_applied_before_segmentation(
     segmentation_path = tmp_path / "fov_mean_cpsam_seg.npy"
     np.save(segmentation_path, np.zeros((200, 200), dtype=np.int32))
     mocker.patch(
-        "neuroseq.importers.cellpose_import_dialog.importlib.util.find_spec",
+        "neuroseq.processing.cellpose.gui.import_dialog.importlib.util.find_spec",
         return_value=object(),
     )
     annotate = mocker.patch(
-        "neuroseq.cellpose_annotation.annotate_mean_fluorescence_tiff",
+        "neuroseq.processing.cellpose.annotation.annotate_mean_fluorescence_tiff",
         return_value=(segmentation_path, tmp_path / "masks.png"),
     )
     expected = enhanced_display_range(luminance_histogram(pixels))
@@ -649,11 +647,11 @@ def test_segmenting_a_new_fov_replaces_an_existing_segmentation(
     seg_path = tmp_path / "2026-11-06_00001_mean_cpsam_seg.npy"
     np.save(seg_path, segmentation)
     mocker.patch(
-        "neuroseq.importers.cellpose_import_dialog.importlib.util.find_spec",
+        "neuroseq.processing.cellpose.gui.import_dialog.importlib.util.find_spec",
         return_value=object(),
     )
     mocker.patch(
-        "neuroseq.cellpose_annotation.annotate_mean_fluorescence_tiff",
+        "neuroseq.processing.cellpose.annotation.annotate_mean_fluorescence_tiff",
         return_value=(seg_path, tmp_path / "masks.png"),
     )
 
@@ -684,11 +682,11 @@ def _fov_with_segmentation(tmp_path, mocker):
     seg_path = tmp_path / "fov_mean_cpsam_seg.npy"
     np.save(seg_path, segmentation)
     mocker.patch(
-        "neuroseq.importers.cellpose_import_dialog.importlib.util.find_spec",
+        "neuroseq.processing.cellpose.gui.import_dialog.importlib.util.find_spec",
         return_value=object(),
     )
     mocker.patch(
-        "neuroseq.cellpose_annotation.annotate_mean_fluorescence_tiff",
+        "neuroseq.processing.cellpose.annotation.annotate_mean_fluorescence_tiff",
         return_value=(seg_path, tmp_path / "masks.png"),
     )
     return fov, pixels
@@ -763,11 +761,11 @@ def test_segmenting_a_new_fov_keeps_a_linear_mapping_and_its_offset(
     seg_path = tmp_path / "2026-11-06_00002_mean_cpsam_seg.npy"
     np.save(seg_path, segmentation)
     mocker.patch(
-        "neuroseq.importers.cellpose_import_dialog.importlib.util.find_spec",
+        "neuroseq.processing.cellpose.gui.import_dialog.importlib.util.find_spec",
         return_value=object(),
     )
     mocker.patch(
-        "neuroseq.cellpose_annotation.annotate_mean_fluorescence_tiff",
+        "neuroseq.processing.cellpose.annotation.annotate_mean_fluorescence_tiff",
         return_value=(seg_path, tmp_path / "masks.png"),
     )
 
@@ -790,7 +788,7 @@ def test_prefilled_file_is_segmented_with_the_chosen_options(
     dialog = CellposeImportDialog()
     qtbot.addWidget(dialog)
     fov, _pixels = _fov_with_segmentation(tmp_path, mocker)
-    from neuroseq import cellpose_annotation
+    from neuroseq.processing.cellpose import annotation as cellpose_annotation
 
     annotate = mocker.spy(cellpose_annotation, "annotate_mean_fluorescence_tiff")
     shown: list[SegmentationBrightnessDialog] = []

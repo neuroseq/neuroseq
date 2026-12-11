@@ -1,0 +1,16 @@
+digraph G { rankdir=LR; bgcolor=white; pad=0.3; nodesep=0.25; ranksep=0.7;
+fontname="Liberation Sans"; node [fontname="Liberation Sans", fontsize=11, shape=box, style="rounded,filled", fillcolor="#F4F6F8", color="#5B6770"]; edge [fontname="Liberation Sans", fontsize=10, color="#5B6770"];
+subgraph cluster_i { label="NeuralNetwork (same for every substrate)"; fontname="Liberation Sans"; fontsize=12; color="#C9A227"; style="rounded,filled"; fillcolor="#FFF9E8";
+a [label="Neuron registry\nstable ids + where each neuron lives"];
+b [label="Capabilities\nwhat can be driven and observed"];
+c [label="Calibration\ndrive 0-1 to native units"];
+d [label="Lifecycle and clock\nready, running, faulted; network time"];
+e [label="compile(block) -> report\nsubmit(block) -> readout"]; }
+subgraph cluster_a { label="Substrate adapters (substrate-specific)"; fontname="Liberation Sans"; fontsize=12; color="#B0B8BF"; style="rounded";
+A1 [label="Brian2 adapter\nTimedArrays, monitors", fillcolor="#D6E6F7"];
+A2 [label="Python model adapter\nsimulate()", fillcolor="#D5F0EC"];
+A3 [label="BSS-2 adapter\nspike sources / currents", fillcolor="#E7DDF5"];
+A4 [label="Slice adapter\n.seq export, imaging, ΔF/F", fillcolor="#DDF2D8"]; }
+e -> A1 [ltail=cluster_i, label="implemented by"]; e->A2 [style=invis]; e->A3 [style=invis]; e->A4[style=invis];
+compound=true;
+}

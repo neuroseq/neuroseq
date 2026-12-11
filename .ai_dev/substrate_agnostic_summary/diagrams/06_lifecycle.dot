@@ -1,0 +1,5 @@
+digraph G { rankdir=LR; bgcolor=white; pad=0.3; nodesep=0.4; ranksep=0.6;
+fontname="Liberation Sans"; node [fontname="Liberation Sans", fontsize=11, shape=box, style="rounded,filled", fillcolor="#F4F6F8", color="#5B6770"]; edge [fontname="Liberation Sans", fontsize=10, color="#5B6770"];
+D [label="Defined"]; P [label="Preparing\nbuild / connect /\ncalibrate"]; R [label="Ready", fillcolor="#DDF2D8"]; U [label="Running", fillcolor="#FFF4D6"]; F [label="Faulted", fillcolor="#FDE2E2"]; X [label="Unavailable\nadapter missing;\ndata kept", fillcolor="#ECECEC"];
+D->P [label="prepare"]; P->R [label="done"]; P->F [label="failed"]; R->U [label="submit"]; U->R [label="done, failed,\ncancelled, or\nawaiting import"]; U->F [label="hardware fault"]; F->P [label="prepare again"];
+}

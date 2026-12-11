@@ -1,0 +1,9 @@
+digraph G { rankdir=LR; bgcolor=white; pad=0.3; nodesep=0.45; ranksep=0.8;
+fontname="Liberation Sans"; node [fontname="Liberation Sans", fontsize=11, shape=box, style="rounded,filled", fillcolor="#F4F6F8", color="#5B6770"]; edge [fontname="Liberation Sans", fontsize=10, color="#5B6770"];
+S1 [label="Slice, FOV 1", fillcolor="#DDF2D8"]; S2 [label="Slice, FOV 2", fillcolor="#DDF2D8"];
+M [label="Brian2 twin\n+ observation model\n(spikes -> simulated ΔF/F)", fillcolor="#D6E6F7"];
+S1 -> S2 [label="same tissue\n(cells seen in both)", dir=both];
+S1 -> M [label="twin\n(neuron map)", dir=both];
+C [label="Cross-network controller\nreads one network,\nwrites the next block of another", fillcolor="#FFF4D6"];
+S1 -> C [label="readout"]; C -> M [label="next block"]; M -> C [style=dashed]; C -> S1 [style=dashed];
+}

@@ -6,11 +6,13 @@ import pathlib
 import shutil
 from dataclasses import dataclass
 from dataclasses import field
+from typing import Any
 
-import brian2 as b2
 from platformdirs import user_config_dir
 
 from neuroseq import theme as theme_module
+from neuroseq.core.substrates import set_developer_mode
+from neuroseq.core.substrates import substrates
 
 _FIJI_AUTODETECT_PATHS = (
     # New (2025+) Fiji layout: ~/Fiji/fiji shell-script launcher.
@@ -66,11 +68,41 @@ def _read_config_file() -> dict:
     return config if isinstance(config, dict) else {}
 
 
+def _plugins() -> list:
+    """Every plugin adapter that may keep app-level settings: substrates and
+    devices, as (key, adapter)."""
+    from neuroseq.core.devices import devices
+
+    return [(a.kind, a) for a in substrates()] + [(a.key, a) for a in devices()]
+
+
+def _load_plugin_settings(config: dict) -> dict:
+    """The stored settings of each plugin (substrate or device), cleaned by
+    its adapter's ``load_settings(stored, config)`` (which may also migrate
+    keys of an older config file); keys without an adapter keep what was
+    stored."""
+    stored = config.get("plugin_settings")
+    stored = stored if isinstance(stored, dict) else {}
+    result = {k: v for k, v in stored.items() if isinstance(v, dict)}
+    for key, adapter in _plugins():
+        raw = stored.get(key)
+        # A renamed substrate's settings stored under its former kind.
+        for legacy in adapter.legacy_kinds:
+            if raw is None:
+                raw = stored.get(legacy)
+            result.pop(legacy, None)
+        values = adapter.load_settings(raw, config)
+        if isinstance(values, dict) and values:
+            result[key] = _without_secrets(values)
+        else:
+            result.pop(key, None)
+    return result
+
+
 @dataclass
 class GuiSettings:
     max_ram_synapse_plot_matrix: int = 256
     max_ram_trace_plot_matrix: int = 256
-    brian2_backend: str = "numpy"
     stim_padding_secs: int = 0
     theme: str = theme_module.DEFAULT
     llm_provider: str = "ollama"
@@ -83,18 +115,23 @@ class GuiSettings:
     #: Missing providers use ``llm_project_data_private``'s default.
     llm_private_project_data: dict = field(default_factory=dict)
     fiji_executable_path: str = ""
-    scanimage_python_path: str = ""
-    scanimage_recording_directory: str = ""
-    syscon_export_directory: str = ""
     #: Folder of the file picked last in any project's data import dialogs;
     #: the start folder for a project that has none of its own (#646).
     import_directory: str = ""
     #: "Grab FOV for segmentation" applies Fiji's Auto brightness before Cellpose.
     fov_auto_brightness: bool = True
-    #: BrainScaleS-2 tab settings (``bss2_protocol.Bss2Settings.to_dict()``).
-    #: Never contains the EBRAINS token.
-    bss2_settings: dict = field(default_factory=dict)
+    #: Settings of each substrate, by kind (JSON). Each adapter reads,
+    #: cleans and applies its own (``load_settings``/``apply_settings``).
+    #: Never contains tokens.
+    plugin_settings: dict = field(default_factory=dict)
     recent_projects: list[str] = field(default_factory=list)
+    #: The Project tree (left of the input editor) is shown, and its width.
+    project_tree_visible: bool = True
+    project_tree_width: int = 260
+    #: The Network panel (right of the plots) is shown.
+    network_panel_visible: bool = True
+    #: Menus also offer developer-only substrates (the template substrate).
+    developer_mode: bool = False
 
     def __init__(self) -> None:
         self.logger: logging.Logger
@@ -102,10 +139,46 @@ class GuiSettings:
         self.logger.info("loading GUI settings")
         self.__dict__["fiji_executable_path"] = _autodetect_fiji()
         self.__dict__["recent_projects"] = []
-        self.__dict__["bss2_settings"] = {}
+        self.__dict__["plugin_settings"] = {}
         self.__dict__["llm_private_project_data"] = {}
         self.load_config_settings()
-        b2.prefs.codegen.target = self.brian2_backend
+        if not self.plugin_settings:  # no config file: the defaults
+            self.__dict__["plugin_settings"] = _load_plugin_settings({})
+        for key, adapter in _plugins():
+            self._apply_plugin_settings(key, adapter)
+        set_developer_mode(self.developer_mode)
+
+    def plugin_settings_of(self, kind: str) -> dict:
+        """A copy of the settings of the plugin ``kind`` (substrate or device)."""
+        return dict(self.plugin_settings.get(kind, {}))
+
+    def set_plugin_settings(self, kind: str, values: dict) -> None:
+        """Store (and apply) the settings of the plugin ``kind``, keeping
+        what other GuiSettings instances stored for other plugins."""
+        stored = _read_config_file().get("plugin_settings")
+        current = stored if isinstance(stored, dict) else {}
+        self.plugin_settings = {
+            **self.plugin_settings,
+            **{k: v for k, v in current.items() if isinstance(v, dict)},
+            kind: _without_secrets(dict(values)),
+        }
+        for key, adapter in _plugins():
+            if key == kind:
+                self._apply_plugin_settings(key, adapter)
+
+    def plugin_setting(self, kind: str, name: str, default: Any = None) -> Any:
+        """One setting of the plugin ``kind``."""
+        return self.plugin_settings_of(kind).get(name, default)
+
+    def set_plugin_setting(self, kind: str, name: str, value: Any) -> None:
+        """Change one setting of the plugin ``kind`` (keeping the others)."""
+        if self.plugin_setting(kind, name) != value:
+            self.set_plugin_settings(
+                kind, {**self.plugin_settings_of(kind), name: value}
+            )
+
+    def _apply_plugin_settings(self, key: str, adapter) -> None:
+        adapter.apply_settings(self.plugin_settings_of(key))
 
     def add_recent_project(self, path: str) -> None:
         """Record ``path`` as the most recently opened/saved project file,
@@ -130,13 +203,14 @@ class GuiSettings:
 
     def __setattr__(self, prop, val):
         super().__setattr__(prop, val)
+        if prop == "developer_mode":
+            set_developer_mode(bool(val))
         # Write only this key: other GuiSettings instances (e.g. a settings
         # dialog) may have changed other keys since this one was loaded.
         self.save_config_settings(only=prop)
 
     def _config_values(self) -> dict:
         return {
-            "brian2_backend": self.brian2_backend,
             "max_ram_synapse_plot_matrix": self.max_ram_synapse_plot_matrix,
             "max_ram_trace_plot_matrix": self.max_ram_trace_plot_matrix,
             "stim_padding_secs": self.stim_padding_secs,
@@ -149,13 +223,17 @@ class GuiSettings:
             "llm_claude_executable": self.llm_claude_executable,
             "llm_private_project_data": self.llm_private_project_data,
             "fiji_executable_path": self.fiji_executable_path,
-            "scanimage_python_path": self.scanimage_python_path,
-            "scanimage_recording_directory": self.scanimage_recording_directory,
-            "syscon_export_directory": self.syscon_export_directory,
             "import_directory": self.import_directory,
             "fov_auto_brightness": self.fov_auto_brightness,
-            "bss2_settings": _without_secrets(self.bss2_settings),
+            "plugin_settings": {
+                kind: _without_secrets(values)
+                for kind, values in self.plugin_settings.items()
+            },
             "recent_projects": self.recent_projects,
+            "project_tree_visible": self.project_tree_visible,
+            "project_tree_width": self.project_tree_width,
+            "network_panel_visible": self.network_panel_visible,
+            "developer_mode": self.developer_mode,
         }
 
     def save_config_settings(self, only: str | None = None) -> None:
@@ -194,7 +272,6 @@ class GuiSettings:
                 config = json.load(f)
 
             # retrieving values
-            brian2_backend = config.get("brian2_backend", self.brian2_backend)
             max_ram_synapse_plot_matrix = config.get(
                 "max_ram_synapse_plot_matrix", self.max_ram_synapse_plot_matrix
             )
@@ -212,27 +289,26 @@ class GuiSettings:
                 "llm_openai_base_url", self.llm_openai_base_url
             )
             fiji_executable_path = config.get("fiji_executable_path", None)
-            scanimage_python_path = config.get("scanimage_python_path", "")
-            scanimage_recording_directory = config.get(
-                "scanimage_recording_directory", ""
-            )
-            syscon_export_directory = config.get("syscon_export_directory", "")
             import_directory = config.get("import_directory", "")
             fov_auto_brightness = config.get("fov_auto_brightness", True)
             recent_projects = config.get("recent_projects", [])
-            bss2_settings = config.get("bss2_settings", {})
+            # Settings files from before the Project tree lack these keys:
+            # such users get the default layout.
+            tree_visible = config.get("project_tree_visible", True)
+            if isinstance(tree_visible, bool):
+                self.__dict__["project_tree_visible"] = tree_visible
+            developer = config.get("developer_mode", False)
+            if isinstance(developer, bool):
+                self.__dict__["developer_mode"] = developer
+            panel_visible = config.get("network_panel_visible", True)
+            if isinstance(panel_visible, bool):
+                self.__dict__["network_panel_visible"] = panel_visible
+            tree_width = config.get("project_tree_width", 260)
+            if isinstance(tree_width, int) and 120 <= tree_width <= 2000:
+                self.__dict__["project_tree_width"] = tree_width
 
             # setting values
-            if brian2_backend in ["cython", "numpy"]:
-                self.__dict__["brian2_backend"] = brian2_backend
-                self.logger.info(
-                    f"Loaded Brian2 backend from config file {config_file}: {brian2_backend}"
-                )
-            else:
-                self.logger.warning(
-                    f"Invalid Brian2 backend in config file {config_file}: {brian2_backend}. Restoring default of numpy"
-                )
-                self.__dict__["brian2_backend"] = "numpy"
+            self.__dict__["plugin_settings"] = _load_plugin_settings(config)
             try:
                 self.__dict__["max_ram_synapse_plot_matrix"] = max(
                     0, int(max_ram_synapse_plot_matrix)
@@ -317,20 +393,8 @@ class GuiSettings:
                 self.__dict__["fiji_executable_path"] = _autodetect_fiji()
             else:
                 self.__dict__["fiji_executable_path"] = str(fiji_executable_path)
-            self.__dict__["scanimage_python_path"] = str(scanimage_python_path or "")
-            self.__dict__["scanimage_recording_directory"] = str(
-                scanimage_recording_directory or ""
-            )
-            self.__dict__["syscon_export_directory"] = str(
-                syscon_export_directory or ""
-            )
             self.__dict__["import_directory"] = str(import_directory or "")
             self.__dict__["fov_auto_brightness"] = fov_auto_brightness is True
-            self.__dict__["bss2_settings"] = (
-                _without_secrets(bss2_settings)
-                if isinstance(bss2_settings, dict)
-                else {}
-            )
             if isinstance(recent_projects, list) and all(
                 isinstance(p, str) for p in recent_projects
             ):

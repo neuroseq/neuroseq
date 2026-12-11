@@ -123,7 +123,7 @@ def test_discover_includes_user_plugins_without_shadowing_builtins(
     assert ids.count("mean_activity") == 1
     mean = next(p for p in plugins if p.id == "mean_activity")
     assert mean.label != "User plugin"
-    assert "collides with a built-in plugin" in caplog.text
+    assert "collides with an installed plugin" in caplog.text
 
 
 def test_user_plugins_directory_env_override_and_default(monkeypatch, tmp_path):

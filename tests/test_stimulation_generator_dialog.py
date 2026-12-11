@@ -2,27 +2,29 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 from pytestqt.qtbot import QtBot
 from qtpy import QtWidgets
 
-import neuroseq.export.stimulation_generator_dialog as stimulation_generator_dialog_module
-import neuroseq.export.syscon2_export_service as syscon2_export_service_module
-from neuroseq.export.exporter_syscon2 import _SYSCON2_TTL_PULSE_QUANTUM_S
-from neuroseq.export.exporter_syscon2 import InitialSlmLoadViolation
-from neuroseq.export.exporter_syscon2 import OverlappingPulseGroupViolation
-from neuroseq.export.exporter_syscon2 import SimultaneousDurationViolation
-from neuroseq.export.exporter_syscon2 import SlmGapViolation
-from neuroseq.export.exporter_syscon2 import SlmOffOnOverlapViolation
-from neuroseq.export.exporter_syscon2 import SysconExportReport
-from neuroseq.export.exporter_syscon2 import SysconInputSanityReport
-from neuroseq.export.power_lut import PowerLut
-from neuroseq.export.stimulation_generator_dialog import StimulationGeneratorDialog
-from neuroseq.importers.importer_cellpose import CellposeImportResult
+import neuroseq.devices.syscon2.export_service as syscon2_export_service_module
+import neuroseq.devices.syscon2.gui.export_dialog as stimulation_generator_dialog_module
+from neuroseq.devices.syscon2.biological_network_settings import settings_of
+from neuroseq.devices.syscon2.exporter import _SYSCON2_TTL_PULSE_QUANTUM_S
+from neuroseq.devices.syscon2.exporter import InitialSlmLoadViolation
+from neuroseq.devices.syscon2.exporter import OverlappingPulseGroupViolation
+from neuroseq.devices.syscon2.exporter import SimultaneousDurationViolation
+from neuroseq.devices.syscon2.exporter import SlmGapViolation
+from neuroseq.devices.syscon2.exporter import SlmOffOnOverlapViolation
+from neuroseq.devices.syscon2.exporter import SysconExportReport
+from neuroseq.devices.syscon2.exporter import SysconInputSanityReport
+from neuroseq.devices.syscon2.gui.export_dialog import StimulationGeneratorDialog
+from neuroseq.devices.syscon2.power_lut import PowerLut
 from neuroseq.project import Project
+from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 _REFERENCE_LUT_TEXT = """F2-EC-FD-4A-EB-0E-8C-29-3A-0D-22-7A-94-1D-D1-94
@@ -53,7 +55,7 @@ def _auto_accept_question_dialogs(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _cellpose_result(mapping: dict[int, int] | None = None) -> CellposeImportResult:
+def _cellpose_result(mapping: dict[int, int] | None = None) -> Segmentation:
     segmentation = np.array(
         [
             [0, 0, -1],
@@ -63,14 +65,14 @@ def _cellpose_result(mapping: dict[int, int] | None = None) -> CellposeImportRes
     )
     overlay = np.zeros((2, 3, 3), dtype=np.uint8)
     original_ids = np.array([0, 1], dtype=np.int32)
-    return CellposeImportResult(
+    return Segmentation(
         image_path=Path("dummy.png"),
-        segmentation_array=segmentation,
+        label_image=segmentation,
         overlay_image=overlay,
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=original_ids,
-        stimulus_to_cellpose_mapping=mapping,
+        roi_ids=original_ids,
+        stimulus_to_roi=mapping,
     )
 
 
@@ -84,7 +86,9 @@ def _build_project(values: np.ndarray, mapping: dict[int, int] | None) -> Projec
         dt=_SYSCON2_TTL_PULSE_QUANTUM_S,
     )
     project.add_stim_array(stim)
-    project.cellpose_data = _cellpose_result(mapping=mapping)
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_result(mapping=mapping)
+    )
     return project
 
 
@@ -289,7 +293,7 @@ def test_stimulation_generator_dialog_generate_passes_spiralling_checkbox(
     dialog._generate_holo4d_script(
         project.stim_arrays["stim"],
         "stim",
-        project.cellpose_data,
+        biological_network_ops.biological_network_state(project).cell_segmentation,
     )
 
     assert captured["spiralling"] is False
@@ -310,7 +314,7 @@ def test_stimulation_generator_dialog_load_lut_assigns_to_selected_wavelength(
     dialog._apply_lut_from_path(str(lut_path), 1100)
     dialog.laser_combo.setCurrentIndex(dialog.laser_combo.findData(1100))
 
-    assert project.power_luts[1100].description == "1100nm 1 spot"
+    assert settings_of(project).power_luts[1100].description == "1100nm 1 spot"
     # The label-status path is exercised by _format_lut_status; we avoid
     # asserting on dialog.lut_status_label.text() here because setting QLabel
     # text on a never-shown widget can leave a pending paint event that
@@ -331,7 +335,7 @@ def test_stimulation_generator_dialog_passes_target_power_and_lut_to_exporter(
         description="custom",
         tuples=((0.0, 0.0), (100.0, 50.0)),
     )
-    project.power_luts[1100] = custom_lut
+    settings_of(project).power_luts[1100] = custom_lut
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
     dialog.laser_combo.setCurrentIndex(dialog.laser_combo.findData(1100))
@@ -360,7 +364,7 @@ def test_stimulation_generator_dialog_passes_target_power_and_lut_to_exporter(
     dialog._generate_holo4d_script(
         project.stim_arrays["stim"],
         "stim",
-        project.cellpose_data,
+        biological_network_ops.biological_network_state(project).cell_segmentation,
     )
 
     assert captured["target_power_mw"] == 10.0
@@ -425,7 +429,9 @@ def test_stimulation_generator_dialog_sanity_check_fails_for_inactive_input(
         name="stim", stim_type=StimType.Excitation, values=values, units="1", dt=_DT_S
     )
     project.add_stim_array(stim)
-    project.cellpose_data = _cellpose_result(mapping={0: 0, 1: 1})
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_result(mapping={0: 0, 1: 1})
+    )
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
     dialog.show()
@@ -630,7 +636,9 @@ def test_stimulation_generator_dialog_generate_writes_seq_and_overview_png(
         dt=_DT_S,
     )
     project.add_stim_array(stim)
-    project.cellpose_data = _cellpose_result(mapping={0: 0})
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_result(mapping={0: 0})
+    )
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
     dialog.output_folder = tmp_path
@@ -663,7 +671,9 @@ def test_stimulation_generator_dialog_emits_sequence_generated_on_success(
         dt=_DT_S,
     )
     project.add_stim_array(stim)
-    project.cellpose_data = _cellpose_result(mapping={0: 0})
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_result(mapping={0: 0})
+    )
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
     dialog.output_folder = tmp_path
@@ -699,7 +709,9 @@ def test_stimulation_generator_dialog_sequence_generated_excludes_unmapped_neuro
         name="stim", stim_type=StimType.Excitation, values=values, units="1", dt=_DT_S
     )
     project.add_stim_array(stim)
-    project.cellpose_data = _cellpose_result(mapping={0: 0, 1: 1, 2: 2})
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_result(mapping={0: 0, 1: 1, 2: 2})
+    )
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
     dialog.output_folder = tmp_path
@@ -735,7 +747,9 @@ def test_stimulation_generator_dialog_cancels_on_wrong_dt(
         dt=0.001,  # wrong dt
     )
     project.add_stim_array(stim)
-    project.cellpose_data = _cellpose_result()
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_result()
+    )
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
 
@@ -768,7 +782,9 @@ def test_stimulation_generator_dialog_clears_array_when_dt_fix_choice_is_clear(
         dt=0.001,  # wrong dt
     )
     project.add_stim_array(stim)
-    project.cellpose_data = _cellpose_result()
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_result()
+    )
     dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(dialog)
 
@@ -1473,7 +1489,7 @@ def test_standalone_sanity_fix_marks_project_dirty(qtbot):
 def test_default_export_name_counts_todays_exports(tmp_path: Path) -> None:
     import datetime
 
-    from neuroseq.export.stimulation_generator_dialog import next_default_export_name
+    from neuroseq.devices.syscon2.gui.export_dialog import next_default_export_name
 
     day = datetime.date(2026, 10, 8)
     assert next_default_export_name(None, day) == "export_seq_2026-10-08_1"
@@ -1486,7 +1502,7 @@ def test_default_export_name_counts_todays_exports(tmp_path: Path) -> None:
 def test_default_export_name_avoids_every_collision_source(tmp_path: Path) -> None:
     import datetime
 
-    from neuroseq.export.stimulation_generator_dialog import next_default_export_name
+    from neuroseq.devices.syscon2.gui.export_dialog import next_default_export_name
 
     day = datetime.date(2026, 10, 8)
     (tmp_path / "export_seq_2026-10-08_1.seq").write_text("x")
@@ -1559,12 +1575,12 @@ def test_loaded_940_lut_marks_dirty_and_survives_project_save(qtbot, tmp_path):
     saved = tmp_path / "calibrated.nseq"
     project.save(saved, SaveLoadOptions(True, True, True, True))
     loaded = Project(saved)
-    assert loaded.power_luts[940] == project.power_luts[940]
+    assert settings_of(loaded).power_luts[940] == settings_of(project).power_luts[940]
 
 
 def test_dialog_starts_with_the_given_output_folder(qtbot, tmp_path) -> None:
     """Issue #614: scripts can be generated without browsing for a folder."""
-    from neuroseq.export.stimulation_generator_dialog import StimulationGeneratorDialog
+    from neuroseq.devices.syscon2.gui.export_dialog import StimulationGeneratorDialog
     from neuroseq.project import Project
 
     dialog = StimulationGeneratorDialog(Project(), output_folder=tmp_path)

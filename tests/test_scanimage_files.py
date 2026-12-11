@@ -1,8 +1,8 @@
 import datetime
 
-from neuroseq.device_control.scanimage_files import next_recording_number
-from neuroseq.device_control.scanimage_files import recording_file_name
-from neuroseq.device_control.scanimage_files import recording_stem
+from neuroseq.devices.scanimage.files import next_recording_number
+from neuroseq.devices.scanimage.files import recording_file_name
+from neuroseq.devices.scanimage.files import recording_stem
 
 
 def test_recordings_are_numbered_per_day_in_the_folder(tmp_path):

@@ -1,0 +1,108 @@
+BIOLOGICAL NETWORK: four plugin roles, "slice" renamed  [IMPLEMENTED]
+=====================================================================
+Branch: substrate_agnostic_refactor (PR #686; user: "Add to PR #686").
+Date: 2026-12-06.
+
+USER DECISIONS (2026-12-06)
+- Idea: "a biological NN class contains an imager, stimulator, segmenter and
+  trace extractor, so the biological NN adapter can remain quite general";
+  each user connects NeuroSeq to their own software through adapters, with
+  clear guidelines in the docs.
+- 1. "rename all instances of slice to biological_network".
+- 2. Four fixed roles: stimulator, imager, segmenter, trace extractor.
+- 3. Every role is optional (e.g. no stimulator: observe-only network).
+- 4. A new network's roles start from per-user defaults (Settings), changeable
+     per network.
+- Agreed design (discussion 2026-12-06): Cellpose IS a Segmenter (no wrapper
+  classes); the network stores plugin KEYS + settings, resolved at use time;
+  plugin packages through entry points rather than forks; capabilities follow
+  from which roles are filled.
+
+SCOPE OF THE RENAME (interpretation of decision 1)
+- Renamed: the substrate concept. Package substrates/slice ->
+  substrates/biological_network; SliceNetwork -> BiologicalNetwork,
+  SliceState -> BiologicalNetworkState, SliceAdapter -> BiologicalNetworkAdapter,
+  slice_ops -> biological_network_ops, slice_state/slice_network(s)/
+  SliceSetupPanel/SliceViewsController/... likewise; user-facing text
+  ("slice", "slice field of view") -> "biological network"; tests
+  test_slice_* -> test_biological_network_*.
+- NOT renamed: Python slices (time_slice, neuron_slice, slice(...), hover
+  slices of plots), ScanImage z-stack slices (numSlices), the thesis'
+  biology (organotypic slice cultures) in comments describing the tissue.
+- Saved data: kind "biological_network"; "slice" stays readable as a legacy
+  kind (adapter.legacy_kinds; files written now use the new kind). The
+  "slice" key of GuiSettings.plugin_settings is migrated. The preparation
+  field "slice_id" (the tissue's id) becomes "preparation_id" ("Preparation
+  id"), old key read.
+
+ROLES
+Typed contracts (typing.Protocol, Qt-free) in core: Stimulator and Imager in
+core/devices.py, Segmenter and TraceExtractor in core/processing.py. Required
+members are what the network calls today; optional ones are documented as
+such. core.roles.conformance(adapter, role) -> missing members; registries
+log and do not offer an adapter for a role it does not fulfil.
+  Stimulator     sample_dt_s, check_block, unit_calibration, summary;
+                 hand-off: write_block, handoff_file, handoff_instructions;
+                 direct: deliver; state_from/to_metadata, state_metadata_keys
+  Imager         compact_index; recording (GUI: workspace tool / acquisition)
+  Segmenter      read_segmentation, segmentation_from_masks, load_image,
+                 segmentation_background
+  TraceExtractor extraction_label, extract_block; optional deconvolve
+GUI contributions per role stay in the plugin's gui package (settings
+widget, import actions).
+
+THE NETWORK
+BiologicalNetworkState holds the four bindings (plugin key or "" = none) and
+per-plugin settings (device_settings -> plugin_settings, all four roles).
+BiologicalNetwork.stimulator()/imager()/segmenter()/trace_extractor() return
+the adapter or None (unset or unavailable; why_unavailable(role) says which).
+Defaults for a new network come from Settings (per role); old files without
+segmenter/trace extractor get the defaults. Scripts:
+adapter.create({"stimulator": "syscon2", "segmenter": "cellpose", ...}).
+
+CAPABILITIES FROM THE ROLES
+- inputs: only with a stimulator; execution modes: hand-off with
+  write_block, direct with deliver + an imager.
+- observables: ΔF/F with an imager (or imported recordings) and cells from
+  a segmenter; deconvolved spikes with a trace extractor offering
+  deconvolve. Routines' requires then refuse with the reason automatically.
+
+PHASES (each: suite with and without the private packages + pre-commit
+green, own commit)
+B1 Rename (scope above) + legacy kind/key support in core.substrates and
+   archive loading; archives in tests/data/archives still load.
+B2 Role contracts + conformance check in the registries.
+B3 The four bindings on the network (state, archive, defaults, accessors).
+B4 Callers use the network's bindings instead of default_tool()
+   (segmentation image loading, calcium traces, workspace extraction and
+   segmentation, raw-TIFF dialog); data-only use keeps the default tool.
+B5 Capabilities from the roles.
+B6 Setup panel: four role rows (picker incl. None, the plugin's settings
+   widget, unavailable shown); Settings: default plugin per role.
+B7 Plugin author kit: neuroseq.plugin_testing (conformance tests a plugin
+   package runs), a template plugin package (examples/, not docs/).
+   The docs guide (one page per role, SysCon2/ScanImage/Cellpose/Suite2p as
+   worked examples) is written when the user lifts "don't touch the docs".
+
+Then: review pass; spec; mark [IMPLEMENTED].
+
+IMPLEMENTATION NOTE (2026-12-06)
+B1 6fc31586  rename; core.substrates legacy_kinds/current_kind; GuiSettings
+             reads settings stored under a former kind; preparation_id.
+B2 2e0a598e  core/roles.py (protocols, REQUIRED/OPTIONAL, conformance);
+             PluginRegistry.with_role leaves out non-conforming plugins.
+B3 bde3b9a0  substrates/biological_network/roles.py; state "roles" (None =
+             default, "" = none); plugin_settings; accessors on the network;
+             adapter apply_settings -> default plugins.
+B4 2ecfb4e3  imaging_ops role_plugin / why_role_unavailable; raw-movie
+             dialog gets the network's segmenter; deconvolve_dff(extractor=).
+B5 9eb45e54  capabilities from the roles; Stimulator.min_pulse_s (SysCon2:
+             spiral period); direct run without imager refused.
+B6 ece425eb  Setup panel Plugins section; Project.set_network_plugin;
+             NetworkPanel rebuilds panels with needs_rebuild; Settings page
+             defaults per role.
+B7           neuroseq/plugin_testing.py; neuroseq.segmentation
+             .segmentation_from_masks (shared; Cellpose delegates);
+             examples/neuroseq_plugin_template (threshold segmenter, entry
+             point, tests, README = the step-by-step guide until docs/).
+Owed: the docs/ guide (user's "don't touch the docs"); CLAUDE.md.

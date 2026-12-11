@@ -2,15 +2,15 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-import brian2.numpy_ as np
+import numpy as np
 from qtpy import QtCore
 
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_cellpose import load_background_image
-from neuroseq.visualization_support.cellpose_ids import cellpose_to_stim_id
-from neuroseq.visualization_support.cellpose_ids import cellpose_to_stim_ids
-from neuroseq.visualization_support.cellpose_ids import stim_id_to_cellpose_id
-from neuroseq.visualization_support.cellpose_ids import stim_ids_to_cellpose_ids
+from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import load_background_image
+from neuroseq.visualization_support.cell_ids import cell_to_stim_id
+from neuroseq.visualization_support.cell_ids import cell_to_stim_ids
+from neuroseq.visualization_support.cell_ids import stim_id_to_cell_id
+from neuroseq.visualization_support.cell_ids import stim_ids_to_cell_ids
 
 
 class SpatialFootprintState(QtCore.QObject):
@@ -47,8 +47,8 @@ class SpatialFootprintState(QtCore.QObject):
 
     def __init__(self, parent: QtCore.QObject | None = None) -> None:
         super().__init__(parent)
-        self.cellpose_data: CellposeImportResult | None = None
-        self.selected_cellpose_ids: set[int] = set()
+        self.cell_segmentation: Segmentation | None = None
+        self.selected_cell_ids: set[int] = set()
         # The neuron/stim row currently hovered in the Trace/Stim panels, if
         # any - lets the Spatial Footprints panel highlight where that
         # neuron sits in the FOV. Not derived from a click, so it's tracked
@@ -65,31 +65,31 @@ class SpatialFootprintState(QtCore.QObject):
         # these are the exported mapped targets, not a playback position.
         self.targeted_stim_ids: frozenset[int] = frozenset()
 
-    def _all_cellpose_ids(self) -> set[int]:
-        if self.cellpose_data is None:
+    def _all_cell_ids(self) -> set[int]:
+        if self.cell_segmentation is None:
             return set()
         return {
-            int(cellpose_id)
-            for cellpose_id in np.unique(self.cellpose_data.segmentation_array)
-            if cellpose_id >= 0
+            int(cell_id)
+            for cell_id in np.unique(self.cell_segmentation.label_image)
+            if cell_id >= 0
         }
 
     @property
-    def greyed_cellpose_ids(self) -> set[int]:
+    def greyed_cell_ids(self) -> set[int]:
         """Cells currently hidden from trace/stim: everything not selected,
         or none at all while nothing is selected (no filtering in effect)."""
-        if not self.selected_cellpose_ids:
+        if not self.selected_cell_ids:
             return set()
-        return self._all_cellpose_ids() - self.selected_cellpose_ids
+        return self._all_cell_ids() - self.selected_cell_ids
 
     @property
     def greyed_stim_ids(self) -> set[int]:
         """Neurons hidden by the current cell selection."""
         return set(
-            cellpose_to_stim_ids(self.greyed_cellpose_ids, self.cellpose_data).values()
+            cell_to_stim_ids(self.greyed_cell_ids, self.cell_segmentation).values()
         )
 
-    def _cellpose_to_stim_id(self, cellpose_id: int) -> int | None:
+    def _cell_to_stim_id(self, cell_id: int) -> int | None:
         """Resolve a segmented cell to the trace/stim row its traces get
         (`None` only for a negative/background id).
 
@@ -98,17 +98,17 @@ class SpatialFootprintState(QtCore.QObject):
         partial mapping leaves out gets its fallback trace id, which never
         collides with a mapped neuron's id.
         """
-        return cellpose_to_stim_id(cellpose_id, self.cellpose_data)
+        return cell_to_stim_id(cell_id, self.cell_segmentation)
 
-    def _stim_id_to_cellpose_id(self, stim_id: int | None) -> int | None:
+    def _stim_id_to_cell_id(self, stim_id: int | None) -> int | None:
         """The reverse of `_cellpose_to_stim_id`: resolve a trace/stim row
         to the segmented cell whose traces get it, or `None` if `stim_id` is
         `None` or negative."""
-        return stim_id_to_cellpose_id(stim_id, self.cellpose_data)
+        return stim_id_to_cell_id(stim_id, self.cell_segmentation)
 
     @property
-    def hovered_cellpose_id(self) -> int | None:
-        return self._stim_id_to_cellpose_id(self.hovered_stim_id)
+    def hovered_cell_id(self) -> int | None:
+        return self._stim_id_to_cell_id(self.hovered_stim_id)
 
     def set_hovered_stim_id(self, stim_id: int | None) -> None:
         if stim_id == self.hovered_stim_id:
@@ -117,9 +117,9 @@ class SpatialFootprintState(QtCore.QObject):
         self.hovered_stim_id_changed.emit()
 
     @property
-    def active_cellpose_ids(self) -> set[int]:
+    def active_cell_ids(self) -> set[int]:
         return set(
-            stim_ids_to_cellpose_ids(self.active_stim_ids, self.cellpose_data).values()
+            stim_ids_to_cell_ids(self.active_stim_ids, self.cell_segmentation).values()
         )
 
     def set_active_stim_ids(self, stim_ids: Iterable[int]) -> None:
@@ -130,10 +130,10 @@ class SpatialFootprintState(QtCore.QObject):
         self.active_stim_ids_changed.emit()
 
     @property
-    def targeted_cellpose_ids(self) -> set[int]:
+    def targeted_cell_ids(self) -> set[int]:
         return set(
-            stim_ids_to_cellpose_ids(
-                self.targeted_stim_ids, self.cellpose_data
+            stim_ids_to_cell_ids(
+                self.targeted_stim_ids, self.cell_segmentation
             ).values()
         )
 
@@ -144,19 +144,19 @@ class SpatialFootprintState(QtCore.QObject):
         self.targeted_stim_ids = new_ids
         self.targeted_stim_ids_changed.emit()
 
-    def set_data(self, cellpose_data: CellposeImportResult | None) -> None:
-        if cellpose_data is not None and cellpose_data.background_image is None:
+    def set_data(self, cell_segmentation: Segmentation | None) -> None:
+        if cell_segmentation is not None and cell_segmentation.background_image is None:
             # Projects saved before `background_image` existed have none
             # baked into the archive - best-effort reload it from the
             # original file so "Show segmentation" has a raw background to
             # fall back to here too, matching what the Cell Segmentation
             # import dialog already does via
             # `CellPoseImporter.restore_from_result`.
-            cellpose_data.background_image = load_background_image(
-                cellpose_data.image_path
+            cell_segmentation.background_image = load_background_image(
+                cell_segmentation.image_path
             )
-        self.cellpose_data = cellpose_data
-        self.selected_cellpose_ids = set()
+        self.cell_segmentation = cell_segmentation
+        self.selected_cell_ids = set()
         self.hovered_stim_id = None
         self.active_stim_ids = frozenset()
         self.targeted_stim_ids = frozenset()
@@ -166,33 +166,33 @@ class SpatialFootprintState(QtCore.QObject):
     def display_range(self) -> tuple[int, int] | None:
         """The FOV brightness/contrast window, persisted with the project
         via `CellposeImportResult.display_range` (None = unadjusted)."""
-        if self.cellpose_data is None:
+        if self.cell_segmentation is None:
             return None
-        return self.cellpose_data.display_range
+        return self.cell_segmentation.display_range
 
     def set_display_range(self, display_range: tuple[int, int] | None) -> None:
-        if self.cellpose_data is None or display_range == self.display_range:
+        if self.cell_segmentation is None or display_range == self.display_range:
             return
-        self.cellpose_data.display_range = display_range
+        self.cell_segmentation.display_range = display_range
         self.display_range_changed.emit()
 
     def _set_selected(self, new_selected: set[int]) -> None:
-        old_greyed = self.greyed_cellpose_ids
-        self.selected_cellpose_ids = new_selected
-        new_greyed = self.greyed_cellpose_ids
+        old_greyed = self.greyed_cell_ids
+        self.selected_cell_ids = new_selected
+        new_greyed = self.greyed_cell_ids
         self.selection_changed.emit()
 
-        stim_ids = cellpose_to_stim_ids(new_greyed ^ old_greyed, self.cellpose_data)
+        stim_ids = cell_to_stim_ids(new_greyed ^ old_greyed, self.cell_segmentation)
         newly_hidden_stim_ids: list[int] = []
-        for cellpose_id in new_greyed - old_greyed:
-            stim_id = stim_ids.get(cellpose_id)
+        for cell_id in new_greyed - old_greyed:
+            stim_id = stim_ids.get(cell_id)
             if stim_id is not None:
                 newly_hidden_stim_ids.append(stim_id)
                 self.neuron_greyed_out_changed.emit(stim_id, True)
 
         newly_shown_stim_ids: list[int] = []
-        for cellpose_id in old_greyed - new_greyed:
-            stim_id = stim_ids.get(cellpose_id)
+        for cell_id in old_greyed - new_greyed:
+            stim_id = stim_ids.get(cell_id)
             if stim_id is not None:
                 newly_shown_stim_ids.append(stim_id)
                 self.neuron_greyed_out_changed.emit(stim_id, False)
@@ -202,36 +202,36 @@ class SpatialFootprintState(QtCore.QObject):
                 newly_hidden_stim_ids, newly_shown_stim_ids
             )
 
-    def toggle_selected(self, cellpose_id: int) -> None:
+    def toggle_selected(self, cell_id: int) -> None:
         """Select the cell, or deselect it if it was already selected -
         deselecting the last selected cell clears the whole selection."""
-        new_selected = set(self.selected_cellpose_ids)
-        if cellpose_id in new_selected:
-            new_selected.discard(cellpose_id)
+        new_selected = set(self.selected_cell_ids)
+        if cell_id in new_selected:
+            new_selected.discard(cell_id)
         else:
-            new_selected.add(cellpose_id)
+            new_selected.add(cell_id)
         self._set_selected(new_selected)
 
-    def toggle_selected_many(self, cellpose_ids: Iterable[int]) -> None:
+    def toggle_selected_many(self, cell_ids: Iterable[int]) -> None:
         """Toggle every id's selection state - each one already selected is
         deselected, each one not yet selected is added, exactly like
         `toggle_selected` applied to each id at once. Lets a lasso be used
         to both grow a selection (enclose new cells) and shrink it (enclose
         already-selected ones to drop them), same as a plain click does for
         one cell at a time."""
-        ids = set(cellpose_ids)
+        ids = set(cell_ids)
         if not ids:
             return
-        self._set_selected(self.selected_cellpose_ids ^ ids)
+        self._set_selected(self.selected_cell_ids ^ ids)
 
     def clear_selection(self) -> None:
-        if not self.selected_cellpose_ids:
+        if not self.selected_cell_ids:
             return
         self._set_selected(set())
 
-    def set_selected(self, cellpose_ids: Iterable[int]) -> None:
+    def set_selected(self, cell_ids: Iterable[int]) -> None:
         """Replace the selection outright with `cellpose_ids`, unlike
         `toggle_selected(_many)` which flips each id's own state. Used to
         restore a project's remembered selection when switching back to its
         tab - see `Gui._activate_tab_index`/`update_project`."""
-        self._set_selected(set(cellpose_ids))
+        self._set_selected(set(cell_ids))

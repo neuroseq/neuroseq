@@ -9,11 +9,15 @@ import pytest
 import tifffile
 
 from neuroseq.data import Experiment
-from neuroseq.device_control.scanimage_connection import ScanImageConnection
-from neuroseq.device_control.scanimage_engine_worker import EngineAdapter
+from neuroseq.devices.scanimage.connection import ScanImageConnection
+from neuroseq.devices.scanimage.engine_worker import EngineAdapter
+from neuroseq.devices.scanimage.recordings import index_recording
 from neuroseq.gui_settings import GuiSettings
-from neuroseq.importers.importer_scanimage import index_recording
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from tests.wait_timeout import WAIT_TIMEOUT_MS
+
+SYSCON2 = "syscon2"
+SCANIMAGE = "scanimage"
 
 
 @pytest.fixture
@@ -224,17 +228,35 @@ def test_acquisition_persistence_marks_unfinished_runs_interrupted(tmp_path, rec
     project = Project()
     index = index_recording(recording[0])
     index["run_id"] = "two"
-    project.imaging_acquisitions = [
-        {"run_id": "one", "status": "recording", "directory": "C:/recordings/one"},
-        {"run_id": "two", "status": "completed", "recording": index},
-    ]
-    project.add_calcium_video([Path(p) for p in recording[0]], 10, run_id="two")
+    biological_network_ops.set_biological_network_field(
+        project,
+        "imaging_acquisitions",
+        [
+            {"run_id": "one", "status": "recording", "directory": "C:/recordings/one"},
+            {"run_id": "two", "status": "completed", "recording": index},
+        ],
+    )
+    biological_network_ops.add_calcium_video(
+        project, [Path(p) for p in recording[0]], 10, run_id="two"
+    )
     path = tmp_path / "recording.nseq"
     project.save(path, SaveLoadOptions(True, True, False, False))
     loaded = Project(path)
-    assert loaded.imaging_acquisitions[0]["status"] == "interrupted"
-    assert loaded.imaging_acquisitions[0]["directory"] == "C:/recordings/one"
-    assert loaded.calcium_scanimage_index == project.calcium_scanimage_index
+    assert (
+        biological_network_ops.biological_network_state(loaded).imaging_acquisitions[0][
+            "status"
+        ]
+        == "interrupted"
+    )
+    assert (
+        biological_network_ops.biological_network_state(loaded).imaging_acquisitions[0][
+            "directory"
+        ]
+        == "C:/recordings/one"
+    )
+    assert biological_network_ops.calcium_recording_index(
+        loaded
+    ) == biological_network_ops.calcium_recording_index(project)
 
 
 def test_recording_stays_with_originating_project(qtbot, mocker, recording, tmp_path):
@@ -245,8 +267,10 @@ def test_recording_stays_with_originating_project(qtbot, mocker, recording, tmp_
     qtbot.addWidget(window)
     gui = window.active_workspace
     original = gui.project
-    mocker.patch.object(gui.scanimage_connection, "command", return_value=True)
-    gui.acquisition_controller.start_scanimage_recording(
+    mocker.patch.object(
+        gui.devices.connection("scanimage"), "command", return_value=True
+    )
+    gui.device_tools["scanimage"].start_scanimage_recording(
         {
             "run_id": "one",
             "name": "Test",
@@ -256,21 +280,28 @@ def test_recording_stays_with_originating_project(qtbot, mocker, recording, tmp_
             "frames": 4,
         }
     )
-    assert original.imaging_acquisitions[0]["status"] == "requested"
+    assert (
+        biological_network_ops.biological_network_state(original).imaging_acquisitions[
+            0
+        ]["status"]
+        == "requested"
+    )
     other = window._add_workspace(Project())
     result = index_recording(recording[0])
     result.update(run_id="one", status="completed")
-    window.devices.scanimage.recording_ready.emit(result)
+    window.devices.connection("scanimage").recording_ready.emit(result)
     assert "Test" in original.experiments
-    assert not other.project.imaging_acquisitions
-    assert original.calcium_video_paths
+    assert not biological_network_ops.biological_network_state(
+        other.project
+    ).imaging_acquisitions
+    assert biological_network_ops.calcium_video_paths(original)
     original.dirty = False
 
 
 def test_controls_trigger_timeout_and_foreign_acquisition(
     qtbot, connection, mocker, tmp_config_dir
 ):
-    from neuroseq.device_control.scanimage_controls import ScanImageControls
+    from neuroseq.devices.scanimage.gui.controls import ScanImageControls
 
     panel = ScanImageControls(connection, GuiSettings())
     qtbot.addWidget(panel)
@@ -280,7 +311,7 @@ def test_controls_trigger_timeout_and_foreign_acquisition(
     assert not panel.record_button.isEnabled()
     connection.run_id = "run"
     mocker.patch(
-        "neuroseq.device_control.scanimage_controls.time.monotonic", return_value=100
+        "neuroseq.devices.scanimage.gui.controls.time.monotonic", return_value=100
     )
     panel._status(
         {
@@ -298,19 +329,19 @@ def test_controls_trigger_timeout_and_foreign_acquisition(
 def test_controls_remember_python_and_folder_across_sessions(
     qtbot, connection, mocker, tmp_config_dir, tmp_path
 ):
-    from neuroseq.device_control.scanimage_controls import ScanImageControls
+    from neuroseq.devices.scanimage.gui.controls import ScanImageControls
 
     python = tmp_path / "python.exe"
     python.write_text("")
     panel = ScanImageControls(connection, GuiSettings())
     qtbot.addWidget(panel)
     mocker.patch(
-        "neuroseq.device_control.scanimage_controls.QtWidgets.QFileDialog.getOpenFileName",
+        "neuroseq.devices.scanimage.gui.controls.QtWidgets.QFileDialog.getOpenFileName",
         return_value=(str(python), ""),
     )
     panel._browse_python()
     mocker.patch(
-        "neuroseq.device_control.scanimage_controls.QtWidgets.QFileDialog.getExistingDirectory",
+        "neuroseq.devices.scanimage.gui.controls.QtWidgets.QFileDialog.getExistingDirectory",
         return_value=str(tmp_path),
     )
     panel._browse_directory()
@@ -327,13 +358,13 @@ def test_controls_remember_python_and_folder_across_sessions(
     reopened.python_edit.setText(str(other))
     reopened.connect_button.click()
     connect.assert_called_once_with(str(other), "NeuroSeqScanImage")
-    assert GuiSettings().scanimage_python_path == str(other)
+    assert GuiSettings().plugin_setting("scanimage", "python_path") == str(other)
 
 
 def test_controls_start_at_channel_1_and_grab_300_fov_frames(
     qtbot, connection, tmp_config_dir
 ):
-    from neuroseq.device_control.scanimage_controls import ScanImageControls
+    from neuroseq.devices.scanimage.gui.controls import ScanImageControls
 
     panel = ScanImageControls(connection, GuiSettings())
     qtbot.addWidget(panel)
@@ -349,7 +380,7 @@ def test_controls_start_at_channel_1_and_grab_300_fov_frames(
 def test_controls_messages_are_selectable(qtbot, connection, tmp_config_dir):
     from qtpy import QtCore
 
-    from neuroseq.device_control.scanimage_controls import ScanImageControls
+    from neuroseq.devices.scanimage.gui.controls import ScanImageControls
 
     panel = ScanImageControls(connection, GuiSettings())
     qtbot.addWidget(panel)
@@ -438,7 +469,7 @@ def test_completed_count_mismatch_does_not_attach_recording(
     connection._last_status = {"run": {"id": "run", "state": "completed"}}
     connection._finalize_since = 0
     mocker.patch(
-        "neuroseq.device_control.scanimage_connection.time.monotonic", return_value=100
+        "neuroseq.devices.scanimage.connection.time.monotonic", return_value=100
     )
     ready = mocker.Mock()
     connection.recording_ready.connect(ready)
@@ -455,8 +486,10 @@ def test_recording_completion_attaches_and_reopens_movie(
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    mocker.patch.object(gui.scanimage_connection, "command", return_value=True)
-    gui.acquisition_controller.start_scanimage_recording(
+    mocker.patch.object(
+        gui.devices.connection("scanimage"), "command", return_value=True
+    )
+    gui.device_tools["scanimage"].start_scanimage_recording(
         {
             "run_id": "one",
             "name": "Test",
@@ -466,36 +499,41 @@ def test_recording_completion_attaches_and_reopens_movie(
             "frames": 4,
         }
     )
-    gui.scanimage_connection.run_id = "one"
-    gui.acquisition_controller.scanimage_status(
+    gui.devices.connection("scanimage").run_id = "one"
+    gui.device_tools["scanimage"].scanimage_status(
         {
             "run": {"id": "one", "state": "recording"},
             "matlab_version": "2023a",
             "settings": {"saved_channels": [1, 2]},
         }
     )
-    record = gui.project.imaging_acquisitions[0]
+    record = biological_network_ops.biological_network_state(
+        gui.project
+    ).imaging_acquisitions[0]
     assert record["matlab_version"] == "2023a"
-    gui.scanimage_connection.error.emit("temporary error")
+    gui.devices.connection("scanimage").error.emit("temporary error")
     assert "error" not in record
     assert record["status"] == "recording"
     result = index_recording(recording[0])
     result.update(run_id="one", status="completed")
-    gui.scanimage_connection.run_id = None
-    gui.scanimage_controls.channel_spin.setValue(2)
+    gui.devices.connection("scanimage").run_id = None
+    gui.imaging_controls.channel_spin.setValue(2)
     # A deleted group with the recording's name must not be resurrected over it.
     old_group = Experiment(name="Test", duration=1.0, timepoints=[], data=[])
     gui.project.add_experiment(old_group)
     gui.project.remove_experiments(["Test"])
-    gui.acquisition_controller.scanimage_recording_ready(result)
+    gui.device_tools["scanimage"].scanimage_recording_ready(result)
     recorded = gui.project.experiments["Test"]
     assert recorded is not old_group
     assert gui.project.history.undo_label == "Add data group"
     assert gui.calcium_video_widget.recorded_channel == 2
-    assert gui.project.calcium_scanimage_index == result
+    assert biological_network_ops.calcium_recording_index(gui.project) == result
     assert len(gui.calcium_video_widget._frame_refs) == 4
-    assert gui.cmb_video.count() == 1
-    assert gui.cmb_video.currentText() == "Test"
+    assert (
+        len(biological_network_ops.biological_network_state(gui.project).calcium_videos)
+        == 1
+    )
+    assert biological_network_ops.selected_calcium_video(gui.project)["name"] == "Test"
     gui.project.history.undo()
     assert "Test" not in gui.project.experiments
     gui.project.history.undo()
@@ -583,20 +621,30 @@ def test_standard_two_channel_run_has_compact_transport_and_metadata(
     index.update(run_id="long", status="completed")
     assert len(json.dumps({"id": 1, "result": index}).encode()) < 5_000_000
     project = Project()
-    project.imaging_acquisitions = [
-        {"run_id": "long", "status": "completed", "recording": index}
-    ]
-    project.add_calcium_video([Path("long.tif")], 30, run_id="long")
+    biological_network_ops.set_biological_network_field(
+        project,
+        "imaging_acquisitions",
+        [{"run_id": "long", "status": "completed", "recording": index}],
+    )
+    biological_network_ops.add_calcium_video(
+        project, [Path("long.tif")], 30, run_id="long"
+    )
     archive = tmp_path / "long.nseq"
     project.save(archive, SaveLoadOptions(True, True, False, False))
     with ZipFile(archive) as zf:
-        raw = zf.read("project_metadata.json")
+        raw = zf.read(_biological_network_manifest_name(zf))
     assert len(raw) < 5_000_000
-    assert json.loads(raw)["calcium_videos"][0]["run_id"] == "long"
-    assert "index" not in json.loads(raw)["calcium_videos"][0]
+    state = json.loads(raw)["state"]
+    assert state["calcium_videos"][0]["run_id"] == "long"
+    assert "index" not in state["calcium_videos"][0]
     loaded = Project(archive)
-    assert loaded.calcium_scanimage_index is loaded.imaging_acquisitions[0]["recording"]
-    assert loaded.calcium_scanimage_index == index
+    assert (
+        biological_network_ops.calcium_recording_index(loaded)
+        is biological_network_ops.biological_network_state(loaded).imaging_acquisitions[
+            0
+        ]["recording"]
+    )
+    assert biological_network_ops.calcium_recording_index(loaded) == index
 
 
 def test_recorded_channel_uses_file_indices_through_symlink(qtbot, recording, tmp_path):
@@ -611,8 +659,8 @@ def test_recorded_channel_uses_file_indices_through_symlink(qtbot, recording, tm
     widget.set_video_paths(
         [Path(p) for p in linked_paths],
         10,
-        warn_if_missing_cellpose=False,
-        scanimage_index=index_recording(linked_paths),
+        warn_if_missing_segmentation=False,
+        recording_index=index_recording(linked_paths),
         channel=2,
     )
     assert widget.recorded_channel == 2
@@ -635,9 +683,11 @@ def test_new_recording_preserves_imported_movie(
     gui = window.active_workspace
     project = gui.project
     imported = Path(recording[0][0])
-    project.add_calcium_video([imported], 20, name="Imported")
-    mocker.patch.object(gui.scanimage_connection, "command", return_value=True)
-    gui.acquisition_controller.start_scanimage_recording(
+    biological_network_ops.add_calcium_video(project, [imported], 20, name="Imported")
+    mocker.patch.object(
+        gui.devices.connection("scanimage"), "command", return_value=True
+    )
+    gui.device_tools["scanimage"].start_scanimage_recording(
         {
             "run_id": "new",
             "name": "New",
@@ -651,29 +701,62 @@ def test_new_recording_preserves_imported_movie(
         window._add_workspace(Project())
     result = index_recording(recording[0])
     result.update(run_id="new", status="completed")
-    window.devices.scanimage.recording_ready.emit(result)
-    assert [video["name"] for video in project.calcium_videos] == ["Imported", "New"]
-    assert project.calcium_videos[0]["paths"] == [str(imported)]
-    assert project.calcium_videos[0]["fps"] == 20
-    assert project.calcium_scanimage_index == result
-    assert project.imaging_acquisitions[0]["recording"] == result
-    if switch_project:
-        window.project_tabs.setCurrentWidget(gui)
-    assert [gui.cmb_video.itemText(i) for i in range(gui.cmb_video.count())] == [
+    window.devices.connection("scanimage").recording_ready.emit(result)
+    assert [
+        video["name"]
+        for video in biological_network_ops.biological_network_state(
+            project
+        ).calcium_videos
+    ] == [
         "Imported",
         "New",
     ]
-    gui.cmb_video.activated.emit(0)
-    assert project.calcium_video_paths == [imported]
-    assert project.calcium_scanimage_index is None
-    gui.scanimage_controls.channel_spin.setValue(2)
-    gui.cmb_video.activated.emit(1)
+    assert biological_network_ops.biological_network_state(project).calcium_videos[0][
+        "paths"
+    ] == [str(imported)]
+    assert (
+        biological_network_ops.biological_network_state(project).calcium_videos[0][
+            "fps"
+        ]
+        == 20
+    )
+    assert biological_network_ops.calcium_recording_index(project) == result
+    assert (
+        biological_network_ops.biological_network_state(project).imaging_acquisitions[
+            0
+        ]["recording"]
+        == result
+    )
+    if switch_project:
+        window.project_tabs.setCurrentWidget(gui)
+    assert [
+        v["name"]
+        for v in biological_network_ops.biological_network_state(
+            gui.project
+        ).calcium_videos
+    ] == [
+        "Imported",
+        "New",
+    ]
+    gui.biological_network_views.select_video(
+        biological_network_ops.biological_network_state(gui.project).calcium_videos[0][
+            "id"
+        ]
+    )
+    assert biological_network_ops.calcium_video_paths(project) == [imported]
+    assert biological_network_ops.calcium_recording_index(project) is None
+    gui.imaging_controls.channel_spin.setValue(2)
+    gui.biological_network_views.select_video(
+        biological_network_ops.biological_network_state(gui.project).calcium_videos[1][
+            "id"
+        ]
+    )
     assert gui.calcium_video_widget.recorded_channel == 2
-    gui.scanimage_controls.channel_spin.setValue(3)
+    gui.imaging_controls.channel_spin.setValue(3)
     assert gui.calcium_video_widget.recorded_channel == 1
     # Only the display falls back; routines still measure the chosen channel.
-    assert gui.scanimage_controls.channel_spin.value() == 3
-    assert "was not saved" in gui.scanimage_controls.message_label.text()
+    assert gui.imaging_controls.channel_spin.value() == 3
+    assert "was not saved" in gui.imaging_controls.message_label.text()
     project.dirty = False
 
 
@@ -697,22 +780,18 @@ def test_transport_failure_is_run_scoped_but_ui_errors_are_not(connection, mocke
 def test_empty_imaging_experiment_is_safe_in_gui_and_import_selector(qtbot):
     from neuroseq.add_experiment_data_dialog import AddExperimentDataDialog
     from neuroseq.data import Experiment
-    from neuroseq.data_manager_dialog import DataManagerDialog
     from neuroseq.project_workspace import ProjectWorkspace
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     gui.project.experiments["Imaging"] = Experiment("Imaging", 10, [], [])
     gui.update_project(gui.project)
-    for combo in (gui.cmb_trace, gui.cmb_spike, gui.cmb_synapse, gui.cmb_data):
-        assert all("Imaging" not in combo.itemText(i) for i in range(combo.count()))
-    manager = DataManagerDialog(gui.project)
-    qtbot.addWidget(manager)
-    item = manager.group_item("Imaging")
-    assert item is not None
-    item.setSelected(True)
-    assert item.childCount() == 0
-    assert item.text(3) == "0 data set(s)"
+    for field in ("trace", "spike", "synapse", "any_data"):
+        options = gui.selection.options(gui.project, field)
+        assert all("Imaging" not in name for name in options)
+    group = gui.project_tree.require_node("group:Imaging")
+    assert group is not None
+    assert group.children == []
     dialog = AddExperimentDataDialog(Experiment("Import", 1, [], []), gui.project)
     qtbot.addWidget(dialog)
     dialog.cmb_experiments.setCurrentText("Imaging")
@@ -758,47 +837,44 @@ def test_early_project_indexes_upgrade_without_descriptions(tmp_path, recording)
         for name, data in entries.items():
             dest.writestr(name, data)
     loaded = Project(archive)
-    assert loaded.calcium_scanimage_index["frames"] == columns
-    assert loaded.imaging_acquisitions[0]["recording"]["frames"] == columns
+    assert biological_network_ops.calcium_recording_index(loaded)["frames"] == columns
+    assert (
+        biological_network_ops.biological_network_state(loaded).imaging_acquisitions[0][
+            "recording"
+        ]["frames"]
+        == columns
+    )
     saved = tmp_path / "new.nseq"
     loaded.save(saved, SaveLoadOptions(True, True, False, False))
     with ZipFile(saved) as zf:
-        metadata = json.loads(zf.read("project_metadata.json"))
+        metadata = json.loads(zf.read(_biological_network_manifest_name(zf)))["state"]
     assert metadata["calcium_videos"][0]["run_id"] == "old"
     assert "index" not in metadata["calcium_videos"][0]
     assert "calcium_scanimage_index" not in metadata
     assert "description" not in json.dumps(metadata["imaging_acquisitions"])
 
 
-def test_image_acquisition_is_a_tab_of_the_stimulation_setup_pane(qtbot):
-    from qtpy import QtWidgets
-
-    from neuroseq.device_control.stimulation_setup_widget import SCANIMAGE_TAB_TITLE
+def test_image_acquisition_opens_the_scanimage_device_popover(qtbot):
     from neuroseq.project_workspace import ProjectWorkspace
+    from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    # Not a window of its own (#651), and not above the Video tab's canvas,
-    # which must keep mirroring the Cell segmentation tab.
-    assert gui.scanimage_controls.window() is gui.window()
-    assert gui.stimulation_setup.isAncestorOf(gui.scanimage_controls)
-    assert not gui.calcium_video_widget.isAncestorOf(gui.scanimage_controls)
-    toolbar = gui.btn_design_dynamic_input.parentWidget()
-    assert isinstance(toolbar, QtWidgets.QToolBar)
-    actions = toolbar.actions()
-    widgets = [toolbar.widgetForAction(action) for action in actions]
-    position = widgets.index(gui.btn_design_dynamic_input)
-    assert actions[position + 1].isSeparator()
-    assert widgets[position + 2 : position + 4] == [
-        gui.btn_image_acquisition,
-        gui.cmb_video,
-    ]
-    assert not gui.cmb_video.isEnabled()
-    assert not gui.stimulation_setup.isVisibleTo(gui)
-    gui.btn_image_acquisition.click()
-    assert gui.stimulation_setup.isVisibleTo(gui)
-    index = gui.stimulation_setup.currentIndex()
-    assert gui.stimulation_setup.tabText(index) == SCANIMAGE_TAB_TITLE
+    popover = gui.device_status.popovers[SCANIMAGE]
+    # Not above the Video tab's canvas, which must keep mirroring the Cell
+    # segmentation tab.
+    assert popover.isAncestorOf(gui.imaging_controls)
+    assert not gui.calcium_video_widget.isAncestorOf(gui.imaging_controls)
+    assert popover.isHidden()
+    # A biological network's Imaging section records through the ScanImage controls.
+    network = BiologicalNetwork(name="Network A")
+    gui.project.add_network(network)
+    gui.update_project(gui.project)
+    gui.selection.set_network_id(network.id)
+    panel = gui.network_panel.setup_panels[network.id]
+    panel.btn_record.click()
+    assert not popover.isHidden() and not gui.imaging_controls.isHidden()
+    popover.close()
     gui._close_confirmed = True
 
 
@@ -814,8 +890,10 @@ def test_video_tab_canvas_overlays_cell_segmentation_canvas(qtbot, recording):
         gui.show()
     footprint = gui.spatial_footprint_widget
     footprint.set_data(_cellpose_result())
-    gui.project.add_calcium_video([Path(p) for p in recording[0]], 10)
-    gui._refresh_calcium_video_widgets()
+    biological_network_ops.add_calcium_video(
+        gui.project, [Path(p) for p in recording[0]], 10
+    )
+    gui.biological_network_views.refresh_videos()
 
     def canvas_rect(canvas):
         top_left = canvas.mapTo(footprint.tabs, QtCore.QPoint(0, 0))
@@ -842,25 +920,48 @@ def test_multiple_videos_are_selectable_and_persist(qtbot, tmp_path, recording):
     first, second = (Path(p) for p in recording[0])
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    gui.project.add_calcium_video([first], 10)
-    gui.project.add_calcium_video([second], 20)
-    gui._refresh_calcium_video_widgets()
-    assert gui.cmb_video.count() == 2
-    assert gui.cmb_video.currentIndex() == 1
-    gui.cmb_video.activated.emit(0)
-    assert gui.project.calcium_video_paths == [first]
+    biological_network_ops.add_calcium_video(gui.project, [first], 10)
+    biological_network_ops.add_calcium_video(gui.project, [second], 20)
+    gui.biological_network_views.refresh_videos()
+    assert (
+        len(biological_network_ops.biological_network_state(gui.project).calcium_videos)
+        == 2
+    )
+    assert (
+        biological_network_ops.biological_network_state(
+            gui.project
+        ).selected_calcium_video_id
+        == biological_network_ops.biological_network_state(gui.project).calcium_videos[
+            1
+        ]["id"]
+    )
+    gui.biological_network_views.select_video(
+        biological_network_ops.biological_network_state(gui.project).calcium_videos[0][
+            "id"
+        ]
+    )
+    assert biological_network_ops.calcium_video_paths(gui.project) == [first]
     assert gui.calcium_video_widget._paths == [first]
 
     archive = tmp_path / "videos.nseq"
     gui.project.save(archive, SaveLoadOptions(True, True, False, False))
     loaded = Project(archive)
-    assert [v["paths"] for v in loaded.calcium_videos] == [[str(first)], [str(second)]]
-    assert loaded.calcium_video_paths == [first]
-    assert loaded.calcium_video_fps == 10
+    assert [
+        v["paths"]
+        for v in biological_network_ops.biological_network_state(loaded).calcium_videos
+    ] == [
+        [str(first)],
+        [str(second)],
+    ]
+    assert biological_network_ops.calcium_video_paths(loaded) == [first]
+    assert biological_network_ops.calcium_video_fps(loaded) == 10
 
-    gui._on_calcium_video_remove_requested()
-    assert gui.project.calcium_video_paths == [second]
-    assert gui.cmb_video.count() == 1
+    gui.biological_network_views.remove_video()
+    assert biological_network_ops.calcium_video_paths(gui.project) == [second]
+    assert (
+        len(biological_network_ops.biological_network_state(gui.project).calcium_videos)
+        == 1
+    )
     gui._close_confirmed = True
 
 
@@ -876,19 +977,27 @@ def test_a_video_with_missing_files_is_selected_and_can_be_located(
     tifffile.imwrite(
         moved, np.zeros((3, 4, 5), dtype=np.uint16), photometric="minisblack"
     )
-    gui.project.add_calcium_video([Path("/missing/video.tif")], 10)
-    gui.project.add_calcium_video([moved], 10)
-    gui._refresh_calcium_video_widgets()
-    gui.cmb_video.activated.emit(0)
-    assert gui.project.calcium_video_paths == [Path("/missing/video.tif")]
+    biological_network_ops.add_calcium_video(
+        gui.project, [Path("/missing/video.tif")], 10
+    )
+    biological_network_ops.add_calcium_video(gui.project, [moved], 10)
+    gui.biological_network_views.refresh_videos()
+    gui.biological_network_views.select_video(
+        biological_network_ops.biological_network_state(gui.project).calcium_videos[0][
+            "id"
+        ]
+    )
+    assert biological_network_ops.calcium_video_paths(gui.project) == [
+        Path("/missing/video.tif")
+    ]
     widget = gui.calcium_video_widget
     assert not widget.missing_state_widget.isHidden()
     assert widget.widget.isHidden()
     assert str(Path("/missing/video.tif")) in widget.missing_label.text()
 
     gui.project.dirty = False
-    gui._on_calcium_video_locate_requested(path=moved)
-    assert gui.project.calcium_video_paths == [moved]
+    gui.biological_network_views.locate_video(path=moved)
+    assert biological_network_ops.calcium_video_paths(gui.project) == [moved]
     assert gui.project.dirty
     assert widget.missing_state_widget.isHidden()
     assert widget.frame_count() == 3
@@ -904,10 +1013,10 @@ def test_locating_a_file_of_another_movie_is_refused(
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     paths = [Path("/missing/part_0.tif"), Path("/missing/part_1.tif")]
-    gui.project.add_calcium_video(paths, 10)
-    gui._refresh_calcium_video_widgets()
-    gui._on_calcium_video_locate_requested(path=tmp_path / "other.tif")
-    assert gui.project.calcium_video_paths == paths
+    biological_network_ops.add_calcium_video(gui.project, paths, 10)
+    gui.biological_network_views.refresh_videos()
+    gui.biological_network_views.locate_video(path=tmp_path / "other.tif")
+    assert biological_network_ops.calcium_video_paths(gui.project) == paths
     assert [c["title"] for c in qmessagebox_calls] == ["Wrong imaging file"]
     assert not gui.calcium_video_widget.missing_state_widget.isHidden()
     gui._close_confirmed = True
@@ -928,9 +1037,13 @@ def test_single_video_projects_from_main_load_as_a_one_item_list(tmp_path):
         for name, data in entries.items():
             dest.writestr(name, data)
     loaded = Project(archive)
-    assert len(loaded.calcium_videos) == 1
-    assert loaded.calcium_video_paths == [Path("/data/movie.tif")]
-    assert loaded.calcium_video_fps == 30
+    assert (
+        len(biological_network_ops.biological_network_state(loaded).calcium_videos) == 1
+    )
+    assert biological_network_ops.calcium_video_paths(loaded) == [
+        Path("/data/movie.tif")
+    ]
+    assert biological_network_ops.calcium_video_fps(loaded) == 30
     assert not loaded.dirty
 
 
@@ -946,7 +1059,7 @@ def test_exported_imaging_keeps_the_recording_orientation(qtbot, tmp_path, suffi
     tifffile.imwrite(movie, np.stack([raw, raw]))
     widget = CalciumVideoWidget()
     qtbot.addWidget(widget)
-    widget.set_video_paths([movie], 10, warn_if_missing_cellpose=False)
+    widget.set_video_paths([movie], 10, warn_if_missing_segmentation=False)
     export = tmp_path / f"export{suffix}"
     widget.export_labeled_video(export)
     if suffix == ".gif":
@@ -964,7 +1077,7 @@ def test_record_saves_the_channels_ticked_in_the_dialog(
 ):
     """Several channels can be saved in one recording; the checkboxes start
     as ScanImage's own selection."""
-    from neuroseq.device_control.scanimage_controls import ScanImageControls
+    from neuroseq.devices.scanimage.gui.controls import ScanImageControls
 
     panel = ScanImageControls(connection, GuiSettings())
     qtbot.addWidget(panel)
@@ -998,8 +1111,8 @@ def test_record_saves_the_channels_ticked_in_the_dialog(
 def test_record_request_names_the_file_by_date_and_number(
     qtbot, connection, tmp_path, tmp_config_dir
 ):
-    from neuroseq.device_control.scanimage_controls import ScanImageControls
-    from neuroseq.device_control.scanimage_files import recording_stem
+    from neuroseq.devices.scanimage.files import recording_stem
+    from neuroseq.devices.scanimage.gui.controls import ScanImageControls
 
     panel = ScanImageControls(connection, GuiSettings())
     qtbot.addWidget(panel)
@@ -1033,12 +1146,12 @@ def test_fov_image_opens_cell_segmentation(qtbot, mocker, tmp_path):
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    segment = mocker.patch.object(gui, "btn_import_cellpose_data_clicked")
+    segment = mocker.patch.object(gui, "btn_import_segmentation_clicked")
     image = tmp_path / "2026-10-23_00001_mean.tif"
-    gui.acquisition_controller.fov_ready.emit(str(image))
+    gui.device_tools["scanimage"].fov_ready.emit(str(image))
     segment.assert_called_once_with(segment=image, auto_brightness=True)
-    gui.scanimage_controls.fov_auto_brightness_check.setChecked(False)
-    gui.acquisition_controller.fov_ready.emit(str(image))
+    gui.imaging_controls.fov_auto_brightness_check.setChecked(False)
+    gui.device_tools["scanimage"].fov_ready.emit(str(image))
     segment.assert_called_with(segment=image, auto_brightness=False)
     gui._close_confirmed = True
 
@@ -1054,7 +1167,7 @@ def test_new_array_run_data_group_is_shown_on_its_first_block(qtbot, mocker):
     gui.stim_editor.followed_run_groups.update(
         {"rheobase_2026-11-06_120000", "rheobase_2026-11-06_130000"}
     )
-    recorded = gui.acquisition_controller.block_recorded
+    recorded = gui.device_tools["scanimage"].block_recorded
     recorded.emit("r0", {"experiment": "rheobase_2026-11-06_110000"})  # Continue
     recorded.emit("r1", {"experiment": "rheobase_2026-11-06_120000"})
     recorded.emit("r2", {"experiment": "rheobase_2026-11-06_120000"})
@@ -1074,7 +1187,7 @@ def test_block_trace_extraction_shows_in_the_toolbar_progress_bar(qtbot):
     qtbot.addWidget(gui)
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
         gui.show()
-    controller = gui.acquisition_controller
+    controller = gui.device_tools["scanimage"]
     bar = gui.progress_dialog
     controller.block_extraction_progress.emit("r1", "Converting TIFF to binary", 9)
     assert bar.is_shown()
@@ -1124,3 +1237,10 @@ def test_run_the_adapter_marks_interrupted_is_released(connection, mocker, acq_s
     assert connection.run_id is None
     finished.assert_called_once_with("run")
     assert "without a completion event" in errors.call_args.args[0]
+
+
+def _biological_network_manifest_name(zf: ZipFile) -> str:
+    """The manifest of the archive's biological network (its recordings live there)."""
+    meta = json.loads(zf.read("project_metadata.json"))
+    entry = next(e for e in meta["networks"] if e["kind"] == "biological_network")
+    return f"{entry['dir']}manifest.json"

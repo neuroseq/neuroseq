@@ -1,0 +1,94 @@
+ui_network_centric_08_settings_and_welcome — app settings vs substrate settings; starting a project  [IMPLEMENTED]
+==================================================================================================================
+
+Read ui_network_centric_00_overview.txt first. Depends on: 02, 03.
+CONTRACT-LEVEL handoff.
+
+
+CONTEXT (verify)
+────────────────────────────────────────────────────────────────────────────────
+
+  Settings menu: Brian2 Simulation Backend (codegen target), Network
+  Calibration… (moves to Network in 02), Input Automatic Padding, LLM
+  Assistant, Synapse Matrix RAM Limit, Trace Plot RAM Limit, Theme ▸.
+  gui_settings.GuiSettings persists user settings (incl. bss2_settings,
+  syscon_export_directory, panel visibility). startup_dialog.StartupDialog
+  (welcome: new / open / examples / recent) must stay light (test_main:
+  no numpy/brian2/project imports before the welcome is shown).
+  Example projects: example_projects/ factories registered by section.
+
+
+TARGET
+────────────────────────────────────────────────────────────────────────────────
+
+  1. One Settings dialog (settings_dialog.py) with pages:
+       General     theme, input automatic padding, plot RAM limit
+       Assistant   LLM settings (today's dialog content)
+       Substrates  one page per SubstrateGui.settings_page (new optional
+                   contribution): Brian2 (codegen backend, synapse matrix
+                   RAM limit), BrainScaleS-2 (container/setup defaults —
+                   never the token), Slice (default export folder, default
+                   execution mode), Python model (none yet)
+     Settings menu keeps "Settings…" and Theme ▸ only.
+  2. New project flow: "New project" in the welcome and File ▸ New asks
+     "Start with…" — an empty project, or a network of a kind (the
+     SubstrateGui.add flow), or an example. The welcome stays import-light:
+     the choice list comes from a static table, not from importing
+     substrates.
+  3. Example projects menu groups by substrate as well as by topic
+     (Brian2 neurons/networks, Python models, BrainScaleS-2 demo, slice
+     demo with synthetic data) — titles only; factories unchanged.
+  4. Keyboard/discoverability: Network and Run menus listed in Help ▸
+     Shortcuts; the run bar's disabled reasons are reachable by keyboard.
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • Every former setting is in the dialog and persists as before (old
+    GuiSettings files load).
+  • test_main startup-import test still passes.
+  • New project with "Start with a slice network" creates one slice
+    network and selects it.
+  • Screenshots: each settings page; welcome; New project choice.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not store credentials (EBRAINS token) in settings files or
+    projects.
+  • Do not import substrates from the welcome screen.
+
+
+IMPLEMENTATION NOTE (2026-12-02, branch ui_network_centric; done before 07)
+────────────────────────────────────────────────────────────────────────────────
+
+  Done:
+  • settings_dialog.py: one Settings… dialog (Ctrl+,) with General (theme,
+    input automatic padding, trace plot RAM limit), Assistant (the LLM
+    settings dialog embedded, its own Close hidden) and one page per
+    SubstrateGui.settings_page: Brian2 (backend, refused while a
+    simulation runs; synapse matrix RAM limit), BrainScaleS-2 (container
+    image/app, setup host/port/identifier; never the token), Slice (default
+    export folder = syscon_export_directory, new GuiSettings
+    slice_execution_mode used when adding a slice network). Pages save as
+    they change; closing refreshes the shown data (RAM limits). Settings
+    menu: Settings… and Theme ▸ only. The five choose_* handlers left the
+    workspace (3344 -> 3291 lines).
+  • New project: "New Project" unchanged (blank + empty Brian2 model);
+    "New project with…" (welcome button with a menu, File ▸ New project
+    with ▸) from the static START_WITH table in startup_dialog.py — a
+    Python model, a BrainScaleS-2 chip or a slice field of view; the
+    substrate is imported only after the choice (test_main import-light
+    test passes). The new network is active and so selected.
+  • File ▸ Open example project ▸ By network kind ▸ (static title table
+    EXAMPLE_KINDS: Brian2 models / Python models; there is no BSS-2 or
+    slice demo example yet).
+  • Help ▸ Keyboard shortcuts lists every menu action with a shortcut.
+
+  Deviation: the run bar's disabled reasons stay tooltips (not made
+  keyboard-reachable).
+
+  Docs owed: settings docs (one dialog, its pages), getting-started (New
+  project with…, examples by kind), shortcuts.

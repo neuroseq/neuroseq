@@ -5,6 +5,7 @@ from neuroseq.example_projects._registry import register_example_project
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.brian2.adapter import add_brian2_network
 
 
 @register_example_project(
@@ -13,7 +14,7 @@ from neuroseq.stimulation.stim import StimType
 def single_adex_neuron() -> Project:
     """A regular-spiking AdEx neuron driven by a sustained current step."""
     project = Project()
-    b2_model = project.b2_model
+    b2_model = add_brian2_network(project).model
 
     # Regular-spiking parameters from Brette and Gerstner (2005).  The
     # adaptation current ``w`` grows both below threshold and at every spike,

@@ -1,0 +1,343 @@
+"""GUI contributions of the network substrates (Qt; not in core).
+
+Each substrate says how the Project tree adds a network of its kind, edits
+one, shows it (icon, Setup panel) and which Settings page it has, with a
+:class:`SubstrateGui` named ``SUBSTRATE_GUI`` in its ``gui`` package
+(``neuroseq.substrates.<kind>.gui``, or the module its adapter names in
+``gui_module``). They are found through the substrate registry, so this
+module names no substrate; a plugin may also call
+:func:`register_substrate_gui` itself.
+"""
+
+from __future__ import annotations
+
+import importlib
+import logging
+from collections.abc import Callable
+from collections.abc import Mapping
+from dataclasses import dataclass
+from dataclasses import field
+from typing import TYPE_CHECKING
+from typing import Any
+
+from qtpy import QtWidgets
+
+from neuroseq.core.network import NeuralNetwork
+from neuroseq.core.substrates import substrate
+from neuroseq.core.substrates import substrates
+from neuroseq.core.substrates import unavailable_substrates
+
+if TYPE_CHECKING:
+    from neuroseq.project import Project
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_NETWORK_ICON = "mdi6.graph-outline"
+
+
+@dataclass
+class NetworkPanelContext:
+    """What a substrate's setup panel may use from the workspace, passed
+    explicitly (panels never reach into ProjectWorkspace)."""
+
+    #: The app-level device connections (WorkspaceDevices).
+    devices: Any = None
+    #: The workspace's WorkspaceSelection.
+    selection: Any = None
+    #: Call after changing the project from a panel (refreshes the workspace).
+    refresh: Callable[[], None] = lambda: None
+    #: Opens a network's configuration editor and refreshes the workspace.
+    edit_network: Callable[[Any], None] = lambda _network: None
+    #: Store / restore a checkpoint of the network (asks for the name).
+    store_checkpoint: Callable[[], None] = lambda: None
+    restore_checkpoint: Callable[[], None] = lambda: None
+    #: The substrates' workspace tools of this tab, by substrate kind (see
+    #: SubstrateGui.workspace_tool), e.g. the BrainScaleS-2 panel whose
+    #: delivery controls a BSS-2 network's Setup section shows.
+    tools: dict[str, Any] = field(default_factory=dict)
+    #: The workspace's acquisition controller (biological networks, UI phase 04).
+    acquisition: Any = None
+    #: Biological networks: segment (Cellpose import into the selected biological network),
+    #: show a video in the Imaging view, open a device's controls ("syscon2",
+    #: "scanimage", "bss2") and the SysCon2 export settings dialog.
+    segment: Callable[[], None] = lambda: None
+    select_video: Callable[[str], None] = lambda _video_id: None
+    show_device: Callable[[str], Any] = lambda _kind: None
+    open_export_settings: Callable[[], None] = lambda: None
+
+
+@dataclass(frozen=True)
+class LabDevice:
+    """A lab device a substrate brings: one app-level connection shared by
+    all project tabs (WorkspaceDevices.connections[key]), shown in the
+    status bar."""
+
+    key: str
+    #: "BrainScaleS-2" (tooltips, "… is busy" messages).
+    name: str
+    #: "BSS-2" (the status-bar indicator).
+    short_name: str
+    #: Creates the connection (its parent: the WorkspaceDevices).
+    create: Callable[[Any], Any]
+    #: Whether the connection is connected.
+    is_connected: Callable[[Any], bool]
+    #: The connection's signals after which the indicator is refreshed.
+    changed: Callable[[Any], tuple[Any, ...]]
+    #: Builds the device's tool of one project tab (see
+    #: SubstrateGui.workspace_tool), e.g. the SysCon2 panel.
+    workspace_tool: Callable[[ToolContext], Any] | None = None
+    #: The device's page of the Settings dialog (None: no settings).
+    settings_page: Callable[[Any, QtWidgets.QWidget], QtWidgets.QWidget] | None = None
+
+
+@dataclass(frozen=True)
+class PluginAction:
+    """A menu or toolbar entry a plugin adds (``ACTIONS`` in the gui package
+    of a device or processing plugin, ``SubstrateGui.actions`` of a
+    substrate)."""
+
+    #: Where it goes: "import_input", "import_output", "tools" or "toolbar"
+    #: (the input editor's toolbar).
+    menu: str
+    label: str
+    #: Called with the workspace, and ``path=`` a file dropped on it.
+    run: Callable[..., None]
+    icon: str | None = None
+    #: Files it imports when dropped on the window, e.g. (".seq",).
+    file_suffixes: tuple[str, ...] = ()
+    #: How such files are named in hints, e.g. "SysCon2 sequences (.seq)".
+    file_description: str = ""
+    tooltip: str = ""
+    #: Shown only when this says so (called with the workspace whenever the
+    #: project or a background job changes); None: always shown.
+    visible: Callable[[Any], bool] | None = None
+    #: Enabled only when this says so; None: always enabled.
+    enabled: Callable[[Any], bool] | None = None
+    #: Disabled while the workspace runs a background job.
+    idle_only: bool = False
+
+
+def plugin_gui_modules() -> list[Any]:
+    """The gui packages of the device and processing plugins (in registry
+    order), for what they contribute: ACTIONS, import dialogs, ..."""
+    from neuroseq.core.devices import devices
+    from neuroseq.core.processing import tools
+
+    modules = []
+    plugins: tuple[Any, ...] = (*devices(), *tools())
+    for adapter in plugins:
+        name = gui_module_name(adapter)
+        try:
+            modules.append(importlib.import_module(name))
+        except Exception as exc:
+            logger.warning("GUI of plugin %s unavailable: %s", adapter.key, exc)
+    return modules
+
+
+def plugin_actions(menu: str | None = None) -> list[PluginAction]:
+    """The plugins' menu entries (those of ``menu``, if given): the device
+    and processing plugins', then the substrates'."""
+    found = [
+        action
+        for module in plugin_gui_modules()
+        for action in getattr(module, "ACTIONS", ())
+    ] + [action for gui in substrate_guis().values() for action in gui.actions]
+    return [action for action in found if menu is None or action.menu == menu]
+
+
+def plugin_gui_of(adapter: Any) -> Any:
+    """The gui package of a device or processing plugin (None if absent)."""
+    if adapter is None:
+        return None
+    try:
+        return importlib.import_module(gui_module_name(adapter))
+    except Exception:
+        return None
+
+
+@dataclass
+class ToolContext:
+    """What a substrate's workspace tool gets from the tab that hosts it."""
+
+    devices: Any
+    settings: Any
+    parent: QtWidgets.QWidget
+    #: The input array shown in the editor (None: none).
+    current_stim: Callable[[], Any] = lambda: None
+    #: The tab's project (it changes when another project is opened).
+    project: Callable[[], Any] = lambda: None
+    #: The tab's calcium video widgets (imagers mark recordings in them).
+    video_widgets: Callable[[], Any] = lambda: ()
+    #: What the tab's stimulator records about a recording (imagers store it).
+    stimulator_record: Callable[[], dict] = lambda: {}
+
+
+SetupPanelFactory = Callable[
+    [NeuralNetwork, "Project", NetworkPanelContext], QtWidgets.QWidget | None
+]
+
+
+@dataclass(frozen=True)
+class SubstrateGui:
+    kind: str
+    #: Label of the "Add network" menu entry.
+    label: str
+    #: Asks what it needs and adds a network to the project; returns it, or
+    #: None when the user cancelled. None: not offered in "Add network"
+    #: (e.g. recorded networks come from imports).
+    add: Callable[[Project, QtWidgets.QWidget], NeuralNetwork | None] | None
+    #: Opens the network's configuration editor (None: nothing to edit);
+    #: True when it changed something. It may accept None (no network of the
+    #: kind yet), e.g. Brian2's editor then creates the model.
+    edit: Callable[[Any, Project, QtWidgets.QWidget], bool] | None = None
+    #: qtawesome icon name of the substrate's networks.
+    icon: str = DEFAULT_NETWORK_ICON
+    #: The network's Setup section in the Network panel (None: nothing).
+    setup_panel: SetupPanelFactory | None = None
+    #: Entry of "New project with…" ("a biological network"); empty: not
+    #: offered there.
+    start_label: str = ""
+    #: Lab devices this substrate brings (app-level connections).
+    devices: tuple[LabDevice, ...] = ()
+    #: Builds the substrate's tool of one project tab (e.g. the BrainScaleS-2
+    #: panel). The workspace keeps it hidden and uses what it offers:
+    #: ``device_key`` + ``connection_widget`` (the device's status-bar
+    #: popover), ``experiment_added`` (signal: data was added),
+    #: ``set_project(project)``, ``busy_reason`` (why the tab cannot close
+    #: now, or None) and ``shutdown()``.
+    workspace_tool: Callable[[ToolContext], Any] | None = None
+    #: The substrate's page of the Settings dialog (None: no settings).
+    settings_page: Callable[[Any, QtWidgets.QWidget], QtWidgets.QWidget] | None = None
+    #: Menu and toolbar entries (e.g. a model's own protocol or analysis).
+    actions: tuple[PluginAction, ...] = ()
+    #: Texts of the background job running a network's blocks
+    #: ("preparing", "running", "failure_title", "failure_prefix"); missing
+    #: keys use generic texts naming the network.
+    job_texts: Mapping[str, str] = field(default_factory=dict)
+    #: The window and tab title a network suggests (e.g. its model's name).
+    title_hint: Callable[[Any], str] | None = None
+    #: Names it adds to the Python console for a network.
+    console_namespace: Callable[[Any], dict[str, Any]] | None = None
+
+
+_registry: dict[str, SubstrateGui] = {}
+#: Substrate kinds whose gui module was already looked for.
+_looked_up: set[str] = set()
+
+
+def register_substrate_gui(gui: SubstrateGui) -> None:
+    _registry[gui.kind] = gui
+
+
+def substrate_guis() -> dict[str, SubstrateGui]:
+    """The registered substrate GUIs, in substrate-registry order."""
+    _discover()
+    order = {adapter.kind: k for k, adapter in enumerate(substrates())}
+    return dict(sorted(_registry.items(), key=lambda kv: order.get(kv[0], len(order))))
+
+
+#: Device plugins' DEVICE_GUI (LabDevice), by device key.
+_device_registry: dict[str, LabDevice] = {}
+_devices_looked_up: set[str] = set()
+
+
+def device_guis() -> dict[str, LabDevice]:
+    """The device plugins' GUIs (DEVICE_GUI in their gui package), in
+    device-registry order."""
+    from neuroseq.core.devices import devices
+
+    for adapter in devices():
+        if adapter.key in _device_registry or adapter.key in _devices_looked_up:
+            continue
+        _devices_looked_up.add(adapter.key)
+        name = gui_module_name(adapter)
+        try:
+            module = importlib.import_module(name)
+        except Exception as exc:
+            logger.warning("GUI of device %s unavailable: %s", adapter.key, exc)
+            continue
+        gui = getattr(module, "DEVICE_GUI", None)
+        if isinstance(gui, LabDevice):
+            _device_registry[adapter.key] = gui
+    order = {adapter.key: k for k, adapter in enumerate(devices())}
+    return dict(
+        sorted(_device_registry.items(), key=lambda kv: order.get(kv[0], len(order)))
+    )
+
+
+def lab_devices() -> list[LabDevice]:
+    """Every lab device: the device plugins', then those substrates bring."""
+    return [*device_guis().values()] + [
+        device for gui in substrate_guis().values() for device in gui.devices
+    ]
+
+
+def addable_substrate_guis() -> dict[str, SubstrateGui]:
+    """The substrates "Add network" offers."""
+    from neuroseq.core.substrates import offered
+    from neuroseq.core.substrates import substrate
+
+    def shown(kind: str) -> bool:
+        adapter = substrate(kind)
+        return adapter is None or offered(adapter)
+
+    return {k: g for k, g in substrate_guis().items() if g.add is not None and shown(k)}
+
+
+def substrate_gui_of(network: Any) -> SubstrateGui | None:
+    """The GUI of ``network``'s substrate (None: it has none)."""
+    return substrate_guis().get(str(getattr(network, "substrate", "")))
+
+
+def substrate_icon(kind: str) -> str:
+    gui = substrate_guis().get(kind)
+    return gui.icon if gui is not None else DEFAULT_NETWORK_ICON
+
+
+def add_unavailable_reason(project: Project, kind: str) -> str | None:
+    """Why no network of ``kind`` can be added now, or None."""
+    adapter = substrate(kind)
+    if adapter is None:
+        return unavailable_substrates().get(kind, "This substrate is not available.")
+    limit = adapter.max_per_project
+    count = sum(1 for n in project.networks.values() if n.substrate == kind)
+    if limit is not None and count >= limit:
+        return f"A project holds at most {limit} {adapter.display_name} network(s)."
+    return None
+
+
+def gui_module_name(adapter: Any) -> str:
+    """The module holding an adapter's ``SUBSTRATE_GUI``: its ``gui_module``,
+    else the ``gui`` package next to the adapter's module."""
+    if adapter.gui_module:
+        return str(adapter.gui_module)
+    return type(adapter).__module__.rpartition(".")[0] + ".gui"
+
+
+def _discover() -> None:
+    """Look for the GUI of each substrate not looked at yet (substrates may
+    register after the first call)."""
+    for adapter in substrates():
+        if adapter.kind in _registry or adapter.kind in _looked_up:
+            continue
+        _looked_up.add(adapter.kind)
+        name = gui_module_name(adapter)
+        try:
+            module = importlib.import_module(name)
+        except ModuleNotFoundError as exc:
+            if exc.name != name:
+                logger.warning("GUI of substrate %s unavailable: %s", adapter.kind, exc)
+            continue  # a substrate without a GUI of its own
+        except Exception as exc:
+            logger.warning("GUI of substrate %s unavailable: %s", adapter.kind, exc)
+            continue
+        gui = getattr(module, "SUBSTRATE_GUI", None)
+        if isinstance(gui, SubstrateGui):
+            register_substrate_gui(gui)
+
+
+def _reset_registry_for_tests() -> None:
+    _registry.clear()
+    _looked_up.clear()
+    _device_registry.clear()
+    _devices_looked_up.clear()

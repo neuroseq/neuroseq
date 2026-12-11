@@ -4,6 +4,7 @@ import brian2.numpy_ as np
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.brian2.adapter import add_brian2_network
 
 
 def default_project() -> Project:
@@ -15,7 +16,7 @@ def default_project() -> Project:
     project = Project()
 
     # define Brian2 model
-    b2_model = project.b2_model
+    b2_model = add_brian2_network(project).model
 
     nneurons = 10
     nneurons_exc = 8

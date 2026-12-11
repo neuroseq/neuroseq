@@ -1,0 +1,377 @@
+substrate_agnostic_00_overview — target architecture, decisions, phase map
+=========================================================================
+
+This is the MASTER document of the substrate-agnostic refactor. It is not
+implemented by itself. Read it in full before implementing ANY
+substrate_agnostic_NN handoff; every phase handoff assumes the vocabulary,
+invariants and rules below.
+
+Phase handoffs (implement strictly in this order, one PR each unless a
+handoff says otherwise):
+
+    substrate_agnostic_01_numpy_and_brian2_confinement.txt
+    substrate_agnostic_02_core_domain_model.txt
+    substrate_agnostic_03_brian2_package_move.txt
+    substrate_agnostic_04_brian2_network_and_archive_v3.txt
+    substrate_agnostic_05_python_model_substrate.txt
+    substrate_agnostic_06_drive_calibration_and_bindings.txt
+    substrate_agnostic_07_bss2_substrate.txt
+    substrate_agnostic_08_slice_substrate.txt
+    substrate_agnostic_09_unified_routines.txt
+    substrate_agnostic_10_multi_network_workspace.txt
+    substrate_agnostic_11_cross_network_links.txt
+    substrate_agnostic_12_recorded_networks_and_docs.txt
+
+Handoffs 01–04 are written at line level: the code they touch is known
+today. Handoffs 05–12 are written at module/contract level, because the
+files they touch will have moved by then. Before implementing 05–12, re-read
+the then-current code and refine file paths and line numbers; the
+contracts, acceptance criteria and "do not" lists in those handoffs are
+binding, the file lists are a starting point.
+
+
+────────────────────────────────────────────────────────────────────────────────
+1. WHY (from the manuscript, Formozov et al., NeuroSeq v6)
+────────────────────────────────────────────────────────────────────────────────
+
+The paper's central claim: the same input protocol, the same dynamic
+(closed-loop) routine and the same analysis can be applied to a neural
+network regardless of whether it is a digital model (Brian2 HH network), a
+neuromorphic chip (BrainScaleS-2) or biological tissue (hippocampal slice
+imaged with ScanImage and stimulated holographically through SysCon2).
+The paper also says explicitly that DEFINITION and INITIALISATION of a
+network are substrate-specific and should stay so; what is shared is
+CONTROL (input) and OBSERVATION (readout). Vocabulary from the paper:
+
+  • controlled input   — the part of the input the experimenter drives
+  • uncontrolled input — everything else that reaches the network
+  • observed output    — what is read out
+  • unobserved output  — everything else
+
+Today's code does not reflect that claim:
+
+  • Project owns exactly one B2Model (project.b2_model) plus an optional
+    external simulate function. Brian2 is threaded through project.py,
+    io.py, project_workspace.py, stim_editor.py, every dynamic-input
+    dialog, the console, the LLM read access, gui_settings and utils.
+    65 modules import `brian2.numpy_ as np`; 46 of them need nothing
+    but numpy (the rest are example projects or real Brian2 users).
+  • Biological state (cellpose_data, calcium_videos, imaging_acquisitions,
+    power_luts, syscon_export_settings, syscon2_export_template_text,
+    device_folders) sits as flat fields on Project.
+  • Each hardware target has its own host with its own protocol:
+    SimulationHost (request_simulation/append_block) for Brian2,
+    SysCon2StimulationHost + BlockAcquisition for the slice,
+    Bss2StimulationHost for the chip. Routine dialogs choose among them
+    with combo-box strings (SIMULATION_TARGET / SYSCON2_TARGET /
+    BSS2_TARGET) and keep per-target spin-box values (PerTargetValues:
+    "stim units for Brian2, fractions on hardware").
+  • StimArray columns are bare indices. ID matching to real neurons is a
+    project-level Cellpose remap. Brian2 additionally requires a stim
+    array's NAME to equal a TimedArray identifier used in the model
+    equations (e.g. `Exc_stimulation(t, i)`).
+  • Simulated data is not stored: the reserved "Simulation" data group is
+    a live view onto Brian2 monitors, windowed to the longest stim array.
+  • Data groups (Experiment) carry no provenance (which network, which
+    protocol, which run).
+
+What already points the right way and must be REUSED, not rewritten:
+Qt-free RoutineBackend, block-based delivery in all three hosts,
+compile-time warnings in bss2_protocol and the SysCon2 export sanity
+checks, Project.place_block_data, BackgroundJob, ProjectHistory,
+WorkspaceDevices (app-level device sessions shared by project tabs).
+
+
+────────────────────────────────────────────────────────────────────────────────
+2. DECISIONS ALREADY TAKEN (do not re-litigate)
+────────────────────────────────────────────────────────────────────────────────
+
+D1  One biological network = one slice seen through one field of view.
+    Imaging a new FOV of the same slice creates a NEW network, linked to
+    the previous one by a NetworkLink of kind "same_tissue" whose neuron
+    map pairs cells seen in both.
+D2  Stimulus amplitude in a portable protocol is an abstract DRIVE in the
+    closed range [0, 1]. Each network holds a per-channel CALIBRATION that
+    maps drive to native units (mV/pA/opto units for Brian2, mW → laser
+    fraction via power LUT for holography, spike-source weight/rate for
+    BrainScaleS-2). A protocol MAY carry native units instead; such a
+    protocol is marked non-portable and can only be compiled for networks
+    whose calibration declares that exact native unit.
+D3  Readouts belong to the project's run log (data groups with
+    provenance), never to a network object. Deleting a network never
+    deletes recorded data.
+D4  Control is block-based: submit a block, eventually receive a readout
+    or a failure. No streaming. RunHandle must however be able to carry
+    progress messages and (later) partial readouts without an API break.
+D5  Cross-network links are in scope (phase 11): model twins of a slice,
+    same-tissue links between FOVs, and controllers that read from one
+    network and write to another.
+D6  At most ONE Brian2 network per project (Brian2's global state and
+    standalone device make several fragile). The Brian2 adapter enforces
+    this through its `max_per_project = 1`.
+D7  Brian2 is just another substrate. After phase 04 nothing outside
+    `neuroseq/substrates/brian2/`, `neuroseq/example_projects/` and
+    `neuroseq/example_models/` imports brian2.
+
+
+────────────────────────────────────────────────────────────────────────────────
+3. TARGET ARCHITECTURE
+────────────────────────────────────────────────────────────────────────────────
+
+3.1 Concepts
+
+  Project
+    ├─ networks: dict[network_id, NeuralNetwork]     (0..n, any substrates)
+    ├─ links: list[NetworkLink]                      (phase 11)
+    ├─ stim_arrays: dict[name, StimArray]            (protocol library;
+    │                                                 substrate-free)
+    ├─ experiments: dict[name, Experiment]           (run log = data groups,
+    │                                                 each with RunProvenance)
+    ├─ history: ProjectHistory                       (unchanged)
+    └─ active_network_id                             (GUI focus)
+
+  NeuralNetwork (uniform handle; Qt-free interface)
+    ├─ id, name, substrate (adapter kind), adapter_version
+    ├─ neurons()        → NeuronRegistry   (stable ids + substrate locators)
+    ├─ capabilities()   → Capabilities     (what can be driven / observed)
+    ├─ calibration()    → Calibration      (drive → native, per channel)
+    ├─ state()          → NetworkState     (lifecycle)
+    ├─ clock_s()        → float            (network time where the next
+    │                                       block lands; see 3.4)
+    ├─ prepare()        → RunHandle        (build/connect/calibrate)
+    ├─ compile(BlockRequest) → CompiledBlock (+ report)
+    │                                      (request = stim arrays + window
+    │                                       + binding; see 02)
+    ├─ submit(CompiledBlock) → RunHandle   (→ Readout)
+    ├─ checkpoint()/restore()              (only if capabilities say so)
+    └─ config (opaque, adapter-owned; edited by the adapter's GUI)
+
+  SubstrateAdapter (one per substrate kind; registered in a registry)
+    ├─ kind, display_name, version, max_per_project
+    ├─ create(config) → NeuralNetwork
+    ├─ to_archive(network) / from_archive(...)   (adapter-owned blobs)
+    └─ gui (optional, separate module): config editor, setup panel,
+       status widget, "Add network…" wizard page
+
+  Devices (APPLICATION level, shared across project tabs; existing
+  WorkspaceDevices): SysCon2 session, ScanImage connection, BSS-2 session.
+  A network does not own a device; it LEASES one for the duration of a
+  run (prevents two project tabs firing the same laser). Phase 08 adds
+  the lease; WorkspaceDevices already serialises today.
+
+3.2 The single control verb
+
+    block  = network.compile(BlockRequest(stim_arrays, window_s=(t0, t1),
+                                          binding=...))
+    report = block.report          # issues: clipped, quantised, dropped
+                                   # channels, heating budget, etc.
+    handle = network.submit(block) # async
+    handle.on_progress(msg) / on_done(readout) / on_failed(msg); cancel()
+
+  A static protocol run ("Run for X s" in the GUI) is ONE block covering
+  [clock_s, clock_s + X). A dynamic routine is a controller that submits
+  a block, receives its readout, decides the next block. Routines and
+  GUI actions never see substrate classes.
+
+3.3 Readouts and provenance
+
+  Readout = canonical data (TraceData / SpikeData / SynapseData, existing
+  classes) + ObservableKind per dataset (membrane_voltage, dff,
+  deconvolved_spikes, spikes, synaptic_weight, current, …) + time base.
+  The project stores each readout into a data group (Experiment) with a
+  RunProvenance record: network_id, substrate, adapter_version, run_id,
+  stim array names + content hash, window, block offset, wall-clock
+  start/end, compile issues accepted. Analyses (plugins and routines)
+  declare which ObservableKind they need; a fit needing membrane voltage
+  refuses ΔF/F with a clear message instead of producing nonsense.
+
+3.4 Time
+
+  Every network has its own clock. Protocols (StimArrays) are positioned
+  on a protocol timeline starting at 0. For a network, "protocol time" ==
+  "network session time": the first run of a session delivers protocol
+  samples from 0, later runs continue at clock_s (exactly today's Brian2
+  behaviour, now generalised). Capabilities.state_continuity tells
+  routines what happens between blocks:
+     "continuous"  — state carries over (Brian2, biology)
+     "episodic"    — every block starts from a fresh/reset state (BSS-2)
+  Capabilities.time_scale is substrate seconds per biological second
+  (BSS-2: 1e-3); readouts are always stored in biological-equivalent
+  seconds with the raw scale recorded in provenance.
+  Restoring a Brian2 checkpoint rewinds the network clock; later runs
+  overwrite the session group from the restored time on, exactly like
+  today's live "Simulation" view after a restore. Before overwriting,
+  a user-initiated restore offers to keep a copy of the current group
+  ("<name> (before restore)"); routine-internal restores (STDP reset
+  mode) overwrite without asking. Biology has no restore.
+
+3.5 Neuron identity
+
+  NeuronRegistry lists NeuronId (int, stable within the network) with a
+  substrate locator (Brian2: group + index; BSS-2: chip neuron/column;
+  slice: Cellpose ROI id + centroid in FOV pixels). StimArray column k
+  addresses CHANNEL k. A Binding maps channels → NeuronIds for one
+  network (default: identity). The Cellpose remap that lives on Project
+  today becomes the slice network's registry + its default binding.
+
+3.6 Execution modes (one interface, three ways of running)
+
+  direct   — the adapter talks to the substrate (Brian2 in-process,
+             BSS-2 helper process, live SysCon2 + ScanImage)
+  handoff  — the adapter produces artefacts for a human/third-party tool
+             (offline .seq export), the run stays "awaiting_import" until
+             the readout is imported and attached to it
+  none     — import-only networks (recorded data; nothing controllable)
+  Capabilities.execution_modes lists what a network supports.
+
+3.7 Packages (target layout under src/neuroseq/)
+
+  core/                    Qt-free, no brian2, no substrate imports
+      network.py           NeuralNetwork protocol, NetworkState, BaseNetwork
+      neurons.py           NeuronId, NeuronRegistry, locators
+      capabilities.py      Capabilities, InputModality, ObservableKind
+      calibration.py       ChannelCalibration, Calibration
+      binding.py           Binding (channel → NeuronId)
+      compile.py           CompiledBlock, CompileReport, CompileIssue
+      runs.py              RunHandle, Readout, RunProvenance
+      links.py             NetworkLink, NeuronMap            (phase 11)
+      substrates.py        SubstrateAdapter protocol + registry
+      unavailable.py       UnavailableNetwork placeholder
+  substrates/
+      brian2/              B2Model, units, model editor, adapter, settings
+      python_model/        external simulate fn, ELiSe, PyNN demo
+      bss2/                adapter on top of device_control bss2_* code
+      slice/               SysCon2 actuator + ScanImage sensor +
+                           extraction + Cellpose registry
+      recorded/            import-only networks
+  device_control/          transports and app-level sessions only
+                           (syscon2_client, scanimage_connection,
+                           bss2_connection …). workspace_devices.py is
+                           top level today and moves here in phase 08.
+  stimulation/             StimArray, editor, static and dynamic designers
+                           (talk to core only)
+  importers/, export/, visualization/, visualization_support/,
+  llm/, elise_support/     unchanged roles; never import a substrate's
+                           internals, only core + the registry
+
+  Core grows in later phases only where a handoff says so:
+    04 adds runs.TaskExecutor + SynchronousExecutor; 07 adds
+    BlockRequest.observe (which neurons/kinds to read out per block);
+    11 activates links.py and adds observation.py and transduce.py.
+
+  Rules enforced by tests (tests/test_import_layering.py, extended):
+    R1  core/ imports neither qtpy nor brian2 nor neuroseq.substrates.
+    R2  substrates/<a>/ never imports substrates/<b>/.
+    R3  brian2 is imported only under substrates/brian2/,
+        example_projects/, example_models/ (phase 01 introduces the rule
+        with a shrinking allowlist; phase 04 empties the allowlist).
+    R4  stimulation/, visualization*/, importers/, export/ import a
+        substrate only through core.substrates.registry(), never by
+        module path. (Phase 09/10 empties the allowlist.)
+    R5  existing rules stay (visualization layering, plugin folder).
+
+
+────────────────────────────────────────────────────────────────────────────────
+4. INVARIANTS FOR EVERY PHASE
+────────────────────────────────────────────────────────────────────────────────
+
+  • Each phase is a releasable state: `uv run pytest` green, coverage ≥ 75 %
+    (full and diff), ruff + mypy clean, app launches and the
+    getting_started and default example projects run.
+  • Projects saved by `main` before the refactor open in every phase
+    (tests/data fixtures + a v2 archive written by the pre-refactor code
+    and committed under tests/data/archives/ in phase 01).
+  • Moves are clean breaks (CLAUDE.md): absolute imports, no re-export
+    shims, update monkeypatch string targets, docs and CLAUDE.md in the
+    same commit.
+  • All project mutations go through Project methods so ProjectHistory is
+    recorded or cleared; adapters never mutate Project directly — they
+    return readouts; the project/workspace stores them.
+  • Every finite background task uses background_jobs.BackgroundJob.
+  • No behaviour change unless the handoff lists it under
+    "INTENDED BEHAVIOUR CHANGES". Each such change gets a test and a line
+    in the PR description.
+  • Scientific validation tests (reference-outcome comparisons) must keep
+    passing bit-for-bit for Brian2 runs with the numpy codegen target.
+
+
+────────────────────────────────────────────────────────────────────────────────
+5. PHASE MAP
+────────────────────────────────────────────────────────────────────────────────
+
+  01 numpy & brian2 confinement   — mechanical; replace brian2.numpy_ with
+                                    numpy outside Brian2 code; add R3 test
+                                    with allowlist. No behaviour change.
+  02 core domain model            — add core/ (Qt-free) with full unit
+                                    tests; nothing wired yet.
+  03 brian2 package move          — move b2_model, b2_units, model_editor,
+                                    model_descriptions, Brian2 helpers from
+                                    utils/io into substrates/brian2/.
+                                    Clean break, no behaviour change.
+  04 brian2 network + archive v3  — Brian2Network adapter; Project.networks;
+                                    project.b2_model removed; runs go
+                                    through compile/submit; simulated data
+                                    materialised per run into the run log;
+                                    archive schema 3 with v2 migration.
+  05 python model substrate       — external simulate function, ELiSe,
+                                    PyNN demo as one adapter.
+  06 drive calibration & binding  — portable [0,1] drive, per-network
+                                    calibration, bindings, migration of
+                                    existing native-unit stim arrays,
+                                    unified CompileReport UI.
+  07 bss2 substrate               — Bss2Network on Bss2StimulationHost.
+  08 slice substrate              — SliceNetwork: SysCon2 actuator +
+                                    ScanImage sensor + extraction; owns all
+                                    biological project fields; handoff mode
+                                    for offline .seq; device leases.
+  09 unified routines             — rheobase / STDP window / STDP tuning
+                                    run on any NeuralNetwork; target combos,
+                                    HostConnections, PerTargetValues and
+                                    SimulationHost removed.
+  10 multi-network workspace      — Networks pane, add/remove/rename,
+                                    active network, "Run on…", per-network
+                                    setup panels, provenance in data views.
+  11 cross-network links          — same_tissue and twin links, neuron
+                                    maps, broadcast a protocol to several
+                                    networks, cross-network controllers,
+                                    observation models for twins.
+  12 recorded networks & docs     — importers attach data to networks
+                                    (or create recorded ones); docs,
+                                    CLAUDE.md architecture section rewrite.
+
+  Dependency notes: 05, 06, 07, 08 depend on 04; 07 and 08 depend on 06
+  (hardware needs calibration); 09 depends on 05 + 07 + 08; 10 depends on 09;
+  11 and 12 depend on 10. 05 may run in parallel with 06.
+
+
+────────────────────────────────────────────────────────────────────────────────
+6. KNOWN RISKS AND HOW THE PHASES HANDLE THEM
+────────────────────────────────────────────────────────────────────────────────
+
+  • Materialising Brian2 readouts (phase 04) duplicates monitor memory.
+    Mitigation: harvest only the run's window; store float32; keep the
+    existing plot downsampling (max_ram_trace_plot_matrix) for display.
+    Synapse monitors are the extreme case: SynapseData is a dense
+    n × n × T matrix (4000 neurons ⇒ ~128 GB for 0.2 s at full
+    resolution). Phase 04 therefore keeps today's RAM cap
+    (max_ram_synapse_plot_matrix) for synapse readouts and records the
+    downsampling in the readout notes; a sparse per-synapse format is a
+    later improvement, not part of this refactor.
+  • Undoing a stim-array trim no longer "restores" simulated data beyond
+    the trim (today the live view re-widens). Intended; listed in 04.
+  • Old Brian2 projects carry native-unit stim arrays whose NAMES are
+    equation identifiers. Phase 04 turns each name into a Brian2 input
+    port; phase 06 relabels arrays with values in [0,1] as drive with
+    gain 1 (unchanged values, so both simulations and SysCon2 export
+    power stay identical) and rescales only arrays whose max exceeds 1.
+  • Signed external currents do not fit [0,1] drive. They stay native
+    (non-portable) stim arrays (D2) until a signed modality is decided;
+    phase 06 must not silently clip negative values.
+  • Hardware hosts are QObjects. Core is Qt-free; adapters may be
+    Qt-backed. Contract: RunHandle callbacks fire on the thread that owns
+    the network (the GUI thread in the app, the test thread in tests).
+  • External models (ELiSe, PyNN demo, sinus offset) already append their
+    results as normal data groups through the "add experiment data"
+    dialog (their `"group": "Simulation"` entries are only parameter-tree
+    labels). Phase 05 routes them through compile/submit so they gain
+    provenance and the network's session group.

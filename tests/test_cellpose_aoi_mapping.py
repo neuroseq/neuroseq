@@ -3,26 +3,27 @@ from __future__ import annotations
 import zipfile
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 from PIL import Image
 from pytestqt.qtbot import QtBot
 
 from neuroseq import io
-from neuroseq.importers.cellpose_import_dialog import AOI_PERCENT_MODE
-from neuroseq.importers.cellpose_import_dialog import CUSTOM_AOI_STRATEGY
-from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
-from neuroseq.importers.importer_cellpose import AOIRole
-from neuroseq.importers.importer_cellpose import AreasOfInterestConfig
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_cellpose import CircleAOI
-from neuroseq.importers.importer_cellpose import SquareAOI
-from neuroseq.importers.importer_cellpose import default_aoi_config
-from neuroseq.importers.importer_cellpose import generate_aoi_stimulus_mapping
-from neuroseq.importers.importer_cellpose import point_in_circle
-from neuroseq.importers.importer_cellpose import point_in_square
+from neuroseq.processing.cellpose.gui.import_dialog import AOI_PERCENT_MODE
+from neuroseq.processing.cellpose.gui.import_dialog import CUSTOM_AOI_STRATEGY
+from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.segmentation import AOIRole
+from neuroseq.segmentation import AreasOfInterestConfig
+from neuroseq.segmentation import CircleAOI
+from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import SquareAOI
+from neuroseq.segmentation import default_aoi_config
+from neuroseq.segmentation import generate_aoi_stimulus_mapping
+from neuroseq.segmentation import point_in_circle
+from neuroseq.segmentation import point_in_square
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 
 
 def _save_and_reload_json(data: dict, tmp_path: Path) -> dict:
@@ -184,9 +185,9 @@ def test_aoi_config_round_trips_through_io(tmp_path: Path) -> None:
         show_shapes=False,
         coordinate_mode="percent",
     )
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=tmp_path / "image.png",
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
+        label_image=np.zeros((2, 2), dtype=np.int32),
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
@@ -202,9 +203,9 @@ def test_aoi_config_round_trips_through_io(tmp_path: Path) -> None:
 
 def test_background_image_round_trips_through_io(tmp_path: Path) -> None:
     background = np.arange(12, dtype=np.uint8).reshape(2, 2, 3)
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=tmp_path / "image.png",
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
+        label_image=np.zeros((2, 2), dtype=np.int32),
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
@@ -218,9 +219,9 @@ def test_background_image_round_trips_through_io(tmp_path: Path) -> None:
 
 
 def test_missing_background_image_round_trips_as_none(tmp_path: Path) -> None:
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=tmp_path / "image.png",
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
+        label_image=np.zeros((2, 2), dtype=np.int32),
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
@@ -441,19 +442,44 @@ def test_aoi_drag_import_persists_through_project_save_reload(
     assert imported is not None
     assert imported.aoi_config is not None
     assert imported.aoi_config.square.role == AOIRole.EXCLUSION
-    assert imported.stimulus_to_cellpose_mapping == dragged_mapping
+    assert imported.stimulus_to_roi == dragged_mapping
 
     # Mirrors gui.py's _apply_cellpose_import_result, which unconditionally
     # assigns the dialog's result onto the project.
     project = Project()
-    project.cellpose_data = imported
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", imported
+    )
 
     tmp_file = tmp_path / "project_with_dragged_aoi.nseq"
     project.save(tmp_file, SaveLoadOptions(True, True, False, True))
 
     reloaded = Project(tmp_file)
-    assert reloaded.cellpose_data is not None
-    assert reloaded.cellpose_data.mapping_strategy == CUSTOM_AOI_STRATEGY
-    assert reloaded.cellpose_data.stimulus_to_cellpose_mapping == dragged_mapping
-    assert reloaded.cellpose_data.aoi_config == dragged_config
-    assert reloaded.cellpose_data.segmentation_path == imported.segmentation_path
+    assert (
+        biological_network_ops.biological_network_state(reloaded).cell_segmentation
+        is not None
+    )
+    assert (
+        biological_network_ops.biological_network_state(
+            reloaded
+        ).cell_segmentation.mapping_strategy
+        == CUSTOM_AOI_STRATEGY
+    )
+    assert (
+        biological_network_ops.biological_network_state(
+            reloaded
+        ).cell_segmentation.stimulus_to_roi
+        == dragged_mapping
+    )
+    assert (
+        biological_network_ops.biological_network_state(
+            reloaded
+        ).cell_segmentation.aoi_config
+        == dragged_config
+    )
+    assert (
+        biological_network_ops.biological_network_state(
+            reloaded
+        ).cell_segmentation.segmentation_path
+        == imported.segmentation_path
+    )

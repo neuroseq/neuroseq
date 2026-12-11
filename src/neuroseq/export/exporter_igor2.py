@@ -7,7 +7,7 @@ import re
 import struct
 from dataclasses import dataclass
 
-import brian2.numpy_ as np
+import numpy as np
 
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType

@@ -4,7 +4,7 @@ import importlib
 import struct
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 
 from neuroseq.export.exporter_igor2 import _sanitize_igor_wave_name

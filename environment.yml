@@ -17,6 +17,7 @@ dependencies:
   - psutil
   - nvidia-ml-py
   - tifffile
+  - platformdirs
   # test deps
   - pytest
   - pytest-qt

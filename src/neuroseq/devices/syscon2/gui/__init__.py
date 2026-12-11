@@ -1,0 +1,72 @@
+"""Qt contributions of the SysCon2 device plugin: the device (status-bar
+indicator) and its tool of each project tab, the SysCon2 panel."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from neuroseq.network_gui_registry import LabDevice
+from neuroseq.network_gui_registry import PluginAction
+
+
+def _create(parent: Any) -> Any:
+    from neuroseq.devices.syscon2.session import SysCon2Link
+
+    return SysCon2Link(parent)
+
+
+def _tool(context: Any) -> Any:
+    """This tab's SysCon2 panel. Workspace tool contract: device_key,
+    connection_widget, stimulation_host (delivers blocks; recorded by the
+    imager's acquisition), targets_changed, recording_metadata(),
+    open_export_settings(), set_project(), busy_reason, shutdown()."""
+    from neuroseq.devices.syscon2.gui.panel import SysCon2Panel
+    from neuroseq.devices.syscon2.session import SysCon2Session
+
+    panel = SysCon2Panel(
+        parent=context.parent,
+        settings=context.settings,
+        manager=SysCon2Session(context.devices, context.parent),
+    )
+    panel.set_current_stim_provider(context.current_stim)
+    return panel
+
+
+def _settings_page(settings: Any, parent: Any) -> Any:
+    from neuroseq.devices.syscon2.gui.settings_page import SysCon2SettingsPage
+
+    return SysCon2SettingsPage(settings, parent)
+
+
+DEVICE_GUI = LabDevice(
+    "syscon2",
+    "SysCon2 (HOLO4D)",
+    "SysCon2",
+    _create,
+    lambda link: bool(link.is_connected),
+    lambda link: (link.manager.connected, link.manager.disconnected),
+    workspace_tool=_tool,
+    settings_page=_settings_page,
+)
+
+
+def import_sequence(workspace: Any, path: Any = None) -> None:
+    """Import ▸ Input ▸ Optogenetics: a SysCon2 sequence as an input array."""
+    from neuroseq.devices.syscon2.gui.import_dialog import Syscon2ImportDialog
+
+    dialog = Syscon2ImportDialog(
+        workspace.project, parent=workspace, import_folders=workspace.import_folders
+    )
+    workspace.complete_stimulus_import(dialog, path)
+
+
+ACTIONS = (
+    PluginAction(
+        "import_input",
+        "&Optogenetics",
+        import_sequence,
+        icon="mdi6.file-import-outline",
+        file_suffixes=(".seq",),
+        file_description="SysCon2 sequences (.seq)",
+    ),
+)

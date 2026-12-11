@@ -5,6 +5,7 @@ from neuroseq.example_projects._registry import register_example_project
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.brian2.adapter import add_brian2_network
 
 
 @register_example_project("Locally Connected Network", section="Network")
@@ -28,7 +29,7 @@ def locally_connected_network() -> Project:
     (https://brian2.readthedocs.io/en/stable/user/synapses.html).
     """
     project = Project()
-    b2_model = project.b2_model
+    b2_model = add_brian2_network(project).model
 
     n_neurons = 60
 

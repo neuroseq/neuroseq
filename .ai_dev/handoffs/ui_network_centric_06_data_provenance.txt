@@ -1,0 +1,92 @@
+ui_network_centric_06_data_provenance — every dataset says where it came from  [IMPLEMENTED]
+============================================================================================
+
+Read ui_network_centric_00_overview.txt first. Depends on: 01.
+CONTRACT-LEVEL handoff.
+
+
+CONTEXT (verify)
+────────────────────────────────────────────────────────────────────────────────
+
+  Experiment has network_id, runs (RunProvenance dicts: network, substrate,
+  execution mode, stim arrays, content hash, window, accepted issues,
+  broadcast id, time scale) and kinds (dataset name -> ObservableKind).
+  data_kinds.infer_kind guesses kinds from units/names. Trace/spike/data
+  views label datasets with "group :: name". Trace comparison windows
+  (visualization/trace_comparison_window.py) line up several datasets.
+
+
+TARGET
+────────────────────────────────────────────────────────────────────────────────
+
+  1. network_colors.py (Qt-free): a stable colour per network id (palette
+     indexed by network order; persisted in project metadata
+     "network_colors" so it survives reorder; theme-aware light/dark).
+  2. data_badges.py (Qt-free): badge(project, group, dataset) -> label,
+     colour, icon key, tooltip lines:
+       "Brian2 model · brian2 · simulated", "Slice A · slice · hand-off
+       run 3 · stim 'probe' · 0.0–1.2 s", "recorded · imported",
+       "broadcast 4f2… with: Chip, Brian2", kind ("ΔF/F", "spikes",
+       "membrane voltage"), accepted compile warnings.
+  3. Show badges: tree (group and dataset nodes), trace/spike/data view
+     titles and legends, trace comparison rows. Hover = tooltip lines.
+  4. Tree filter "Show data from this network" (context menu on a
+     network) and a "kind" filter (spikes / voltage / ΔF/F …).
+  5. Broadcast: tree context "Compare broadcast" on a group with a
+     broadcast id opens the trace comparison with all groups of that
+     broadcast lined up on protocol time (reuse trace_comparison).
+  6. Input editor header: "stimulus · drive 0–1 · read by: Brian2 (1 = 2
+     nS), Slice A (1 = 23 mW)" from the networks' calibrations
+     (routine_session.drive_hint generalised to a Qt-free helper).
+
+
+ACCEPTANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  • badge() tests for simulated, hand-off, direct, imported, recorded,
+    unattached and removed-network groups, and a broadcast.
+  • Colours stable across save/load and network reorder.
+  • Compare broadcast opens one row per network.
+  • Screenshots: tree with badges, trace view legend, input header.
+
+
+DO NOT
+────────────────────────────────────────────────────────────────────────────────
+
+  • Do not rename datasets or groups to carry the network (badges only).
+
+
+IMPLEMENTATION NOTE (2026-12-02, branch ui_network_centric)
+────────────────────────────────────────────────────────────────────────────────
+
+  Done:
+  • network_colors.py: palette slot per network id in Project.network_colors
+    (saved as metadata "network_colors" for saved networks), lowest free
+    slot for new networks, light/dark palettes, grey for none/removed.
+  • data_badges.py: badge(project, group, dataset, theme) -> Badge (label,
+    colour, icon key, lines: "<net> · <substrate> · simulated|delivered|
+    hand-off run|recorded|imported", "run n · input '…' · t0–t1 s",
+    "broadcast 4f2… with: …", kind label, accepted warnings);
+    broadcast_groups/broadcast_traces; drive_header(project, stim) (the
+    routine_session.drive_hint idea, generalised; calibration only for
+    drive arrays).
+  • Tree: group/data set/network icons in the network colour, badge lines
+    in tooltips, data set state = kind label ("ΔF/F", "membrane voltage").
+    "Show data from this network" (network context menu; a removable
+    "Data of X ✕" chip) and a kind combo filter. "Compare broadcast" on a
+    group with a broadcast id opens a trace comparison of the first trace
+    data set of each of the broadcast's groups.
+  • Views: a floating badge (qt_helpers.FloatingBadge, outside the layouts
+    so the aligned time axes stay put) over Traces, Spikes and All data with
+    the badge text + tooltip; the input editor's header "stimulus · drive
+    0–1 · read by: …". data_views_controller.py holds this and the
+    structure view refresh (moved out of the workspace).
+  • project_workspace.py: 3346 -> 3344 lines.
+
+  Deviations: the plots' own titles/legends and the trace comparison's row
+  labels are unchanged (the badge floats over each view instead); "Compare
+  broadcast" overlays one trace data set per group.
+
+  Docs owed: data/provenance docs (badges, colours, tree filters, Compare
+  broadcast, input header); CLAUDE.md (network_colors.py, data_badges.py,
+  data_views_controller.py, FloatingBadge in qt_helpers).

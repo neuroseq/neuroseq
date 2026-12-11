@@ -1,0 +1,42 @@
+REVIEW: biological network roles (B1-B7) on PR #686
+====================================================
+Date: 2026-12-07. Reviewer: independent agent, commits 6fc31586..12230977.
+Clean: legacy kind/config/preparation loading; no substrate-meaning "slice"
+left in visible text, no Python slice renamed; shared segmentation_from_masks
+identical to the Cellpose path.
+
+1. Networks attached implicitly (v2 archives, a project's first imaging
+   data) kept roles None: they followed later Settings defaults and saved no
+   roles. FIXED: attach_network fills the defaults.
+2. A stored direct-run extraction naming another extractor stayed in effect
+   when the network's extractor changed. FIXED: direct_options() only names
+   the network's own extractor (else ROI average).
+3. An extractor without the optional deconvolve failed the whole direct
+   block. FIXED: traces without spikes.
+4. Hand-off called the optional handoff_file/handoff_instructions and the
+   uncontracted short_name. FIXED: getattr with fallbacks.
+5. The raw-TIFF dialog called the optional segmentation_background. FIXED.
+6. plugin_testing required 5 positional args of deliver (owner is passed by
+   keyword). FIXED: 4 + an owner parameter.
+7. A plugin spanning device and processing roles registered in one group
+   lost the other roles silently. FIXED: the unavailable reason names the
+   missing entry-point group; plugin_testing.entry_point_groups; README.
+8. Pre-roles files took the user's defaults instead of the first plugin
+   they used. FIXED: state_from_metadata(saved=True) keeps the old meaning
+   (a new network's config still takes the defaults).
+9. Fixture generator scripts still imported neuroseq.substrates.slice.
+   FIXED.
+
+RE-REVIEW of fa12fef8 (with the isolation/collaborator-note commits,
+2026-12-07): fixes 1-9 close their findings. Two more, FIXED:
+- Fix 8 read the whole project metadata of every reopened file as a
+  pre-roles state: a project without biological networks kept "first
+  plugin" roles in its unattached state, so the next network created from it
+  ignored the user's defaults. adopt_legacy_state now resets an unattached
+  state it does not adopt.
+- Opening a file copied a biological network's own segmentation into the
+  unattached state; when that network could not load (UnavailableNetwork) a
+  duplicate network was built from the copy. begin_load reads only the
+  top-level copy older files keep.
+Isolation commits d05b90a9..f645a8c7 and df339f87 / 4656e237 / 30c88d13:
+no findings.
