@@ -7,12 +7,12 @@ backend returns a RunHandle at once and finishes it when the run ends:
 - ``InlineBackend``: runs in the calling thread (tiny models, tests);
 - ``ExecutorBackend``: runs on a TaskExecutor (the workspace's background
   job in the app, SynchronousExecutor elsewhere);
-- ``HandoffBackend``: writes the plan for another program and leaves the
-  run AWAITING_IMPORT until the recording is attached (``complete``);
 - ``neuroseq.substrate_support.helper_process.HelperProcessBackend``: a
   separate process speaking JSON lines (Qt; not in core).
 
-Networks whose only execution mode is NONE need no backend.
+Networks whose only execution mode is NONE need no backend. A network that
+hands blocks off (the biological network) keeps its runs awaiting import
+itself, saved with the project.
 """
 
 from __future__ import annotations
@@ -157,47 +157,3 @@ class ExecutorBackend(Backend):
 
         self.executor.run(task, on_done=done, on_failed=failed, cancel=cancel)
         return handle
-
-
-class HandoffBackend(Backend):
-    """Writes each plan with ``write(payload)`` for a person to run, and
-    keeps the run AWAITING_IMPORT until ``complete(run_id, readout)``.
-
-    ``write`` returns what the person needs (e.g. the file to run); it is
-    kept in ``pending`` with the handle's run id. ``instructions(written)``
-    is the progress message the handle shows.
-    """
-
-    def __init__(
-        self,
-        write: Callable[[Any], Any],
-        instructions: Callable[[Any], str] | None = None,
-    ) -> None:
-        super().__init__()
-        self.write = write
-        self.instructions = instructions
-        #: run id -> what write() returned, for runs awaiting their recording.
-        self.pending: dict[str, Any] = {}
-        self._handles: dict[str, RunHandle] = {}
-
-    def run(self, payload: Any, to_readout: ToReadout) -> RunHandle:
-        try:
-            written = self.write(payload)
-        except Exception as exc:
-            return RunHandle.failed(f"Could not write the block: {exc}")
-        handle = RunHandle()
-        self.pending[handle.run_id] = written
-        self._handles[handle.run_id] = handle
-        handle._await_import()
-        if self.instructions is not None:
-            handle._report_progress(self.instructions(written))
-        return handle
-
-    def complete(self, run_id: str, readout: Readout | None) -> Any:
-        """The recording of ``run_id`` was imported: finish its handle (if
-        it is still alive) and return what write() returned."""
-        written = self.pending.pop(run_id, None)
-        handle = self._handles.pop(run_id, None)
-        if handle is not None and not handle.finished:
-            handle._finish(readout)
-        return written

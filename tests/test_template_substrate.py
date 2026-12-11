@@ -164,3 +164,75 @@ def test_menus_offer_it_only_in_developer_mode(qapp) -> None:
         assert "template" in {kind for kind, _label in start_with()}
     finally:
         set_developer_mode(False)
+
+
+def test_a_cancelled_helper_run_leaves_the_network_to_prepare_again(qtbot) -> None:
+    project, network = _project("helper")
+    network.prepare()
+    qtbot.waitUntil(
+        lambda: network.state() == NetworkState.READY, timeout=WAIT_TIMEOUT_MS
+    )
+    window = project.prepare_run(network.id, 5.0)  # long enough to cancel
+    run = project.submit_block(project.compile_block(network.id, window))
+    run.cancel()
+    qtbot.waitUntil(
+        lambda: network.state() == NetworkState.DEFINED, timeout=WAIT_TIMEOUT_MS
+    )
+    assert run.status == RunStatus.CANCELLED
+    # compile_block prepares it again: the helper is started anew.
+    project.compile_block(network.id, (0.0, 0.0))
+    qtbot.waitUntil(
+        lambda: network.state() == NetworkState.READY, timeout=WAIT_TIMEOUT_MS
+    )
+    network._runner.stop()
+
+
+def test_a_crashed_helper_faults_the_network_and_prepare_restarts_it(qtbot) -> None:
+    project, network = _project("helper")
+    network.prepare()
+    qtbot.waitUntil(
+        lambda: network.state() == NetworkState.READY, timeout=WAIT_TIMEOUT_MS
+    )
+    from neuroseq.substrate_support.helper_process import HelperProcessBackend
+
+    helper = network._runner.backend
+    assert isinstance(helper, HelperProcessBackend)
+    helper._abort("The helper exited unexpectedly (exit code 9).")
+    assert network.state() == NetworkState.FAULTED
+    assert "exit code 9" in (network.fault_message or "")
+    network.prepare()
+    qtbot.waitUntil(
+        lambda: network.state() == NetworkState.READY, timeout=WAIT_TIMEOUT_MS
+    )
+    network._runner.stop()
+
+
+def test_prepare_keeps_an_invalid_config_faulted() -> None:
+    bad = Project().new_network("template", {"dt_s": 0.0})
+    assert bad.state() == NetworkState.FAULTED
+    handle = bad.prepare()
+    assert handle.status == RunStatus.FAILED
+    assert bad.state() == NetworkState.FAULTED and "dt_s" in (bad.fault_message or "")
+
+
+def test_an_unknown_backend_is_an_error() -> None:
+    from neuroseq.substrates.template.backend import TemplateRunner
+
+    with pytest.raises(ValueError, match="Unknown backend"):
+        TemplateRunner("helpr").backend  # noqa: B018
+    bad = Project().new_network("template", {"backend": "helpr"})
+    assert "backend must be one of" in (bad.fault_message or "")
+
+
+def test_inputs_are_known_before_the_first_run() -> None:
+    """Calibration and port lists see a new network's inputs at once, not
+    only after its first run."""
+    project, network = _project()
+    assert network.consumes("drive")
+    assert [i.port for i in network.capabilities().inputs] == ["drive"]
+    project.add_stim_array(
+        StimArray("native", StimType.Excitation, np.ones((10, 3), np.float32), "mV", DT)
+    )
+    project.convert_stim_to_arbitrary("native", 5.0)
+    calibration = network.port_calibration["native"]
+    assert (calibration.native_unit, calibration.gain) == ("mV", 5.0)

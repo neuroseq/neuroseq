@@ -110,12 +110,19 @@ def _file(ws: ProjectWorkspace, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolB
     _examples_by_kind(ws, examples)
     new_with = menu.addMenu("New project &with")
     assert new_with is not None
-    for kind, label in start_with():
-        add_action(
-            label.lstrip("…"),
-            lambda _c=False, k=kind: ws.new_project_with(k),
-            new_with,
-        )
+
+    def fill_new_with() -> None:
+        # Rebuilt each time: developer mode changes what it offers.
+        new_with.clear()
+        for kind, label in start_with():
+            add_action(
+                label.lstrip("…"),
+                lambda _c=False, k=kind: ws.new_project_with(k),
+                new_with,
+            )
+
+    fill_new_with()
+    new_with.aboutToShow.connect(fill_new_with)
     add_action(
         "&Open Project",
         ws.btn_open_clicked,

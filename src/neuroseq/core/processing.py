@@ -32,7 +32,7 @@ class BaseProcessingPlugin:
     key: str
     display_name: str
     #: ProcessingRole values (a plugin of both families also has DeviceRole ones).
-    roles: frozenset[str]
+    roles: frozenset[str] = frozenset()
     version: str = "1"
     #: Module holding its PROCESSING_GUI (None: the ``gui`` package next to
     #: the adapter's module).

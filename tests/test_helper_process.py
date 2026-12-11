@@ -176,13 +176,38 @@ def test_a_crashing_helper_fails_the_run_with_its_last_words(qtbot, backend) -> 
     assert "exit code 3" in (handle.error or "") and "lost the device" in handle.error
 
 
-def test_cancelling_forgets_the_run(qtbot, backend) -> None:
+def test_cancelling_stops_the_helper_and_it_can_start_again(qtbot, backend) -> None:
     _connect(qtbot, backend, _launch("slow"))
     handle = backend.run({}, _readout)
-    handle.cancel()
+    with qtbot.waitSignal(backend.disconnected, timeout=WAIT_TIMEOUT_MS):
+        handle.cancel()
     assert handle.status == RunStatus.CANCELLED
-    backend.abort()
-    assert backend.state == STATE_DISCONNECTED
+    assert backend.state == STATE_DISCONNECTED and not backend.busy
+    assert backend.expected_disconnect
+    # Not wedged: the helper starts again and runs the next block.
+    _connect(qtbot, backend, _launch())
+    second = backend.run({"values": [3]}, _readout)
+    qtbot.waitUntil(lambda: second.finished, timeout=WAIT_TIMEOUT_MS)
+    assert second.status == RunStatus.DONE
+
+
+def test_a_crash_is_not_an_expected_disconnect(qtbot, backend) -> None:
+    _connect(qtbot, backend, _launch("crash"))
+    handle = backend.run({}, _readout)
+    qtbot.waitUntil(lambda: handle.finished, timeout=WAIT_TIMEOUT_MS)
+    assert not backend.expected_disconnect
+
+
+def test_replies_split_across_reads_are_joined(qtbot, backend) -> None:
+    """A reply that arrives in pieces is read once complete (the reader only
+    searches the bytes that just arrived)."""
+    big = list(range(20000))  # a long single-line reply
+    _connect(qtbot, backend, _launch())
+    handle = backend.run(
+        {"values": big}, lambda result: Readout(notes=[str(len(result["doubled"]))])
+    )
+    qtbot.waitUntil(lambda: handle.finished, timeout=WAIT_TIMEOUT_MS)
+    assert handle.status == RunStatus.DONE and handle.readout.notes == ["20000"]
 
 
 def test_a_silent_helper_times_out(qtbot) -> None:

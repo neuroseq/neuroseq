@@ -10,7 +10,6 @@ import pytest
 from neuroseq.core.backends import CANCELLED
 from neuroseq.core.backends import Backend
 from neuroseq.core.backends import ExecutorBackend
-from neuroseq.core.backends import HandoffBackend
 from neuroseq.core.backends import InlineBackend
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunStatus
@@ -99,28 +98,6 @@ def test_the_executor_can_be_replaced() -> None:
     assert backend.run(1, _readout).status == RunStatus.DONE  # synchronous default
     backend.set_executor(executor)
     assert backend.run(1, _readout).status == RunStatus.RUNNING
-
-
-def test_a_handoff_waits_for_its_recording() -> None:
-    backend = HandoffBackend(
-        lambda payload: f"{payload}.seq", lambda written: f"Run {written}."
-    )
-    handle = backend.run("block", _readout)
-    assert handle.status == RunStatus.AWAITING_IMPORT
-    assert handle.progress_message == "Run block.seq."
-    assert backend.pending == {handle.run_id: "block.seq"}
-    recording = Readout(notes=["imported"])
-    assert backend.complete(handle.run_id, recording) == "block.seq"
-    assert handle.status == RunStatus.DONE and handle.readout is recording
-    assert backend.pending == {}
-
-
-def test_a_handoff_that_cannot_write_fails() -> None:
-    def write(payload):
-        raise OSError("disk full")
-
-    handle = HandoffBackend(write).run("block", _readout)
-    assert handle.status == RunStatus.FAILED and "disk full" in (handle.error or "")
 
 
 def test_the_base_backend_starts_at_once_and_logs() -> None:

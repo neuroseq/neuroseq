@@ -161,3 +161,32 @@ def test_a_plugin_registered_in_one_family_says_so_for_the_other() -> None:
         )
     finally:
         DEVICES._registry.pop("threshold", None)
+
+
+def test_a_plugin_under_the_wrong_group_is_told_which_group(
+    template, monkeypatch
+) -> None:
+    """A segmenter whose entry point is in the device group is refused there;
+    the network says which group it needs instead of 'not installed'."""
+    from neuroseq.core.devices import REGISTRY as DEVICES
+    from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
+
+    class EntryPoint:
+        name = "threshold"
+
+        def load(self):
+            return template
+
+    monkeypatch.setattr(
+        "neuroseq.core.plugins.metadata.entry_points",
+        lambda group: [EntryPoint()] if group == "neuroseq.devices" else [],
+    )
+    DEVICES.reset_for_tests()
+    try:
+        network = BiologicalNetwork(name="Mine")
+        network.set_plugin("segmenter", "threshold")
+        reason = network.why_unavailable("segmenter") or ""
+        assert "registered under the 'neuroseq.devices' entry-point group" in reason
+        assert "'neuroseq.processing' group" in reason
+    finally:
+        DEVICES.reset_for_tests()

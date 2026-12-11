@@ -38,7 +38,7 @@ class BaseDeviceAdapter:
     key: str
     display_name: str
     #: DeviceRole values (a plugin of both families also has ProcessingRole ones).
-    roles: frozenset[str]
+    roles: frozenset[str] = frozenset()
     version: str = "1"
     #: Keys its app-level settings were stored under before a rename.
     legacy_kinds: tuple[str, ...] = ()

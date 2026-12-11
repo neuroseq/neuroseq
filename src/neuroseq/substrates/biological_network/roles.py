@@ -90,7 +90,7 @@ def why_unavailable(state: Any, role: str) -> str | None:
         return None
     registered = next((p for p in all_plugins() if p.key == key), None)
     if registered is None:
-        return f"The {label} '{key}' is not installed on this computer."
+        return _not_loaded(key, role, label)
     missing = core_roles.conformance(registered, role)
     if role not in {str(r) for r in registered.roles}:
         return f"{registered.display_name} cannot be a {label}."
@@ -104,6 +104,27 @@ def why_unavailable(state: Any, role: str) -> str | None:
     return f"{registered.display_name} cannot be a {label}: it lacks " + ", ".join(
         missing
     )
+
+
+def _not_loaded(key: str, role: str, label: str) -> str:
+    """Why the plugin ``key`` is not registered: refused (e.g. under the
+    other family's entry-point group), failed to load, or not installed."""
+    from neuroseq.core.devices import REGISTRY as DEVICES
+    from neuroseq.core.processing import REGISTRY as TOOLS
+
+    family = "neuroseq.devices" if role in _DEVICE_ROLES else "neuroseq.processing"
+    for registry in (DEVICES, TOOLS):
+        reason = registry.unavailable().get(key)
+        if reason is None:
+            continue
+        if registry.entry_point_group != family and reason.startswith("TypeError"):
+            return (
+                f"The {label} '{key}' is registered under the "
+                f"'{registry.entry_point_group}' entry-point group; a {label} "
+                f"needs an entry point in the '{family}' group."
+            )
+        return f"The {label} '{key}' could not be loaded: {reason}"
+    return f"The {label} '{key}' is not installed on this computer."
 
 
 def fill_defaults(state: Any) -> None:

@@ -172,7 +172,7 @@ class Project:
         self.project_name: str | None = None
         self.project_section: str | None = None
         self.experiments: dict[str, Experiment] = {}
-        self.stim_arrays: dict[str, StimArray] = {}
+        self._stim_arrays: dict[str, StimArray] = {}
         # Files listed in an import dialog, by purpose (e.g. the raw calcium
         # TIFFs, #643), so reopening the dialog offers them again.
         self.import_file_lists: dict[str, list[str]] = {}
@@ -239,6 +239,9 @@ class Project:
             for adapter in substrates():
                 adapter.finish_project_load(self)
             self._migrate_networks()
+            # Networks read from the file get the stim arrays they read.
+            for network in self.networks.values():
+                self.sync_network_inputs(network)
             if not arbitrary_migrated:
                 self._migrate_to_arbitrary()
 
@@ -1558,6 +1561,7 @@ class Project:
         if network.id in self.networks:
             raise ValueError(f"Network id {network.id} is already in the project.")
         self.networks[network.id] = network
+        self.sync_network_inputs(network)
         if activate or (self.active_network_id is None and _runnable(network)):
             self.active_network_id = network.id
         self.history.clear()
@@ -1739,6 +1743,19 @@ class Project:
     def simulated_until_s(self) -> float:
         """The furthest any network has run (0 without networks)."""
         return max((float(n.clock_s()) for n in self.networks.values()), default=0.0)
+
+    @property
+    def stim_arrays(self) -> dict[str, StimArray]:
+        """The project's input arrays, by name."""
+        return self._stim_arrays
+
+    @stim_arrays.setter
+    def stim_arrays(self, arrays: dict[str, StimArray]) -> None:
+        # Networks reading named inputs keep a reference to this dict, so a
+        # new dict (a load, an import, a test) reaches them here.
+        self._stim_arrays = arrays
+        for network in self.networks.values():
+            self.sync_network_inputs(network)
 
     def sync_network_inputs(self, network: NeuralNetwork) -> None:
         """Networks that read port information from the stim arrays get them."""

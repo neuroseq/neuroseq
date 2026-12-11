@@ -160,6 +160,9 @@ class HelperProcessBackend(QtCore.QObject, Backend):
         self.setup_result: dict[str, Any] | None = None
         #: The request id of the run in flight.
         self.run_id: str | None = None
+        #: Whether the last session ended on purpose (disconnect, shutdown,
+        #: abort, a cancelled run) rather than by a crash or timeout.
+        self.expected_disconnect = False
         self._process: QtCore.QProcess | None = None
         self._buffer = bytearray()
         self._stderr = ""
@@ -263,8 +266,9 @@ class HelperProcessBackend(QtCore.QObject, Backend):
 
     def run(self, payload: Any, to_readout: ToReadout) -> RunHandle:
         """Send ``payload`` (the run request's arguments); the helper's
-        result goes through ``to_readout``. Cancelling forgets the run: the
-        helper finishes it, and its result is ignored."""
+        result goes through ``to_readout``. A run in the helper cannot be
+        recalled, so cancelling stops the helper (``disconnected`` follows,
+        with ``expected_disconnect`` set); start it again for the next run."""
         handle = RunHandle()
         handle._canceller = lambda: self._forget(handle.run_id)
         if not self.request_run(handle.run_id, dict(payload)):
@@ -332,9 +336,10 @@ class HelperProcessBackend(QtCore.QObject, Backend):
     def abort(
         self, reason: str = "Stopped by the user; the helper was terminated."
     ) -> None:
-        """Kill the helper (a run in flight fails). Start it again afterwards."""
+        """Kill the helper on purpose (a run in flight fails). Start it again
+        afterwards."""
         if self._process is not None:
-            self._abort(reason)
+            self._abort(reason, expected=True)
 
     def disconnect_helper(self) -> None:
         """Ask the helper to exit; kill it if it does not within 5 s."""
@@ -363,9 +368,13 @@ class HelperProcessBackend(QtCore.QObject, Backend):
     # ---- runs started through run() -------------------------------------------
 
     def _forget(self, run_id: str) -> None:
+        """Cancel ``run_id``: its handle ends CANCELLED and, when the helper
+        is still running it, the helper is stopped (it cannot be recalled)."""
         entry = self._handles.pop(run_id, None)
         if entry is not None and not entry[0].finished:
             entry[0]._cancelled()
+        if self.run_id == run_id:
+            self.abort("Cancelled; the helper was stopped.")
 
     def _handle_progress(self, run_id: str, message: str) -> None:
         entry = self._handles.get(run_id)
@@ -405,13 +414,17 @@ class HelperProcessBackend(QtCore.QObject, Backend):
         process = self._process
         if process is None:
             return
+        # Search only the bytes that just arrived: one large reply comes in
+        # many chunks, and rescanning it each time would be quadratic.
+        search_from = len(self._buffer)
         self._buffer.extend(process.readAllStandardOutput().data())
         if len(self._buffer) > self.max_line_bytes:
             self._abort("The helper reply exceeds the size limit.")
             return
-        while b"\n" in self._buffer:
-            line, _, remaining = self._buffer.partition(b"\n")
-            self._buffer = bytearray(remaining)
+        while (end := self._buffer.find(b"\n", search_from)) >= 0:
+            line = bytes(self._buffer[:end])
+            del self._buffer[: end + 1]
+            search_from = 0
             text = line.decode(errors="replace").strip()
             if not text:
                 continue
@@ -516,12 +529,12 @@ class HelperProcessBackend(QtCore.QObject, Backend):
                 f"{self._process.errorString()}"
             )
 
-    def _abort(self, reason: str) -> None:
+    def _abort(self, reason: str, *, expected: bool = False) -> None:
         process = self._process
         if process is None:
             return
         self._closing = False
-        self._end_session(reason)
+        self._end_session(reason, expected=expected)
         process.kill()
         process.waitForFinished(1000)
 
@@ -541,7 +554,7 @@ class HelperProcessBackend(QtCore.QObject, Backend):
             f"{getattr(process.exitStatus(), 'name', process.exitStatus())}"
         )
         if self._closing:
-            self._end_session("Disconnected.")
+            self._end_session("Disconnected.", expected=True)
             return
         tail = self._stderr.strip().splitlines()[-5:]
         reason = self._text_exited(code)
@@ -551,8 +564,9 @@ class HelperProcessBackend(QtCore.QObject, Backend):
             reason += "\n" + "\n".join(tail)
         self._end_session(reason)
 
-    def _end_session(self, reason: str) -> None:
+    def _end_session(self, reason: str, *, expected: bool = False) -> None:
         """Forget the process and report the outcome exactly once."""
+        self.expected_disconnect = expected
         process, self._process = self._process, None
         self._deadline.stop()
         self._pending.clear()

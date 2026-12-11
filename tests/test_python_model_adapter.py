@@ -25,7 +25,10 @@ from neuroseq.substrates.python_model.adapter import add_python_model_network
 from neuroseq.substrates.python_model.adapter import python_model_network
 from neuroseq.substrates.python_model.network import PythonModelNetwork
 
-LOADER = "neuroseq.substrates.python_model.loading.importlib.import_module"
+#: The Python-model loader's import. Patched as the loader's own ``importlib``
+#: name only: patching ``importlib.import_module`` itself also fakes every
+#: other import in the process, e.g. the plugin registries' first discovery.
+LOADER = "neuroseq.substrates.python_model.loading.importlib"
 ALL = SaveLoadOptions(True, True, True, True)
 
 
@@ -71,7 +74,9 @@ def test_module_with_nn_class(monkeypatch: pytest.MonkeyPatch) -> None:
         def simulate(self, *args, **kwargs):
             return "class-backend"
 
-    monkeypatch.setattr(LOADER, lambda name: SimpleNamespace(NN=_Backend))
+    monkeypatch.setattr(
+        LOADER, SimpleNamespace(import_module=lambda name: SimpleNamespace(NN=_Backend))
+    )
     simulator, simulate = loading.resolve("neuroseq:dummy")
     assert isinstance(simulator, _Backend)
     assert simulate() == "class-backend"
@@ -81,13 +86,18 @@ def test_module_simulate_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     def _simulate(*args, **kwargs):
         return "module-sim"
 
-    monkeypatch.setattr(LOADER, lambda name: SimpleNamespace(simulate=_simulate))
+    monkeypatch.setattr(
+        LOADER,
+        SimpleNamespace(import_module=lambda name: SimpleNamespace(simulate=_simulate)),
+    )
     simulator, simulate = loading.resolve("neuroseq:dummy")
     assert simulator is None and simulate is _simulate
 
 
 def test_module_without_entry_point_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(LOADER, lambda name: SimpleNamespace())
+    monkeypatch.setattr(
+        LOADER, SimpleNamespace(import_module=lambda name: SimpleNamespace())
+    )
     with pytest.raises(AttributeError, match="has no simulator entry point"):
         loading.resolve("neuroseq:dummy")
 
@@ -177,7 +187,10 @@ def test_loading_lets_the_simulator_migrate_the_project(
     if hook is not None:
         setattr(backend, hook, migrate)
     monkeypatch.setattr(
-        LOADER, lambda name: SimpleNamespace(get_simulator=lambda: backend)
+        LOADER,
+        SimpleNamespace(
+            import_module=lambda name: SimpleNamespace(get_simulator=lambda: backend)
+        ),
     )
     loaded = Project(archive)
     assert migrated == ([loaded] if hook else [])
@@ -198,7 +211,10 @@ def test_a_failing_migration_keeps_the_simulator_loaded(
 
     backend = SimpleNamespace(simulate=lambda *a, **k: None, migrate_network=boom)
     monkeypatch.setattr(
-        LOADER, lambda name: SimpleNamespace(get_simulator=lambda: backend)
+        LOADER,
+        SimpleNamespace(
+            import_module=lambda name: SimpleNamespace(get_simulator=lambda: backend)
+        ),
     )
     with caplog.at_level("ERROR"):
         loaded = Project(archive)
@@ -300,3 +316,21 @@ def test_real_example_model_runs_through_the_network() -> None:
     group = project.experiments[project.session_group_name(network.id)]
     names = {d.name for d in group.data}
     assert names == {"sinusoid_membrane_potential", "stimulus_offset"}
+
+
+def test_a_new_python_model_network_knows_its_inputs_before_running() -> None:
+    from neuroseq.project import Project
+    from neuroseq.stimulation.stim import StimArray
+    from neuroseq.stimulation.stim import StimType
+
+    project = Project()
+    project.add_stim_array(
+        StimArray(
+            "drive", StimType.Excitation, np.ones((10, 2), np.float32), "a.u.", 0.01
+        )
+    )
+    network = PythonModelNetwork("")
+    project.add_network(network)
+    assert [i.port for i in network.capabilities().inputs] == ["drive"]
+    project.stim_arrays = {}
+    assert network.capabilities().inputs == ()

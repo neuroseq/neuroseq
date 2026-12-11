@@ -10,6 +10,7 @@ helper/template_helper.py). The network only calls ``start`` and ``run``.
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -83,9 +84,18 @@ def decode_result(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 class TemplateRunner:
-    def __init__(self, kind: str, executor: TaskExecutor | None = None) -> None:
+    """``on_lost(reason)``: the helper process ended; ``reason`` is None when
+    that was on purpose (a cancelled run, stop()), else why it failed."""
+
+    def __init__(
+        self,
+        kind: str,
+        executor: TaskExecutor | None = None,
+        on_lost: Callable[[str | None], None] | None = None,
+    ) -> None:
         self.kind = kind
         self.executor = executor
+        self.on_lost = on_lost
         self._backend: Backend | None = None
 
     @property
@@ -100,8 +110,16 @@ class TemplateRunner:
         if self.kind == "helper":
             from neuroseq.substrate_support.helper_process import HelperProcessBackend
 
-            return HelperProcessBackend()
-        return ExecutorBackend(execute, self.executor)
+            helper = HelperProcessBackend()
+            helper.disconnected.connect(lambda reason: self._lost(helper, reason))
+            return helper
+        if self.kind == "executor":
+            return ExecutorBackend(execute, self.executor)
+        raise ValueError(f"Unknown backend {self.kind!r}.")
+
+    def _lost(self, helper: Any, reason: str) -> None:
+        if self.on_lost is not None:
+            self.on_lost(None if helper.expected_disconnect else reason)
 
     def set_executor(self, executor: TaskExecutor) -> None:
         self.executor = executor

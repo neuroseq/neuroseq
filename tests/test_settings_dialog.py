@@ -185,3 +185,25 @@ def test_the_settings_choose_the_plugins_new_biological_networks_start_with(
         assert roles.default_plugin_key("trace_extractor") == "suite2p"
     finally:
         roles.set_default_plugins({})
+
+
+def test_new_project_with_follows_developer_mode(gui: ProjectWorkspace) -> None:
+    from neuroseq.core.substrates import set_developer_mode
+
+    new_with = next(
+        a.menu()
+        for a in gui.menu_file.actions()
+        if a.text().replace("&", "") == "New project with"
+    )
+
+    def labels() -> list[str]:
+        new_with.aboutToShow.emit()
+        return [a.text() for a in new_with.actions()]
+
+    try:
+        set_developer_mode(False)
+        assert not any("template" in label for label in labels())
+        set_developer_mode(True)
+        assert any("template" in label for label in labels())
+    finally:
+        set_developer_mode(False)

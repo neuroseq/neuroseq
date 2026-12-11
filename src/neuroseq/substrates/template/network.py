@@ -33,6 +33,7 @@ from neuroseq.core.compile import CompiledBlock
 from neuroseq.core.compile import CompileReport
 from neuroseq.core.compile import StimArrayLike
 from neuroseq.core.network import BaseNetwork
+from neuroseq.core.network import NetworkState
 from neuroseq.core.neurons import NeuronRegistry
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
@@ -75,7 +76,7 @@ class TemplateNetwork(PortCalibrations, BaseNetwork):
         self.uncalibrated_arbitrary = ChannelCalibration(
             InputModality.EXCITATORY, NATIVE_UNIT, self.config.mv_per_au
         )
-        self._runner = TemplateRunner(self.config.backend, executor)
+        self._runner = TemplateRunner(self.config.backend, executor, self._helper_lost)
         self._clock = 0.0
         self._v, self._refractory = self._rest()
         self._checkpoints: dict[str, dict[str, np.ndarray]] = {}
@@ -195,7 +196,18 @@ class TemplateNetwork(PortCalibrations, BaseNetwork):
 
     # native steps ------------------------------------------------------------------------
     def _prepare_native(self) -> RunHandle:
+        problems = self.config.problems()
+        if problems:
+            return RunHandle.failed("; ".join(problems))
         return self._runner.start()
+
+    def _helper_lost(self, reason: str | None) -> None:
+        """The helper process ended: a crash faults the network; a stop on
+        purpose (a cancelled run) leaves it to be prepared again."""
+        if reason is not None:
+            self._fault(reason)
+        elif self.state() == NetworkState.READY:
+            self._set_state(NetworkState.DEFINED)
 
     def _compile_native(self, request: BlockRequest) -> tuple[object, CompileReport]:
         return compile_plan(

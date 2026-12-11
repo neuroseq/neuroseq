@@ -26,7 +26,6 @@ from collections.abc import Callable
 from collections.abc import Mapping
 from typing import Any
 
-from neuroseq.core.calibration import PortCalibrations
 from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.compile import BlockRequest
@@ -210,12 +209,6 @@ def _feature_problems(adapter: BaseAdapter, network: BaseNetwork) -> list[str]:
         network.execution_mode, str
     ):
         problems.append("execution_mode must be a string")
-    if (
-        isinstance(network, PortCalibrations)
-        and inspect.getattr_static(own, "consumes", None)
-        is vars(PortCalibrations)["consumes"]
-    ):
-        problems.append("PortCalibrations networks must implement consumes()")
     return problems
 
 

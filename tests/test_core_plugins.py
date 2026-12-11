@@ -109,3 +109,23 @@ def test_the_bundled_processing_tools_are_registered() -> None:
     extractor = default_tool(ProcessingRole.TRACE_EXTRACTOR)
     assert segmenter is not None and segmenter.key == "cellpose"
     assert extractor is not None and extractor.key == "suite2p"
+
+
+def test_a_plugin_without_roles_fills_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A plugin that forgot ``roles`` is never offered for a role; it does
+    not break the lookups of the others."""
+
+    class NoRoles(BaseDeviceAdapter):
+        key = "no_roles"
+        display_name = "No roles"
+
+    registry: PluginRegistry = PluginRegistry(
+        "neuroseq_test_no_builtins_2", "none.group", BaseDeviceAdapter
+    )
+    monkeypatch.setitem(
+        sys.modules, "neuroseq_test_no_builtins_2", types.ModuleType("no_builtins")
+    )
+    monkeypatch.setattr("neuroseq.core.plugins.metadata.entry_points", lambda group: [])
+    registry.register(NoRoles())
+    registry.register(_Plugin("imager", {DeviceRole.IMAGER}))
+    assert [p.key for p in registry.with_role(DeviceRole.IMAGER)] == ["imager"]
