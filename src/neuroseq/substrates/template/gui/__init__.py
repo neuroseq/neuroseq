@@ -34,4 +34,5 @@ SUBSTRATE_GUI = SubstrateGui(
     _add,
     icon="mdi6.content-copy",
     start_label="the template network (developer)",
+    job_texts={"running": "Simulating the template network…"},
 )

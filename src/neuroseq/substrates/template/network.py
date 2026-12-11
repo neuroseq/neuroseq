@@ -4,9 +4,9 @@ The required description (neurons, capabilities, calibration) and the
 three native steps, each delegating: compile.py builds the plan,
 backend.py runs it, readout.py turns the result into datasets. Optional
 members are overridden only where this network has something to say: its
-clock, checkpoints (it says checkpointable), structure, describe, the
-background executor, and the opt-in features it offers: named input ports
-(PortCalibrations) and browsing its definition (Inspectable).
+clock, structure, describe and the background executor. It also offers
+opt-in features: named input ports (PortCalibrations), checkpoints
+(Checkpointable) and browsing its definition (Inspectable).
 """
 
 from __future__ import annotations
@@ -40,7 +40,6 @@ from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import TaskExecutor
 from neuroseq.core.structure import NetworkStructure
 from neuroseq.substrates.template import KIND
-from neuroseq.substrates.template import VERSION
 from neuroseq.substrates.template.backend import Job
 from neuroseq.substrates.template.backend import TemplateRunner
 from neuroseq.substrates.template.compile import NATIVE_UNIT
@@ -56,8 +55,6 @@ SPACING_UM = 20.0
 
 class TemplateNetwork(PortCalibrations, BaseNetwork):
     substrate = KIND
-    adapter_version = VERSION
-    job_texts = {"running": "Simulating the template network…"}
 
     def __init__(
         self,
@@ -102,16 +99,12 @@ class TemplateNetwork(PortCalibrations, BaseNetwork):
             inputs=inputs,
             observables=(
                 ObservableCapability(ObservableKind.SPIKES, "spike"),
-                ObservableCapability(
-                    ObservableKind.MEMBRANE_VOLTAGE,
-                    "mV",
-                    sample_dt_s=self.config.dt_s,
-                ),
+                ObservableCapability(ObservableKind.MEMBRANE_VOLTAGE, "mV"),
             ),
             state_continuity=StateContinuity.CONTINUOUS,
             execution_modes=frozenset({ExecutionMode.DIRECT}),
-            checkpointable=True,
             simulated=True,
+            clock_resolution_s=self.config.dt_s,
         )
 
     def calibration(self) -> Calibration:
@@ -128,16 +121,9 @@ class TemplateNetwork(PortCalibrations, BaseNetwork):
         stim = self.stim_arrays.get(port)
         return stim is not None and modality_for_stim_type(int(stim.stim_type)) in SIGNS
 
-    def set_stim_arrays(self, arrays: Mapping[str, StimArrayLike]) -> None:
-        self.stim_arrays = arrays
-
     # optional members ---------------------------------------------------------------
     def clock_s(self) -> float:
         return self._clock
-
-    @property
-    def clock_resolution_s(self) -> float:
-        return self.config.dt_s
 
     def structure(self) -> NetworkStructure:
         n = self.config.n_neurons

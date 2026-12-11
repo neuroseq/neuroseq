@@ -57,13 +57,19 @@ with its level (adapter or network), how it is provided and its meaning:
 - shared and final: the network lifecycle (`prepare`, `compile`, `submit`,
   state): never override it;
 - optional with a default: override only what your substrate has to say
-  (this template overrides the clock, checkpoints, structure, describe and
-  the executor);
+  (this template overrides the clock, structure, describe and the
+  executor);
 - opt-in features: subclass the mixin or implement the protocol. The
-  template uses `PortCalibrations` (named inputs) and `Inspectable`. Others
-  are `SwitchesExecutionMode` and `AwaitsImports` (direct runs and
-  hand-off, see the biological network), `HasPluginRoles`,
-  `KeepsImagingState` and `AdoptsImports`.
+  template uses `PortCalibrations` (named inputs and the project's stim
+  arrays), `Checkpointable` and `Inspectable`. Other network features are
+  `SwitchesExecutionMode`, `AwaitsImports` and `DeliversThroughHost`
+  (direct runs and hand-off, see the biological network),
+  `HasPluginRoles`, `KeepsImagingState`, `KeepsHistory`, `DrivesGroups`,
+  `IncludesImportedData`, `MigratesProjects` and `AdoptsImports`. Adapter
+  features are `KeepsProjectState`, `ReadsOlderFiles` and
+  `AdoptsOtherKinds`;
+- presentation lives in the substrate's `SUBSTRATE_GUI` (`gui/`): icon,
+  menus, the background job's texts, a window title, console names.
 
 Units: an input in a.u. becomes the native unit through its port's
 calibration; an input already in a native unit must be in the unit the

@@ -15,7 +15,6 @@ import numpy as np
 
 from neuroseq.core.substrates import ArchivePayload
 from neuroseq.substrates.template import KIND
-from neuroseq.substrates.template import VERSION
 
 SCHEMA = 1
 STATE_BLOB = "state.npz"
@@ -36,7 +35,6 @@ def _arrays(blob: bytes) -> dict[str, np.ndarray]:
 def to_payload(network: Any, *, include_state: bool) -> ArchivePayload:
     manifest: dict[str, Any] = {
         "kind": KIND,
-        "adapter_version": VERSION,
         "schema": SCHEMA,
         "config": network.config.to_dict(),
         "ports": network.port_calibration_dict(),

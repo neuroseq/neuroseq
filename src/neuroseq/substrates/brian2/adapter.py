@@ -74,7 +74,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 KIND = "brian2"
-VERSION = "1"
 DEFAULT_NAME = "Brian2 model"
 #: The pickled simulation state of a version-2 archive.
 V2_STATE_FILE = "b2_stored_state.pkl"
@@ -147,12 +146,6 @@ class Brian2RunPlan:
 
 class Brian2Network(PortCalibrations, BaseNetwork):
     substrate = KIND
-    adapter_version = VERSION
-    #: Texts of the workspace's background job while it runs a block.
-    job_texts = {
-        "preparing": "Preparing Brian2 simulation…",
-        "running": "Simulating Brian2...",
-    }
 
     def __init__(
         self,
@@ -179,11 +172,6 @@ class Brian2Network(PortCalibrations, BaseNetwork):
         self.port_calibration: dict[str, ChannelCalibration] = {}
 
     # model ----------------------------------------------------------------
-    @property
-    def title_hint(self) -> str:
-        """The model's name, for window and tab titles."""
-        return str(getattr(self.model, "name", "") or "")
-
     def adopt(self, other: Brian2Network) -> None:
         """Take over ``other``'s model (importing another project's model),
         with what its input arrays need: its ports' calibrations (over ours)
@@ -331,10 +319,11 @@ class Brian2Network(PortCalibrations, BaseNetwork):
             inputs=tuple(inputs),
             observables=tuple(self._observables()),
             state_continuity=StateContinuity.CONTINUOUS,
-            time_scale=1.0,
             execution_modes=frozenset({ExecutionMode.DIRECT}),
-            checkpointable=True,
             simulated=True,
+            # The simulation step: the clock may round a run's end up by up
+            # to one step.
+            clock_resolution_s=float(b2.defaultclock.dt / b2.second),
         )
 
     def _observables(self) -> Iterable[ObservableCapability]:
@@ -378,22 +367,12 @@ class Brian2Network(PortCalibrations, BaseNetwork):
             )
         )
 
-    def set_stim_arrays(self, arrays: Mapping[str, StimArrayLike]) -> None:
-        """The project's stim arrays: port units and modalities come from them."""
-        self.stim_arrays = arrays
-
     def consumes(self, stim_name: str) -> bool:
         """Whether the model reads the stim array ``stim_name``."""
         return stim_name in referenced_ports(self.model)
 
     def clock_s(self) -> float:
         return float(self.model.get_sim_time_secs())
-
-    @property
-    def clock_resolution_s(self) -> float:
-        """The simulation time step: the clock may round a run's end up by
-        up to one step."""
-        return float(b2.defaultclock.dt / b2.second)
 
     def checkpoints(self) -> tuple[str, ...]:
         return tuple(self.model.checkpoints)
@@ -445,9 +424,6 @@ class Brian2Network(PortCalibrations, BaseNetwork):
     @staticmethod
     def inspection_units(value: Any) -> str | None:
         return str(value.dim) if isinstance(value, b2.Quantity) else None
-
-    def console_namespace(self) -> dict[str, Any]:
-        return {"b2": b2, "model": self.model}
 
     # compile / submit -------------------------------------------------------
     def _compile_native(self, request: BlockRequest) -> tuple[object, CompileReport]:
@@ -649,7 +625,6 @@ class Brian2Adapter(BaseAdapter):
     display_name = "Brian2 model"
     #: A blank "New project" starts with an empty Brian2 model.
     in_new_projects = True
-    version = VERSION
     max_per_project: int | None = 1
 
     # App-level settings (GuiSettings.substrate_settings["brian2"]) --------
@@ -714,7 +689,6 @@ class Brian2Adapter(BaseAdapter):
             blobs["stored_state.pkl"] = stored_state
         manifest = {
             "kind": KIND,
-            "adapter_version": VERSION,
             "schema": self.SCHEMA,
             "has_state": stored_state is not None,
             "synapse_ram_mb": network.synapse_ram_mb,

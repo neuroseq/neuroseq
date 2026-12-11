@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from neuroseq.core.capabilities import ExecutionMode
+from neuroseq.core.extensions import Checkpointable
 from neuroseq.run_bar_state import MODE_LABELS
 
 if TYPE_CHECKING:
@@ -62,7 +63,7 @@ def overview_rows(project: Project, network: NeuralNetwork) -> list[tuple[str, s
         if m in capabilities.execution_modes
     ]
     rows.append(("Runs", ", ".join(modes) if modes else "cannot run (data only)"))
-    if capabilities.checkpointable:
+    if isinstance(network, Checkpointable):
         rows.append(("Checkpoints", ", ".join(network.checkpoints()) or "none yet"))
     groups = [e for e in project.experiments.values() if e.network_id == network.id]
     runs = sum(len(e.runs) for e in groups)

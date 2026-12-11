@@ -9,6 +9,7 @@ is recorded in :func:`unavailable_substrates` instead of raising.
 
 from __future__ import annotations
 
+import functools
 import importlib
 import logging
 from abc import ABC
@@ -20,6 +21,7 @@ from dataclasses import field
 from importlib import metadata
 from typing import Any
 
+from neuroseq.core.extensions import KeepsProjectState
 from neuroseq.core.network import NeuralNetwork
 
 logger = logging.getLogger(__name__)
@@ -44,8 +46,7 @@ def builtin_substrate_modules() -> tuple[str, ...]:
 class ArchivePayload:
     """A network as stored in a project archive.
 
-    ``manifest`` is JSON and holds at least "kind", "adapter_version" and
-    "schema"; ``blobs`` maps relative paths to bytes.
+    ``manifest`` is JSON and holds at least "kind" and "schema"; ``blobs`` maps relative paths to bytes.
     """
 
     manifest: dict[str, Any]
@@ -60,7 +61,8 @@ class LegacyNetwork:
     network: NeuralNetwork
     #: Make it the active network (else the first runnable one becomes so).
     activate: bool = False
-    #: Store its run history once, as a data group (``history_readout()``).
+    #: Store its run history once, as a data group (the network
+    #: KeepsHistory).
     store_history: bool = False
 
 
@@ -68,15 +70,16 @@ class BaseAdapter(ABC):
     """What a substrate's adapter is: every adapter subclasses this.
 
     The four abstract methods and the identity attributes are required.
-    Everything else is optional: it has a default here that means "this
-    substrate has nothing to add", and the app calls it unconditionally.
+    Everything else here is optional: it has a default that means "this
+    substrate has nothing to add", and the app uses it unconditionally.
+    What only some substrates do is a feature protocol in core.extensions
+    (KeepsProjectState, ReadsOlderFiles, AdoptsOtherKinds).
     ``core.extensions.CONTRACT`` lists every member with its meaning.
     """
 
     # Identity (required) -------------------------------------------------
     kind: str
     display_name: str
-    version: str
 
     # Identity and registry (optional) --------------------------------------
     #: Networks of this kind one project may hold (None: no limit).
@@ -88,9 +91,6 @@ class BaseAdapter(ABC):
     #: Module holding its SUBSTRATE_GUI (None: the ``gui`` package next to
     #: the adapter's module).
     gui_module: str | None = None
-    #: Its networks keep the project's imaging state (segmentation, videos);
-    #: ``ops`` is then what projects do with them.
-    holds_imaging_state: bool = False
     #: Its networks stand for imported recordings.
     holds_imported_data: bool = False
     #: Saved even when the user leaves network definitions out.
@@ -105,11 +105,6 @@ class BaseAdapter(ABC):
     def default_network_name(self) -> str:
         """The name of a new network of this kind (made unique)."""
         return self.display_name
-
-    @property
-    def ops(self) -> Any:
-        """Project operations of an imaging substrate (holds_imaging_state)."""
-        return None
 
     # Networks (required) ---------------------------------------------------
     @abstractmethod
@@ -155,55 +150,6 @@ class BaseAdapter(ABC):
     def apply_settings(self, values: Mapping[str, Any]) -> None:
         """Use changed app-level settings."""
         return None
-
-    # Projects (optional) --------------------------------------------------------
-    def adopt(self, network: NeuralNetwork) -> NeuralNetwork | None:
-        """A network of this kind replacing ``network`` of another kind
-        (e.g. one saved before this substrate existed); None keeps it."""
-        return None
-
-    def read_v2_archive(
-        self,
-        zf: Any,
-        metadata: Mapping[str, Any],
-        entries: list[dict],
-        report: Any = None,
-        *,
-        include_state: bool = True,
-        require_model: bool = True,
-    ) -> list[LegacyNetwork]:
-        """Its networks in a version-2 archive."""
-        return []
-
-    def begin_project_load(self, project: Any, zf: Any, metadata: dict) -> None:
-        """Before a project's networks load: read what it keeps outside them."""
-        return None
-
-    def finish_project_load(self, project: Any) -> None:
-        """After a project's networks and links loaded."""
-        return None
-
-    def save_project_state(
-        self, project: Any, zf: Any, metadata: dict, options: Any
-    ) -> None:
-        """Before a project is written: store what it keeps outside networks."""
-        return None
-
-    def read_import_state(self, zf: Any) -> Any:
-        """What it keeps with imported data (None: nothing)."""
-        return None
-
-    def apply_import_state(self, project: Any, extras: Any) -> None:
-        """Use what read_import_state() returned."""
-        return None
-
-    def neurons_trimmed(self, project: Any, kept_ids: list[int]) -> None:
-        """The project dropped neurons; ``kept_ids`` remain."""
-        return None
-
-    def neuron_count_hint(self, project: Any) -> int:
-        """Neurons the project implies through this substrate (0: none)."""
-        return 0
 
 
 class PrivateBackendMissing(ImportError):
@@ -329,11 +275,28 @@ def substrates() -> tuple[BaseAdapter, ...]:
     )
 
 
+@functools.cache
+def _distribution_version(package: str) -> str:
+    for name in metadata.packages_distributions().get(package, [package]):
+        try:
+            return metadata.version(name)
+        except metadata.PackageNotFoundError:
+            continue
+    return ""
+
+
+def code_version(network: NeuralNetwork) -> str:
+    """The version of the package ``network``'s code comes from (NeuroSeq
+    for its own substrates, else the plugin's distribution); "" when it
+    cannot be told. Recorded in run provenance."""
+    return _distribution_version(type(network).__module__.split(".", 1)[0])
+
+
 def imaging_substrate() -> BaseAdapter | None:
     """The substrate whose networks keep a project's imaging state
-    (segmentation, calcium videos, delivery settings: an adapter with
-    ``holds_imaging_state``), if one is available."""
-    return next((a for a in substrates() if a.holds_imaging_state), None)
+    (segmentation, calcium videos, delivery settings: the adapter that
+    KeepsProjectState), if one is available."""
+    return next((a for a in substrates() if isinstance(a, KeepsProjectState)), None)
 
 
 def imaging_ops() -> Any:
@@ -341,7 +304,7 @@ def imaging_ops() -> Any:
     adapter's ``ops``: calcium videos, segmentation, acquisitions, ...);
     None when no substrate keeps imaging state."""
     adapter = imaging_substrate()
-    return adapter.ops if adapter is not None else None
+    return adapter.ops if isinstance(adapter, KeepsProjectState) else None
 
 
 def imported_data_substrate() -> BaseAdapter | None:

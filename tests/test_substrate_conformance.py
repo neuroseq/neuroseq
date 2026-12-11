@@ -89,6 +89,15 @@ def test_archive_problems_are_named() -> None:
 
 
 class _ClaimsCheckpointsNetwork(FakeNetwork):
+    def checkpoints(self) -> tuple[str, ...]:
+        return (1,)  # type: ignore[return-value]
+
+    def checkpoint(self, name: str) -> None:
+        return None
+
+    def restore(self, name: str) -> None:
+        return None
+
     def describe(self) -> dict[str, Any]:
         return {"not json": object()}
 
@@ -102,7 +111,6 @@ class _OverclaimingAdapter(FakeAdapter):
             name=name,
             network_id=network_id,
             capabilities=Capabilities(
-                checkpointable=True,
                 execution_modes=frozenset({ExecutionMode.HANDOFF}),
             ),
         )
@@ -110,10 +118,11 @@ class _OverclaimingAdapter(FakeAdapter):
 
 def test_feature_and_signature_problems_are_named() -> None:
     problems = _problems(_OverclaimingAdapter())
+    assert "checkpoints() must list names (str)" in problems
     assert (
-        "capabilities say checkpointable, but checkpoint() is the default" in problems
+        "HANDOFF needs pending_runs()/pending_run()/complete_pending() (AwaitsImports)"
+        in problems
     )
-    assert "HANDOFF needs pending_run()/complete_pending() (AwaitsImports)" in problems
     assert "describe() is not JSON-safe" in problems
     assert (
         "_OverclaimingAdapter.load_settings does not take the parameters of "

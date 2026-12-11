@@ -31,23 +31,18 @@ def _capabilities() -> Capabilities:
                 InputModality.EXCITATORY,
                 "mW",
                 frozenset({NeuronId(1)}),
-                0.001,
                 0.0166,
-                10,
                 None,
                 ("spiral",),
             ),
             InputCapability(InputModality.CURRENT, "amp", port="I_external"),
         ),
-        observables=(
-            ObservableCapability(ObservableKind.DFF, "dF/F", None, None, 1 / 30),
-        ),
+        observables=(ObservableCapability(ObservableKind.DFF, "dF/F"),),
         state_continuity=StateContinuity.EPISODIC,
-        time_scale=1e-3,
         execution_modes=frozenset({ExecutionMode.DIRECT, ExecutionMode.HANDOFF}),
-        checkpointable=True,
-        max_block_s=900.0,
         notes=("note",),
+        input_extension="tile",
+        clock_resolution_s=1e-4,
     )
 
 

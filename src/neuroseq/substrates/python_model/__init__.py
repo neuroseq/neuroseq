@@ -3,4 +3,3 @@ function (the PyNN demo, the sinus-offset model, user scripts) as a
 network."""
 
 KIND = "python_model"
-VERSION = "1"

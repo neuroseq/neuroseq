@@ -16,14 +16,17 @@ from qtpy import QtCore
 from qtpy import QtWidgets
 
 from neuroseq.core.capabilities import ExecutionMode
+from neuroseq.core.extensions import DeliversThroughHost
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunStatus
+from neuroseq.network_gui_registry import substrate_gui_of
 from neuroseq.run_dialogs import BroadcastDialog
 from neuroseq.utils import getSimulationTime
 from neuroseq.workspace_execution import WorkspaceTaskExecutor
 
 if TYPE_CHECKING:
     from neuroseq.core.network import NeuralNetwork
+    from neuroseq.project import CheckpointNetwork
     from neuroseq.project_workspace import ProjectWorkspace
 
 
@@ -105,7 +108,7 @@ class RunController(QtCore.QObject):
             QtWidgets.QMessageBox.critical(self.ws, "Error", f"{error}")
             return
 
-    def checkpoint_network(self) -> NeuralNetwork | None:
+    def checkpoint_network(self) -> CheckpointNetwork | None:
         """The network checkpoints act on: the active one if it supports
         them, else the first that does."""
         try:
@@ -254,10 +257,11 @@ class RunController(QtCore.QObject):
     def executor_for(self, network: Any) -> WorkspaceTaskExecutor:
         """The background job a network runs its work on, worded the way the
         network asks (``job_texts``), else after its name."""
+        gui = substrate_gui_of(network)
         texts = {
             "preparing": f"Preparing {network.name}…",
             "running": f"Running {network.name}…",
-            **dict(network.job_texts),
+            **(dict(gui.job_texts) if gui is not None else {}),
         }
         return WorkspaceTaskExecutor(
             self.ws,
@@ -274,7 +278,8 @@ class RunController(QtCore.QObject):
         host = self.ws.stimulator_host()
         for network in self.ws.project.networks.values():
             network.set_executor(self.executor_for(network))
-            network.attach_host(host)
+            if isinstance(network, DeliversThroughHost):
+                network.attach_host(host)
 
     def run_on_network(
         self,
@@ -304,7 +309,8 @@ class RunController(QtCore.QObject):
             # On this thread: padding may clear the undo history, which
             # notifies widgets.
             # Biological networks deliver direct runs through this tab's host.
-            network.attach_host(self.ws.stimulator_host())
+            if isinstance(network, DeliversThroughHost):
+                network.attach_host(self.ws.stimulator_host())
             window = project.prepare_run(
                 network.id, simulation_time, self.ws.settings.stim_padding_secs
             )

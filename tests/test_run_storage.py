@@ -4,6 +4,7 @@ rebuilt models and imported models."""
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 import numpy as np
@@ -233,7 +234,6 @@ def test_clock_rounding_is_not_taken_for_a_gap() -> None:
         return Readout([data], {"spikes": ObservableKind.SPIKES}, t0_s=start)
 
     class Rounding(FakeNetwork):
-        clock_resolution_s = 1e-4
         history_calls = 0
 
         def history_readout(self) -> Readout:
@@ -243,7 +243,9 @@ def test_clock_rounding_is_not_taken_for_a_gap() -> None:
     network = Rounding(
         n_neurons=1,
         name="Spikes only",
-        capabilities=spiking_capabilities(StateContinuity.CONTINUOUS),
+        capabilities=dataclasses.replace(
+            spiking_capabilities(StateContinuity.CONTINUOUS), clock_resolution_s=1e-4
+        ),
         readout_factory=spikes,
         auto_complete=True,
     )
@@ -253,3 +255,14 @@ def test_clock_rounding_is_not_taken_for_a_gap() -> None:
     network._clock += 5e-5  # the simulator rounded up to its step
     project.run_network(0.01)
     assert network.history_calls == 0
+
+
+def test_runs_record_the_version_of_the_code_that_ran_them() -> None:
+    import neuroseq
+
+    project = single_lif_neuron_many_stims()
+    network = require_brian2_network(project)
+    project.run_network(0.01)
+    run = _group(project, network.id).runs[-1]
+    assert run["code_version"] == neuroseq.__version__
+    assert "adapter_version" not in run

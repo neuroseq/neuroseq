@@ -17,7 +17,6 @@ from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.substrates import BaseAdapter
 from neuroseq.core.substrates import register_substrate
 from neuroseq.substrates.template import KIND
-from neuroseq.substrates.template import VERSION
 from neuroseq.substrates.template import archive
 from neuroseq.substrates.template.config import TemplateConfig
 from neuroseq.substrates.template.network import TemplateNetwork
@@ -26,7 +25,6 @@ from neuroseq.substrates.template.network import TemplateNetwork
 class TemplateAdapter(BaseAdapter):
     kind = KIND
     display_name = "Template network"
-    version = VERSION
     developer_only = True
 
     def default_config(self) -> dict[str, Any]:

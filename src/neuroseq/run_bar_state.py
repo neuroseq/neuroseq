@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from neuroseq.core.capabilities import ExecutionMode
+from neuroseq.core.extensions import AwaitsImports
+from neuroseq.core.extensions import Checkpointable
 from neuroseq.core.extensions import SwitchesExecutionMode
 from neuroseq.core.network import NetworkState
 
@@ -147,7 +149,9 @@ class RunBarState:
                 str(run.get("label", run["run_id"])),
                 str(run.get("seq_path", "")),
             )
-            for run in network.pending_runs()
+            for run in (
+                network.pending_runs() if isinstance(network, AwaitsImports) else []
+            )
         )
         return cls(
             network.id,
@@ -159,7 +163,7 @@ class RunBarState:
             why_not,
             offered if len(offered) > 1 else (),
             network_mode(network),
-            bool(capabilities.checkpointable),
+            isinstance(network, Checkpointable),
             pending,
             project.suggested_simulation_time_seconds(),
             choices,

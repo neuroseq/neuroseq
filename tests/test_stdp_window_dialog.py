@@ -104,12 +104,12 @@ class _FakeEditor:
         stim.values[time_slice, :] = values
 
 
-class _ModelNetwork(FakeNetwork):
-    """A network that keeps its state, can be reset to a checkpoint and
-    reports membrane voltage, a calcium response and synaptic weights; its
-    readouts are empty (the tests measure through _measure_readout)."""
+class _ModelWithoutCheckpoints(FakeNetwork):
+    """A network that keeps its state and reports membrane voltage, a
+    calcium response and synaptic weights; its readouts are empty (the
+    tests measure through _measure_readout)."""
 
-    def __init__(self, checkpointable: bool = True, **kwargs) -> None:
+    def __init__(self, **kwargs) -> None:
         super().__init__(
             n_neurons=3,
             name="Model",
@@ -121,13 +121,19 @@ class _ModelNetwork(FakeNetwork):
                     ObservableCapability(ObservableKind.SYNAPTIC_WEIGHT, ""),
                 ),
                 state_continuity=StateContinuity.CONTINUOUS,
-                checkpointable=checkpointable,
             ),
             **kwargs,
         )
         self.stored_checkpoints: list[str] = []
         self.restored_checkpoints: list[str] = []
         self._clocks: dict[str, float] = {}
+
+
+class _ModelNetwork(_ModelWithoutCheckpoints):
+    """The model network that can also be reset to a checkpoint."""
+
+    def checkpoints(self) -> tuple[str, ...]:
+        return tuple(self._clocks)
 
     def checkpoint(self, name: str) -> None:
         self.stored_checkpoints.append(name)
@@ -140,8 +146,8 @@ class _ModelNetwork(FakeNetwork):
 
 
 def _make_dialog(
-    qtbot, network: _ModelNetwork | None = None
-) -> tuple[_ModelNetwork, _FakeEditor, StdpWindowDialog]:
+    qtbot, network: _ModelWithoutCheckpoints | None = None
+) -> tuple[_ModelWithoutCheckpoints, _FakeEditor, StdpWindowDialog]:
     """A dialog on a project whose active network is ``network``. Returns the
     network (its checkpoints and blocks), the editor and the dialog."""
     project = Project()
@@ -723,7 +729,7 @@ def test_readout_and_sweep_mode_are_locked_while_the_sweep_runs(
 def test_networks_without_checkpoints_sweep_continuously(qtbot, monkeypatch) -> None:
     """Cells in a dish cannot be rewound: such networks get the continuous
     sweep (no checkpoints stored)."""
-    network, _editor, dialog = _make_dialog(qtbot, _ModelNetwork(checkpointable=False))
+    network, _editor, dialog = _make_dialog(qtbot, _ModelWithoutCheckpoints())
     dialog.refresh()
     assert dialog.cmb_sweep_mode.currentText() == dialog.CONTINUOUS_MODE
     assert not dialog.cmb_sweep_mode.isEnabled()
@@ -774,7 +780,7 @@ def _calcium_readout(dialog: StdpWindowDialog, amplitude: float):
 
 
 def test_the_calcium_readout_measures_the_dff_response(qtbot) -> None:
-    network, _editor, dialog = _make_dialog(qtbot, _ModelNetwork(checkpointable=False))
+    network, _editor, dialog = _make_dialog(qtbot, _ModelWithoutCheckpoints())
     dialog.cmb_readout.setCurrentText(dialog.CALCIUM_READOUT)
     dialog.spn_presynaptic.setValue(0)
     dialog.spn_postsynaptic.setValue(1)
@@ -795,7 +801,7 @@ def test_weight_mode_places_the_first_pairing_after_the_baseline_run(
 ) -> None:
     """The 1 ms run reading the baseline weight moves the clock: the first
     pairing goes after it (a network keeping its state cannot run back)."""
-    network, _editor, dialog = _make_dialog(qtbot, _ModelNetwork(checkpointable=False))
+    network, _editor, dialog = _make_dialog(qtbot, _ModelWithoutCheckpoints())
     _use_weight_readout(dialog)
     monkeypatch.setattr(dialog, "_read_synapse_weight", lambda readout: 6.0)
     dialog.start()

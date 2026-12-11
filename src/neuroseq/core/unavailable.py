@@ -30,7 +30,6 @@ class UnavailableNetwork(BaseNetwork):
         self.payload = payload
         self.reason = reason
         self.substrate = str(payload.manifest.get("kind", "unknown"))
-        self.adapter_version = str(payload.manifest.get("adapter_version", "?"))
         self._fault_message = reason
 
     def neurons(self) -> NeuronRegistry:

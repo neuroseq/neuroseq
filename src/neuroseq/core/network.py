@@ -6,10 +6,7 @@ import logging
 import uuid
 from abc import ABC
 from abc import abstractmethod
-from collections.abc import Callable
-from collections.abc import Mapping
 from enum import StrEnum
-from types import MappingProxyType
 from typing import Any
 from typing import Protocol
 from typing import final
@@ -28,7 +25,6 @@ from neuroseq.core.compile import block_content_hash
 from neuroseq.core.compile import generic_checks
 from neuroseq.core.id_assignment import IdAssignment
 from neuroseq.core.neurons import NeuronRegistry
-from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunStatus
 from neuroseq.core.runs import TaskExecutor
@@ -51,7 +47,6 @@ class NeuralNetwork(Protocol):
     id: str
     name: str
     substrate: str
-    adapter_version: str
 
     def neurons(self) -> NeuronRegistry: ...
     def capabilities(self) -> Capabilities: ...
@@ -62,41 +57,15 @@ class NeuralNetwork(Protocol):
     def prepare(self) -> RunHandle: ...
     def compile(self, request: BlockRequest) -> CompiledBlock: ...
     def submit(self, block: CompiledBlock) -> RunHandle: ...
-    def checkpoints(self) -> tuple[str, ...]: ...
-    def checkpoint(self, name: str) -> None: ...
-    def restore(self, name: str) -> None: ...
     def describe(self) -> dict[str, Any]: ...
-    def on_state_changed(self, callback: Callable[[NetworkState], None]) -> None: ...
 
     # Optional members: BaseNetwork has a default for each ----------------
     @property
     def fault_message(self) -> str | None:
         """Why the network is FAULTED or UNAVAILABLE (None otherwise)."""
 
-    @property
-    def job_texts(self) -> Mapping[str, str]:
-        """Texts of the background job running its blocks
-        ("preparing", "running"; missing keys use generic texts)."""
-
-    @property
-    def title_hint(self) -> str:
-        """A window and tab title it suggests ("" for none)."""
-
-    @property
-    def clock_resolution_s(self) -> float | None:
-        """The step its clock moves in (None: not fixed)."""
-
     def structure(self) -> NetworkStructure: ...
     def set_executor(self, executor: TaskExecutor) -> None: ...
-    def attach_host(self, host: Any) -> None: ...
-    def set_stim_arrays(self, arrays: Mapping[str, StimArrayLike]) -> None: ...
-    def input_extension(self) -> str | None: ...
-    def pending_runs(self) -> list[dict[str, Any]]: ...
-    def history_readout(self) -> Readout | None: ...
-    def groups_driven_by(self, stim_name: str) -> tuple[str, ...]: ...
-    def include_data(self, n_neurons: int, kinds: tuple[str, ...]) -> None: ...
-    def migrate(self, project: Any) -> None: ...
-    def console_namespace(self) -> dict[str, Any]: ...
 
 
 def new_network_id() -> str:
@@ -108,15 +77,18 @@ class BaseNetwork(ABC):
 
     Every member falls in one of three groups, the same for every network:
 
-    - shared lifecycle (``state``, listeners, ``prepare``/``compile``/
-      ``submit``): ``@final``, never overridden, so every substrate runs
-      blocks through the same checks and state changes;
+    - shared lifecycle (``state``, ``prepare``/``compile``/``submit``):
+      ``@final``, never overridden, so every substrate runs blocks through
+      the same checks and state changes;
     - required description (``neurons``, ``capabilities``, ``calibration``):
       abstract, every network implements them;
-    - optional, with a default (clock, checkpoints, structure, executor,
-      ``describe``, the ``_native`` hooks): overridden only where the
-      network's capabilities say so (``checkpointable``, a runnable
-      execution mode, ...).
+    - optional, with a default (clock, structure, executor, ``describe``,
+      the ``_native`` hooks): overridden where they apply (a runnable
+      execution mode needs ``_compile_native`` and ``_submit_native``).
+
+    What only some networks do is a feature protocol in core.extensions
+    (checkpoints, hand-off runs, ...), or core.calibration.PortCalibrations
+    for networks whose inputs are named ports.
 
     A network that cannot run (state UNAVAILABLE, or no execution mode
     besides NONE) gets a compile error and failed handles from the shared
@@ -124,7 +96,6 @@ class BaseNetwork(ABC):
     """
 
     substrate = "base"
-    adapter_version = "1"
 
     def __init__(
         self,
@@ -136,7 +107,6 @@ class BaseNetwork(ABC):
         self.id = network_id or new_network_id()
         self.name = name
         self._state = state
-        self._state_listeners: list[Callable[[NetworkState], None]] = []
         self._fault_message: str | None = None
 
     # required description ------------------------------------------------
@@ -155,15 +125,6 @@ class BaseNetwork(ABC):
 
     def clock_s(self) -> float:
         return 0.0
-
-    def checkpoints(self) -> tuple[str, ...]:
-        return ()
-
-    def checkpoint(self, name: str) -> None:
-        raise NotImplementedError(f"{self.substrate} networks have no checkpoints.")
-
-    def restore(self, name: str) -> None:
-        raise NotImplementedError(f"{self.substrate} networks have no checkpoints.")
 
     def structure(self) -> NetworkStructure:
         """What the network is made of (default: its neurons only);
@@ -186,60 +147,6 @@ class BaseNetwork(ABC):
         """Networks that run work in the background take the app's executor."""
         return None  # optional: networks that run work in-process ignore it
 
-    #: Texts of the background job running its blocks ("preparing",
-    #: "running"); missing keys use generic texts.
-    job_texts: Mapping[str, str] = MappingProxyType({})
-
-    @property
-    def title_hint(self) -> str:
-        """A window and tab title it suggests (e.g. a model's name)."""
-        return ""
-
-    @property
-    def clock_resolution_s(self) -> float | None:
-        """The step its clock moves in: a run may end up to one step late."""
-        return None
-
-    def attach_host(self, host: Any) -> None:
-        """The workspace's delivery host, for networks that deliver through a
-        device (direct runs of a biological network)."""
-        return None
-
-    def set_stim_arrays(self, arrays: Mapping[str, StimArrayLike]) -> None:
-        """The project's stim arrays, for networks that read port
-        information (names, units) from them before a run."""
-        return None
-
-    def input_extension(self) -> str | None:
-        """How the project extends input arrays for a run past their end
-        ("pad", "tile"); None: pad continuous networks, else nothing."""
-        return None
-
-    def pending_runs(self) -> list[dict[str, Any]]:
-        """Handed-off runs waiting for their recording to be imported."""
-        return []
-
-    def history_readout(self) -> Readout | None:
-        """Everything it recorded so far, to refill a session group
-        (None: it keeps no history)."""
-        return None
-
-    def groups_driven_by(self, stim_name: str) -> tuple[str, ...]:
-        """Its neuron groups the input ``stim_name`` drives."""
-        return ()
-
-    def include_data(self, n_neurons: int, kinds: tuple[str, ...]) -> None:
-        """Imported data of ``n_neurons`` and ``kinds`` was attached to it."""
-        return None
-
-    def migrate(self, project: Any) -> None:
-        """Adjust a just-loaded project (e.g. units of an older file)."""
-        return None
-
-    def console_namespace(self) -> dict[str, Any]:
-        """Names it adds to the Python console."""
-        return {}
-
     # shared lifecycle (final) -------------------------------------------
     @final
     def state(self) -> NetworkState:
@@ -250,21 +157,12 @@ class BaseNetwork(ABC):
         return self._fault_message
 
     @final
-    def on_state_changed(self, callback: Callable[[NetworkState], None]) -> None:
-        self._state_listeners.append(callback)
-
-    @final
     def _set_state(self, state: NetworkState) -> None:
         if state == self._state:
             return
         self._state = state
         if state != NetworkState.FAULTED:
             self._fault_message = None
-        for callback in list(self._state_listeners):
-            try:
-                callback(state)
-            except Exception:
-                logger.exception("Network state listener raised")
 
     @final
     def _fault(self, message: str) -> None:

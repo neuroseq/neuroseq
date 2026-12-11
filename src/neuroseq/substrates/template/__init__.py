@@ -6,4 +6,3 @@ registry imports ``adapter`` only.
 """
 
 KIND = "template"
-VERSION = "1"

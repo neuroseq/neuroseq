@@ -17,6 +17,7 @@ from qtpy import QtWidgets
 
 from neuroseq import theme as theme_module
 from neuroseq.core.capabilities import ObservableKind
+from neuroseq.core.extensions import Checkpointable
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunStatus
@@ -728,7 +729,7 @@ class StdpWindowDialog(SelfRaisingDialog):
                 self._target_id = network.id
                 self._choose_readout(network)
             capabilities = network.capabilities()
-            self._checkpointable = bool(capabilities.checkpointable)
+            self._checkpointable = isinstance(network, Checkpointable)
             if not self._checkpointable:
                 self.cmb_sweep_mode.setCurrentText(self.CONTINUOUS_MODE)
             if target.why_not is None:
@@ -955,6 +956,7 @@ class StdpWindowDialog(SelfRaisingDialog):
             self._baseline_sample = int(np.ceil(network.clock_s() / stim.dt))
             self._point_start = self._baseline_sample
             self._checkpoint = f"STDP window baseline {id(self)}"
+            assert isinstance(network, Checkpointable)  # reset mode needs it
             network.checkpoint(self._checkpoint)
             # Reset mode reuses the same array region for every Δt point (each
             # rewinds to this checkpoint), so - unlike the append-forward
@@ -1030,7 +1032,9 @@ class StdpWindowDialog(SelfRaisingDialog):
         the array (and therefore without moving the camera) between points.
         """
         if self._checkpoint is not None and self._session is not None:
-            self._session.network.restore(self._checkpoint)
+            network = self._session.network
+            assert isinstance(network, Checkpointable)  # it took the checkpoint
+            network.restore(self._checkpoint)
         self._point_start = self._baseline_sample
         stim = self._require_stim()
         if self._point_span_end_sample > self._baseline_sample:

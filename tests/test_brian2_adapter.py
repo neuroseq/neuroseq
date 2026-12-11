@@ -7,6 +7,7 @@ import pytest
 
 from neuroseq.core.capabilities import InputModality
 from neuroseq.core.capabilities import ObservableKind
+from neuroseq.core.extensions import Checkpointable
 from neuroseq.core.network import NetworkState
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.substrates import substrate
@@ -165,7 +166,7 @@ def test_capabilities_ports_and_calibration() -> None:
     ports = {c.port: c for c in capabilities.inputs}
     assert set(ports) == {"stimulus"}
     assert ports["stimulus"].modality == InputModality.EXCITATORY
-    assert capabilities.checkpointable
+    assert isinstance(network, Checkpointable)
     kinds = {o.kind for o in capabilities.observables}
     assert {ObservableKind.MEMBRANE_VOLTAGE, ObservableKind.SPIKES} <= kinds
     calibration = network.calibration().lookup(InputModality.EXCITATORY, "stimulus")

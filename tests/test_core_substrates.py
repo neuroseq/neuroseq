@@ -7,6 +7,9 @@ from collections.abc import Iterator
 import pytest
 
 from neuroseq.core import substrates
+from neuroseq.core.extensions import AdoptsOtherKinds
+from neuroseq.core.extensions import KeepsProjectState
+from neuroseq.core.extensions import ReadsOlderFiles
 from neuroseq.core.substrates import register_substrate
 from neuroseq.core.substrates import substrate
 from tests.fake_network import FakeAdapter
@@ -100,14 +103,13 @@ def test_optional_adapter_members_have_defaults() -> None:
     assert adapter.default_network_name == "Fake"
     assert adapter.legacy_kinds == () and adapter.analysis_plugin_dirs == ()
     assert not (adapter.in_new_projects or adapter.always_saved)
-    assert not (adapter.holds_imaging_state or adapter.holds_imported_data)
-    assert adapter.ops is None and adapter.gui_module is None
+    assert not adapter.holds_imported_data and adapter.gui_module is None
     assert adapter.load_settings({"a": 1}, {}) == {"a": 1}
     assert adapter.load_settings(None, {}) == {}
-    assert adapter.read_v2_archive(None, {}, []) == []
-    assert adapter.read_import_state(None) is None
-    assert adapter.neuron_count_hint(None) == 0
-    assert adapter.adopt(adapter.create({}, name="N")) is None
+    # What only some substrates do is a feature protocol, not a default.
+    assert not isinstance(
+        adapter, KeepsProjectState | ReadsOlderFiles | AdoptsOtherKinds
+    )
 
 
 def test_adapter_archive_round_trip() -> None:

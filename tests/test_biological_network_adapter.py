@@ -14,6 +14,7 @@ from qtpy import QtCore
 from neuroseq.core.capabilities import InputModality
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.devices import BaseDeviceAdapter
+from neuroseq.core.extensions import Checkpointable
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.roles import ROLES
 from neuroseq.devices.syscon2 import biological_network_settings as syscon2_settings
@@ -152,14 +153,13 @@ def test_capabilities_follow_the_preparation_and_video() -> None:
     capabilities = network.capabilities()
     assert [c.modality for c in capabilities.inputs] == [InputModality.EXCITATORY]
     assert capabilities.observable(ObservableKind.DFF) is not None
-    assert not capabilities.checkpointable
+    assert not isinstance(network, Checkpointable)
     state.preparation["opsins"] = ["ChrimsonR", "somBiPOLES"]
     state.calcium_videos.append({"id": "v", "name": "v", "paths": [], "fps": 30.0})
     state.selected_calcium_video_id = "v"
     capabilities = network.capabilities()
     assert InputModality.INHIBITORY in {c.modality for c in capabilities.inputs}
-    dff = capabilities.observable(ObservableKind.DFF)
-    assert dff is not None and dff.sample_dt_s == 1 / 30.0
+    assert capabilities.observable(ObservableKind.DFF) is not None
 
 
 def test_biological_networks_round_trip(tmp_path) -> None:

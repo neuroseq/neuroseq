@@ -19,12 +19,10 @@ from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.network import BaseNetwork
 from neuroseq.core.neurons import NeuronRegistry
 from neuroseq.substrates.recorded import KIND
-from neuroseq.substrates.recorded import VERSION
 
 
 class RecordedNetwork(BaseNetwork):
     substrate = KIND
-    adapter_version = VERSION
 
     def __init__(
         self,

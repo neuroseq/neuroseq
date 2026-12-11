@@ -21,7 +21,7 @@ def test_keeps_payload_and_refuses_to_run() -> None:
     )
     assert net.payload is payload
     assert net.payload.blobs == {"state.bin": b"\x00\x01\xff"}
-    assert net.substrate == "chip" and net.adapter_version == "3"
+    assert net.substrate == "chip"
     assert net.state() == NetworkState.UNAVAILABLE
     assert not net.capabilities().controllable
     block = net.compile(BlockRequest((), (0.0, 1.0)))

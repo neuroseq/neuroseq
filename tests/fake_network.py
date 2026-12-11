@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from neuroseq.core.calibration import Calibration
+from neuroseq.core.calibration import ChannelCalibration
 from neuroseq.core.calibration import PortCalibrations
 from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import StateContinuity
@@ -108,7 +109,7 @@ class FakePortNetwork(PortCalibrations, FakeNetwork):
     def __init__(self, *, ports: tuple[str, ...] = (), **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.ports = ports
-        self.port_calibration = {}
+        self.port_calibration: dict[str, ChannelCalibration] = {}
 
     def consumes(self, port: str) -> bool:
         return port in self.ports
@@ -117,8 +118,6 @@ class FakePortNetwork(PortCalibrations, FakeNetwork):
 class FakeAdapter(BaseAdapter):
     kind = "fake"
     display_name = "Fake"
-    version = "1"
-    max_per_project: int | None = None
 
     def default_config(self) -> dict[str, Any]:
         return {"n_neurons": 4}
@@ -137,7 +136,6 @@ class FakeAdapter(BaseAdapter):
         return ArchivePayload(
             {
                 "kind": self.kind,
-                "adapter_version": self.version,
                 "schema": 1,
                 "config": dict(network.config),
             },

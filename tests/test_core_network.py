@@ -10,6 +10,7 @@ from neuroseq.core.capabilities import ObservableCapability
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.compile import BlockRequest
 from neuroseq.core.compile import CompileReport
+from neuroseq.core.extensions import Checkpointable
 from neuroseq.core.id_assignment import IdAssignment
 from neuroseq.core.network import NetworkState
 from neuroseq.core.network import NeuralNetwork
@@ -36,15 +37,12 @@ def test_fake_network_satisfies_the_protocol() -> None:
 
 def test_submit_runs_and_returns_to_ready() -> None:
     net = FakeNetwork(capabilities=CAPS)
-    states: list[NetworkState] = []
-    net.on_state_changed(states.append)
     block = net.compile(_request())
     assert block.report.ok and block.network_id == net.id
     handle = net.submit(block)
     assert net.state() == NetworkState.RUNNING and handle.status == RunStatus.RUNNING
     net.complete()
     assert net.state() == NetworkState.READY and handle.status == RunStatus.DONE
-    assert states == [NetworkState.RUNNING, NetworkState.READY]
     assert net.clock_s() == 0.5
 
 
@@ -136,13 +134,8 @@ def test_cancel_returns_to_ready() -> None:
     assert handle.status == RunStatus.CANCELLED and net.state() == NetworkState.READY
 
 
-def test_checkpoints_default_to_unsupported() -> None:
-    net = FakeNetwork()
-    assert net.checkpoints() == ()
-    with pytest.raises(NotImplementedError):
-        net.checkpoint("x")
-    with pytest.raises(NotImplementedError):
-        net.restore("x")
+def test_checkpoints_are_a_feature() -> None:
+    assert not isinstance(FakeNetwork(), Checkpointable)
 
 
 def test_describe_and_default_id_assignment() -> None:
@@ -171,7 +164,6 @@ def test_no_network_overrides_the_shared_lifecycle() -> None:
     substrates.substrates()  # import every adapter module that can load
     final = (
         "state",
-        "on_state_changed",
         "_set_state",
         "_fault",
         "prepare",

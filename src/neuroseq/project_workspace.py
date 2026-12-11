@@ -39,6 +39,7 @@ from neuroseq.core.calibration import PortCalibrations
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.devices import DeviceRole
 from neuroseq.core.devices import device as device_adapter
+from neuroseq.core.extensions import AwaitsImports
 from neuroseq.core.extensions import KeepsImagingState
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.substrates import imaging_ops
@@ -74,6 +75,7 @@ from neuroseq.network_gui_registry import PluginAction
 from neuroseq.network_gui_registry import ToolContext
 from neuroseq.network_gui_registry import plugin_actions
 from neuroseq.network_gui_registry import plugin_gui_of
+from neuroseq.network_gui_registry import substrate_gui_of
 from neuroseq.network_gui_registry import substrate_guis
 from neuroseq.network_panel import NetworkPanel
 from neuroseq.project import ImportedComponents
@@ -1937,6 +1939,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         choices: list[tuple[str, str, str]] = []
         for network in self.project.networks.values():
+            if not isinstance(network, AwaitsImports):
+                continue
             for run in network.pending_runs():
                 seq = pathlib.Path(run["seq_path"]).name
                 choices.append(
@@ -3418,10 +3422,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
 
 def _networks_title(project: Project) -> str:
-    """What the networks suggest as a window and tab title (a network's
-    ``title_hint``, e.g. a Brian2 model's name), or ""."""
+    """What the networks suggest as a window and tab title (their
+    substrate GUI's ``title_hint``, e.g. a Brian2 model's name), or ""."""
     for network in project.networks.values():
-        hint = str(network.title_hint or "")
+        gui = substrate_gui_of(network)
+        hint = str(gui.title_hint(network) or "") if gui and gui.title_hint else ""
         if hint:
             return hint
     return ""

@@ -15,7 +15,6 @@ from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.substrates import BaseAdapter
 from neuroseq.core.substrates import register_substrate
 from neuroseq.substrates.recorded import KIND
-from neuroseq.substrates.recorded import VERSION
 from neuroseq.substrates.recorded.network import RecordedNetwork
 
 
@@ -25,8 +24,6 @@ class RecordedAdapter(BaseAdapter):
     #: Imported data groups get a network of this kind when the user asks
     #: for a new one (core.substrates.imported_data_substrate).
     holds_imported_data = True
-    version = VERSION
-    max_per_project: int | None = None
     #: Saved even without network definitions (it describes recorded data).
     always_saved = True
 
@@ -51,7 +48,6 @@ class RecordedAdapter(BaseAdapter):
         return ArchivePayload(
             {
                 "kind": KIND,
-                "adapter_version": VERSION,
                 "schema": 1,
                 "config": {
                     "n_neurons": network.n_neurons,

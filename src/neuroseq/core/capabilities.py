@@ -67,9 +67,7 @@ class InputCapability:
     modality: InputModality
     native_unit: str
     neurons: frozenset[NeuronId] | None = None
-    min_dt_s: float = 0.0
     min_pulse_s: float = 0.0
-    max_simultaneous: int | None = None
     port: str | None = None
     notes: tuple[str, ...] = ()
 
@@ -78,9 +76,7 @@ class InputCapability:
             "modality": str(self.modality),
             "native_unit": self.native_unit,
             "neurons": _neurons_to_list(self.neurons),
-            "min_dt_s": self.min_dt_s,
             "min_pulse_s": self.min_pulse_s,
-            "max_simultaneous": self.max_simultaneous,
             "port": self.port,
             "notes": list(self.notes),
         }
@@ -91,9 +87,7 @@ class InputCapability:
             InputModality(payload["modality"]),
             str(payload["native_unit"]),
             _neurons_from_list(payload.get("neurons")),
-            float(payload.get("min_dt_s", 0.0)),
             float(payload.get("min_pulse_s", 0.0)),
-            payload.get("max_simultaneous"),
             payload.get("port"),
             tuple(payload.get("notes", ())),
         )
@@ -104,16 +98,12 @@ class ObservableCapability:
     kind: ObservableKind
     unit: str
     neurons: frozenset[NeuronId] | None = None
-    max_concurrent: int | None = None
-    sample_dt_s: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "kind": str(self.kind),
             "unit": self.unit,
             "neurons": _neurons_to_list(self.neurons),
-            "max_concurrent": self.max_concurrent,
-            "sample_dt_s": self.sample_dt_s,
         }
 
     @classmethod
@@ -122,8 +112,6 @@ class ObservableCapability:
             ObservableKind(payload["kind"]),
             str(payload["unit"]),
             _neurons_from_list(payload.get("neurons")),
-            payload.get("max_concurrent"),
-            payload.get("sample_dt_s"),
         )
 
 
@@ -132,10 +120,7 @@ class Capabilities:
     inputs: tuple[InputCapability, ...] = ()
     observables: tuple[ObservableCapability, ...] = ()
     state_continuity: StateContinuity = StateContinuity.CONTINUOUS
-    time_scale: float = 1.0
     execution_modes: frozenset[ExecutionMode] = frozenset({ExecutionMode.DIRECT})
-    checkpointable: bool = False
-    max_block_s: float | None = None
     notes: tuple[str, ...] = ()
     #: The network computes its responses (a model), so its data is
     #: simulated rather than delivered to or recorded from a preparation.
@@ -143,6 +128,12 @@ class Capabilities:
     #: The network reads arrays that are not in a.u. itself (for example as
     #: fractions of its full scale), so the generic unit check skips them.
     checks_units_itself: bool = False
+    #: How the project extends input arrays for a run past their end
+    #: ("pad", "tile"); None: pad continuous networks, else nothing.
+    input_extension: str | None = None
+    #: The step its clock moves in: a run may end up to one step late
+    #: (None: not fixed).
+    clock_resolution_s: float | None = None
 
     @property
     def runnable(self) -> bool:
@@ -175,13 +166,12 @@ class Capabilities:
             "inputs": [c.to_dict() for c in self.inputs],
             "observables": [c.to_dict() for c in self.observables],
             "state_continuity": str(self.state_continuity),
-            "time_scale": self.time_scale,
             "execution_modes": sorted(str(m) for m in self.execution_modes),
-            "checkpointable": self.checkpointable,
-            "max_block_s": self.max_block_s,
             "notes": list(self.notes),
             "simulated": self.simulated,
             "checks_units_itself": self.checks_units_itself,
+            "input_extension": self.input_extension,
+            "clock_resolution_s": self.clock_resolution_s,
         }
 
     @classmethod
@@ -193,13 +183,12 @@ class Capabilities:
                 for c in payload.get("observables", ())
             ),
             StateContinuity(payload.get("state_continuity", "continuous")),
-            float(payload.get("time_scale", 1.0)),
             frozenset(
                 ExecutionMode(m) for m in payload.get("execution_modes", ("direct",))
             ),
-            bool(payload.get("checkpointable", False)),
-            payload.get("max_block_s"),
             tuple(payload.get("notes", ())),
             bool(payload.get("simulated", False)),
             bool(payload.get("checks_units_itself", False)),
+            payload.get("input_extension"),
+            payload.get("clock_resolution_s"),
         )

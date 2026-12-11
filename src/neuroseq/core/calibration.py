@@ -166,11 +166,19 @@ class PortCalibrations:
     ``port_calibration`` maps a port to its ChannelCalibration (saved with
     the network). An a.u. (portable) array on an uncalibrated port uses
     ``uncalibrated_arbitrary``: None makes compiling report the port; a
-    ChannelCalibration passes it through that way.
+    ChannelCalibration passes it through that way. ``stim_arrays`` are the
+    project's arrays by name (``set_stim_arrays``): a port's modality and
+    units come from the array of its name.
     """
 
     port_calibration: dict[str, ChannelCalibration]
     uncalibrated_arbitrary: ChannelCalibration | None = None
+    stim_arrays: Mapping[str, Any] = MappingProxyType({})
+
+    def set_stim_arrays(self, arrays: Mapping[str, Any]) -> None:
+        """The project's stim arrays (it passes them when the network is
+        added, when they change, after loading and before a run)."""
+        self.stim_arrays = arrays
 
     def consumes(self, port: str) -> bool:
         """Whether the network reads the input array named ``port``

@@ -72,7 +72,7 @@ def test_no_code_probes_a_contract_member_by_name() -> None:
 
 
 def _owner(entry) -> type:
-    if entry.level == "adapter":
+    if entry.level == "adapter" and entry.kind in ("required", "default"):
         return BaseAdapter
     if entry.kind in ("required", "final", "default"):
         return BaseNetwork
@@ -107,9 +107,7 @@ def test_every_base_member_is_in_the_contract() -> None:
         + [("network", n) for n in network if ("network", n) not in listed]
     )
     # Identity attributes of a network are plain data, not hooks.
-    missing = [
-        m for m in missing if m[1] not in ("id", "name", "substrate", "adapter_version")
-    ]
+    missing = [m for m in missing if m[1] not in ("id", "name", "substrate")]
     assert not missing, f"Add to core.extensions.CONTRACT: {missing}"
 
 

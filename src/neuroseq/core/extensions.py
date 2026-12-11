@@ -42,7 +42,11 @@ class HasPluginRoles(Protocol):
 @runtime_checkable
 class AwaitsImports(Protocol):
     """Hands blocks off to another program; each run finishes when the user
-    imports its recording (``pending_runs()`` lists them)."""
+    imports its recording."""
+
+    def pending_runs(self) -> list[dict[str, Any]]:
+        """Handed-off runs waiting for their recording to be imported."""
+        ...
 
     def pending_run(self, run_id: str) -> dict | None: ...
 
@@ -76,6 +80,109 @@ class KeepsImagingState(Protocol):
     biological_network_state: Any
 
 
+@runtime_checkable
+class Checkpointable(Protocol):
+    """Saves and restores named states (e.g. before a learning protocol)."""
+
+    def checkpoints(self) -> tuple[str, ...]: ...
+
+    def checkpoint(self, name: str) -> None: ...
+
+    def restore(self, name: str) -> None: ...
+
+
+@runtime_checkable
+class DeliversThroughHost(Protocol):
+    """Delivers direct runs through the workspace's device host."""
+
+    def attach_host(self, host: Any) -> None: ...
+
+
+@runtime_checkable
+class DrivesGroups(Protocol):
+    """Knows which of its neuron groups each input drives."""
+
+    def groups_driven_by(self, stim_name: str) -> tuple[str, ...]: ...
+
+
+@runtime_checkable
+class KeepsHistory(Protocol):
+    """Keeps everything it recorded so far, so a deleted session group can
+    be refilled (and a version-2 file's data stored once)."""
+
+    def history_readout(self) -> Any: ...
+
+
+@runtime_checkable
+class IncludesImportedData(Protocol):
+    """Stands for imported data and grows to cover each data group attached
+    to it."""
+
+    def include_data(self, n_neurons: int, kinds: tuple[str, ...]) -> None: ...
+
+
+@runtime_checkable
+class MigratesProjects(Protocol):
+    """Adjusts the project it was just loaded with (e.g. units of an older
+    file)."""
+
+    def migrate(self, project: Any) -> None: ...
+
+
+# Adapter features ------------------------------------------------------------
+@runtime_checkable
+class KeepsProjectState(Protocol):
+    """Its networks keep project state outside any network (the imaging
+    state: segmentation, videos, acquisitions); ``ops`` is what projects do
+    with it. At most one substrate does."""
+
+    kind: str
+
+    @property
+    def ops(self) -> Any: ...
+
+    def begin_project_load(self, project: Any, zf: Any, metadata: dict) -> None: ...
+
+    def finish_project_load(self, project: Any) -> None: ...
+
+    def save_project_state(
+        self, project: Any, zf: Any, metadata: dict, options: Any
+    ) -> None: ...
+
+    def read_import_state(self, zf: Any) -> Any: ...
+
+    def apply_import_state(self, project: Any, extras: Any) -> None: ...
+
+    def neurons_trimmed(self, project: Any, kept_ids: list[int]) -> None: ...
+
+    def neuron_count_hint(self, project: Any) -> int: ...
+
+
+@runtime_checkable
+class ReadsOlderFiles(Protocol):
+    """Reads its networks from version-2 archives (before networks had
+    their own folders); returns core.substrates.LegacyNetwork items."""
+
+    def read_v2_archive(
+        self,
+        zf: Any,
+        metadata: Any,
+        entries: list[dict],
+        report: Any = None,
+        *,
+        include_state: bool = True,
+        require_model: bool = True,
+    ) -> list[Any]: ...
+
+
+@runtime_checkable
+class AdoptsOtherKinds(Protocol):
+    """Takes over networks saved as another kind (e.g. a model that used to
+    run as a Python model): returns its own network, or None to leave it."""
+
+    def adopt(self, network: Any) -> Any: ...
+
+
 @dataclass(frozen=True)
 class ContractEntry:
     name: str
@@ -102,7 +209,6 @@ CONTRACT: tuple[ContractEntry, ...] = (
         """
         kind: the substrate's id, saved with its networks
         display_name: its name in menus
-        version: the adapter version saved with its networks
         default_config: the config of a new network
         create: a network from a config
         to_archive: a network as manifest and blobs
@@ -118,8 +224,6 @@ CONTRACT: tuple[ContractEntry, ...] = (
         default_network_name: the name of a new network
         in_new_projects: created in every new project
         gui_module: the module holding its SUBSTRATE_GUI
-        holds_imaging_state: its networks keep the project's imaging state
-        ops: project operations of the imaging substrate
         holds_imported_data: its networks stand for imported recordings
         always_saved: saved even when network definitions are left out
         analysis_plugin_dirs: folders of analysis plugins it brings
@@ -127,8 +231,13 @@ CONTRACT: tuple[ContractEntry, ...] = (
         on_app_start: called once when the application starts
         load_settings: its app-level settings, cleaned
         apply_settings: use changed app-level settings
-        adopt: replace a network of another kind with one of this kind
-        read_v2_archive: its networks in a version-2 archive
+        """,
+    ),
+    *_entries(
+        "adapter",
+        "KeepsProjectState",
+        """
+        ops: project operations on the state it keeps
         begin_project_load: read what it keeps outside networks
         finish_project_load: after a project's networks loaded
         save_project_state: store what it keeps outside networks
@@ -137,6 +246,16 @@ CONTRACT: tuple[ContractEntry, ...] = (
         neurons_trimmed: the project dropped neurons
         neuron_count_hint: neurons the project implies through it
         """,
+    ),
+    *_entries(
+        "adapter",
+        "ReadsOlderFiles",
+        "read_v2_archive: its networks in a version-2 archive",
+    ),
+    *_entries(
+        "adapter",
+        "AdoptsOtherKinds",
+        "adopt: replace a network of another kind with one of this kind",
     ),
     *_entries(
         "network",
@@ -152,7 +271,6 @@ CONTRACT: tuple[ContractEntry, ...] = (
         "final",
         """
         state: its lifecycle state
-        on_state_changed: register a state listener
         prepare: get ready to run
         compile: check a block request and build the native plan
         submit: run a compiled block
@@ -164,25 +282,10 @@ CONTRACT: tuple[ContractEntry, ...] = (
         """
         default_id_assignment: which neuron each stimulus channel drives
         clock_s: its clock
-        checkpoints: names of saved states
-        checkpoint: save a named state
-        restore: restore a named state
         structure: positions, groups and connectivity
         describe: an inspectable summary
         fault_message: why it is faulted or unavailable
         set_executor: the app's executor for background work
-        job_texts: texts of the background job running its blocks
-        title_hint: a window title it suggests
-        clock_resolution_s: the step its clock moves in
-        attach_host: the workspace's delivery host
-        set_stim_arrays: the project's stim arrays before a run
-        input_extension: how input arrays are extended for a run
-        pending_runs: handed-off runs awaiting their recording
-        history_readout: everything it recorded so far
-        groups_driven_by: its neuron groups an input drives
-        include_data: imported data was attached to it
-        migrate: adjust a just-loaded project
-        console_namespace: names it adds to the Python console
         _execution_mode: the mode a compiled block runs in
         _prepare_native: substrate-specific preparation
         _compile_native: substrate-specific compile step
@@ -196,6 +299,16 @@ CONTRACT: tuple[ContractEntry, ...] = (
         port_calibration: a.u. to native units per named input
         set_port_calibration: change one input's calibration
         consumes: whether it reads the input array of a name
+        set_stim_arrays: the project's stim arrays (port names and units)
+        """,
+    ),
+    *_entries(
+        "network",
+        "Checkpointable",
+        """
+        checkpoints: names of saved states
+        checkpoint: save a named state
+        restore: restore a named state
         """,
     ),
     *_entries(
@@ -227,10 +340,26 @@ CONTRACT: tuple[ContractEntry, ...] = (
         "network",
         "AwaitsImports",
         """
+        pending_runs: handed-off runs awaiting their recording
         pending_run: one handed-off run awaiting its recording
         complete_pending: attach an imported recording and finish the run
         """,
     ),
+    *_entries(
+        "network", "DeliversThroughHost", "attach_host: the workspace's delivery host"
+    ),
+    *_entries(
+        "network", "DrivesGroups", "groups_driven_by: its neuron groups an input drives"
+    ),
+    *_entries(
+        "network", "KeepsHistory", "history_readout: everything it recorded so far"
+    ),
+    *_entries(
+        "network",
+        "IncludesImportedData",
+        "include_data: imported data was attached to it",
+    ),
+    *_entries("network", "MigratesProjects", "migrate: adjust a just-loaded project"),
     *_entries("network", "AdoptsImports", "adopt: take over an imported model"),
     *_entries(
         "network", "KeepsImagingState", "biological_network_state: imaging state"

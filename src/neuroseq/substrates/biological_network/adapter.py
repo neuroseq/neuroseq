@@ -66,7 +66,6 @@ if TYPE_CHECKING:
     from neuroseq.project import Project
 
 KIND = "biological_network"
-VERSION = "1"
 DEFAULT_NAME = "Biological network"
 #: Shortest holographic pulse: one spiral period (ChrimsonR protocols).
 #: Opsins that also hyperpolarise (bidirectional constructs).
@@ -92,7 +91,6 @@ class BiologicalNetwork(BaseNetwork):
     """One slice + one field of view (decision D1)."""
 
     substrate = KIND
-    adapter_version = VERSION
 
     def __init__(
         self,
@@ -165,19 +163,6 @@ class BiologicalNetwork(BaseNetwork):
             self._registry_key = key
         return self._registry
 
-    def _sample_dt_s(self) -> float | None:
-        state = self.biological_network_state
-        video = next(
-            (
-                v
-                for v in state.calcium_videos
-                if v["id"] == state.selected_calcium_video_id
-            ),
-            None,
-        )
-        fps = video.get("fps") if video else None
-        return 1.0 / float(fps) if fps else None
-
     def structure(self) -> NetworkStructure:
         """ROI centroids as positions (pixels); no connectivity (a biological
         network does not report one); groups from the neurons' tags."""
@@ -225,28 +210,20 @@ class BiologicalNetwork(BaseNetwork):
             modes.add(ExecutionMode.HANDOFF)
             if imager is not None and isinstance(stimulator, DeliversDirectly):
                 modes.add(ExecutionMode.DIRECT)
-        sample_dt = self._sample_dt_s()
         observables: list[ObservableCapability] = []
         records = imager is not None or bool(state.calcium_videos)
         cells = self.segmenter() is not None or state.cell_segmentation is not None
         if records and cells:
-            observables.append(
-                ObservableCapability(ObservableKind.DFF, "dF/F", sample_dt_s=sample_dt)
-            )
+            observables.append(ObservableCapability(ObservableKind.DFF, "dF/F"))
             if isinstance(self.trace_extractor(), Deconvolves):
                 observables.append(
-                    ObservableCapability(
-                        ObservableKind.DECONVOLVED_SPIKES,
-                        "spikes",
-                        sample_dt_s=sample_dt,
-                    )
+                    ObservableCapability(ObservableKind.DECONVOLVED_SPIKES, "spikes")
                 )
         return Capabilities(
             inputs=tuple(inputs),
             observables=tuple(observables),
             state_continuity=StateContinuity.CONTINUOUS,
             execution_modes=frozenset(modes or {ExecutionMode.NONE}),
-            checkpointable=False,
             notes=(
                 "Biological tissue cannot be reset; every block changes it.",
                 *self._role_notes(),
@@ -554,9 +531,6 @@ class BiologicalNetworkAdapter(BaseAdapter):
     display_name = "Biological network"
     #: Name of a new biological network (Project.new_network).
     default_network_name = DEFAULT_NAME
-    #: Biological networks keep the project's imaging state (BiologicalNetworkState); the
-    #: project reaches it through core.substrates.imaging_substrate().
-    holds_imaging_state = True
 
     @property
     def ops(self) -> Any:
@@ -591,8 +565,6 @@ class BiologicalNetworkAdapter(BaseAdapter):
         """Neurons the project's current segmentation implies."""
         return int(self.ops.segmentation_cell_count(project))
 
-    version = VERSION
-    max_per_project: int | None = None
     SCHEMA = 1
     #: Saved even when network definitions are left out: the state is
     #: recorded data (segmentation, videos), not a model definition.
@@ -648,7 +620,6 @@ class BiologicalNetworkAdapter(BaseAdapter):
             blobs["cellpose.zip"] = _segmentation_blob(state)
         manifest = {
             "kind": KIND,
-            "adapter_version": VERSION,
             "schema": self.SCHEMA,
             "state": state_to_metadata(state),
         }

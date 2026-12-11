@@ -65,4 +65,10 @@ SUBSTRATE_GUI = SubstrateGui(
     icon="mdi6.language-python",
     start_label="a Python model (.py)",
     setup_panel=_setup,
+    job_texts={
+        "preparing": "Simulating...",
+        "running": "Simulating...",
+        "failure_title": "External Simulation error",
+        "failure_prefix": "Could not run external simulation:",
+    },
 )

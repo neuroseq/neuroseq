@@ -55,7 +55,9 @@ class RunProvenance:
     network_id: str
     network_name: str
     substrate: str
-    adapter_version: str
+    #: Version of the package that ran it (NeuroSeq, or a substrate
+    #: plugin's distribution); "" when unknown, e.g. in older files.
+    code_version: str
     execution_mode: ExecutionMode
     stim_arrays: tuple[str, ...]
     content_hash: str
@@ -73,7 +75,7 @@ class RunProvenance:
             "network_id": self.network_id,
             "network_name": self.network_name,
             "substrate": self.substrate,
-            "adapter_version": self.adapter_version,
+            "code_version": self.code_version,
             "execution_mode": str(self.execution_mode),
             "stim_arrays": list(self.stim_arrays),
             "content_hash": self.content_hash,
@@ -95,7 +97,7 @@ class RunProvenance:
             str(payload["network_id"]),
             str(payload["network_name"]),
             str(payload["substrate"]),
-            str(payload["adapter_version"]),
+            str(payload.get("code_version", "")),
             ExecutionMode(payload.get("execution_mode", "direct")),
             tuple(payload.get("stim_arrays", ())),
             str(payload.get("content_hash", "")),

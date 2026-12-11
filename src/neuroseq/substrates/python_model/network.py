@@ -61,7 +61,6 @@ if TYPE_CHECKING:
     from neuroseq.project import Project
 
 from neuroseq.substrates.python_model import KIND
-from neuroseq.substrates.python_model import VERSION
 from neuroseq.substrates.python_model.backend import SimulateJob
 from neuroseq.substrates.python_model.backend import simulate_block
 
@@ -83,14 +82,6 @@ class PythonRunPlan:
 
 class PythonModelNetwork(PortCalibrations, BaseNetwork):
     substrate = KIND
-    adapter_version = VERSION
-    #: Texts of the workspace's background job while it runs a block.
-    job_texts = {
-        "preparing": "Simulating...",
-        "running": "Simulating...",
-        "failure_title": "External Simulation error",
-        "failure_prefix": "Could not run external simulation:",
-    }
 
     def __init__(
         self,
@@ -178,10 +169,6 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
             return float(self.simulator.simulated_time_seconds)
         return float(self.time_run_s)
 
-    def input_extension(self) -> str:
-        """Stim arrays are tiled (repeated) to the run's end, as before."""
-        return "tile"
-
     def neurons(self) -> NeuronRegistry:
         count = getattr(self.simulator, "neuron_count", None)
         n = int(count()) if callable(count) else 0
@@ -212,6 +199,8 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
             ),
             execution_modes=frozenset({ExecutionMode.DIRECT}),
             simulated=True,
+            # Stim arrays are tiled (repeated) to the run's end, as before.
+            input_extension="tile",
         )
 
     def _declared_kinds(self) -> dict[str, ObservableKind]:
@@ -222,10 +211,6 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
 
     def calibration(self) -> Calibration:
         return self.calibration_for_ports(dict(self.stim_arrays))
-
-    def set_stim_arrays(self, arrays: Mapping[str, StimArrayLike]) -> None:
-        """The project's stim arrays: port units and modalities come from them."""
-        self.stim_arrays = arrays
 
     def consumes(self, stim_name: str) -> bool:
         """A Python model receives every stim array."""

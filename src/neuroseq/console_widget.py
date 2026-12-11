@@ -291,8 +291,12 @@ class ConsoleWidget(ReplWidget):
         # Each network may offer console names (Brian2: b2 and model).
         for key in ("b2", "model"):
             self.namespace_dict.pop(key, None)
+        from neuroseq.network_gui_registry import substrate_gui_of
+
         for network in project.networks.values():
-            self.namespace_dict.update(network.console_namespace())
+            gui = substrate_gui_of(network)
+            if gui is not None and gui.console_namespace is not None:
+                self.namespace_dict.update(gui.console_namespace(network))
 
     def namespace(self) -> dict[str, Any]:
         return self.namespace_dict

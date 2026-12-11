@@ -22,6 +22,7 @@ from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.capabilities import modality_for_stim_type
 from neuroseq.core.compile import CompileIssue
+from neuroseq.core.extensions import DrivesGroups
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
@@ -135,6 +136,8 @@ class RoutineSession:
     def driven_groups(self, stim_name: str) -> tuple[str, ...]:
         """The network's neuron groups the input ``stim_name`` drives (empty
         when the network has no groups or does not say)."""
+        if not isinstance(self.network, DrivesGroups):
+            return ()
         return tuple(self.network.groups_driven_by(stim_name))
 
     def run_next(self, stim_name: str, seconds: float, *, label: str = "") -> RunHandle:

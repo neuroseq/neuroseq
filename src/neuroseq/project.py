@@ -21,6 +21,8 @@ from copy import copy
 from dataclasses import dataclass
 from dataclasses import field
 from typing import Any
+from typing import Protocol
+from typing import cast
 from typing import overload
 
 import numpy as np
@@ -35,8 +37,15 @@ from neuroseq.core.capabilities import modality_for_stim_type
 from neuroseq.core.compile import BlockRequest
 from neuroseq.core.compile import CompiledBlock
 from neuroseq.core.extensions import AdoptsImports
+from neuroseq.core.extensions import AdoptsOtherKinds
 from neuroseq.core.extensions import AwaitsImports
+from neuroseq.core.extensions import Checkpointable
 from neuroseq.core.extensions import HasPluginRoles
+from neuroseq.core.extensions import IncludesImportedData
+from neuroseq.core.extensions import KeepsHistory
+from neuroseq.core.extensions import KeepsProjectState
+from neuroseq.core.extensions import MigratesProjects
+from neuroseq.core.extensions import ReadsOlderFiles
 from neuroseq.core.extensions import SwitchesExecutionMode
 from neuroseq.core.links import LinkKind
 from neuroseq.core.links import NetworkLink
@@ -47,6 +56,7 @@ from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunProvenance
 from neuroseq.core.substrates import ArchivePayload
+from neuroseq.core.substrates import code_version
 from neuroseq.core.substrates import substrate
 from neuroseq.core.substrates import substrates
 from neuroseq.core.substrates import unavailable_substrates
@@ -138,6 +148,20 @@ def _runnable(network: NeuralNetwork) -> bool:
     return bool(network.capabilities().execution_modes - {ExecutionMode.NONE})
 
 
+def _state_keepers() -> list[KeepsProjectState]:
+    """Substrates that keep project state outside networks."""
+    return [a for a in substrates() if isinstance(a, KeepsProjectState)]
+
+
+def _older_file_readers() -> list[ReadsOlderFiles]:
+    """Substrates that read their networks from version-2 archives."""
+    return [a for a in substrates() if isinstance(a, ReadsOlderFiles)]
+
+
+class CheckpointNetwork(NeuralNetwork, Checkpointable, Protocol):
+    """A network that saves and restores named states."""
+
+
 class Project:
     def __init__(
         self,
@@ -206,8 +230,8 @@ class Project:
                     _meta = json.loads(zf.read("project_metadata.json"))
                 # Substrates read what they keep outside networks (e.g. the
                 # flat network-state keys of older archives) before the networks load.
-                for adapter in substrates():
-                    adapter.begin_project_load(self, zf, _meta)
+                for keeper in _state_keepers():
+                    keeper.begin_project_load(self, zf, _meta)
                 if _meta:
                     self.import_file_lists = {
                         str(purpose): [str(path) for path in paths]
@@ -236,8 +260,8 @@ class Project:
                 for link in (NetworkLink.from_dict(e) for e in link_entries)
                 if link.source_id in self.networks and link.target_id in self.networks
             ]
-            for adapter in substrates():
-                adapter.finish_project_load(self)
+            for keeper in _state_keepers():
+                keeper.finish_project_load(self)
             self._migrate_networks()
             # Networks read from the file get the stim arrays they read.
             for network in self.networks.values():
@@ -562,10 +586,10 @@ class Project:
             elif options.include_model:
                 # A version-2 file: its models in the old layout.
                 self.logger.info("  - importing the networks' models")
-                for adapter in substrates():
+                for reader in _older_file_readers():
                     components.networks.extend(
                         legacy.network
-                        for legacy in adapter.read_v2_archive(
+                        for legacy in reader.read_v2_archive(
                             zf,
                             {},
                             [],
@@ -579,10 +603,10 @@ class Project:
                 components.experiments = load_from_zip("experimental_data", zf)
                 # What substrates keep with the data (e.g. the segmentation
                 # its ROI ids refer to).
-                for adapter in substrates():
-                    extras = adapter.read_import_state(zf)
+                for keeper in _state_keepers():
+                    extras = keeper.read_import_state(zf)
                     if extras is not None:
-                        components.substrate_extras[adapter.kind] = extras
+                        components.substrate_extras[keeper.kind] = extras
             if options.include_stim_arrays:
                 self.logger.info("  - importing input arrays")
                 components.stim_arrays = load_from_zip("stim_arrays", zf)
@@ -650,7 +674,7 @@ class Project:
             # Data saved without Cellpose data has no ids to match; keep ours.
             for kind, extras in components.substrate_extras.items():
                 adapter = substrate(kind)
-                if adapter is not None:
+                if isinstance(adapter, KeepsProjectState):
                     adapter.apply_import_state(self, extras)
         if components.stim_arrays is not None:
             self.stim_arrays = components.stim_arrays
@@ -918,9 +942,9 @@ class Project:
             )
             n_stim_neurons = int(stim_array.values.shape[1])
             self.max_neurons = max(self.max_neurons, n_stim_neurons)
-        for adapter in substrates():
+        for keeper in _state_keepers():
             self.max_neurons = max(
-                self.max_neurons, int(adapter.neuron_count_hint(self))
+                self.max_neurons, int(keeper.neuron_count_hint(self))
             )
 
     def issues_with_appending_experimental_data(
@@ -1438,8 +1462,8 @@ class Project:
                     datum.values = datum.values[
                         np.ix_(valid_ids_arr, valid_ids_arr, np.arange(n_timesteps))
                     ]
-        for adapter in substrates():
-            adapter.neurons_trimmed(self, kept_ids)
+        for keeper in _state_keepers():
+            keeper.neurons_trimmed(self, kept_ids)
 
     def loop_stim_arrays(self, n_loops: int) -> None:
         """Tile every stim array's values along the time axis."""
@@ -1659,7 +1683,8 @@ class Project:
             neurons = max(
                 (_experiment_data_neuron_count(d) for d in experiment.data), default=0
             )
-            network.include_data(neurons, tuple(experiment.kinds.values()))
+            if isinstance(network, IncludesImportedData):
+                network.include_data(neurons, tuple(experiment.kinds.values()))
             self.update_limits()
         self.mark_dirty()
 
@@ -1759,7 +1784,8 @@ class Project:
 
     def sync_network_inputs(self, network: NeuralNetwork) -> None:
         """Networks that read port information from the stim arrays get them."""
-        network.set_stim_arrays(self.stim_arrays)
+        if isinstance(network, PortCalibrations):
+            network.set_stim_arrays(self.stim_arrays)
 
     def session_group_name(self, network_id: str) -> str:
         """The data group a network's runs are stored in.
@@ -1793,9 +1819,10 @@ class Project:
         self.sync_network_inputs(network)
         clock = float(network.clock_s())
         lengths_before = self._stim_array_lengths()
-        mode = network.input_extension() or (
+        capabilities = network.capabilities()
+        mode = capabilities.input_extension or (
             "pad"
-            if network.capabilities().state_continuity == StateContinuity.CONTINUOUS
+            if capabilities.state_continuity == StateContinuity.CONTINUOUS
             else "none"
         )
         if mode == "tile":
@@ -1856,7 +1883,7 @@ class Project:
                 network_id=network.id,
                 network_name=network.name,
                 substrate=network.substrate,
-                adapter_version=network.adapter_version,
+                code_version=code_version(network),
                 execution_mode=block.execution_mode,
                 stim_arrays=tuple(stim.name for stim in block.request.stim_arrays),
                 content_hash=block.content_hash,
@@ -1903,7 +1930,7 @@ class Project:
             network_id=network.id,
             network_name=network.name,
             substrate=network.substrate,
-            adapter_version=network.adapter_version,
+            code_version=code_version(network),
             execution_mode=ExecutionMode.HANDOFF,
             stim_arrays=(str(record.get("stim_array", "")),),
             content_hash=str(record.get("content_hash", "")),
@@ -2011,14 +2038,18 @@ class Project:
                     if isinstance(d, TraceData)
                 ]
                 # Networks recording no traces: their clock's step.
-                + [float(network.clock_resolution_s or 0.0)]
+                + [float(network.capabilities().clock_resolution_s or 0.0)]
                 + [1e-6]
             )
             if existing is None or start > group_end + slack:
                 # A new session group mid-run (e.g. after its group was
                 # deleted) or a gap (a run was undone): fill it with what the
                 # network really simulated rather than inventing data.
-                history = network.history_readout()
+                history = (
+                    network.history_readout()
+                    if isinstance(network, KeepsHistory)
+                    else None
+                )
                 if history is not None:
                     readout = history
                     start = float(readout.t0_s)
@@ -2182,15 +2213,19 @@ class Project:
             raise ValueError(f"No adapter to save the {network.substrate} network.")
         return adapter.to_archive(network, include_state=include_state)
 
-    def _checkpoint_network(self, network_id: str | None) -> NeuralNetwork:
+    def _checkpoint_network(self, network_id: str | None) -> CheckpointNetwork:
+        """The network ``network_id`` (it must be Checkpointable); None: the
+        active network if it is, else the first that is."""
         if network_id is not None:
-            return self.networks[network_id]
+            network = self.networks[network_id]
+            if not isinstance(network, Checkpointable):
+                raise ValueError(f"{network.name!r} has no checkpoints.")
+            return cast(CheckpointNetwork, network)
         active = self.active_network()
-        if active is not None and active.capabilities().checkpointable:
-            return active
-        for network in self.networks.values():
-            if network.capabilities().checkpointable:
-                return network
+        candidates = [active] if active is not None else []
+        for network in [*candidates, *self.networks.values()]:
+            if isinstance(network, Checkpointable):
+                return cast(CheckpointNetwork, network)
         raise ValueError("No network in this project supports checkpoints.")
 
     def _load_networks(
@@ -2375,7 +2410,8 @@ class Project:
         self._adopt_networks()
         for network in list(self.networks.values()):
             try:
-                network.migrate(self)
+                if isinstance(network, MigratesProjects):
+                    network.migrate(self)
             except Exception:
                 self.logger.exception(f"Migration of network {network.name!r} failed")
 
@@ -2383,7 +2419,7 @@ class Project:
         """A substrate adapter may offer ``adopt(network) -> NeuralNetwork |
         None``: the network of another kind it now stands for (e.g. a model
         that used to run as a Python model), with the same id and name."""
-        adopters = substrates()
+        adopters = [a for a in substrates() if isinstance(a, AdoptsOtherKinds)]
         replaced: dict[str, NeuralNetwork] = {}
         for network_id, network in self.networks.items():
             for adapter in adopters:
@@ -2418,8 +2454,8 @@ class Project:
     ) -> None:
         """Networks of a version-2 archive, as each substrate reads them
         (``read_v2_archive``)."""
-        for adapter in substrates():
-            for legacy in adapter.read_v2_archive(zf, metadata, entries, report):
+        for reader in _older_file_readers():
+            for legacy in reader.read_v2_archive(zf, metadata, entries, report):
                 self.networks[legacy.network.id] = legacy.network
                 if legacy.activate:
                     self.active_network_id = legacy.network.id
@@ -2433,7 +2469,9 @@ class Project:
     def _migrate_v2_simulation(self, network: NeuralNetwork) -> None:
         """Pre-refactor archives showed Brian2's monitors as a live
         "Simulation" view; store that data once, as a normal data group."""
-        readout = network.history_readout()
+        readout = (
+            network.history_readout() if isinstance(network, KeepsHistory) else None
+        )
         if readout is None:
             return
         provenance = RunProvenance(
@@ -2441,7 +2479,7 @@ class Project:
             network_id=network.id,
             network_name=network.name,
             substrate=network.substrate,
-            adapter_version=network.adapter_version,
+            code_version=code_version(network),
             execution_mode=ExecutionMode.DIRECT,
             stim_arrays=(),
             content_hash="",
@@ -2506,8 +2544,8 @@ class Project:
         with zipfile.ZipFile(filepath, "w", zipfile.ZIP_DEFLATED) as zf:
             metadata: dict = {"schema_version": 3}
             # What substrates keep outside networks.
-            for each in substrates():
-                each.save_project_state(self, zf, metadata, options)
+            for keeper in _state_keepers():
+                keeper.save_project_state(self, zf, metadata, options)
             if self.import_file_lists:
                 metadata["import_file_lists"] = self.import_file_lists
             if self.import_directory:

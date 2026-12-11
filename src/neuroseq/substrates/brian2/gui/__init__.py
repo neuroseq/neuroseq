@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from typing import Any
 
 from neuroseq.network_gui_registry import SubstrateGui
 
@@ -37,6 +38,17 @@ def _settings(settings, parent):
     return Brian2SettingsPage(settings, parent)
 
 
+def _title_hint(network) -> str:
+    """The model's name, for window and tab titles."""
+    return str(getattr(network.model, "name", "") or "")
+
+
+def _console_namespace(network) -> dict[str, Any]:
+    import brian2 as b2
+
+    return {"b2": b2, "model": network.model}
+
+
 SUBSTRATE_GUI = SubstrateGui(
     "brian2",
     "Brian2 model",
@@ -45,4 +57,10 @@ SUBSTRATE_GUI = SubstrateGui(
     icon="mdi6.brain",
     setup_panel=_setup,
     settings_page=_settings,
+    job_texts={
+        "preparing": "Preparing Brian2 simulation…",
+        "running": "Simulating Brian2...",
+    },
+    title_hint=_title_hint,
+    console_namespace=_console_namespace,
 )

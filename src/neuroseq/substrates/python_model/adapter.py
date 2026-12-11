@@ -22,7 +22,6 @@ if TYPE_CHECKING:
     from neuroseq.project import Project
 
 from neuroseq.substrates.python_model import KIND
-from neuroseq.substrates.python_model import VERSION
 from neuroseq.substrates.python_model.network import PythonModelNetwork
 from neuroseq.substrates.python_model.network import default_name
 
@@ -39,8 +38,6 @@ def _json_default(value: object) -> object:
 class PythonModelAdapter(BaseAdapter):
     kind = KIND
     display_name = "Python model"
-    version = VERSION
-    max_per_project: int | None = None
     SCHEMA = 1
 
     def read_v2_archive(
@@ -81,7 +78,6 @@ class PythonModelAdapter(BaseAdapter):
         assert isinstance(network, PythonModelNetwork)
         manifest = {
             "kind": KIND,
-            "adapter_version": VERSION,
             "schema": self.SCHEMA,
             "source": network.source,
             "time_run_s": network.time_run_s,

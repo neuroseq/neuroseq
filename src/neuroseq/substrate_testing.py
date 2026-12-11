@@ -32,6 +32,7 @@ from neuroseq.core.compile import BlockRequest
 from neuroseq.core.compile import block_content_hash
 from neuroseq.core.extensions import CONTRACT
 from neuroseq.core.extensions import AwaitsImports
+from neuroseq.core.extensions import Checkpointable
 from neuroseq.core.extensions import SwitchesExecutionMode
 from neuroseq.core.network import BaseNetwork
 from neuroseq.core.network import NetworkState
@@ -123,7 +124,7 @@ def _registry_problems(adapter: Any) -> list[str]:
     if not isinstance(adapter, BaseAdapter):
         return ["must subclass neuroseq.core.substrates.BaseAdapter"]
     problems = []
-    for name in ("kind", "display_name", "version"):
+    for name in ("kind", "display_name"):
         value = getattr(adapter, name, None)
         if not isinstance(value, str) or not value:
             problems.append(f"{name} must be a non-empty string")
@@ -140,8 +141,6 @@ def _identity_problems(adapter: BaseAdapter, network: BaseNetwork) -> list[str]:
     problems = []
     if network.substrate != adapter.kind:
         problems.append(f"network.substrate is {network.substrate!r}, not the kind")
-    if network.adapter_version != adapter.version:
-        problems.append("network.adapter_version differs from the adapter's version")
     if network.name != NAME:
         problems.append("create() ignores name")
     if network.id != NETWORK_ID:
@@ -185,16 +184,10 @@ def _feature_problems(adapter: BaseAdapter, network: BaseNetwork) -> list[str]:
     problems = []
     capabilities = network.capabilities()
     own = type(network)
-    if capabilities.checkpointable and own.checkpoint is BaseNetwork.checkpoint:
-        problems.append(
-            "capabilities say checkpointable, but checkpoint() is the default"
-        )
-    if (
-        not capabilities.checkpointable
-        and own.checkpoint is not BaseNetwork.checkpoint
-        and network.checkpoints()
+    if isinstance(network, Checkpointable) and not all(
+        isinstance(name, str) for name in network.checkpoints()
     ):
-        problems.append("it has checkpoints but capabilities say not checkpointable")
+        problems.append("checkpoints() must list names (str)")
     if capabilities.runnable and own._submit_native is BaseNetwork._submit_native:
         problems.append(
             "capabilities say it runs blocks, but _submit_native is the default"
@@ -203,7 +196,7 @@ def _feature_problems(adapter: BaseAdapter, network: BaseNetwork) -> list[str]:
         network, AwaitsImports
     ):
         problems.append(
-            "HANDOFF needs pending_run()/complete_pending() (AwaitsImports)"
+            "HANDOFF needs pending_runs()/pending_run()/complete_pending() (AwaitsImports)"
         )
     if isinstance(network, SwitchesExecutionMode) and not isinstance(
         network.execution_mode, str
@@ -255,7 +248,7 @@ def _archive_problems(adapter: BaseAdapter, network: BaseNetwork) -> list[str]:
         if not isinstance(payload, ArchivePayload):
             return ["to_archive() must return an ArchivePayload"]
         manifest = payload.manifest
-        for key in ("kind", "adapter_version", "schema"):
+        for key in ("kind", "schema"):
             if key not in manifest:
                 problems.append(f"the archive manifest lacks {key!r}")
         if manifest.get("kind") != adapter.kind:

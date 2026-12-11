@@ -14,6 +14,7 @@ from __future__ import annotations
 import importlib
 import logging
 from collections.abc import Callable
+from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
 from typing import TYPE_CHECKING
@@ -209,6 +210,14 @@ class SubstrateGui:
     settings_page: Callable[[Any, QtWidgets.QWidget], QtWidgets.QWidget] | None = None
     #: Menu and toolbar entries (e.g. a model's own protocol or analysis).
     actions: tuple[PluginAction, ...] = ()
+    #: Texts of the background job running a network's blocks
+    #: ("preparing", "running", "failure_title", "failure_prefix"); missing
+    #: keys use generic texts naming the network.
+    job_texts: Mapping[str, str] = field(default_factory=dict)
+    #: The window and tab title a network suggests (e.g. its model's name).
+    title_hint: Callable[[Any], str] | None = None
+    #: Names it adds to the Python console for a network.
+    console_namespace: Callable[[Any], dict[str, Any]] | None = None
 
 
 _registry: dict[str, SubstrateGui] = {}
@@ -273,6 +282,11 @@ def addable_substrate_guis() -> dict[str, SubstrateGui]:
         return adapter is None or offered(adapter)
 
     return {k: g for k, g in substrate_guis().items() if g.add is not None and shown(k)}
+
+
+def substrate_gui_of(network: Any) -> SubstrateGui | None:
+    """The GUI of ``network``'s substrate (None: it has none)."""
+    return substrate_guis().get(str(getattr(network, "substrate", "")))
 
 
 def substrate_icon(kind: str) -> str:
