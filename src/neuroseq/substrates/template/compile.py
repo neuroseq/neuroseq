@@ -51,20 +51,20 @@ def compile_plan(
     *,
     n_neurons: int,
     dt_s: float,
-    clock_s: float,
+    clock_head_s: float,
     native: Callable[[Any], tuple[np.ndarray, str] | None],
 ) -> tuple[TemplatePlan | None, CompileReport]:
     """The plan of ``request``; ``native(stim)`` gives an array's values in
     its native unit (None: an a.u. array without a calibration)."""
     issues: list[CompileIssue] = []
     start, stop = request.window_s
-    if abs(start - clock_s) > dt_s / 2:
+    if abs(start - clock_head_s) > dt_s / 2:
         issues.append(
             CompileIssue(
                 Severity.ERROR,
                 "window_not_at_clock",
                 f"The block starts at {start:g} s, but the network is at "
-                f"{clock_s:g} s; a run continues where the last one ended.",
+                f"{clock_head_s:g} s; a run continues where the last one ended.",
             )
         )
     steps = max(0, int(round((stop - start) / dt_s)))

@@ -9,6 +9,7 @@ import pytest
 
 from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import ExecutionMode
+from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.network import BaseNetwork
 from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.substrates import substrates
@@ -154,3 +155,22 @@ def test_create_must_return_a_base_network() -> None:
         _NotANetworkAdapter()
     )
     assert issubclass(FakeNetwork, BaseNetwork)
+
+
+class _ClocklessNetwork(FakeNetwork):
+    #: Keeps BaseNetwork's clock (always 0) although it runs continuously.
+    clock_head_s = BaseNetwork.clock_head_s
+
+
+class _ClocklessAdapter(FakeAdapter):
+    def create(self, config, *, name, network_id=None):
+        return _ClocklessNetwork(
+            name=name,
+            network_id=network_id,
+            capabilities=Capabilities(state_continuity=StateContinuity.CONTINUOUS),
+        )
+
+
+def test_a_continuous_network_without_a_clock_is_named() -> None:
+    problems = _problems(_ClocklessAdapter())
+    assert any("must override clock_head_s()" in p for p in problems)

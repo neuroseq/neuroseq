@@ -236,3 +236,40 @@ def test_inputs_are_known_before_the_first_run() -> None:
     project.convert_stim_to_arbitrary("native", 5.0)
     calibration = network.port_calibration["native"]
     assert (calibration.native_unit, calibration.gain) == ("mV", 5.0)
+
+
+def test_a_schema_1_template_network_still_loads() -> None:
+    """Schema 2 renamed the saved clock "clock_s" to "clock_head_s"."""
+    import io
+
+    from neuroseq.core.substrates import ArchivePayload
+    from neuroseq.substrates.template import archive
+    from neuroseq.substrates.template.adapter import ADAPTER
+
+    network = TemplateNetwork()
+    network._clock = 0.25
+    network.checkpoint("start")
+    payload = ADAPTER.to_archive(network)
+    assert payload.manifest["schema"] == 2 and payload.manifest["clock_head_s"] == 0.25
+
+    def renamed(blob: bytes) -> bytes:
+        with np.load(io.BytesIO(blob)) as loaded:
+            arrays = {
+                key.replace("clock_head_s", "clock_s"): loaded[key]
+                for key in loaded.files
+            }
+        buffer = io.BytesIO()
+        np.savez(buffer, **arrays)  # type: ignore[arg-type]
+        return buffer.getvalue()
+
+    manifest = dict(payload.manifest, schema=1, clock_s=0.25)
+    del manifest["clock_head_s"]
+    old = ArchivePayload(
+        manifest, {path: renamed(blob) for path, blob in payload.blobs.items()}
+    )
+    loaded = ADAPTER.from_archive(old, network_id=network.id, name=network.name)
+    assert loaded.clock_head_s() == 0.25
+    loaded._clock = 1.0
+    loaded.restore("start")
+    assert loaded.clock_head_s() == 0.25
+    assert archive.migrate({"schema": 1, "clock_s": 0.5})["clock_head_s"] == 0.5

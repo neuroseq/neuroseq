@@ -147,7 +147,7 @@ class TemplateNetwork(PortCalibrations, BaseNetwork):
 
     # browsing its definition (Inspectable) ------------------------------------------
     def inspection_tree(self) -> dict[str, Any]:
-        return {"config": self.config.to_dict(), "clock_s": self._clock}
+        return {"config": self.config.to_dict(), "clock_head_s": self._clock}
 
     @staticmethod
     def inspection_value(value: Any) -> Any:
@@ -166,13 +166,13 @@ class TemplateNetwork(PortCalibrations, BaseNetwork):
         return {
             "v": self._v.copy(),
             "refractory_steps": self._refractory.copy(),
-            "clock_s": np.array(self._clock),
+            "clock_head_s": np.array(self._clock),
         }
 
     def load_state_arrays(self, arrays: Mapping[str, np.ndarray]) -> None:
         self._v = np.asarray(arrays["v"], dtype=np.float64).copy()
         self._refractory = np.asarray(arrays["refractory_steps"], dtype=np.int64).copy()
-        self._clock = float(arrays["clock_s"])
+        self._clock = float(arrays["clock_head_s"])
 
     def saved_checkpoints(self) -> dict[str, dict[str, np.ndarray]]:
         return dict(self._checkpoints)
@@ -200,7 +200,7 @@ class TemplateNetwork(PortCalibrations, BaseNetwork):
             request,
             n_neurons=self.config.n_neurons,
             dt_s=self.config.dt_s,
-            clock_s=self._clock,
+            clock_head_s=self._clock,
             native=self._native,
         )
 

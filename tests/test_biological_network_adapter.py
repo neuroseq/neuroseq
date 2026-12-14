@@ -997,3 +997,17 @@ def test_an_unloadable_biological_network_is_not_duplicated(
     loaded = Project(tmp_path / "seg.nseq")
     assert len(loaded.networks) == 1
     assert isinstance(next(iter(loaded.networks.values())), UnavailableNetwork)
+
+
+def test_the_clock_is_saved_as_clock_head_s_and_read_from_older_files() -> None:
+    from neuroseq.substrates.biological_network.state import state_from_metadata
+    from neuroseq.substrates.biological_network.state import state_to_metadata
+
+    state = BiologicalNetworkState(clock_head_s=2.5)
+    saved = state_to_metadata(state)
+    assert saved["clock_head_s"] == 2.5 and "clock_s" not in saved
+    assert state_from_metadata(saved).clock_head_s == 2.5
+    # Saved as "clock_s" before the rename; not taken for a device's key.
+    old = state_from_metadata({"clock_s": 1.5}, keep_unclaimed=True, saved=True)
+    assert old.clock_head_s == 1.5
+    assert "clock_s" not in state_to_metadata(old)

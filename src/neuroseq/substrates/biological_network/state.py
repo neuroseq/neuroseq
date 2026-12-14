@@ -36,7 +36,7 @@ class BiologicalNetworkState:
     #: Recording options of direct runs (see BlockRecording).
     direct_options: dict[str, Any] = field(default_factory=dict)
     #: Protocol time up to which blocks were delivered.
-    clock_s: float = 0.0
+    clock_head_s: float = 0.0
     #: Handed-off blocks whose recording has not been imported yet.
     pending_runs: list[dict] = field(default_factory=list)
     #: The plugin of each role, by registry key ("": none; None: not chosen
@@ -117,8 +117,8 @@ def state_to_metadata(state: BiologicalNetworkState) -> dict[str, Any]:
         metadata["execution_mode"] = state.execution_mode
     if state.direct_options:
         metadata["direct_options"] = state.direct_options
-    if state.clock_s:
-        metadata["clock_s"] = state.clock_s
+    if state.clock_head_s:
+        metadata["clock_head_s"] = state.clock_head_s
     if state.pending_runs:
         metadata["pending_runs"] = state.pending_runs
     chosen = {r: getattr(state, r) for r in ROLES if getattr(state, r) is not None}
@@ -132,7 +132,7 @@ NETWORK_ONLY_KEYS = (
     "preparation",
     "execution_mode",
     "direct_options",
-    "clock_s",
+    "clock_head_s",
     "pending_runs",
     "roles",
 )
@@ -155,6 +155,8 @@ _NETWORK_KEYS = frozenset(
         # Written before the four roles (read into them).
         "stimulator",
         "imager",
+        # The clock, saved as "clock_s" before it was renamed.
+        "clock_s",
     }
 )
 
@@ -235,6 +237,9 @@ def state_from_metadata(
         )
     state.execution_mode = str(metadata.get("execution_mode", "handoff"))
     state.direct_options = dict(metadata.get("direct_options", {}))
-    state.clock_s = float(metadata.get("clock_s", 0.0))
+    # Saved as "clock_s" before the rename to clock_head_s.
+    state.clock_head_s = float(
+        metadata.get("clock_head_s", metadata.get("clock_s", 0.0))
+    )
     state.pending_runs = list(metadata.get("pending_runs", []))
     return state

@@ -272,7 +272,7 @@ class BiologicalNetwork(BaseNetwork):
         return description
 
     def clock_head_s(self) -> float:
-        return float(self.biological_network_state.clock_s)
+        return float(self.biological_network_state.clock_head_s)
 
     # execution -----------------------------------------------------------
     def direct_options(self) -> dict[str, Any]:
@@ -436,8 +436,9 @@ class BiologicalNetwork(BaseNetwork):
         return self._deliver(payload, result)
 
     def _advance_clock(self, payload: Any) -> None:
-        self.biological_network_state.clock_s = max(
-            float(self.biological_network_state.clock_s), float(payload.window_s[1])
+        self.biological_network_state.clock_head_s = max(
+            float(self.biological_network_state.clock_head_s),
+            float(payload.window_s[1]),
         )
 
     def _hand_off(self, payload: Any, result: Any, content_hash: str) -> RunHandle:

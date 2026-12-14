@@ -28,6 +28,7 @@ from typing import Any
 
 from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import ExecutionMode
+from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.compile import BlockRequest
 from neuroseq.core.compile import block_content_hash
 from neuroseq.core.extensions import CONTRACT
@@ -188,6 +189,15 @@ def _feature_problems(adapter: BaseAdapter, network: BaseNetwork) -> list[str]:
         isinstance(name, str) for name in network.checkpoints()
     ):
         problems.append("checkpoints() must list names (str)")
+    if (
+        capabilities.runnable
+        and capabilities.state_continuity == StateContinuity.CONTINUOUS
+        and own.clock_head_s is BaseNetwork.clock_head_s
+    ):
+        problems.append(
+            "a continuous network that runs must override clock_head_s(): "
+            "otherwise every block starts again at 0"
+        )
     if capabilities.runnable and own._submit_native is BaseNetwork._submit_native:
         problems.append(
             "capabilities say it runs blocks, but _submit_native is the default"
