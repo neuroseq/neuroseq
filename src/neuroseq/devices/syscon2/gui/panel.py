@@ -346,7 +346,7 @@ class SysCon2Panel(QtWidgets.QWidget):
         )
 
     # What its WorkspaceTool hands the workspace (see devices/syscon2/gui) ----
-    device_key = "syscon2"
+    device_kind = "syscon2"
 
     @property
     def connection_widget(self) -> Any:

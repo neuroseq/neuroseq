@@ -38,7 +38,7 @@ def template(monkeypatch: pytest.MonkeyPatch):
 def test_the_bundled_plugins_pass_the_kit() -> None:
     for plugin in (*devices(), *tools()):
         assert_conforms(plugin)
-    check_segmenter(next(p for p in tools() if p.key == "cellpose"))
+    check_segmenter(next(p for p in tools() if p.kind == "cellpose"))
 
 
 def test_the_template_plugin_conforms_and_segments(template) -> None:
@@ -65,7 +65,7 @@ def test_an_installed_template_becomes_a_networks_segmenter(template) -> None:
 
 
 class _Broken:
-    key = "broken"
+    kind = "broken"
     display_name = "Broken"
     roles = frozenset({"segmenter", "telepathy"})
 
@@ -94,14 +94,14 @@ def test_saved_settings_survive_a_round_trip() -> None:
         SysCon2BiologicalNetworkSettings,
     )
 
-    syscon2 = next(p for p in devices() if p.key == "syscon2")
+    syscon2 = next(p for p in devices() if p.kind == "syscon2")
     settings = SysCon2BiologicalNetworkSettings(template_text="PROTOCOL template")
     saved = check_state_round_trip(syscon2, settings)
     assert saved == {"syscon2_export_template_text": "PROTOCOL template"}
 
 
 class _KeywordOwnerStimulator(BaseDeviceAdapter):
-    key = "kw"
+    kind = "kw"
     display_name = "Keyword owner"
     roles = frozenset({"stimulator"})
 
@@ -129,7 +129,7 @@ def test_a_plugin_spanning_both_families_needs_two_entry_points() -> None:
 class _ImagerThatSegments(BaseDeviceAdapter, BaseProcessingPlugin):
     """A plugin of both families: it must be registered in both groups."""
 
-    key = "threshold"
+    kind = "threshold"
     display_name = "Imager that segments"
     roles = frozenset({"imager", "segmenter"})
 
@@ -204,7 +204,7 @@ def test_loose_window_hooks_are_reported(monkeypatch) -> None:
 
     from neuroseq.plugin_testing import plugin_gui_problems
 
-    plugin = next(p for p in tools() if p.key == "cellpose")
+    plugin = next(p for p in tools() if p.kind == "cellpose")
     stale = types.ModuleType("stale_gui")
     stale.ACTIONS = ()  # type: ignore[attr-defined]
     monkeypatch.setitem(__import__("sys").modules, "stale_gui", stale)

@@ -30,14 +30,15 @@ SEGMENTER = "segmenter"
 TRACE_EXTRACTOR = "trace_extractor"
 ROLES = (STIMULATOR, IMAGER, SEGMENTER, TRACE_EXTRACTOR)
 
-#: Every plugin: its registry key, the name shown, the roles it fills.
-COMMON = ("key", "display_name", "roles")
+#: Every plugin: its kind (registry key, saved by networks), the name shown,
+#: the roles it fills.
+COMMON = ("kind", "display_name", "roles")
 
 
 class Stimulator(Protocol):
     """Delivers a network's input blocks (e.g. holographic optogenetics)."""
 
-    key: str
+    kind: str
     display_name: str
 
     def check_block(self, state: Any, request: Any, stim: Any) -> tuple[Any, Any]:
@@ -96,7 +97,7 @@ class Imager(Protocol):
     """Records the field of view (e.g. two-photon calcium imaging). The
     recording itself runs in the plugin's per-tab tool (Qt)."""
 
-    key: str
+    kind: str
     display_name: str
 
     # Optional ------------------------------------------------------------
@@ -108,7 +109,7 @@ class Imager(Protocol):
 class Segmenter(Protocol):
     """Finds the cells of a field of view (-> neuroseq.segmentation)."""
 
-    key: str
+    kind: str
     display_name: str
 
     def read_segmentation(self, path: Any) -> Any:
@@ -134,7 +135,7 @@ class Segmenter(Protocol):
 class TraceExtractor(Protocol):
     """Turns a recording into per-cell traces (and spikes)."""
 
-    key: str
+    kind: str
     display_name: str
     #: How its extraction method is shown.
     extraction_label: str

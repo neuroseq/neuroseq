@@ -73,7 +73,7 @@ def _plugins() -> list:
     devices, as (key, adapter)."""
     from neuroseq.core.devices import devices
 
-    return [(a.kind, a) for a in substrates()] + [(a.key, a) for a in devices()]
+    return [(a.kind, a) for a in substrates()] + [(a.kind, a) for a in devices()]
 
 
 def _load_plugin_settings(config: dict) -> dict:

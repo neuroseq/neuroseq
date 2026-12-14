@@ -62,13 +62,13 @@ class WorkspaceDevices(QtCore.QObject):
                 connection = device.create(self)
             except Exception as exc:
                 logging.getLogger(__name__).exception(
-                    f"Device {device.key!r} unavailable"
+                    f"Device {device.kind!r} unavailable"
                 )
-                self.unavailable[device.key] = f"{type(exc).__name__}: {exc}"
-                self._unavailable_names[device.key] = device.short_name
+                self.unavailable[device.kind] = f"{type(exc).__name__}: {exc}"
+                self._unavailable_names[device.kind] = device.short_name
                 continue
-            self.contributed[device.key] = device
-            self.connections[device.key] = connection
+            self.contributed[device.kind] = device
+            self.connections[device.kind] = connection
 
     def lease(self, kind: str, holder: str, label: str = "") -> DeviceLease | str:
         """Lease ``kind`` for ``holder`` (a unique id, e.g. of a project tab);

@@ -13,7 +13,7 @@ from neuroseq.core.plugins import PluginRegistry
 
 class _Plugin(BaseDeviceAdapter):
     def __init__(self, key: str, roles=()) -> None:
-        self.key = key
+        self.kind = key
         self.display_name = key
         self.roles = frozenset(roles)
 
@@ -35,15 +35,15 @@ def test_registry_finds_builtins_in_order_and_records_failures(
         "neuroseq_test_plugins", "none.group", BaseDeviceAdapter
     )
     registry.register(_Plugin("plugin"))
-    assert [p.key for p in registry.all()] == ["b", "a", "plugin"]
-    assert [p.key for p in registry.with_role(DeviceRole.IMAGER)] == ["b", "a"]
+    assert [p.kind for p in registry.all()] == ["b", "a", "plugin"]
+    assert [p.kind for p in registry.with_role(DeviceRole.IMAGER)] == ["b", "a"]
     assert "neuroseq_test_plugins.broken.adapter" in registry.unavailable()
     with pytest.raises(ValueError):
         registry.register(_Plugin("a"))
 
 
 class _DuckTypedPlugin:
-    key = "duck"
+    kind = "duck"
     display_name = "Duck"
     roles = frozenset({DeviceRole.IMAGER})
 
@@ -80,7 +80,7 @@ def test_device_lookup_handles_unknown_keys() -> None:
 
 def test_the_bundled_imager_is_registered() -> None:
     imager = core_devices.default_device(DeviceRole.IMAGER)
-    assert imager is not None and imager.key == "scanimage"
+    assert imager is not None and imager.kind == "scanimage"
 
 
 def test_biological_networks_reach_their_devices_through_the_registry(tmp_path) -> None:
@@ -91,7 +91,9 @@ def test_biological_networks_reach_their_devices_through_the_registry(tmp_path) 
     project = Project()
     network = project.new_network("biological_network")
     state = network.biological_network_state  # type: ignore[attr-defined]
-    assert stimulator_of(state).key == "syscon2" and imager_of(state).key == "scanimage"
+    assert (
+        stimulator_of(state).kind == "syscon2" and imager_of(state).kind == "scanimage"
+    )
     # A plugin that is not installed leaves its role unavailable, saying why.
     state.stimulator = "no such device"
     assert stimulator_of(state) is None
@@ -107,8 +109,8 @@ def test_the_bundled_processing_tools_are_registered() -> None:
 
     segmenter = default_tool(ProcessingRole.SEGMENTER)
     extractor = default_tool(ProcessingRole.TRACE_EXTRACTOR)
-    assert segmenter is not None and segmenter.key == "cellpose"
-    assert extractor is not None and extractor.key == "suite2p"
+    assert segmenter is not None and segmenter.kind == "cellpose"
+    assert extractor is not None and extractor.kind == "suite2p"
 
 
 def test_a_plugin_without_roles_fills_none(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -116,7 +118,7 @@ def test_a_plugin_without_roles_fills_none(monkeypatch: pytest.MonkeyPatch) -> N
     not break the lookups of the others."""
 
     class NoRoles(BaseDeviceAdapter):
-        key = "no_roles"
+        kind = "no_roles"
         display_name = "No roles"
 
     registry: PluginRegistry = PluginRegistry(
@@ -128,4 +130,4 @@ def test_a_plugin_without_roles_fills_none(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr("neuroseq.core.plugins.metadata.entry_points", lambda group: [])
     registry.register(NoRoles())
     registry.register(_Plugin("imager", {DeviceRole.IMAGER}))
-    assert [p.key for p in registry.with_role(DeviceRole.IMAGER)] == ["imager"]
+    assert [p.kind for p in registry.with_role(DeviceRole.IMAGER)] == ["imager"]

@@ -133,7 +133,7 @@ def test_a_device_failing_to_connect_does_not_stop_the_window(
         workspace_devices,
         "lab_devices",
         lambda: [
-            dataclasses.replace(d, create=broken) if d.key == failing else d
+            dataclasses.replace(d, create=broken) if d.kind == failing else d
             for d in real
         ],
     )

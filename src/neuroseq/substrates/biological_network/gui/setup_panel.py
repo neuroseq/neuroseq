@@ -80,7 +80,7 @@ class BiologicalNetworkSetupPanel(QtWidgets.QWidget):
             combo = QtWidgets.QComboBox(group)
             combo.addItem("(none)", "")
             for plugin in roles.plugins_for(role):
-                combo.addItem(plugin.display_name, plugin.key)
+                combo.addItem(plugin.display_name, plugin.kind)
             chosen = network.plugin_key(role)
             if chosen and combo.findData(chosen) < 0:
                 combo.addItem(f"{chosen} (unavailable)", chosen)
@@ -128,7 +128,7 @@ class BiologicalNetworkSetupPanel(QtWidgets.QWidget):
             f"Open the {imager_name} controls to record this network."
         )
         self.btn_record.clicked.connect(
-            lambda: context.show_device(imager.key if imager is not None else "")
+            lambda: context.show_device(imager.kind if imager is not None else "")
         )
         self.btn_record.setEnabled(imager is not None)
         form.addRow(self.btn_record)
@@ -163,7 +163,7 @@ class BiologicalNetworkSetupPanel(QtWidgets.QWidget):
         self.btn_stimulator.setToolTip(f"Open the {name} controls.")
         self.btn_stimulator.clicked.connect(
             lambda: context.show_device(
-                stimulator.key if stimulator is not None else ""
+                stimulator.kind if stimulator is not None else ""
             )
         )
         self.btn_export_settings.setEnabled(stimulator is not None)

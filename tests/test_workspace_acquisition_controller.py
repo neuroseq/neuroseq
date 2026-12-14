@@ -245,7 +245,7 @@ def test_block_is_armed_triggered_and_its_traces_extracted(setup, qtbot, mocker)
     kwargs = deconvolve.call_args.kwargs
     assert kwargs["threshold"] == 0.1
     # Deconvolved by the extractor that extracted the block.
-    assert kwargs["extractor"].key == "suite2p"
+    assert kwargs["extractor"].kind == "suite2p"
     assert not controller.acquisition_in_progress
 
 
@@ -1089,7 +1089,7 @@ def test_an_extractor_without_deconvolution_gives_traces_only(setup, qtbot, mock
         "Extractor",
         (),
         {
-            "key": "suite2p",
+            "kind": "suite2p",
             "display_name": "No deconvolution",
             "extraction_label": "Without spikes",
         },

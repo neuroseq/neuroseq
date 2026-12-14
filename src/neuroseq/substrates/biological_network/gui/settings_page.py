@@ -41,7 +41,7 @@ class BiologicalNetworkSettingsPage(QtWidgets.QWidget):
             combo.addItem("(first available)", None)
             combo.addItem("(none)", "")
             for plugin in roles.plugins_for(role):
-                combo.addItem(plugin.display_name, plugin.key)
+                combo.addItem(plugin.display_name, plugin.kind)
             if role in chosen:
                 if combo.findData(chosen[role]) < 0:
                     combo.addItem(f"{chosen[role]} (unavailable)", chosen[role])

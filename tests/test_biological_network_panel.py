@@ -284,7 +284,7 @@ def test_imports_use_the_selected_networks_own_plugins(
 
 def test_without_a_biological_network_imports_use_the_default_plugins() -> None:
     project = Project()
-    assert biological_network_ops.role_plugin(project, "segmenter").key == "cellpose"
+    assert biological_network_ops.role_plugin(project, "segmenter").kind == "cellpose"
     assert biological_network_ops.why_role_unavailable(project, "segmenter") is None
 
 

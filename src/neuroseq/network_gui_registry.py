@@ -70,7 +70,7 @@ class LabDevice:
     all project tabs (WorkspaceDevices.connections[key]), shown in the
     status bar."""
 
-    key: str
+    kind: str
     #: "BrainScaleS-2" (tooltips, "… is busy" messages).
     name: str
     #: "BSS-2" (the status-bar indicator).
@@ -147,21 +147,24 @@ def processing_guis() -> dict[str, ProcessingGui]:
     from neuroseq.core.processing import tools
 
     for adapter in tools():
-        if adapter.key in _processing_registry or adapter.key in _processing_looked_up:
+        if (
+            adapter.kind in _processing_registry
+            or adapter.kind in _processing_looked_up
+        ):
             continue
-        _processing_looked_up.add(adapter.key)
+        _processing_looked_up.add(adapter.kind)
         name = gui_module_name(adapter)
         try:
             module = importlib.import_module(name)
         except Exception as exc:
             logger.warning(
-                "GUI of processing plugin %s unavailable: %s", adapter.key, exc
+                "GUI of processing plugin %s unavailable: %s", adapter.kind, exc
             )
             continue
         gui = getattr(module, "PROCESSING_GUI", None)
         if isinstance(gui, ProcessingGui):
-            _processing_registry[adapter.key] = gui
-    order = {adapter.key: k for k, adapter in enumerate(tools())}
+            _processing_registry[adapter.kind] = gui
+    order = {adapter.kind: k for k, adapter in enumerate(tools())}
     return dict(
         sorted(
             _processing_registry.items(),
@@ -174,7 +177,7 @@ def processing_gui_of(plugin: Any) -> ProcessingGui | None:
     """The PROCESSING_GUI of ``plugin`` (None: none, or no plugin)."""
     if plugin is None:
         return None
-    return processing_guis().get(str(plugin.key))
+    return processing_guis().get(str(plugin.kind))
 
 
 def plugin_actions(menu: str | None = None) -> list[PluginAction]:
@@ -205,7 +208,7 @@ class WorkspaceTool:
     tool: Any
     # Every tool ------------------------------------------------------------
     #: The device whose status-bar popover shows ``connection_widget``.
-    device_key: str = ""
+    device_kind: str = ""
     connection_widget: QtWidgets.QWidget | None = None
     #: The tab's project changed (or was replaced).
     set_project: Callable[[Any], None] = _nothing
@@ -334,19 +337,19 @@ def device_guis() -> dict[str, LabDevice]:
     from neuroseq.core.devices import devices
 
     for adapter in devices():
-        if adapter.key in _device_registry or adapter.key in _devices_looked_up:
+        if adapter.kind in _device_registry or adapter.kind in _devices_looked_up:
             continue
-        _devices_looked_up.add(adapter.key)
+        _devices_looked_up.add(adapter.kind)
         name = gui_module_name(adapter)
         try:
             module = importlib.import_module(name)
         except Exception as exc:
-            logger.warning("GUI of device %s unavailable: %s", adapter.key, exc)
+            logger.warning("GUI of device %s unavailable: %s", adapter.kind, exc)
             continue
         gui = getattr(module, "DEVICE_GUI", None)
         if isinstance(gui, LabDevice):
-            _device_registry[adapter.key] = gui
-    order = {adapter.key: k for k, adapter in enumerate(devices())}
+            _device_registry[adapter.kind] = gui
+    order = {adapter.kind: k for k, adapter in enumerate(devices())}
     return dict(
         sorted(_device_registry.items(), key=lambda kv: order.get(kv[0], len(order)))
     )

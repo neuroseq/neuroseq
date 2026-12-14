@@ -69,9 +69,9 @@ def plugin_problems(plugin: Any) -> list[str]:
     for name in core_roles.COMMON:
         if not hasattr(plugin, name):
             problems.append(f"missing {name}")
-    key = getattr(plugin, "key", "")
+    key = getattr(plugin, "kind", "")
     if not isinstance(key, str) or not key:
-        problems.append("key must be a non-empty string")
+        problems.append("kind must be a non-empty string")
     if not isinstance(getattr(plugin, "display_name", ""), str):
         problems.append("display_name must be a string")
     declared = {str(r) for r in getattr(plugin, "roles", ())}
@@ -150,7 +150,7 @@ def assert_conforms(plugin: Any) -> None:
     """Raise AssertionError naming every problem of ``plugin``."""
     problems = plugin_problems(plugin)
     if problems:
-        name = getattr(plugin, "key", repr(plugin))
+        name = getattr(plugin, "kind", repr(plugin))
         raise AssertionError(f"Plugin {name}:\n  " + "\n  ".join(problems))
 
 
@@ -247,4 +247,4 @@ def registered_plugin(key: str, role: str) -> Any:
         if ENTRY_POINT_GROUPS[role] == "neuroseq.devices"
         else tools_with_role(role)  # type: ignore[arg-type]
     )
-    return next((p for p in found if p.key == key), None)
+    return next((p for p in found if p.kind == key), None)

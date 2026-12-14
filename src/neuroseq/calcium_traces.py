@@ -54,7 +54,7 @@ def extraction_methods(extractors: Any = None) -> dict[str, str]:
     if extractors is None:
         extractors = tools_with_role(ProcessingRole.TRACE_EXTRACTOR)
     methods = {
-        plugin.key: plugin.extraction_label
+        plugin.kind: plugin.extraction_label
         for plugin in extractors
         if plugin is not None and str(plugin.extraction_label)
     }

@@ -28,18 +28,17 @@ class DeviceRole(StrEnum):
 class BaseDeviceAdapter:
     """What a device plugin is: every device adapter subclasses this.
 
-    ``key``, ``display_name`` and ``roles`` are required, plus what its
+    ``kind``, ``display_name`` and ``roles`` are required, plus what its
     roles require (core.roles.REQUIRED, e.g. a stimulator's check_block and
     write_block). Every optional member has a default here meaning "this
     device has nothing to add". Direct delivery is opted into by providing
     ``deliver`` (core.roles.DeliversDirectly).
     """
 
-    key: str
+    kind: str
     display_name: str
     #: DeviceRole values (a plugin of both families also has ProcessingRole ones).
     roles: frozenset[str] = frozenset()
-    version: str = "1"
     #: Keys its app-level settings were stored under before a rename.
     legacy_kinds: tuple[str, ...] = ()
     #: Module holding its DEVICE_GUI (None: the ``gui`` package next to

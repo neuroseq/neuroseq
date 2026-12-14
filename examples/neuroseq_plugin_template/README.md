@@ -23,7 +23,7 @@ a package: a threshold segmenter.
 2. **Write the adapter** (`adapter.py`): a subclass of
    `neuroseq.core.processing.BaseProcessingPlugin` (segmenters, trace
    extractors) or `neuroseq.core.devices.BaseDeviceAdapter` (stimulators,
-   imagers) with `key`, `display_name`, `roles` and the members its roles
+   imagers) with `kind`, `display_name`, `roles` and the members its roles
    need. NeuroSeq refuses a plugin that does not subclass its base class.
    The optional members have defaults on the base class; override the ones
    your plugin offers. `deliver` and `deconvolve` have none: providing them
@@ -38,7 +38,7 @@ a package: a threshold segmenter.
    | Segmenter       | `read_segmentation`, `segmentation_from_masks`, `load_image` | `segmentation_background`                                                                                                                    |
    | Trace extractor | `extraction_label`, `extract_block`                          | `deconvolve` (spikes)                                                                                                                        |
 
-   One adapter may fill several roles; one filling roles of both kinds
+   One adapter may fill several roles; one filling roles of both families
    subclasses both base classes. Keep it free of Qt; GUI parts
    (connection controls, settings pages, import dialogs) go in a `gui`
    package, see `neuroseq/network_gui_registry.py`.
@@ -46,7 +46,7 @@ a package: a threshold segmenter.
 3. **Register it** with an entry point in `pyproject.toml`:
    `neuroseq.processing` for segmenters and trace extractors,
    `neuroseq.devices` for stimulators and imagers. The entry-point name is
-   the plugin's key. A plugin filling roles of both kinds (say an imager
+   the plugin's kind. A plugin filling roles of both families (say an imager
    that also segments) needs an entry point in each group;
    `neuroseq.plugin_testing.entry_point_groups(ADAPTER)` lists them.
 4. **Test it** with the checks NeuroSeq ships (`neuroseq.plugin_testing`):

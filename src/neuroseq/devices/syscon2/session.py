@@ -11,7 +11,7 @@ from qtpy import QtCore
 from neuroseq.devices.syscon2.client import SysCon2Client
 from neuroseq.devices.syscon2.connection_manager import SysCon2ConnectionManager
 
-KEY = "syscon2"
+KIND = "syscon2"
 
 
 class SysCon2Link(QtCore.QObject):
@@ -55,7 +55,7 @@ class SysCon2Session(QtCore.QObject):
     def __init__(self, devices: Any, parent: QtCore.QObject) -> None:
         super().__init__(parent)
         self._devices = devices
-        self._link: SysCon2Link = devices.connection(KEY)
+        self._link: SysCon2Link = devices.connection(KIND)
         manager = self._link.manager
         self._prefix = f"{uuid4().hex}:"
         self._closed = False

@@ -102,8 +102,10 @@ def state_to_metadata(state: BiologicalNetworkState) -> dict[str, Any]:
     # Unclaimed keys first: a plugin that is available again writes its own.
     metadata: dict[str, Any] = dict(state.unclaimed_metadata)
     for plugin in all_plugins():
-        if plugin.key in state.plugin_settings:
-            metadata.update(plugin.state_to_metadata(state.plugin_settings[plugin.key]))
+        if plugin.kind in state.plugin_settings:
+            metadata.update(
+                plugin.state_to_metadata(state.plugin_settings[plugin.kind])
+            )
     if state.calcium_videos:
         metadata["calcium_videos"] = state.calcium_videos
         metadata["selected_calcium_video_id"] = state.selected_calcium_video_id
@@ -200,16 +202,16 @@ def state_from_metadata(
     for plugin in all_plugins():
         settings = plugin.state_from_metadata(metadata)
         if settings is not None:
-            state.plugin_settings[plugin.key] = settings
+            state.plugin_settings[plugin.kind] = settings
     if keep_unclaimed:
         claimed = set(_NETWORK_KEYS)
         for plugin in all_plugins():
             # A device claims the keys it writes; one with no settings here
             # claims the keys it would read (none were saved, or all empty).
             claimed.update(plugin.state_metadata_keys())
-            if plugin.key in state.plugin_settings:
+            if plugin.kind in state.plugin_settings:
                 claimed.update(
-                    plugin.state_to_metadata(state.plugin_settings[plugin.key])
+                    plugin.state_to_metadata(state.plugin_settings[plugin.kind])
                 )
         state.unclaimed_metadata = {
             key: value for key, value in metadata.items() if key not in claimed

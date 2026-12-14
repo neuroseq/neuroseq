@@ -34,7 +34,7 @@ def _tool(context: Any) -> WorkspaceTool:
     )
     return WorkspaceTool(
         controller,
-        device_key="scanimage",
+        device_kind="scanimage",
         connection_widget=controller.controls,
         set_project=controller.set_project,
         busy_reason=lambda: controller.busy_reason,

@@ -31,7 +31,7 @@ def _tool(context: Any) -> WorkspaceTool:
     panel.set_current_stim_provider(context.current_stim)
     return WorkspaceTool(
         panel,
-        device_key="syscon2",
+        device_kind="syscon2",
         connection_widget=panel.connection_widget,
         set_project=panel.set_project,
         busy_reason=lambda: panel.busy_reason,

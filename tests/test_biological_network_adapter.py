@@ -722,7 +722,7 @@ def test_settings_of_a_missing_device_survive_saving(
     monkeypatch.setattr(
         roles,
         "all_plugins",
-        lambda: tuple(d for d in available if d.key != "syscon2"),
+        lambda: tuple(d for d in available if d.kind != "syscon2"),
     )
     state = state_from_metadata(saved, keep_unclaimed=True)
     assert "syscon2" not in state.plugin_settings
@@ -788,15 +788,15 @@ def test_a_new_network_fills_its_four_roles(tmp_path, default_plugins) -> None:
         "segmenter": "cellpose",
         "trace_extractor": "suite2p",
     }
-    assert network.segmenter().key == "cellpose"
-    assert network.trace_extractor().key == "suite2p"
+    assert network.segmenter().kind == "cellpose"
+    assert network.trace_extractor().kind == "suite2p"
 
     # Settings choose the defaults; "" leaves a role empty.
     default_plugins({"stimulator": ""})
     observer = project.new_network("biological_network", name="Observer")
     assert observer.stimulator() is None  # type: ignore[attr-defined]
     assert observer.why_unavailable("stimulator") == "No stimulator is chosen."  # type: ignore[attr-defined]
-    assert observer.imager().key == "scanimage"  # type: ignore[attr-defined]
+    assert observer.imager().kind == "scanimage"  # type: ignore[attr-defined]
 
     project.save(tmp_path / "roles.nseq", ALL)
     default_plugins({})
@@ -927,7 +927,7 @@ def test_direct_runs_extract_only_with_the_networks_own_extractor() -> None:
 class _MinimalStimulator(BaseDeviceAdapter):
     """Fills the stimulator role with the required members only."""
 
-    key = "minimal"
+    kind = "minimal"
     display_name = "Minimal stimulator"
     roles = frozenset({"stimulator"})
 

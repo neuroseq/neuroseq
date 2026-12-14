@@ -15,7 +15,7 @@ from typing import Any
 from neuroseq.core.substrates import imaging_ops
 from neuroseq.devices.syscon2.power_lut import PowerLut
 
-KEY = "syscon2"
+KIND = "syscon2"
 
 
 @dataclass
@@ -73,9 +73,9 @@ def settings_of(state: Any) -> SysCon2BiologicalNetworkSettings:
     its current biological network's state), created on first use."""
     if not hasattr(state, "plugin_settings"):  # a project
         state = imaging_ops().biological_network_state(state)
-    found = state.plugin_settings.get(KEY)
+    found = state.plugin_settings.get(KIND)
     if found is None:
-        found = state.plugin_settings[KEY] = SysCon2BiologicalNetworkSettings()
+        found = state.plugin_settings[KIND] = SysCon2BiologicalNetworkSettings()
     return found
 
 

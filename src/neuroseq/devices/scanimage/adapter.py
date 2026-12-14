@@ -13,14 +13,13 @@ from typing import Any
 from neuroseq.core.devices import BaseDeviceAdapter
 from neuroseq.core.devices import DeviceRole
 
-KEY = "scanimage"
+KIND = "scanimage"
 
 
 class ScanImageAdapter(BaseDeviceAdapter):
-    key = KEY
+    kind = KIND
     display_name = "ScanImage (imaging)"
     short_name = "ScanImage"
-    version = "1"
     roles = frozenset({DeviceRole.IMAGER})
 
     def load_settings(self, stored: Any, config: Any) -> dict:

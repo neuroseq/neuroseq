@@ -12,13 +12,12 @@ from typing import Any
 from neuroseq.core.processing import BaseProcessingPlugin
 from neuroseq.core.processing import ProcessingRole
 
-KEY = "cellpose"
+KIND = "cellpose"
 
 
 class CellposeAdapter(BaseProcessingPlugin):
-    key = KEY
+    kind = KIND
     display_name = "Cellpose"
-    version = "1"
     roles = frozenset({ProcessingRole.SEGMENTER})
 
     def read_segmentation(self, path: Any) -> Any:

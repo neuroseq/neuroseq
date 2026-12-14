@@ -42,9 +42,9 @@ class PluginRegistry[T]:
                 f"{type(plugin).__name__} is not a {self.entry_point_group} "
                 f"plugin: subclass {self.base.__module__}.{self.base.__name__}."
             )
-        key = plugin.key  # type: ignore[attr-defined]
+        key = plugin.kind  # type: ignore[attr-defined]
         if key in self._registry and self._registry[key] is not plugin:
-            raise ValueError(f"A plugin with key {key!r} is already registered.")
+            raise ValueError(f"A plugin of kind {key!r} is already registered.")
         self._registry[key] = plugin
 
     def _discover(self) -> None:
@@ -84,7 +84,7 @@ class PluginRegistry[T]:
         return tuple(
             sorted(
                 self._registry.values(),
-                key=lambda p: order.get(p.key, len(order)),  # type: ignore[attr-defined]
+                key=lambda p: order.get(p.kind, len(order)),  # type: ignore[attr-defined]
             )
         )
 
@@ -100,7 +100,7 @@ class PluginRegistry[T]:
                 continue
             missing = conformance(plugin, role)
             if missing:
-                key = (plugin.key, str(role))  # type: ignore[attr-defined]
+                key = (plugin.kind, str(role))  # type: ignore[attr-defined]
                 if key not in self._warned:
                     self._warned.add(key)
                     logger.warning(

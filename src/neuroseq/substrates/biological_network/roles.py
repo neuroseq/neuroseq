@@ -56,7 +56,7 @@ def all_plugins() -> tuple[Any, ...]:
 def first_plugin_key(role: str) -> str:
     """The first plugin that fills ``role`` ("" when none does)."""
     found = plugins_for(role)
-    return found[0].key if found else ""
+    return found[0].kind if found else ""
 
 
 def default_plugin_key(role: str) -> str:
@@ -77,7 +77,7 @@ def plugin_of(state: Any, role: str) -> Any:
     key = chosen_key(state, role)
     if not key:
         return None
-    return next((p for p in plugins_for(role) if p.key == key), None)
+    return next((p for p in plugins_for(role) if p.kind == key), None)
 
 
 def why_unavailable(state: Any, role: str) -> str | None:
@@ -88,7 +88,7 @@ def why_unavailable(state: Any, role: str) -> str | None:
         return f"No {label} is chosen."
     if plugin_of(state, role) is not None:
         return None
-    registered = next((p for p in all_plugins() if p.key == key), None)
+    registered = next((p for p in all_plugins() if p.kind == key), None)
     if registered is None:
         return _not_loaded(key, role, label)
     missing = core_roles.conformance(registered, role)

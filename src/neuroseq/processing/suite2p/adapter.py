@@ -12,13 +12,12 @@ from typing import Any
 from neuroseq.core.processing import BaseProcessingPlugin
 from neuroseq.core.processing import ProcessingRole
 
-KEY = "suite2p"
+KIND = "suite2p"
 
 
 class Suite2pAdapter(BaseProcessingPlugin):
-    key = KEY
+    kind = KIND
     display_name = "Suite2p"
-    version = "1"
     roles = frozenset({ProcessingRole.TRACE_EXTRACTOR})
     #: Label of its block extraction method (calcium_traces).
     extraction_label = "Suite2p (motion-corrected, neuropil-corrected)"

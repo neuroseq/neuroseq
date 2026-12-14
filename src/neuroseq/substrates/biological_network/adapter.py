@@ -288,7 +288,7 @@ class BiologicalNetwork(BaseNetwork):
         extractor = self.trace_extractor()
         if options["extraction"] not in (
             DEFAULT_DIRECT_OPTIONS["extraction"],
-            extractor.key if extractor is not None else None,
+            extractor.kind if extractor is not None else None,
         ):
             options["extraction"] = DEFAULT_DIRECT_OPTIONS["extraction"]
         return options

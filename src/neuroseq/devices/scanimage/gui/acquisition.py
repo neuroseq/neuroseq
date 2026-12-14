@@ -180,7 +180,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
         )
 
     # What its WorkspaceTool hands the workspace (see devices/scanimage/gui) --
-    device_key = "scanimage"
+    device_kind = "scanimage"
 
     @property
     def connection_widget(self) -> Any:

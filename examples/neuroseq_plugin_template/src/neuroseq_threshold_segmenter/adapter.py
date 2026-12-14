@@ -1,7 +1,7 @@
 """A cell segmenter as a NeuroSeq plugin (role: segmenter).
 
 The adapter is the only thing NeuroSeq talks to. It subclasses
-BaseProcessingPlugin, names its key, the name shown in the UI and the roles
+BaseProcessingPlugin, names its kind, the name shown in the UI and the roles
 it fills, and provides the members neuroseq.core.roles lists for those roles
 (Segmenter: read_segmentation, segmentation_from_masks, load_image;
 segmentation_background has a default on the base class).
@@ -22,9 +22,8 @@ from neuroseq.segmentation import segmentation_from_masks
 
 
 class ThresholdSegmenter(BaseProcessingPlugin):
-    key = "threshold"
+    kind = "threshold"
     display_name = "Threshold (example)"
-    version = "1"
     roles = frozenset({ProcessingRole.SEGMENTER})
 
     # Segmenter role --------------------------------------------------------

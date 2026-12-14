@@ -14,14 +14,13 @@ from typing import Any
 from neuroseq.core.devices import BaseDeviceAdapter
 from neuroseq.core.devices import DeviceRole
 
-KEY = "syscon2"
+KIND = "syscon2"
 
 
 class SysCon2Adapter(BaseDeviceAdapter):
-    key = KEY
+    kind = KIND
     display_name = "SysCon2 (HOLO4D)"
     short_name = "SysCon2"
-    version = "1"
     roles = frozenset({DeviceRole.STIMULATOR})
     #: Input arrays it delivers must use this sample timestep (its TTL quantum).
     sample_dt_s = 0.0005208125

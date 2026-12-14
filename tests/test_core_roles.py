@@ -21,7 +21,7 @@ def test_the_bundled_plugins_fill_their_roles() -> None:
     assert {str(r) for p in plugins for r in p.roles} == set(roles.ROLES)
     for plugin in plugins:
         for role in plugin.roles:
-            assert roles.conformance(plugin, role) == [], (plugin.key, role)
+            assert roles.conformance(plugin, role) == [], (plugin.kind, role)
 
 
 def test_every_role_lists_its_members() -> None:
@@ -30,7 +30,7 @@ def test_every_role_lists_its_members() -> None:
 
 
 class _HalfStimulator(BaseDeviceAdapter):
-    key = "half"
+    kind = "half"
     display_name = "Half a stimulator"
     roles = frozenset({DeviceRole.STIMULATOR})
 
@@ -52,7 +52,7 @@ def test_a_plugin_lacking_a_required_member_is_not_offered(
 ) -> None:
     assert roles.conformance(_HalfStimulator(), roles.STIMULATOR) == ["write_block"]
     with caplog.at_level(logging.WARNING):
-        offered = [p.key for p in devices_with_role(DeviceRole.STIMULATOR)]
+        offered = [p.kind for p in devices_with_role(DeviceRole.STIMULATOR)]
         devices_with_role(DeviceRole.STIMULATOR)
     assert "half" not in offered and "syscon2" in offered
     warnings = [r for r in caplog.records if "cannot be a stimulator" in r.message]

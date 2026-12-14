@@ -552,7 +552,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         for kind, gui in substrate_guis().items():
             if gui.workspace_tool is None:
                 continue
-            missing = [d.key for d in gui.devices if d.key in self.devices.unavailable]
+            missing = [
+                d.kind for d in gui.devices if d.kind in self.devices.unavailable
+            ]
             if missing:
                 self.logger.warning(
                     f"{kind} tools left out: device(s) {', '.join(missing)} unavailable"
@@ -575,12 +577,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.statusBar(),
             holder_id=self.lease_holder,
             contents={
-                tool.device_key: tool.connection_widget
+                tool.device_kind: tool.connection_widget
                 for tool in (
                     *self.device_tools.values(),
                     *self.substrate_tools.values(),
                 )
-                if tool.device_key and tool.connection_widget is not None
+                if tool.device_kind and tool.connection_widget is not None
             },
             parent=self,
         )
@@ -2872,8 +2874,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def show_image_acquisition(self) -> None:
         """Open the imager's controls (its status-bar popover)."""
         imager = self.imager_tool()
-        if imager is not None and imager.device_key:
-            self.device_status.show_device(imager.device_key)
+        if imager is not None and imager.device_kind:
+            self.device_status.show_device(imager.device_kind)
 
     def _network_panel_context(self) -> NetworkPanelContext:
         return NetworkPanelContext(

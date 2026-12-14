@@ -7,7 +7,7 @@ dependencies = ["neuroseq", "numpy", "scipy", "pillow"]
 
 # NeuroSeq finds the plugin through this entry point. Segmenters and trace
 # extractors go in "neuroseq.processing"; stimulators and imagers in
-# "neuroseq.devices". The name is the plugin's key.
+# "neuroseq.devices". The name is the plugin's kind.
 [project.entry-points."neuroseq.processing"]
 threshold = "neuroseq_threshold_segmenter.adapter:ADAPTER"
 

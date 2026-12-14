@@ -9,7 +9,7 @@ from qtpy import QtWidgets
 if TYPE_CHECKING:
     from neuroseq.gui_settings import GuiSettings
 
-KEY = "syscon2"
+KIND = "syscon2"
 
 
 class SysCon2SettingsPage(QtWidgets.QWidget):
@@ -19,7 +19,7 @@ class SysCon2SettingsPage(QtWidgets.QWidget):
         form = QtWidgets.QFormLayout(self)
         row = QtWidgets.QHBoxLayout()
         self.edit_folder = QtWidgets.QLineEdit(
-            settings.plugin_setting(KEY, "export_directory", ""), self
+            settings.plugin_setting(KIND, "export_directory", ""), self
         )
         self.edit_folder.setPlaceholderText("a folder next to the project")
         self.edit_folder.editingFinished.connect(self._folder_edited)
@@ -31,7 +31,7 @@ class SysCon2SettingsPage(QtWidgets.QWidget):
 
     def _folder_edited(self) -> None:
         self.settings.set_plugin_setting(
-            KEY, "export_directory", self.edit_folder.text().strip()
+            KIND, "export_directory", self.edit_folder.text().strip()
         )
 
     def _browse(self) -> None:

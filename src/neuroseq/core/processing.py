@@ -22,18 +22,17 @@ class ProcessingRole(StrEnum):
 class BaseProcessingPlugin:
     """What a processing plugin is: every processing tool subclasses this.
 
-    ``key``, ``display_name`` and ``roles`` are required, plus what its
+    ``kind``, ``display_name`` and ``roles`` are required, plus what its
     roles require (core.roles.REQUIRED, e.g. a segmenter's
     read_segmentation). Every optional member has a default here. Spike
     deconvolution is opted into by providing ``deconvolve``
     (core.roles.Deconvolves).
     """
 
-    key: str
+    kind: str
     display_name: str
     #: ProcessingRole values (a plugin of both families also has DeviceRole ones).
     roles: frozenset[str] = frozenset()
-    version: str = "1"
     #: Module holding its PROCESSING_GUI (None: the ``gui`` package next to
     #: the adapter's module).
     gui_module: str | None = None
