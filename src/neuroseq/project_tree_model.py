@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 from neuroseq.core.capabilities import ExecutionMode
+from neuroseq.data import CurveData
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -66,6 +67,8 @@ _DATASET_KINDS: dict[type, tuple[str, str]] = {
     TraceData: ("trace", "trace"),
     SpikeData: ("spike", "spike"),
     SynapseData: ("synapse", "synapse"),
+    #: A relation y(x) (e.g. a strength-duration curve): the All data view.
+    CurveData: ("curve", "any_data"),
 }
 
 
@@ -130,6 +133,8 @@ def _dataset_details(datum: Data) -> str:
         return f"{len(datum.spike_indices)} spikes"
     if isinstance(datum, SynapseData):
         return f"{datum.values.shape[0]}x{datum.values.shape[1]} matrix"
+    if isinstance(datum, CurveData):
+        return f"{datum.x.size} points, {datum.y_label} vs {datum.x_label}"
     return ""
 
 
@@ -232,6 +237,7 @@ def _group_node(
                     "trace": "mdi6.chart-line",
                     "spike": "mdi6.chart-scatter-plot",
                     "synapse": "mdi6.grid",
+                    "curve": "mdi6.chart-bell-curve-cumulative",
                 }.get(kind, ""),
                 tooltip="\n".join(
                     [f"{kind}: {_dataset_details(datum)}", *data_badge.lines]

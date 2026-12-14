@@ -414,7 +414,8 @@ class ProjectTree(QtWidgets.QWidget):
         elif node.kind == NodeKind.DATASET:
             field = node.payload["field"]
             if field:
-                self.selection.set(field, node.payload["name"])
+                if field != "any_data":  # e.g. a curve: only the All data view
+                    self.selection.set(field, node.payload["name"])
                 self.selection.set_any_data(
                     any_data_name(node.payload["name"], node.payload["data_type"])
                 )

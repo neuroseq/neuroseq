@@ -111,7 +111,35 @@ class SynapseData:
         self.timestamps = np.asarray(self.timestamps, dtype=np.float32)
 
 
-Data = TraceData | SpikeData | SynapseData
+@dataclass
+class CurveData:
+    """A measured relation y(x), e.g. a strength-duration curve (the
+    threshold at each pulse duration of a rheobase routine). Not a time
+    series: ``x`` need not be evenly spaced, and it has no neuron axis.
+
+    Attributes:
+        name (str): The name of the data set.
+        x (np.ndarray): 1D values of the independent variable, ascending.
+        y (np.ndarray): 1D values measured at ``x`` (same length).
+        x_label, x_units, y_label, y_units: What the axes are, for plots.
+    """
+
+    name: str
+    x: NDArray[np.float64]
+    y: NDArray[np.float64]
+    x_label: str = "x"
+    x_units: str = ""
+    y_label: str = "y"
+    y_units: str = ""
+
+    def __post_init__(self) -> None:
+        self.x = np.asarray(self.x, dtype=np.float64).reshape(-1)
+        self.y = np.asarray(self.y, dtype=np.float64).reshape(-1)
+        if self.x.shape != self.y.shape:
+            raise ValueError("A curve's x and y must have the same length.")
+
+
+Data = TraceData | SpikeData | SynapseData | CurveData
 
 
 @dataclass

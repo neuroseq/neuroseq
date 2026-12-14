@@ -63,6 +63,7 @@ from neuroseq.core.substrates import substrate
 from neuroseq.core.substrates import substrates
 from neuroseq.core.substrates import unavailable_substrates
 from neuroseq.core.unavailable import UnavailableNetwork
+from neuroseq.data import CurveData
 from neuroseq.data import Data
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
@@ -123,13 +124,13 @@ def _synapse_data_neuron_count(data: SynapseData) -> int:
     return int(max(data.values.shape[0], data.values.shape[1]))
 
 
-def _experiment_data_neuron_count(
-    data: TraceData | SpikeData | SynapseData,
-) -> int:
+def _experiment_data_neuron_count(data: Data) -> int:
     if isinstance(data, TraceData):
         return _trace_data_neuron_count(data)
     if isinstance(data, SpikeData):
         return _spike_data_neuron_count(data)
+    if isinstance(data, CurveData):
+        return 0  # a relation y(x), not per neuron
     return _synapse_data_neuron_count(data)
 
 
@@ -684,9 +685,7 @@ class Project:
         self.mark_dirty()
         return skipped
 
-    def get_data_names(
-        self, data_type: type[TraceData | SpikeData | SynapseData]
-    ) -> list[str]:
+    def get_data_names(self, data_type: type[Data]) -> list[str]:
         """
         Get names of all data of the given type
 
@@ -715,6 +714,8 @@ class Project:
     def get_data(
         self, name: str, data_type: type[SynapseData]
     ) -> SynapseData | None: ...
+    @overload
+    def get_data(self, name: str, data_type: type[CurveData]) -> CurveData | None: ...
     def get_data(
         self,
         name: str,
@@ -952,7 +953,7 @@ class Project:
     def issues_with_appending_experimental_data(
         self,
         experiment_name: str,
-        new_data: Sequence[TraceData | SpikeData | SynapseData],
+        new_data: Sequence[Data],
     ) -> str:
         """
         Check for any issues with appending additional experimental data to an existing experiment
@@ -1027,7 +1028,7 @@ class Project:
         self,
         experiment_name: str,
         duration_seconds: float,
-        new_data: Sequence[TraceData | SpikeData | SynapseData],
+        new_data: Sequence[Data],
         time_offset_seconds: float,
         *,
         alongside: Callable[[], None] | None = None,
@@ -1079,7 +1080,14 @@ class Project:
                     ),
                     None,
                 )
-                if existing_datum is not None:
+                if isinstance(datum, CurveData) or isinstance(
+                    existing_datum, CurveData
+                ):
+                    # A relation y(x) has no time axis: the newer one replaces it.
+                    existing_experiment.data = [
+                        d for d in existing_experiment.data if d is not existing_datum
+                    ] + [datum]
+                elif existing_datum is not None:
                     self.logger.info(
                         f"  - appending '{datum.name}' to '{datum.name}' at {time_offset_seconds}s"
                     )
@@ -1163,7 +1171,7 @@ class Project:
     def add_experimental_data(
         self,
         experiment_name: str,
-        data_list: list[TraceData | SpikeData | SynapseData],
+        data_list: list[Data],
     ):
         """
         Add experimental data as a new experiment to the project.
@@ -1200,6 +1208,31 @@ class Project:
             data=data_list,
         )
         self.add_experiment(experiment)
+
+    def add_results(
+        self,
+        group: str,
+        datasets: Sequence[Data] = (),
+        note: str = "",
+        label: str = "Add results",
+    ) -> None:
+        """Add a routine's results to its data group ``group`` as one undoable
+        edit: ``datasets`` (each replacing one of the same name and type, e.g.
+        a strength-duration curve) and ``note`` appended to its description.
+        Unlike place_block_data it does not touch the group's timeline."""
+        if group not in self.experiments:
+            raise KeyError(f"Experiment '{group}' does not exist")
+        with self.edit_experiments([group], label):
+            experiment = self.experiments[group]
+            replaced = {(type(d), d.name) for d in datasets}
+            experiment.data = [
+                d for d in experiment.data if (type(d), d.name) not in replaced
+            ] + list(datasets)
+            if note:
+                existing = experiment.description
+                experiment.description = f"{existing}\n\n{note}" if existing else note
+            self.update_limits()
+            self.mark_dirty()
 
     def add_data_to_experiment(
         self,
@@ -2800,6 +2833,8 @@ def _group_extent(experiment: Experiment) -> dict:
                 else datum.spike_times.size
                 if isinstance(datum, SpikeData)
                 else datum.timestamps.size
+                if isinstance(datum, SynapseData)
+                else 0  # a curve has no time axis
             )
             for datum in experiment.data
         },

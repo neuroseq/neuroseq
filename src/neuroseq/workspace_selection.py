@@ -17,6 +17,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 from typing import Any
 
+from neuroseq.data import CurveData
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -34,6 +35,7 @@ ANY_DATA_SUFFIXES: dict[type, str] = {
     TraceData: " [trace]",
     SpikeData: " [spike]",
     SynapseData: " [synapse]",
+    CurveData: " [curve]",
 }
 
 Callback = Callable[[str, "str | None"], None]

@@ -21,6 +21,7 @@ from neuroseq.core.calibration import PortCalibrations
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
+from neuroseq.data import CurveData
 from neuroseq.data import TraceData
 from neuroseq.qt_helpers import SelfRaisingDialog
 from neuroseq.qt_helpers import WheelToScrollFilter
@@ -515,6 +516,9 @@ class RheobaseBackend(RoutineBackend):
 
 #: The run name that "Start in new arrays" appends to an input array's name,
 #: stripped first so repeated runs don't stack them.
+#: The dataset a rheobase run keeps its strength-duration curve in.
+STRENGTH_DURATION = "Strength-duration"
+
 _RUN_SUFFIX = re.compile(
     r" (rheobase_\d{4}-\d\d-\d\d_\d{6}|BSS-2 rheobase \d{4}-\d\d-\d\d \d\d-\d\d-\d\d)"
     r"( \(\d+\))?$"
@@ -604,6 +608,9 @@ class RheobaseDialog(SelfRaisingDialog):
         #: The routine run on the network, see routine_session, and the run
         #: of the block in flight.
         self._session: RoutineSession | None = None
+        #: The data group of the routine running on a network: its result is
+        #: written into the group's description when the routine ends.
+        self._result_group: str | None = None
         self._block_handle: RunHandle | None = None
         self._network_readout: Readout | None = None
         self.setWindowTitle("Minimal input for spiking (rheobase)")
@@ -1168,6 +1175,7 @@ class RheobaseDialog(SelfRaisingDialog):
             return
         group = f"{network.name} rheobase {datetime.now():%Y-%m-%d %H-%M-%S}"
         self._session = RoutineSession(project, network_id, group=group)
+        self._result_group = group
         self._append_start_sample = self._session.start_sample(
             self._require_stim().name, self._routine_start_sample(choice, group)
         )
@@ -1723,6 +1731,58 @@ class RheobaseDialog(SelfRaisingDialog):
     def _on_measurement_changed(self) -> None:
         self._update_plot()
 
+    def result_text(self, message: str) -> str:
+        """The routine's result as kept with its data: how it ended (the
+        summary: rheobase, chronaxie, unreached durations) and the threshold
+        found at each pulse duration."""
+        units = self._unit_label()
+        lines = [f"Rheobase routine: {message}"]
+        if self._thresholds:
+            lines.append(f"Thresholds by pulse duration ({units}):")
+            lines.extend(
+                f"  {duration:.6g} ms: {threshold:.6g}"
+                for duration, threshold in sorted(self._thresholds)
+            )
+        return "\n".join(lines)
+
+    def result_curve(self) -> CurveData | None:
+        """The strength-duration curve measured so far (None: no threshold):
+        the threshold at each pulse duration, a dataset like the probes."""
+        if not self._thresholds:
+            return None
+        durations, thresholds = zip(*sorted(self._thresholds), strict=True)
+        return CurveData(
+            STRENGTH_DURATION,
+            np.asarray(durations, dtype=float),
+            np.asarray(thresholds, dtype=float),
+            x_label="Pulse duration",
+            x_units="ms",
+            y_label="Threshold",
+            y_units=self._unit_label(),
+        )
+
+    def _store_result(self, message: str) -> None:
+        """Keep the result with the routine's data group (when it holds
+        data), as one undoable edit: the strength-duration curve as a
+        dataset, and the summary in the group's description."""
+        group, self._result_group = self._result_group, None
+        project = self.project
+        if group is None or project is None or group not in project.experiments:
+            return
+        curve = self.result_curve()
+        project.add_results(
+            group,
+            [curve] if curve is not None else [],
+            self.result_text(message),
+            label="Rheobase result",
+        )
+        kept = (
+            f"the dataset '{STRENGTH_DURATION}' and the description"
+            if curve
+            else "the description"
+        )
+        self._append_log(f"The result is kept in {kept} of '{group}'.")
+
     def _on_backend_finished(self, message: str) -> None:
         # The backend can call finish() on itself (e.g. search converged)
         # without going through this dialog's _finish(), so this callback -
@@ -1733,6 +1793,7 @@ class RheobaseDialog(SelfRaisingDialog):
         # tail. It is also what restores the dialog after start() minimized
         # it out of the way of the stim array/traces.
         self.showNormal()
+        self._store_result(message)
         # Keep the delivered blocks; drop only the padding (and a block placed
         # but never delivered) after them.
         if self.editor.current_stim_modifier is not None:

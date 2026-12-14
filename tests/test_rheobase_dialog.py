@@ -806,6 +806,35 @@ def test_rheobase_converges_on_any_network(qtbot, continuity) -> None:
         )
 
 
+def test_the_result_is_kept_in_the_runs_data_group(qtbot) -> None:
+    """The strength-duration curve becomes a dataset of the run's data group
+    and the summary its description (saved with the project, one undoable
+    step)."""
+    project, _editor, dialog, network = _network_dialog(qtbot, threshold=0.42)
+    dialog.start()
+    assert not dialog._running and dialog._rheobase is not None
+    (group,) = [g for g in project.experiments.values() if g.network_id == network.id]
+    from neuroseq.data import CurveData
+
+    (curve,) = [d for d in group.data if isinstance(d, CurveData)]
+    assert curve.name == "Strength-duration"
+    assert (curve.x_units, curve.y_units) == ("ms", "a.u.")
+    pairs = sorted(dialog._thresholds)
+    assert curve.x.tolist() == [d for d, _ in pairs]
+    assert curve.y.tolist() == [t for _, t in pairs]
+    text = group.description
+    assert text.startswith("Rheobase routine: ")
+    assert f"rheobase ~= {dialog._rheobase:.6g} a.u." in text
+    assert "Thresholds by pulse duration (a.u.):" in text
+    for duration, threshold in dialog._thresholds:
+        assert f"{duration:.6g} ms: {threshold:.6g}" in text
+    assert f"and the description of '{group.name}'" in dialog.log.toPlainText()
+    project.history.undo()  # one step: the curve and the note
+    restored = project.experiments[group.name]
+    assert restored.description == ""
+    assert not any(isinstance(d, CurveData) for d in restored.data)
+
+
 def test_network_target_amplitudes_are_arbitrary_units(qtbot) -> None:
     """a.u. have no upper limit, but a probe must have a positive amplitude."""
     _project, _editor, dialog, network = _network_dialog(qtbot)

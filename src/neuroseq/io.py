@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from neuroseq.data import CurveData
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
@@ -157,6 +158,17 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                         "network_id": obj.network_id,
                         "runs": obj.runs,
                         "kinds": obj.kinds,
+                    }
+                case CurveData():
+                    return {
+                        "!CurveData": True,
+                        "name": obj.name,
+                        "x": _save_array(zf, f"_{obj.name}_curve_x", obj.x),
+                        "y": _save_array(zf, f"_{obj.name}_curve_y", obj.y),
+                        "x_label": obj.x_label,
+                        "x_units": obj.x_units,
+                        "y_label": obj.y_label,
+                        "y_units": obj.y_units,
                     }
                 case SynapseData():
                     return {
@@ -347,6 +359,20 @@ def _object_hook_factory(zf: zipfile.ZipFile):
                     units,
                     _to_seconds(dt),
                     loaded_raw_roi_ids,
+                )
+            case {"!CurveData": True, "name": name, "x": x, "y": y, **rest}:
+                with _zf.open(x) as fp:
+                    loaded_x = np.load(fp)
+                with _zf.open(y) as fp:
+                    loaded_y = np.load(fp)
+                return CurveData(
+                    name,
+                    loaded_x,
+                    loaded_y,
+                    str(rest.get("x_label", "x")),
+                    str(rest.get("x_units", "")),
+                    str(rest.get("y_label", "y")),
+                    str(rest.get("y_units", "")),
                 )
             case {
                 "!SynapseData": True,
