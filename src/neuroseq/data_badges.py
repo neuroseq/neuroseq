@@ -63,7 +63,7 @@ class Badge:
 
 def _how(network: NeuralNetwork, mode: str) -> str:
     """How a run of ``network`` made its data, from what the network says."""
-    if mode == "handoff":
+    if mode == ExecutionMode.HANDOFF:
         return "hand-off run"
     capabilities = network.capabilities()
     if capabilities.simulated:

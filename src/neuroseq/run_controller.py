@@ -15,7 +15,6 @@ from typing import Any
 from qtpy import QtCore
 from qtpy import QtWidgets
 
-from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.extensions import DeliversThroughHost
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunStatus
@@ -127,10 +126,7 @@ class RunController(QtCore.QObject):
         for network in self.ws.project.networks.values():
             action = menu.addAction(f"{network.name} ({network.substrate})")
             assert action is not None
-            runnable = bool(
-                network.capabilities().execution_modes - {ExecutionMode.NONE}
-            )
-            action.setEnabled(runnable)
+            action.setEnabled(network.capabilities().runnable)
             action.triggered.connect(
                 lambda _checked=False, n=network.id: self.run_for(n)
             )

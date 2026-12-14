@@ -2405,6 +2405,18 @@ class Project:
             ProjectCommand(f"Convert {stim_name} to a.u.", apply, revert)
         )
 
+    def set_port_calibrations(
+        self, network_id: str, calibrations: Mapping[str, ChannelCalibration]
+    ) -> None:
+        """Replace the a.u. -> native calibration of a named-port network's
+        inputs (PortCalibrations). Like other network settings it is not an
+        undoable step; the project becomes dirty."""
+        network = self.networks[network_id]
+        if not isinstance(network, PortCalibrations):
+            raise ValueError(f"{network.name!r} has no named inputs to calibrate.")
+        network.port_calibration = dict(calibrations)
+        self.mark_dirty()
+
     def _migrate_networks(self) -> None:
         """Let substrates take over networks saved as another kind
         (``adopt``), then let networks adjust the just-loaded project.

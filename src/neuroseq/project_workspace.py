@@ -2146,8 +2146,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         dialog = NetworkCalibrationDialog(network, self.project.stim_arrays, self)
         if not dialog.exec():
             return
-        network.port_calibration = dict(dialog.calibrations)
-        self.project.mark_dirty()
+        self.project.set_port_calibrations(network.id, dialog.calibrations)
 
     def _acquire_simulation_guard(self) -> bool:
         """Take the application-wide simulation guard, or explain who holds it.

@@ -257,8 +257,7 @@ class NetworkPanel(QtWidgets.QWidget):
         calibrations = editor.read()
         if calibrations is None:
             return
-        network.port_calibration = dict(calibrations)
-        self.project.mark_dirty()
+        self.project.set_port_calibrations(network.id, calibrations)
 
     def _fill_links(self, project: Project, network: NeuralNetwork) -> None:
         lines = []

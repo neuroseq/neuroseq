@@ -192,7 +192,10 @@ class SubstrateGui:
     edit: Callable[[Any, Project, QtWidgets.QWidget], bool] | None = None
     #: qtawesome icon name of the substrate's networks.
     icon: str = DEFAULT_NETWORK_ICON
-    #: The network's Setup section in the Network panel (None: nothing).
+    #: The network's Setup section in the Network panel (None: nothing). The
+    #: panel may offer ``refresh()`` (the project changed), ``release()``
+    #: (it is dropped: disconnect signals) and ``needs_rebuild`` (True when
+    #: its layout must be built again, e.g. after a role changed).
     setup_panel: SetupPanelFactory | None = None
     #: Entry of "New project with…" ("a biological network"); empty: not
     #: offered there.
