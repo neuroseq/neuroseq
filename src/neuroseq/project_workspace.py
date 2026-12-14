@@ -586,6 +586,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             },
             parent=self,
         )
+        # A network may be READY only while its connection is up (e.g. a
+        # BrainScaleS-2 chip): show the change in the tree, Network panel and
+        # run bar. Bound slots: the connections outlive this tab.
+        for key, connection in self.devices.contributed.items():
+            for signal in connection.changed(self.devices.connection(key)):
+                signal.connect(self._on_connection_changed)
         split_left_right.setSizes([1000, 1000, 1000])
         # synapses (heatmap) and cell segmentation (spatial footprint) stacked
         # to the right of the stim editor
@@ -1857,6 +1863,23 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def _on_networks_changed(self) -> None:
         self.run_controller.attach_executors()
         self.update_project(self.project, preserve_dynamic_input=True)
+
+    @QtCore.Slot()
+    @QtCore.Slot(str)
+    @QtCore.Slot(bool)
+    @QtCore.Slot(object)
+    def _on_connection_changed(self, *_args: object) -> None:
+        # After the networks following the connection changed state (they
+        # hear the same change through their own sessions).
+        QtCore.QTimer.singleShot(0, self._refresh_network_states)
+
+    def _refresh_network_states(self) -> None:
+        """Show the networks' current states (no project change)."""
+        if self._disposed:
+            return
+        self.project_tree.refresh()
+        self.network_panel.refresh()
+        self._refresh_run_bar()
 
     def _refresh_run_bar(self) -> None:
         run_bar = getattr(self, "run_bar", None)
