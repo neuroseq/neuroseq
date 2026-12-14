@@ -49,6 +49,7 @@ _METHOD_ARITY = {
     "handoff_file": 1,
     "handoff_instructions": 1,
     "deliver": 4,  # (host, block, result, options) + owner, see below
+    "delivery_unavailable": 2,
     "state_from_metadata": 1,
     "state_to_metadata": 1,
     "state_metadata_keys": 0,

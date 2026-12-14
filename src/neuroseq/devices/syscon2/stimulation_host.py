@@ -308,6 +308,14 @@ class SysCon2StimulationHost(QtCore.QObject):
         if self._settings_setter is not None:
             self._settings_setter(settings)
 
+    def delivery_unavailable(self, *, recording: bool) -> str | None:
+        """Why an automatic block cannot be delivered now: SysCon2 is not
+        connected, or (``recording``) the acquisition cannot record it;
+        None: it can."""
+        if not self._is_connected():
+            return "Connect to SysCon2 first."
+        return self.recording_unavailable() if recording else None
+
     def recording_unavailable(self) -> str | None:
         """Why automatic blocks cannot be recorded now, or ``None``."""
         if self._acquisition is None:

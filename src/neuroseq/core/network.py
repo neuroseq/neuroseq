@@ -248,6 +248,9 @@ class BaseNetwork(ABC):
         if self._state == NetworkState.UNAVAILABLE:
             reason = self._fault_message or "Network unavailable."
             return "substrate_unavailable", f"'{self.name}' cannot run here: {reason}"
+        if self._state == NetworkState.FAULTED:
+            reason = self._fault_message or "Preparation failed."
+            return "not_prepared", f"'{self.name}' is not ready: {reason}"
         if not self.capabilities().runnable:
             return "not_runnable", f"'{self.name}' cannot run blocks."
         return None

@@ -41,6 +41,9 @@ class FakeStimulationHost(QtCore.QObject):
     def run_directory(self, run_name: str) -> Path:
         return Path("runs") / run_name
 
+    def delivery_unavailable(self, *, recording: bool) -> str | None:
+        return self.unavailable if recording else None
+
     def recording_unavailable(self) -> str | None:
         return self.unavailable
 

@@ -50,6 +50,7 @@ from neuroseq.core.extensions import SwitchesExecutionMode
 from neuroseq.core.links import LinkKind
 from neuroseq.core.links import NetworkLink
 from neuroseq.core.links import NeuronMap
+from neuroseq.core.network import NetworkState
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.network import new_network_id
 from neuroseq.core.runs import Readout
@@ -1848,7 +1849,9 @@ class Project:
     ) -> CompiledBlock:
         network = self.networks[network_id]
         self.sync_network_inputs(network)
-        if network.state().value == "defined":
+        if network.state() in (NetworkState.DEFINED, NetworkState.FAULTED):
+            # Prepare first (again after a fault: e.g. the rig is connected
+            # now, or a helper restarts); compile reports a remaining fault.
             network.prepare()
         names = list(self.stim_arrays) if stim_names is None else list(stim_names)
         request = BlockRequest(

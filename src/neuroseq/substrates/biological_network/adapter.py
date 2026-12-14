@@ -41,6 +41,7 @@ from neuroseq.core.compile import CompileIssue
 from neuroseq.core.compile import CompileReport
 from neuroseq.core.compile import Severity
 from neuroseq.core.network import BaseNetwork
+from neuroseq.core.network import NetworkState
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.neurons import NeuronRegistry
 from neuroseq.core.roles import Deconvolves
@@ -134,6 +135,7 @@ class BiologicalNetwork(BaseNetwork):
         if self.plugin_key(role) != key:
             setattr(self.biological_network_state, role, key)
             self._registry_key = None
+            self._unprepare()
 
     def stimulator(self) -> Any:
         return self.plugin(core_roles.STIMULATOR)
@@ -298,7 +300,42 @@ class BiologicalNetwork(BaseNetwork):
     def set_execution_mode(self, mode: str) -> None:
         if mode not in (HANDOFF, DIRECT):
             raise ValueError(f"Unknown execution mode {mode!r}.")
-        self.biological_network_state.execution_mode = mode
+        if mode != self.biological_network_state.execution_mode:
+            self.biological_network_state.execution_mode = mode
+            self._unprepare()
+
+    def _unprepare(self) -> None:
+        """What a run needs changed (mode, a device): prepare again before
+        the next run (READY or FAULTED -> DEFINED)."""
+        if self.state() in (NetworkState.READY, NetworkState.FAULTED):
+            self._set_state(NetworkState.DEFINED)
+
+    def rig_unavailable(self) -> str | None:
+        """Why the rig cannot take a direct run now (no stimulator that
+        delivers directly, no imager, no workspace host, the device not
+        connected); None: it can. Hand-off runs need no rig."""
+        stimulator: Any = self.stimulator()
+        if stimulator is None:
+            return self.why_unavailable(core_roles.STIMULATOR) or "No stimulator."
+        delivers = isinstance(stimulator, DeliversDirectly)
+        if not delivers:
+            return f"{stimulator.display_name} cannot deliver directly."
+        if self.imager() is None:
+            return self.why_unavailable(core_roles.IMAGER) or "No imager."
+        if self._host is None:
+            return (
+                f"Direct runs need the {stimulator.short_name} controls of a workspace."
+            )
+        return stimulator.delivery_unavailable(self._host, self.direct_options())
+
+    def _prepare_native(self) -> RunHandle:
+        """Preparing means the rig is connected: direct runs check it (a
+        failure faults the network with the reason, and the next run
+        prepares again); hand-off runs need nothing."""
+        if self.execution_mode != DIRECT:
+            return RunHandle.done()
+        reason = self.rig_unavailable()
+        return RunHandle.done() if reason is None else RunHandle.failed(reason)
 
     def attach_host(self, host: Any) -> None:
         """Use the workspace's delivery host of the stimulator for direct runs."""
@@ -378,6 +415,13 @@ class BiologicalNetwork(BaseNetwork):
         return block, report
 
     def _submit_native(self, block: CompiledBlock) -> RunHandle:
+        if block.execution_mode == ExecutionMode.DIRECT:
+            reason = self.rig_unavailable()
+            if reason is not None:
+                # The rig went away since it was prepared: fault, so the next
+                # run prepares (checks) again; nothing is written.
+                self._fault(reason)
+                return RunHandle.failed(reason)
         payload: Any = block.payload
         stimulator = stimulator_of(self.biological_network_state)
         name = f"{payload.label}_{datetime.datetime.now():%Y-%m-%d_%H%M%S}"

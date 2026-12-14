@@ -76,6 +76,11 @@ class Stimulator(Protocol):
         ask); False when the device refused it."""
         ...
 
+    def delivery_unavailable(self, host: Any, options: dict) -> str | None:
+        """Why a direct run cannot be delivered through ``host`` now (the
+        rig is not connected); None: it can."""
+        ...
+
     def state_from_metadata(self, metadata: dict) -> Any:
         """Its settings for one network, read from saved network state."""
         ...
@@ -191,6 +196,7 @@ OPTIONAL: dict[str, tuple[str, ...]] = {
         "handoff_file",
         "handoff_instructions",
         "deliver",
+        "delivery_unavailable",
         "state_from_metadata",
         "state_to_metadata",
         "state_metadata_keys",

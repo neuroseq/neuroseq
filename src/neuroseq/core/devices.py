@@ -98,6 +98,13 @@ class BaseDeviceAdapter:
         """What to do with a handed-off block (None: generic text)."""
         return None
 
+    def delivery_unavailable(self, host: Any, options: dict) -> str | None:
+        """Why a direct run cannot be delivered through ``host`` now (the
+        rig is not connected, or the recording ``options`` ask for is not
+        possible); None: it can. Only stimulators that deliver directly
+        (``deliver``) are asked; a network prepares by asking."""
+        return None
+
     # Imager ----------------------------------------------------------------------------
     def compact_index(self, index: Any) -> Any:
         """A recording index as kept in a project (default: unchanged)."""

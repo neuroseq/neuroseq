@@ -15,8 +15,10 @@ from neuroseq.core.capabilities import InputModality
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.devices import BaseDeviceAdapter
 from neuroseq.core.extensions import Checkpointable
+from neuroseq.core.network import NetworkState
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.roles import ROLES
+from neuroseq.core.runs import RunStatus
 from neuroseq.devices.syscon2 import biological_network_settings as syscon2_settings
 from neuroseq.devices.syscon2.biological_network_settings import settings_of
 from neuroseq.devices.syscon2.power_lut import PowerLut
@@ -488,6 +490,11 @@ class _FakeHost(QtCore.QObject):
     def __init__(self) -> None:
         super().__init__()
         self.delivered: list = []
+        #: None: the rig (SysCon2, and the acquisition when recording) is ready.
+        self.rig_problem: str | None = None
+
+    def delivery_unavailable(self, *, recording: bool) -> str | None:
+        return self.rig_problem
 
     def deliver_exported(self, result, duration_s, *, owner, recording, settings):
         self.delivered.append((result, duration_s, owner, recording))
@@ -533,7 +540,62 @@ def test_a_direct_block_needs_a_host(tmp_path) -> None:
     block = project.compile_block(
         network.id, project.prepare_run(network.id, 800 * SYSCON_DT)
     )
-    assert "no_delivery_host" in {i.code for i in block.report.errors}
+    # Preparing a direct run checks the rig: without a workspace host it
+    # faults, and compile says why.
+    assert network.state() == NetworkState.FAULTED
+    assert "not_prepared" in {i.code for i in block.report.errors}
+    assert "controls of a workspace" in block.report.summary()
+
+
+def test_preparing_a_direct_run_means_the_rig_is_connected(tmp_path, qtbot) -> None:
+    project = _pulse_project(tmp_path)
+    network = biological_network(project)
+    assert network is not None
+    host = _FakeHost()
+    host.rig_problem = "Connect to SysCon2 first."
+    network.attach_host(host)
+    network.set_execution_mode("direct")
+    window = project.prepare_run(network.id, 800 * SYSCON_DT)
+    block = project.compile_block(network.id, window)
+    assert network.state() == NetworkState.FAULTED
+    assert network.fault_message == "Connect to SysCon2 first."
+    assert "not_prepared" in {i.code for i in block.report.errors}
+    # Connecting the rig is enough: the next run prepares again.
+    host.rig_problem = None
+    block = project.compile_block(network.id, window)
+    assert network.state() == NetworkState.READY and block.report.ok
+
+
+def test_a_rig_lost_after_preparing_faults_the_run_and_writes_nothing(
+    tmp_path, qtbot
+) -> None:
+    project = _pulse_project(tmp_path)
+    network = biological_network(project)
+    assert network is not None
+    host = _FakeHost()
+    network.attach_host(host)
+    network.set_execution_mode("direct")
+    window = project.prepare_run(network.id, 800 * SYSCON_DT)
+    block = project.compile_block(network.id, window)
+    assert network.state() == NetworkState.READY
+    host.rig_problem = "Connect to SysCon2 first."
+    handle = project.submit_block(block)
+    assert handle.status == RunStatus.FAILED
+    assert handle.error == "Connect to SysCon2 first."
+    assert network.state() == NetworkState.FAULTED and host.delivered == []
+
+
+def test_hand_off_runs_need_no_rig_and_switching_mode_prepares_again(
+    tmp_path,
+) -> None:
+    project = _pulse_project(tmp_path)
+    network = biological_network(project)
+    assert network is not None
+    assert network.state() == NetworkState.DEFINED
+    project.compile_block(network.id, project.prepare_run(network.id, 800 * SYSCON_DT))
+    assert network.state() == NetworkState.READY  # hand-off: nothing to connect
+    network.set_execution_mode("direct")
+    assert network.state() == NetworkState.DEFINED
 
 
 def test_device_leases_keep_other_tabs_out(qtbot) -> None:
@@ -816,7 +878,9 @@ def test_a_direct_run_without_an_imager_is_refused(tmp_path) -> None:
     network.set_execution_mode(DIRECT)
     window = project.prepare_run(network.id, 800 * SYSCON_DT)
     block = project.compile_block(network.id, window)
-    assert any(issue.code == "no_direct_delivery" for issue in block.report.issues)
+    # Preparing the direct run finds no imager; compile says why.
+    assert any(issue.code == "not_prepared" for issue in block.report.issues)
+    assert "No imager is chosen." in block.report.summary()
 
 
 def test_networks_attached_from_old_files_save_their_roles(default_plugins) -> None:

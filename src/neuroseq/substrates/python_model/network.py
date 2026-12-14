@@ -142,6 +142,17 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
         if self.state() in (NetworkState.FAULTED, NetworkState.DEFINED):
             self._set_state(NetworkState.READY)
 
+    def _prepare_native(self) -> RunHandle:
+        """Load the source again if it failed (a fault from loading clears
+        once the file is fixed)."""
+        if self.simulator is not None:
+            return RunHandle.done()
+        try:
+            self.simulator, self.simulate_function = resolve(self.source)
+        except Exception as exc:
+            return RunHandle.failed(f"Could not load {self.source}: {exc}")
+        return RunHandle.done()
+
     def params_flat(self) -> dict[str, object]:
         return params_flat(self.params)
 

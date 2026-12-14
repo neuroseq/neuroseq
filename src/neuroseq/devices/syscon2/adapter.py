@@ -111,6 +111,11 @@ class SysCon2Adapter(BaseDeviceAdapter):
             "this run."
         )
 
+    def delivery_unavailable(self, host: Any, options: dict) -> str | None:
+        """The rig for direct runs: SysCon2 connected and, when the block is
+        recorded, the acquisition (ScanImage) ready."""
+        return host.delivery_unavailable(recording=bool(options.get("record")))
+
     def deliver(
         self, host: Any, block: Any, result: Any, options: dict, owner: object
     ) -> bool:
