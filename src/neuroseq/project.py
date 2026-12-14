@@ -46,6 +46,7 @@ from neuroseq.core.extensions import KeepsHistory
 from neuroseq.core.extensions import KeepsProjectState
 from neuroseq.core.extensions import MigratesProjects
 from neuroseq.core.extensions import ReadsOlderFiles
+from neuroseq.core.extensions import ReadsStimArrays
 from neuroseq.core.extensions import SwitchesExecutionMode
 from neuroseq.core.links import LinkKind
 from neuroseq.core.links import NetworkLink
@@ -1786,8 +1787,8 @@ class Project:
             self.sync_network_inputs(network)
 
     def sync_network_inputs(self, network: NeuralNetwork) -> None:
-        """Networks that read port information from the stim arrays get them."""
-        if isinstance(network, PortCalibrations):
+        """Networks that learn their inputs from the stim arrays get them."""
+        if isinstance(network, ReadsStimArrays):
             network.set_stim_arrays(self.stim_arrays)
 
     def session_group_name(self, network_id: str) -> str:

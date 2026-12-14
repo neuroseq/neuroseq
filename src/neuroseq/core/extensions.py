@@ -81,6 +81,17 @@ class KeepsImagingState(Protocol):
 
 
 @runtime_checkable
+class ReadsStimArrays(Protocol):
+    """Learns about its inputs from the project's stim arrays (names, units,
+    channel counts): the project passes them when the network is added,
+    when they change, after loading and before a run. PortCalibrations
+    networks do; so may others (e.g. a chip that drives one neuron per
+    channel)."""
+
+    def set_stim_arrays(self, arrays: Any) -> None: ...
+
+
+@runtime_checkable
 class Checkpointable(Protocol):
     """Saves and restores named states (e.g. before a learning protocol)."""
 
@@ -299,8 +310,12 @@ CONTRACT: tuple[ContractEntry, ...] = (
         port_calibration: a.u. to native units per named input
         set_port_calibration: change one input's calibration
         consumes: whether it reads the input array of a name
-        set_stim_arrays: the project's stim arrays (port names and units)
         """,
+    ),
+    *_entries(
+        "network",
+        "ReadsStimArrays",
+        "set_stim_arrays: the project's stim arrays (names, units, channels)",
     ),
     *_entries(
         "network",

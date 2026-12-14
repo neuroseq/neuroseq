@@ -1,4 +1,5 @@
-"""Calibration edits from the window go through Project.set_port_calibrations."""
+"""How the project hands networks their inputs: calibration edits
+(Project.set_port_calibrations) and the stim arrays (ReadsStimArrays)."""
 
 from __future__ import annotations
 
@@ -28,3 +29,27 @@ def test_a_network_without_named_inputs_is_refused() -> None:
     project.add_network(network)
     with pytest.raises(ValueError, match="no named inputs"):
         project.set_port_calibrations(network.id, {})
+
+
+def test_networks_that_read_stim_arrays_get_them_without_ports() -> None:
+    """ReadsStimArrays, not only PortCalibrations: e.g. a chip that drives one
+    neuron per input channel learns the channel count."""
+    import numpy as np
+
+    from neuroseq.core.extensions import ReadsStimArrays
+    from neuroseq.stimulation.stim import StimArray
+    from neuroseq.stimulation.stim import StimType
+
+    class Reader(FakeNetwork):
+        seen: object = None
+
+        def set_stim_arrays(self, arrays) -> None:
+            self.seen = arrays
+
+    project = Project()
+    stim = StimArray("drive", StimType.Excitation, np.zeros((4, 3)), "a.u.", 0.01)
+    project.add_stim_array(stim)
+    network = Reader(name="Reader")
+    assert isinstance(network, ReadsStimArrays)
+    project.add_network(network)
+    assert network.seen is project.stim_arrays
