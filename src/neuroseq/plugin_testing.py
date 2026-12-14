@@ -13,6 +13,8 @@ In the plugin's tests::
         assert_conforms(ADAPTER)
 
 ``plugin_problems`` lists everything that is wrong instead of raising;
+``plugin_gui_problems`` checks the window side (needs Qt): a device's
+``DEVICE_GUI`` and a processing tool's ``PROCESSING_GUI``;
 ``check_segmenter`` / ``check_state_round_trip`` exercise a segmenter and a
 plugin's saved settings; ``registered_plugin`` finds the plugin the way
 NeuroSeq does once the package is installed (its entry point).
@@ -149,6 +151,53 @@ def assert_conforms(plugin: Any) -> None:
     if problems:
         name = getattr(plugin, "key", repr(plugin))
         raise AssertionError(f"Plugin {name}:\n  " + "\n  ".join(problems))
+
+
+def plugin_gui_problems(plugin: Any) -> list[str]:
+    """What is wrong with the plugin's window side (needs Qt). Its ``gui``
+    package (or ``gui_module``) is optional; when present it holds a
+    ``DEVICE_GUI`` (devices) and/or a ``PROCESSING_GUI`` (processing tools),
+    and nothing NeuroSeq would have to look up by name."""
+    import importlib
+
+    from neuroseq.core.devices import BaseDeviceAdapter
+    from neuroseq.core.processing import BaseProcessingPlugin
+    from neuroseq.network_gui_registry import LabDevice
+    from neuroseq.network_gui_registry import ProcessingGui
+    from neuroseq.network_gui_registry import gui_module_name
+
+    name = gui_module_name(plugin)
+    try:
+        module = importlib.import_module(name)
+    except ModuleNotFoundError as exc:
+        if exc.name == name:
+            return []  # no window side: allowed
+        return [f"{name} cannot be imported: {type(exc).__name__}: {exc}"]
+    except Exception as exc:
+        return [f"{name} cannot be imported: {type(exc).__name__}: {exc}"]
+    problems = []
+    expected: list[tuple[str, type]] = []
+    if isinstance(plugin, BaseDeviceAdapter):
+        expected.append(("DEVICE_GUI", LabDevice))
+    if isinstance(plugin, BaseProcessingPlugin):
+        expected.append(("PROCESSING_GUI", ProcessingGui))
+    for attribute, kind in expected:
+        gui = getattr(module, attribute, None)
+        if gui is None:
+            problems.append(f"{name} has no {attribute}")
+        elif not isinstance(gui, kind):
+            problems.append(f"{name}.{attribute} is not a {kind.__name__}")
+    for loose in ("ACTIONS", "import_segmentation", "raw_movie_dialog", "launch_tool"):
+        if loose in vars(module) and not any(
+            getattr(getattr(module, attribute, None), loose.lower(), None)
+            is getattr(module, loose)
+            for attribute, _kind in expected
+        ):
+            problems.append(
+                f"{name}.{loose} is not read: give it to its "
+                + " / ".join(attribute for attribute, _kind in expected)
+            )
+    return problems
 
 
 def check_state_round_trip(plugin: Any, settings: Any) -> dict:

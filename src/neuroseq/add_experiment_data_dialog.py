@@ -92,7 +92,7 @@ class AddExperimentDataDialog(QtWidgets.QDialog):
         network_row.addWidget(QtWidgets.QLabel("Recorded from network:"))
         self.cmb_network = QtWidgets.QComboBox()
         self.cmb_network.addItem("None", None)
-        for network in getattr(project, "networks", {}).values():
+        for network in project.networks.values():
             self.cmb_network.addItem(
                 f"{network.name} ({network.substrate})", network.id
             )

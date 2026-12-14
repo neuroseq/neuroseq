@@ -103,18 +103,15 @@ class RoutineTarget:
 
 
 def routine_target(project: Project | None, requires) -> RoutineTarget:
-    active = getattr(project, "active_network", None)
-    if not callable(active):
-        # A stand-in project without networks: leave the dialog's target.
+    if project is None:
+        # No project yet: leave the dialog's target.
         return RoutineTarget(None, None)
-    network = active()
+    network = project.active_network()
     if network is None:
         return RoutineTarget(None, "The project has no network to run the routine on.")
     # Networks that learn their inputs from the input arrays (e.g. ports of a
     # model) report them only once synced.
-    sync = getattr(project, "sync_network_inputs", None)
-    if callable(sync):
-        sync(network)
+    project.sync_network_inputs(network)
     return RoutineTarget(network, requires(network))
 
 

@@ -190,3 +190,27 @@ def test_a_plugin_under_the_wrong_group_is_told_which_group(
         assert "'neuroseq.processing' group" in reason
     finally:
         DEVICES.reset_for_tests()
+
+
+def test_the_bundled_plugins_have_a_well_formed_window_side() -> None:
+    from neuroseq.plugin_testing import plugin_gui_problems
+
+    for plugin in (*devices(), *tools()):
+        assert plugin_gui_problems(plugin) == []
+
+
+def test_loose_window_hooks_are_reported(monkeypatch) -> None:
+    import types
+
+    from neuroseq.plugin_testing import plugin_gui_problems
+
+    plugin = next(p for p in tools() if p.key == "cellpose")
+    stale = types.ModuleType("stale_gui")
+    stale.ACTIONS = ()  # type: ignore[attr-defined]
+    monkeypatch.setitem(__import__("sys").modules, "stale_gui", stale)
+    monkeypatch.setattr(
+        "neuroseq.network_gui_registry.gui_module_name", lambda _plugin: "stale_gui"
+    )
+    problems = plugin_gui_problems(plugin)
+    assert "stale_gui has no PROCESSING_GUI" in problems
+    assert any("stale_gui.ACTIONS is not read" in p for p in problems)

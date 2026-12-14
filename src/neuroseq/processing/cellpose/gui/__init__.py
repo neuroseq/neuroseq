@@ -1,11 +1,13 @@
-"""Qt contributions of the Cellpose plugin: its segmentation import dialog
-(the SEGMENTER's ``import_segmentation``) and Tools ▸ Open Cellpose."""
+"""Qt contributions of the Cellpose plugin (PROCESSING_GUI): its
+segmentation import dialog, launching the Cellpose GUI and Tools ▸ Open
+Cellpose."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from neuroseq.network_gui_registry import PluginAction
+from neuroseq.network_gui_registry import ProcessingGui
 
 
 def import_segmentation(
@@ -59,6 +61,12 @@ def _open_cellpose(workspace: Any) -> None:
     launch_cellpose(workspace)
 
 
-ACTIONS = (
-    PluginAction("tools", "Open &Cellpose", _open_cellpose, icon="mdi6.dots-hexagon"),
+PROCESSING_GUI = ProcessingGui(
+    actions=(
+        PluginAction(
+            "tools", "Open &Cellpose", _open_cellpose, icon="mdi6.dots-hexagon"
+        ),
+    ),
+    import_segmentation=import_segmentation,
+    launch_tool=launch_tool,
 )

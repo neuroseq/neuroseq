@@ -1,11 +1,13 @@
-"""Qt contributions of the Suite2p plugin: Import ▸ Output ▸ Calcium
-Imaging (Suite2p outputs)."""
+"""Qt contributions of the Suite2p plugin (PROCESSING_GUI): Import ▸
+Output ▸ Calcium Imaging (Suite2p outputs) and the raw imaging stack
+import."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from neuroseq.network_gui_registry import PluginAction
+from neuroseq.network_gui_registry import ProcessingGui
 
 
 def import_outputs(workspace: Any, path: Any = None) -> None:
@@ -69,11 +71,14 @@ def raw_movie_dialog(
     return dialog
 
 
-ACTIONS = (
-    PluginAction(
-        "import_output",
-        "Calcium Imaging (&Suite2p outputs)",
-        import_outputs,
-        icon="mdi.waves",
+PROCESSING_GUI = ProcessingGui(
+    actions=(
+        PluginAction(
+            "import_output",
+            "Calcium Imaging (&Suite2p outputs)",
+            import_outputs,
+            icon="mdi.waves",
+        ),
     ),
+    raw_movie_dialog=raw_movie_dialog,
 )

@@ -902,9 +902,10 @@ class TifImportDialog(QtWidgets.QDialog):
 
     def _launch_cellpose(self) -> None:
         """Start the segmentation tool's own GUI (to segment a projection)."""
-        from neuroseq.network_gui_registry import plugin_gui_of
+        from neuroseq.network_gui_registry import processing_gui_of
 
-        launch = getattr(plugin_gui_of(self._segmenter), "launch_tool", None)
+        gui = processing_gui_of(self._segmenter)
+        launch = gui.launch_tool if gui is not None else None
         if callable(launch):
             launch(self)
 

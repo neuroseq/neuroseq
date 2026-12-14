@@ -74,7 +74,7 @@ from neuroseq.network_gui_registry import NetworkPanelContext
 from neuroseq.network_gui_registry import PluginAction
 from neuroseq.network_gui_registry import ToolContext
 from neuroseq.network_gui_registry import plugin_actions
-from neuroseq.network_gui_registry import plugin_gui_of
+from neuroseq.network_gui_registry import processing_gui_of
 from neuroseq.network_gui_registry import substrate_gui_of
 from neuroseq.network_gui_registry import substrate_guis
 from neuroseq.network_panel import NetworkPanel
@@ -2229,7 +2229,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         # masks the extraction uses).
         ops = imaging_ops()
         extractor = ops.role_plugin(self.project, "trace_extractor")
-        make_dialog = getattr(plugin_gui_of(extractor), "raw_movie_dialog", None)
+        gui = processing_gui_of(extractor)
+        make_dialog = gui.raw_movie_dialog if gui is not None else None
         if make_dialog is None:
             QtWidgets.QMessageBox.information(
                 self,
@@ -2508,7 +2509,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         ops = imaging_ops()
         segmenter = ops.role_plugin(self.project, "segmenter")
-        run_import = getattr(plugin_gui_of(segmenter), "import_segmentation", None)
+        gui = processing_gui_of(segmenter)
+        run_import = gui.import_segmentation if gui is not None else None
         if run_import is None:
             QtWidgets.QMessageBox.information(
                 self,

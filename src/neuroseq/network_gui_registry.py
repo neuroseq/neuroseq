@@ -88,13 +88,14 @@ class LabDevice:
     workspace_tool: Callable[[ToolContext], Any] | None = None
     #: The device's page of the Settings dialog (None: no settings).
     settings_page: Callable[[Any, QtWidgets.QWidget], QtWidgets.QWidget] | None = None
+    #: Menu and toolbar entries it adds (e.g. importing its files).
+    actions: tuple[PluginAction, ...] = ()
 
 
 @dataclass(frozen=True)
 class PluginAction:
-    """A menu or toolbar entry a plugin adds (``ACTIONS`` in the gui package
-    of a device or processing plugin, ``SubstrateGui.actions`` of a
-    substrate)."""
+    """A menu or toolbar entry a plugin adds (the ``actions`` of its
+    DEVICE_GUI, PROCESSING_GUI or SUBSTRATE_GUI)."""
 
     #: Where it goes: "import_input", "import_output", "tools" or "toolbar"
     #: (the input editor's toolbar).
@@ -117,42 +118,76 @@ class PluginAction:
     idle_only: bool = False
 
 
-def plugin_gui_modules() -> list[Any]:
-    """The gui packages of the device and processing plugins (in registry
-    order), for what they contribute: ACTIONS, import dialogs, ..."""
-    from neuroseq.core.devices import devices
+@dataclass(frozen=True)
+class ProcessingGui:
+    """What a processing plugin adds to the window: ``PROCESSING_GUI`` in its
+    ``gui`` package (or the module its adapter names in ``gui_module``).
+    Each hook is optional; the workspace offers what a plugin has."""
+
+    #: Menu and toolbar entries (e.g. importing the tool's outputs).
+    actions: tuple[PluginAction, ...] = ()
+    #: A segmenter's import dialog: ``(parent, *, existing, delete_handler,
+    #: import_folders, segment, auto_brightness, prefill)`` -> the
+    #: Segmentation it produced, or None when cancelled.
+    import_segmentation: Callable[..., Any] | None = None
+    #: A trace extractor's dialog importing raw imaging stacks: ``(parent, *,
+    #: segmentation, stim_arrays, import_folders, paths, segmenter)`` -> the
+    #: dialog, whose results the workspace adds to the project.
+    raw_movie_dialog: Callable[..., Any] | None = None
+    #: Starts the tool's own program (e.g. the Cellpose GUI): ``(parent)``.
+    launch_tool: Callable[[Any], None] | None = None
+
+
+#: Processing plugins' PROCESSING_GUI, by plugin key.
+_processing_registry: dict[str, ProcessingGui] = {}
+_processing_looked_up: set[str] = set()
+
+
+def processing_guis() -> dict[str, ProcessingGui]:
+    """The processing plugins' GUIs (PROCESSING_GUI in their gui package),
+    in processing-registry order."""
     from neuroseq.core.processing import tools
 
-    modules = []
-    plugins: tuple[Any, ...] = (*devices(), *tools())
-    for adapter in plugins:
+    for adapter in tools():
+        if adapter.key in _processing_registry or adapter.key in _processing_looked_up:
+            continue
+        _processing_looked_up.add(adapter.key)
         name = gui_module_name(adapter)
         try:
-            modules.append(importlib.import_module(name))
+            module = importlib.import_module(name)
         except Exception as exc:
-            logger.warning("GUI of plugin %s unavailable: %s", adapter.key, exc)
-    return modules
+            logger.warning(
+                "GUI of processing plugin %s unavailable: %s", adapter.key, exc
+            )
+            continue
+        gui = getattr(module, "PROCESSING_GUI", None)
+        if isinstance(gui, ProcessingGui):
+            _processing_registry[adapter.key] = gui
+    order = {adapter.key: k for k, adapter in enumerate(tools())}
+    return dict(
+        sorted(
+            _processing_registry.items(),
+            key=lambda kv: order.get(kv[0], len(order)),
+        )
+    )
+
+
+def processing_gui_of(plugin: Any) -> ProcessingGui | None:
+    """The PROCESSING_GUI of ``plugin`` (None: none, or no plugin)."""
+    if plugin is None:
+        return None
+    return processing_guis().get(str(plugin.key))
 
 
 def plugin_actions(menu: str | None = None) -> list[PluginAction]:
     """The plugins' menu entries (those of ``menu``, if given): the device
-    and processing plugins', then the substrates'."""
+    plugins', the processing plugins', then the substrates'."""
     found = [
-        action
-        for module in plugin_gui_modules()
-        for action in getattr(module, "ACTIONS", ())
-    ] + [action for gui in substrate_guis().values() for action in gui.actions]
+        *(action for gui in device_guis().values() for action in gui.actions),
+        *(action for gui in processing_guis().values() for action in gui.actions),
+        *(action for gui in substrate_guis().values() for action in gui.actions),
+    ]
     return [action for action in found if menu is None or action.menu == menu]
-
-
-def plugin_gui_of(adapter: Any) -> Any:
-    """The gui package of a device or processing plugin (None if absent)."""
-    if adapter is None:
-        return None
-    try:
-        return importlib.import_module(gui_module_name(adapter))
-    except Exception:
-        return None
 
 
 @dataclass

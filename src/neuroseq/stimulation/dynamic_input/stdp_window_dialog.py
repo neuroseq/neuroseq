@@ -956,6 +956,11 @@ class StdpWindowDialog(SelfRaisingDialog):
             self._baseline_sample = int(np.ceil(network.clock_head_s() / stim.dt))
             self._point_start = self._baseline_sample
             self._checkpoint = f"STDP window baseline {id(self)}"
+            # A scratch checkpoint of this sweep, taken and restored on the
+            # network itself, not through Project.store_checkpoint: it is not
+            # one of the user's checkpoints, must not mark the project dirty,
+            # and each restore is followed by a run that rewrites the session
+            # group from the network's clock (store_readout).
             assert isinstance(network, Checkpointable)  # reset mode needs it
             network.checkpoint(self._checkpoint)
             # Reset mode reuses the same array region for every Δt point (each
@@ -1033,6 +1038,7 @@ class StdpWindowDialog(SelfRaisingDialog):
         """
         if self._checkpoint is not None and self._session is not None:
             network = self._session.network
+            # The sweep's scratch checkpoint (see _begin_sweep), not the user's.
             assert isinstance(network, Checkpointable)  # it took the checkpoint
             network.restore(self._checkpoint)
         self._point_start = self._baseline_sample
