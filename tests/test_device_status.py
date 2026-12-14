@@ -83,6 +83,15 @@ def test_indicators_open_the_device_controls(qtbot: QtBot) -> None:
         gui.device_tools["syscon2"].tool
     )
     assert popover.windowTitle() == "SysCon2 (HOLO4D)"
+    # The panel is its own controls: shown there although the workspace
+    # hides its tools, with its Connect button.
+    panel = gui.device_tools["syscon2"].tool
+    assert not popover.content.isHidden()
+    assert panel.btn_connect.isVisibleTo(popover)
+    for kind in (SYSCON2, SCANIMAGE):
+        shown = gui.device_status.show_device(kind)
+        assert shown is not None and not shown.content.isHidden()
+        gui.device_status.popovers[kind].close()
     popover.close()
     gui._close_confirmed = True
 

@@ -92,6 +92,9 @@ class DevicePopover(QtWidgets.QDialog):
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.addWidget(content)
+        # A tool may be its own controls (the SysCon2 panel), and the
+        # workspace hides its tools: show them here.
+        content.show()
         self.content = content
         self.resize(560, 640)
 
