@@ -7,6 +7,7 @@ from typing import Any
 
 from neuroseq.network_gui_registry import LabDevice
 from neuroseq.network_gui_registry import PluginAction
+from neuroseq.network_gui_registry import WorkspaceTool
 
 
 def _create(parent: Any) -> Any:
@@ -15,11 +16,10 @@ def _create(parent: Any) -> Any:
     return SysCon2Link(parent)
 
 
-def _tool(context: Any) -> Any:
-    """This tab's SysCon2 panel. Workspace tool contract: device_key,
-    connection_widget, stimulation_host (delivers blocks; recorded by the
-    imager's acquisition), targets_changed, recording_metadata(),
-    open_export_settings(), set_project(), busy_reason, shutdown()."""
+def _tool(context: Any) -> WorkspaceTool:
+    """This tab's SysCon2 panel: its connection controls, the host that
+    delivers stimulation blocks (recorded by the imager's acquisition) and
+    the export settings."""
     from neuroseq.devices.syscon2.gui.panel import SysCon2Panel
     from neuroseq.devices.syscon2.session import SysCon2Session
 
@@ -29,7 +29,19 @@ def _tool(context: Any) -> Any:
         manager=SysCon2Session(context.devices, context.parent),
     )
     panel.set_current_stim_provider(context.current_stim)
-    return panel
+    return WorkspaceTool(
+        panel,
+        device_key="syscon2",
+        connection_widget=panel.connection_widget,
+        set_project=panel.set_project,
+        busy_reason=lambda: panel.busy_reason,
+        shutdown=panel.shutdown,
+        stimulation_host=panel.stimulation_host,
+        lease_holder=panel.lease_holder,
+        recording_metadata=panel.recording_metadata,
+        open_export_settings=panel.open_export_settings,
+        targets_changed=panel.targets_changed,
+    )
 
 
 def _settings_page(settings: Any, parent: Any) -> Any:

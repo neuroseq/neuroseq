@@ -55,8 +55,6 @@ class NetworkPanelContext:
     #: SubstrateGui.workspace_tool), e.g. the BrainScaleS-2 panel whose
     #: delivery controls a BSS-2 network's Setup section shows.
     tools: dict[str, Any] = field(default_factory=dict)
-    #: The workspace's acquisition controller (biological networks, UI phase 04).
-    acquisition: Any = None
     #: Biological networks: segment (Cellpose import into the selected biological network),
     #: show a video in the Imaging view, open a device's controls ("syscon2",
     #: "scanimage", "bss2") and the SysCon2 export settings dialog.
@@ -85,7 +83,7 @@ class LabDevice:
     changed: Callable[[Any], tuple[Any, ...]]
     #: Builds the device's tool of one project tab (see
     #: SubstrateGui.workspace_tool), e.g. the SysCon2 panel.
-    workspace_tool: Callable[[ToolContext], Any] | None = None
+    workspace_tool: Callable[[ToolContext], WorkspaceTool] | None = None
     #: The device's page of the Settings dialog (None: no settings).
     settings_page: Callable[[Any, QtWidgets.QWidget], QtWidgets.QWidget] | None = None
     #: Menu and toolbar entries it adds (e.g. importing its files).
@@ -190,6 +188,61 @@ def plugin_actions(menu: str | None = None) -> list[PluginAction]:
     return [action for action in found if menu is None or action.menu == menu]
 
 
+def _nothing(*_args: Any) -> None:
+    return None
+
+
+@dataclass(frozen=True)
+class WorkspaceTool:
+    """What one project tab gets from a device's or substrate's tool: the
+    ``workspace_tool`` factory of a LabDevice or SubstrateGui returns one.
+    Every hook but ``tool`` is optional; the workspace uses what a tool
+    offers and looks nothing up by name."""
+
+    #: The tool object itself (e.g. the SysCon2 panel), owned by its plugin;
+    #: the workspace keeps it hidden. A substrate's setup panels reach their
+    #: own tool through NetworkPanelContext.tools.
+    tool: Any
+    # Every tool ------------------------------------------------------------
+    #: The device whose status-bar popover shows ``connection_widget``.
+    device_key: str = ""
+    connection_widget: QtWidgets.QWidget | None = None
+    #: The tab's project changed (or was replaced).
+    set_project: Callable[[Any], None] = _nothing
+    #: Why the tab cannot close now (None: it can).
+    busy_reason: Callable[[], str | None] = _nothing
+    #: The tab closes: disconnect from the shared device, without stopping it.
+    shutdown: Callable[[], None] = _nothing
+    #: Signal(str): it added a data group to the project.
+    experiment_added: Any = None
+    # A stimulator's tool -------------------------------------------------------
+    #: What delivers stimulation blocks for the tab (direct runs, sends).
+    stimulation_host: Any = None
+    #: The tab's identity for device leases.
+    lease_holder: str | None = None
+    #: What the stimulator records with each acquisition (metadata).
+    recording_metadata: Callable[[], dict] | None = None
+    #: Opens the stimulator's export settings.
+    open_export_settings: Callable[[], None] | None = None
+    #: Signal(object): the stimulation targets changed.
+    targets_changed: Any = None
+    # An imager's tool ------------------------------------------------------------
+    #: What records the stimulator's blocks (BlockAcquisition).
+    acquisition: Any = None
+    #: The functional imaging channel chosen in its controls.
+    imaging_channel: Callable[[], int] | None = None
+    #: The channel to show for a recording: ``(index, channel)`` -> the
+    #: channel itself, or one the recording saved when it lacks it.
+    recorded_imaging_channel: Callable[[dict | None, int], int] | None = None
+    #: Signals: a recording was added; a block was recorded; its trace
+    #: extraction progressed / ended; a field-of-view image is ready.
+    recording_added: Any = None
+    block_recorded: Any = None
+    block_extraction_progress: Any = None
+    block_extraction_ended: Any = None
+    fov_ready: Any = None
+
+
 @dataclass
 class ToolContext:
     """What a substrate's workspace tool gets from the tab that hosts it."""
@@ -238,12 +291,8 @@ class SubstrateGui:
     #: Lab devices this substrate brings (app-level connections).
     devices: tuple[LabDevice, ...] = ()
     #: Builds the substrate's tool of one project tab (e.g. the BrainScaleS-2
-    #: panel). The workspace keeps it hidden and uses what it offers:
-    #: ``device_key`` + ``connection_widget`` (the device's status-bar
-    #: popover), ``experiment_added`` (signal: data was added),
-    #: ``set_project(project)``, ``busy_reason`` (why the tab cannot close
-    #: now, or None) and ``shutdown()``.
-    workspace_tool: Callable[[ToolContext], Any] | None = None
+    #: panel) and returns its WorkspaceTool.
+    workspace_tool: Callable[[ToolContext], WorkspaceTool] | None = None
     #: The substrate's page of the Settings dialog (None: no settings).
     settings_page: Callable[[Any, QtWidgets.QWidget], QtWidgets.QWidget] | None = None
     #: Menu and toolbar entries (e.g. a model's own protocol or analysis).

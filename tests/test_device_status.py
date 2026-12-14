@@ -58,7 +58,7 @@ def test_a_lease_shows_in_the_status_bar_of_both_tabs(qtbot: QtBot) -> None:
     indicator = {g: g.device_status.indicators[SYSCON2] for g in (first, second)}
     assert indicator[first].text() == "○ SysCon2"
     lease = devices.lease(
-        SYSCON2, first.device_tools["syscon2"]._lease_holder, "project A"
+        SYSCON2, first.device_tools["syscon2"].tool._lease_holder, "project A"
     )
     assert not isinstance(lease, str)
     assert indicator[first].text() == "○ SysCon2 · this tab"
@@ -79,7 +79,9 @@ def test_indicators_open_the_device_controls(qtbot: QtBot) -> None:
     assert {SYSCON2, SCANIMAGE} <= set(gui.device_status.indicators)
     gui.device_status.indicators[SYSCON2].click()
     popover = gui.device_status.popovers[SYSCON2]
-    assert not popover.isHidden() and popover.isAncestorOf(gui.device_tools["syscon2"])
+    assert not popover.isHidden() and popover.isAncestorOf(
+        gui.device_tools["syscon2"].tool
+    )
     assert popover.windowTitle() == "SysCon2 (HOLO4D)"
     popover.close()
     gui._close_confirmed = True

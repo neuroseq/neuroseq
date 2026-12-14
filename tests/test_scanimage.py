@@ -270,7 +270,7 @@ def test_recording_stays_with_originating_project(qtbot, mocker, recording, tmp_
     mocker.patch.object(
         gui.devices.connection("scanimage"), "command", return_value=True
     )
-    gui.device_tools["scanimage"].start_scanimage_recording(
+    gui.device_tools["scanimage"].tool.start_scanimage_recording(
         {
             "run_id": "one",
             "name": "Test",
@@ -489,7 +489,7 @@ def test_recording_completion_attaches_and_reopens_movie(
     mocker.patch.object(
         gui.devices.connection("scanimage"), "command", return_value=True
     )
-    gui.device_tools["scanimage"].start_scanimage_recording(
+    gui.device_tools["scanimage"].tool.start_scanimage_recording(
         {
             "run_id": "one",
             "name": "Test",
@@ -500,7 +500,7 @@ def test_recording_completion_attaches_and_reopens_movie(
         }
     )
     gui.devices.connection("scanimage").run_id = "one"
-    gui.device_tools["scanimage"].scanimage_status(
+    gui.device_tools["scanimage"].tool.scanimage_status(
         {
             "run": {"id": "one", "state": "recording"},
             "matlab_version": "2023a",
@@ -517,12 +517,12 @@ def test_recording_completion_attaches_and_reopens_movie(
     result = index_recording(recording[0])
     result.update(run_id="one", status="completed")
     gui.devices.connection("scanimage").run_id = None
-    gui.imaging_controls.channel_spin.setValue(2)
+    gui.imager_tool().connection_widget.channel_spin.setValue(2)
     # A deleted group with the recording's name must not be resurrected over it.
     old_group = Experiment(name="Test", duration=1.0, timepoints=[], data=[])
     gui.project.add_experiment(old_group)
     gui.project.remove_experiments(["Test"])
-    gui.device_tools["scanimage"].scanimage_recording_ready(result)
+    gui.device_tools["scanimage"].tool.scanimage_recording_ready(result)
     recorded = gui.project.experiments["Test"]
     assert recorded is not old_group
     assert gui.project.history.undo_label == "Add data group"
@@ -687,7 +687,7 @@ def test_new_recording_preserves_imported_movie(
     mocker.patch.object(
         gui.devices.connection("scanimage"), "command", return_value=True
     )
-    gui.device_tools["scanimage"].start_scanimage_recording(
+    gui.device_tools["scanimage"].tool.start_scanimage_recording(
         {
             "run_id": "new",
             "name": "New",
@@ -745,18 +745,18 @@ def test_new_recording_preserves_imported_movie(
     )
     assert biological_network_ops.calcium_video_paths(project) == [imported]
     assert biological_network_ops.calcium_recording_index(project) is None
-    gui.imaging_controls.channel_spin.setValue(2)
+    gui.imager_tool().connection_widget.channel_spin.setValue(2)
     gui.biological_network_views.select_video(
         biological_network_ops.biological_network_state(gui.project).calcium_videos[1][
             "id"
         ]
     )
     assert gui.calcium_video_widget.recorded_channel == 2
-    gui.imaging_controls.channel_spin.setValue(3)
+    gui.imager_tool().connection_widget.channel_spin.setValue(3)
     assert gui.calcium_video_widget.recorded_channel == 1
     # Only the display falls back; routines still measure the chosen channel.
-    assert gui.imaging_controls.channel_spin.value() == 3
-    assert "was not saved" in gui.imaging_controls.message_label.text()
+    assert gui.imager_tool().connection_widget.channel_spin.value() == 3
+    assert "was not saved" in gui.imager_tool().connection_widget.message_label.text()
     project.dirty = False
 
 
@@ -863,8 +863,10 @@ def test_image_acquisition_opens_the_scanimage_device_popover(qtbot):
     popover = gui.device_status.popovers[SCANIMAGE]
     # Not above the Video tab's canvas, which must keep mirroring the Cell
     # segmentation tab.
-    assert popover.isAncestorOf(gui.imaging_controls)
-    assert not gui.calcium_video_widget.isAncestorOf(gui.imaging_controls)
+    assert popover.isAncestorOf(gui.imager_tool().connection_widget)
+    assert not gui.calcium_video_widget.isAncestorOf(
+        gui.imager_tool().connection_widget
+    )
     assert popover.isHidden()
     # A biological network's Imaging section records through the ScanImage controls.
     network = BiologicalNetwork(name="Network A")
@@ -873,7 +875,7 @@ def test_image_acquisition_opens_the_scanimage_device_popover(qtbot):
     gui.selection.set_network_id(network.id)
     panel = gui.network_panel.setup_panels[network.id]
     panel.btn_record.click()
-    assert not popover.isHidden() and not gui.imaging_controls.isHidden()
+    assert not popover.isHidden() and not gui.imager_tool().connection_widget.isHidden()
     popover.close()
     gui._close_confirmed = True
 
@@ -1148,10 +1150,10 @@ def test_fov_image_opens_cell_segmentation(qtbot, mocker, tmp_path):
     qtbot.addWidget(gui)
     segment = mocker.patch.object(gui, "btn_import_segmentation_clicked")
     image = tmp_path / "2026-10-23_00001_mean.tif"
-    gui.device_tools["scanimage"].fov_ready.emit(str(image))
+    gui.device_tools["scanimage"].tool.fov_ready.emit(str(image))
     segment.assert_called_once_with(segment=image, auto_brightness=True)
-    gui.imaging_controls.fov_auto_brightness_check.setChecked(False)
-    gui.device_tools["scanimage"].fov_ready.emit(str(image))
+    gui.imager_tool().connection_widget.fov_auto_brightness_check.setChecked(False)
+    gui.device_tools["scanimage"].tool.fov_ready.emit(str(image))
     segment.assert_called_with(segment=image, auto_brightness=False)
     gui._close_confirmed = True
 
@@ -1167,7 +1169,7 @@ def test_new_array_run_data_group_is_shown_on_its_first_block(qtbot, mocker):
     gui.stim_editor.followed_run_groups.update(
         {"rheobase_2026-11-06_120000", "rheobase_2026-11-06_130000"}
     )
-    recorded = gui.device_tools["scanimage"].block_recorded
+    recorded = gui.device_tools["scanimage"].tool.block_recorded
     recorded.emit("r0", {"experiment": "rheobase_2026-11-06_110000"})  # Continue
     recorded.emit("r1", {"experiment": "rheobase_2026-11-06_120000"})
     recorded.emit("r2", {"experiment": "rheobase_2026-11-06_120000"})
@@ -1187,7 +1189,7 @@ def test_block_trace_extraction_shows_in_the_toolbar_progress_bar(qtbot):
     qtbot.addWidget(gui)
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
         gui.show()
-    controller = gui.device_tools["scanimage"]
+    controller = gui.device_tools["scanimage"].tool
     bar = gui.progress_dialog
     controller.block_extraction_progress.emit("r1", "Converting TIFF to binary", 9)
     assert bar.is_shown()

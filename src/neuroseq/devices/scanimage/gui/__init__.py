@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from neuroseq.network_gui_registry import LabDevice
+from neuroseq.network_gui_registry import WorkspaceTool
 
 
 def _create(parent: Any) -> Any:
@@ -15,14 +16,14 @@ def _create(parent: Any) -> Any:
     return ScanImageConnection(parent)
 
 
-def _tool(context: Any) -> Any:
-    """This tab's acquisition controller (its ``controls`` are the device's
-    popover; it records the stimulator's blocks as ``acquisition``)."""
+def _tool(context: Any) -> WorkspaceTool:
+    """This tab's acquisition controller: its ``controls`` are the device's
+    popover, and it records the stimulator's blocks (``acquisition``)."""
     from neuroseq.devices.scanimage.gui.acquisition import (
         WorkspaceAcquisitionController,
     )
 
-    return WorkspaceAcquisitionController(
+    controller = WorkspaceAcquisitionController(
         context.devices.connection("scanimage"),
         context.settings,
         project=context.project,
@@ -30,6 +31,22 @@ def _tool(context: Any) -> Any:
         stimulator_record=context.stimulator_record,
         video_widgets=context.video_widgets,
         parent=context.parent,
+    )
+    return WorkspaceTool(
+        controller,
+        device_key="scanimage",
+        connection_widget=controller.controls,
+        set_project=controller.set_project,
+        busy_reason=lambda: controller.busy_reason,
+        shutdown=controller.shutdown,
+        acquisition=controller,
+        imaging_channel=lambda: int(controller.controls.channel_spin.value()),
+        recorded_imaging_channel=controller.recorded_imaging_channel,
+        recording_added=controller.recording_added,
+        block_recorded=controller.block_recorded,
+        block_extraction_progress=controller.block_extraction_progress,
+        block_extraction_ended=controller.block_extraction_ended,
+        fov_ready=controller.fov_ready,
     )
 
 

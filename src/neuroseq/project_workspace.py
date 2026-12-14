@@ -73,6 +73,7 @@ from neuroseq.network_calibration_dialog import NetworkCalibrationDialog
 from neuroseq.network_gui_registry import NetworkPanelContext
 from neuroseq.network_gui_registry import PluginAction
 from neuroseq.network_gui_registry import ToolContext
+from neuroseq.network_gui_registry import WorkspaceTool
 from neuroseq.network_gui_registry import plugin_actions
 from neuroseq.network_gui_registry import processing_gui_of
 from neuroseq.network_gui_registry import substrate_gui_of
@@ -500,7 +501,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         #: The lab devices' tools of this tab (e.g. the stimulator's panel and
         #: the imager's acquisition controller), by device key
         #: (LabDevice.workspace_tool); wired by role in _connect_device_tools.
-        self.device_tools: dict[str, Any] = {}
+        self.device_tools: dict[str, WorkspaceTool] = {}
         device_context = ToolContext(
             self.devices,
             self.settings,
@@ -512,7 +513,13 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
         for key, device in self.devices.contributed.items():
             if device.workspace_tool is not None:
-                self.device_tools[key] = device.workspace_tool(device_context)
+                tool = device.workspace_tool(device_context)
+                if not isinstance(tool, WorkspaceTool):
+                    self.logger.warning(
+                        f"{key}: workspace_tool returned no WorkspaceTool"
+                    )
+                    continue
+                self.device_tools[key] = tool
         self._connect_device_tools()
         #: Plugins' menu/toolbar entries and their QActions (PluginAction).
         self.plugin_qactions: list[tuple[Any, QtWidgets.QAction]] = []
@@ -538,7 +545,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         split_left_right.addWidget(self.chat_widget)
         #: The substrates' tools of this tab (e.g. the BrainScaleS-2 panel),
         #: by substrate kind (SubstrateGui.workspace_tool).
-        self.substrate_tools: dict[str, Any] = {}
+        self.substrate_tools: dict[str, WorkspaceTool] = {}
         tool_context = ToolContext(
             self.devices, self.settings, self, self._current_stim_array
         )
@@ -552,11 +559,13 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 )
                 continue
             tool = gui.workspace_tool(tool_context)
-            added = getattr(tool, "experiment_added", None)
-            if added is not None:
-                added.connect(self._on_tool_experiment_added)
-            if isinstance(tool, QtWidgets.QWidget):
-                tool.hide()
+            if not isinstance(tool, WorkspaceTool):
+                self.logger.warning(f"{kind}: workspace_tool returned no WorkspaceTool")
+                continue
+            if tool.experiment_added is not None:
+                tool.experiment_added.connect(self._on_tool_experiment_added)
+            if isinstance(tool.tool, QtWidgets.QWidget):
+                tool.tool.hide()
             self.substrate_tools[kind] = tool
         # Lab devices are app-level: indicators in the status bar open their
         # controls (a tool's other controls, e.g. BrainScaleS-2 delivery, go
@@ -571,7 +580,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                     *self.device_tools.values(),
                     *self.substrate_tools.values(),
                 )
-                if getattr(tool, "device_key", None)
+                if tool.device_key and tool.connection_widget is not None
             },
             parent=self,
         )
@@ -2392,7 +2401,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self._select_experiment_data(name)
 
     # Lab device tools ----------------------------------------------------
-    def _device_tool(self, role: DeviceRole) -> Any:
+    def _device_tool(self, role: DeviceRole) -> WorkspaceTool | None:
         """This tab's tool of the first device with ``role``, if any."""
         for key, tool in self.device_tools.items():
             adapter = device_adapter(key)
@@ -2400,64 +2409,62 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 return tool
         return None
 
-    def stimulator_tool(self) -> Any:
+    def stimulator_tool(self) -> WorkspaceTool | None:
         return self._device_tool(DeviceRole.STIMULATOR)
 
-    def imager_tool(self) -> Any:
+    def imager_tool(self) -> WorkspaceTool | None:
         return self._device_tool(DeviceRole.IMAGER)
 
     def stimulator_host(self) -> Any:
         """What delivers stimulation blocks for this tab (direct runs, the
         stim editor's sends), or None without a stimulator."""
-        return getattr(self.stimulator_tool(), "stimulation_host", None)
-
-    @property
-    def imaging_controls(self) -> Any:
-        """The imager's controls (its channel, for videos of recordings)."""
-        return getattr(self.imager_tool(), "connection_widget", None)
+        tool = self.stimulator_tool()
+        return tool.stimulation_host if tool is not None else None
 
     @property
     def lease_holder(self) -> str:
         """This tab's identity for device leases."""
-        holder = getattr(self.stimulator_tool(), "lease_holder", None)
+        tool = self.stimulator_tool()
+        holder = tool.lease_holder if tool is not None else None
         if holder is None:
             holder = self.__dict__.setdefault("_lease_holder", uuid.uuid4().hex)
         return holder
 
     def _stimulator_record(self) -> dict:
-        record = getattr(self.stimulator_tool(), "recording_metadata", None)
-        return record() if callable(record) else {}
+        tool = self.stimulator_tool()
+        if tool is None or tool.recording_metadata is None:
+            return {}
+        return tool.recording_metadata()
 
     def _open_stimulator_export_settings(self) -> None:
-        open_settings = getattr(self.stimulator_tool(), "open_export_settings", None)
-        if callable(open_settings):
-            open_settings()
+        tool = self.stimulator_tool()
+        if tool is not None and tool.open_export_settings is not None:
+            tool.open_export_settings()
 
     def _connect_device_tools(self) -> None:
         """Wire the device tools by what they offer: the imager records the
         stimulator's blocks; their signals reach the workspace."""
         imager = self.imager_tool()
         host = self.stimulator_host()
-        if imager is not None and host is not None:
+        if imager is not None and imager.acquisition is not None and host is not None:
             host.set_acquisition(imager.acquisition)
         for tool in self.device_tools.values():
             for signal, slot in (
-                ("recording_added", self._on_recording_added),
-                ("block_recorded", self._on_block_recorded),
-                ("block_extraction_progress", self._on_block_extraction_progress),
-                ("block_extraction_ended", self._on_block_extraction_ended),
-                ("fov_ready", self._segment_field_of_view),
+                (tool.recording_added, self._on_recording_added),
+                (tool.block_recorded, self._on_block_recorded),
+                (tool.block_extraction_progress, self._on_block_extraction_progress),
+                (tool.block_extraction_ended, self._on_block_extraction_ended),
+                (tool.fov_ready, self._segment_field_of_view),
                 (
-                    "targets_changed",
+                    tool.targets_changed,
                     self._spatial_footprint_state.set_targeted_stim_ids,
                 ),
-                ("experiment_added", self._on_tool_experiment_added),
+                (tool.experiment_added, self._on_tool_experiment_added),
             ):
-                bound = getattr(tool, signal, None)
-                if bound is not None:
-                    bound.connect(slot)
-            if isinstance(tool, QtWidgets.QWidget):
-                tool.hide()
+                if signal is not None:
+                    signal.connect(slot)
+            if isinstance(tool.tool, QtWidgets.QWidget):
+                tool.tool.hide()
 
     def _segment_field_of_view(self, path: str) -> None:
         """An imager grabbed the field of view: segment it."""
@@ -2469,17 +2476,16 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def selected_imaging_channel(self) -> int:
         """The functional channel chosen in the imager's controls (1 when
         this tab has no imager, e.g. its device could not be connected)."""
-        controls = self.imaging_controls
-        spin = getattr(controls, "channel_spin", None)
-        return int(spin.value()) if spin is not None else 1
+        tool = self.imager_tool()
+        if tool is None or tool.imaging_channel is None:
+            return 1
+        return int(tool.imaging_channel())
 
     def _recorded_imaging_channel(self, index: dict | None, channel: int) -> int:
         imager = self.imager_tool()
-        return (
-            imager.recorded_imaging_channel(index, channel)
-            if imager is not None
-            else channel
-        )
+        if imager is None or imager.recorded_imaging_channel is None:
+            return channel
+        return imager.recorded_imaging_channel(index, channel)
 
     def btn_open_fiji_clicked(self) -> None:
         from neuroseq.external_tools import launch_fiji
@@ -2866,7 +2872,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def show_image_acquisition(self) -> None:
         """Open the imager's controls (its status-bar popover)."""
         imager = self.imager_tool()
-        if imager is not None:
+        if imager is not None and imager.device_key:
             self.device_status.show_device(imager.device_key)
 
     def _network_panel_context(self) -> NetworkPanelContext:
@@ -2879,8 +2885,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             edit_network=self.edit_network,
             store_checkpoint=self.run_controller.store_checkpoint,
             restore_checkpoint=self.run_controller.restore_checkpoint,
-            tools=self.substrate_tools,
-            acquisition=self.imager_tool(),
+            tools={kind: tool.tool for kind, tool in self.substrate_tools.items()},
             segment=self.btn_import_segmentation_clicked,
             select_video=self.biological_network_views.select_video,
             show_device=self.device_status.show_device,
@@ -3336,7 +3341,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         """
         blockers = []
         for tool in (*self.device_tools.values(), *self.substrate_tools.values()):
-            reason = getattr(tool, "busy_reason", None)
+            reason = tool.busy_reason()
             if reason:
                 blockers.append(reason)
         if self._background_job.busy and not self._background_job.cancellable:

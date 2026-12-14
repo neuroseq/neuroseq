@@ -179,7 +179,7 @@ class WorkspaceAcquisitionController(QtCore.QObject):
             self.connection.connected and self.connection.run_id in self.run_ids
         )
 
-    # Workspace tool contract (see devices/scanimage/gui) ------------------
+    # What its WorkspaceTool hands the workspace (see devices/scanimage/gui) --
     device_key = "scanimage"
 
     @property

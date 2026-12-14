@@ -107,7 +107,7 @@ def test_syscon2_panel_targets_drive_spatial_footprint_crosses(qtbot: QtBot) -> 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
 
-    gui.device_tools["syscon2"].targets_changed.emit(frozenset({2, 5}))
+    gui.device_tools["syscon2"].tool.targets_changed.emit(frozenset({2, 5}))
 
     assert gui._spatial_footprint_state.targeted_stim_ids == frozenset({2, 5})
 
@@ -4991,7 +4991,7 @@ def test_import_keeps_a_running_routine_settings_and_selected_stim(qtbot, monkey
     dialog._running = True
     dialog._awaiting_simulation = True
     settings = SysconExportSettings(config_text="config")
-    gui.device_tools["syscon2"]._export_settings = settings
+    gui.device_tools["syscon2"].tool._export_settings = settings
     monkeypatch.setattr(
         neuroseq.project_workspace,
         "AddExperimentDataDialog",
@@ -5004,11 +5004,11 @@ def test_import_keeps_a_running_routine_settings_and_selected_stim(qtbot, monkey
     assert "new_recording" in project.experiments
     assert gui.dynamic_input_controller._rheobase_dialog is dialog
     assert dialog._running and dialog._awaiting_simulation
-    assert gui.device_tools["syscon2"].export_settings is settings
+    assert gui.device_tools["syscon2"].tool.export_settings is settings
     assert gui.stim_editor.current_stim_modifier.stim_array is selected
     gui.update_project(default_project())
     assert gui.dynamic_input_controller._rheobase_dialog is None
-    assert gui.device_tools["syscon2"].export_settings is None
+    assert gui.device_tools["syscon2"].tool.export_settings is None
     gui._close_confirmed = True
 
 
@@ -5036,9 +5036,11 @@ def test_main_menu_export_updates_setup_preview_without_import(
         QtWidgets.QInputDialog, "getItem", lambda *args, **kwargs: ("SysCon2", True)
     )
     gui.btn_export_light_stimulus_clicked()
-    assert not gui.device_tools["syscon2"].preview_label.pixmap().isNull()
-    assert "not imported" in gui.device_tools["syscon2"].preview_status_label.text()
-    assert gui.device_tools["syscon2"].export_settings is not None
+    assert not gui.device_tools["syscon2"].tool.preview_label.pixmap().isNull()
+    assert (
+        "not imported" in gui.device_tools["syscon2"].tool.preview_status_label.text()
+    )
+    assert gui.device_tools["syscon2"].tool.export_settings is not None
 
 
 def test_main_menu_export_uses_stored_folder_and_settings(qtbot, monkeypatch, tmp_path):
@@ -5050,7 +5052,7 @@ def test_main_menu_export_uses_stored_folder_and_settings(qtbot, monkeypatch, tm
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     gui.load_project(default_project())
-    panel = gui.device_tools["syscon2"]
+    panel = gui.device_tools["syscon2"].tool
     stored = tmp_path / "stored"
     chosen = tmp_path / "chosen"
     panel._settings.set_plugin_setting("syscon2", "export_directory", str(stored))

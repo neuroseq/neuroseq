@@ -345,7 +345,7 @@ class SysCon2Panel(QtWidgets.QWidget):
             and not self.stimulation_host.uses_hardware
         )
 
-    # Workspace tool contract (see devices/syscon2/gui) --------------------
+    # What its WorkspaceTool hands the workspace (see devices/syscon2/gui) ----
     device_key = "syscon2"
 
     @property

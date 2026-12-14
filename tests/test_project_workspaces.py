@@ -195,7 +195,7 @@ def test_tab_reordering_keeps_project_identity_and_close_releases_only_its_owner
     assert second._disposed
     assert not first._disposed
     assert window.active_workspace is first
-    assert not first.device_tools["syscon2"]._manager._closed
+    assert not first.device_tools["syscon2"].tool._manager._closed
 
 
 def test_hidden_playback_pauses_and_workspaces_share_the_scanimage_connection(
@@ -332,7 +332,7 @@ def test_recording_workspace_stays_open_until_its_acquisition_ends(
     mocker.patch.object(connection.process, "write")
     connection.connected = True
     try:
-        workspace.device_tools["scanimage"].start_scanimage_recording(
+        workspace.device_tools["scanimage"].tool.start_scanimage_recording(
             {
                 "run_id": "pending-run",
                 "name": "Run",
@@ -342,7 +342,7 @@ def test_recording_workspace_stays_open_until_its_acquisition_ends(
                 "frames": 4,
             }
         )
-        assert workspace.device_tools["scanimage"].acquisition_in_progress
+        assert workspace.device_tools["scanimage"].tool.acquisition_in_progress
         window._close_tab(0)
         assert not workspace._disposed
         assert window.active_workspace is workspace
@@ -351,7 +351,7 @@ def test_recording_workspace_stays_open_until_its_acquisition_ends(
         # release the workspace (it used to stay "in progress" forever).
         connection._reply({"id": connection._serial, "error": "volume unsupported"})
         assert connection.run_id is None
-        assert not workspace.device_tools["scanimage"].run_ids
+        assert not workspace.device_tools["scanimage"].tool.run_ids
         assert (
             biological_network_ops.biological_network_state(
                 workspace.project
@@ -368,7 +368,7 @@ def test_recording_workspace_stays_open_until_its_acquisition_ends(
 def test_disconnected_unknown_run_does_not_block_closing(window, mocker):
     workspace = window.active_workspace
     connection = window.devices.connection("scanimage")
-    workspace.device_tools["scanimage"].run_ids.add("lost")
+    workspace.device_tools["scanimage"].tool.run_ids.add("lost")
     connection.run_id = "lost"
     try:
         # The helper died: the run stays reconcilable on reconnect, but
@@ -376,7 +376,7 @@ def test_disconnected_unknown_run_does_not_block_closing(window, mocker):
         assert not workspace.close_blockers()
     finally:
         connection.run_id = None
-        workspace.device_tools["scanimage"].run_ids.clear()
+        workspace.device_tools["scanimage"].tool.run_ids.clear()
 
 
 def _start_job(workspace, *, cancellable=True, honour_cancel=True):
@@ -399,7 +399,7 @@ def test_application_close_lists_all_blockers_and_stops_nothing(
     first = window.active_workspace
     second = window._add_workspace(_project())
     release, results = _start_job(first)
-    second.device_tools["syscon2"]._execution_phase = "running"
+    second.device_tools["syscon2"].tool._execution_phase = "running"
     try:
         assert not window.close()
         assert len(qmessagebox_calls) == 1
@@ -409,7 +409,7 @@ def test_application_close_lists_all_blockers_and_stops_nothing(
         assert first._background_job.busy and not release.is_set()
         assert not first._disposed and not second._disposed
     finally:
-        second.device_tools["syscon2"]._execution_phase = "idle"
+        second.device_tools["syscon2"].tool._execution_phase = "idle"
         release.set()
         qtbot.waitUntil(lambda: not first._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     assert results == ["done"]
@@ -627,7 +627,7 @@ def test_first_frame_timeout_belongs_to_the_workspace_that_started_the_run(
     second = window._add_workspace(_project())
     connection = window.devices.connection("scanimage")
     command = mocker.patch.object(connection, "command", return_value=True)
-    first.device_tools["scanimage"].start_scanimage_recording(
+    first.device_tools["scanimage"].tool.start_scanimage_recording(
         {
             "run_id": "a",
             "name": "Run",
@@ -645,14 +645,14 @@ def test_first_frame_timeout_belongs_to_the_workspace_that_started_the_run(
                 "run": {"id": "a", "state": "waiting_for_first_frame"},
             }
         )
-        assert first.imaging_controls._waiting_since is not None
-        assert second.imaging_controls._waiting_since is None
+        assert first.imager_tool().connection_widget._waiting_since is not None
+        assert second.imager_tool().connection_widget._waiting_since is None
         # Even a stale timer in another workspace must not abort this run.
-        second.imaging_controls._waiting_since = -1e9
-        second.imaging_controls._check_first_frame_timeout()
+        second.imager_tool().connection_widget._waiting_since = -1e9
+        second.imager_tool().connection_widget._check_first_frame_timeout()
         assert all(call.args[0] != "abort" for call in command.call_args_list)
-        first.imaging_controls._waiting_since = -1e9
-        first.imaging_controls._check_first_frame_timeout()
+        first.imager_tool().connection_widget._waiting_since = -1e9
+        first.imager_tool().connection_widget._check_first_frame_timeout()
         command.assert_called_with("abort")
     finally:
         connection.run_id = None
