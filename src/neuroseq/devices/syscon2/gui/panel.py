@@ -272,7 +272,7 @@ class SysCon2Panel(QtWidgets.QWidget):
         )
 
     def _lease(self, kind: str) -> object:
-        """Lease a rig device for this tab's blocks (see WorkspaceDevices)."""
+        """Lease a rig device for this tab's blocks (see WorkspaceConnections)."""
         project = self._project
         name = None
         if project is not None:
@@ -346,7 +346,7 @@ class SysCon2Panel(QtWidgets.QWidget):
         )
 
     # What its WorkspaceTool hands the workspace (see devices/syscon2/gui) ----
-    device_kind = "syscon2"
+    connection_kind = "syscon2"
 
     @property
     def connection_widget(self) -> Any:

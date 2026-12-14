@@ -14,7 +14,7 @@ from qtpy.QtCore import QTimer
 from qtpy.QtWidgets import QLabel
 
 from neuroseq import console_art
-from neuroseq.device_control.workspace_devices import WorkspaceDevices
+from neuroseq.device_control.workspace_connections import WorkspaceConnections
 from neuroseq.example_projects import getting_started_project
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project
@@ -123,7 +123,7 @@ class Gui(QtWidgets.QMainWindow):
     def __init__(self, filename: pathlib.Path | str | Project | None = None) -> None:
         super().__init__()
         self.settings = GuiSettings()
-        self.devices = WorkspaceDevices(self)
+        self.devices = WorkspaceConnections(self)
         self._closing_discarded: set[ProjectWorkspace] = set()
         self._close_gate = WorkspaceCloseGate(self)
         self._disposed = False

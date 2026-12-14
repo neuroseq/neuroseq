@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from neuroseq.network_gui_registry import LabDevice
+from neuroseq.network_gui_registry import ExternalConnection
 from neuroseq.network_gui_registry import PluginAction
 from neuroseq.network_gui_registry import WorkspaceTool
 
@@ -31,7 +31,7 @@ def _tool(context: Any) -> WorkspaceTool:
     panel.set_current_stim_provider(context.current_stim)
     return WorkspaceTool(
         panel,
-        device_kind="syscon2",
+        connection_kind="syscon2",
         connection_widget=panel.connection_widget,
         set_project=panel.set_project,
         busy_reason=lambda: panel.busy_reason,
@@ -60,7 +60,7 @@ def import_sequence(workspace: Any, path: Any = None) -> None:
     workspace.complete_stimulus_import(dialog, path)
 
 
-DEVICE_GUI = LabDevice(
+DEVICE_GUI = ExternalConnection(
     "syscon2",
     "SysCon2 (HOLO4D)",
     "SysCon2",

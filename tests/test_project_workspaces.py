@@ -11,7 +11,7 @@ from qtpy import QtWidgets
 from neuroseq.background_jobs import SimulationGuard
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
-from neuroseq.device_control.workspace_devices import WorkspaceDevices
+from neuroseq.device_control.workspace_connections import WorkspaceConnections
 from neuroseq.devices.syscon2.session import SysCon2Session
 from neuroseq.gui import Gui
 from neuroseq.gui_settings import GuiSettings
@@ -489,7 +489,7 @@ def test_shared_syscon_connection_routes_replies_to_requesting_workspace(
     monkeypatch.setattr(
         "neuroseq.devices.syscon2.session.SysCon2ConnectionManager", _Manager
     )
-    devices = WorkspaceDevices()
+    devices = WorkspaceConnections()
     first, second = SysCon2Session(devices, devices), SysCon2Session(devices, devices)
     replies, failures = [], []
     first.command_finished.connect(

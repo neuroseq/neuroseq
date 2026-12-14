@@ -1,11 +1,12 @@
-"""Lab devices in the status bar: one indicator per app-level connection.
+"""External connections in the status bar: one indicator per app-level
+connection (ExternalConnection).
 
     ● SysCon2 · this tab   ○ ScanImage   ● BSS-2 · project B
 
 An indicator shows whether its device is connected and which project tab
 holds its lease; clicking it opens a popover with that device's controls
 (connection, rig-level actions). Connections stay app-level
-(:class:`WorkspaceDevices`); nothing here is per project or per network.
+(:class:`WorkspaceConnections`); nothing here is per project or per network.
 """
 
 from __future__ import annotations
@@ -15,10 +16,10 @@ from dataclasses import dataclass
 from qtpy import QtCore
 from qtpy import QtWidgets
 
-from neuroseq.device_control.workspace_devices import WorkspaceDevices
+from neuroseq.device_control.workspace_connections import WorkspaceConnections
 
 
-def device_names(devices: WorkspaceDevices) -> dict[str, tuple[str, str]]:
+def device_names(devices: WorkspaceConnections) -> dict[str, tuple[str, str]]:
     """Device kind -> (name, short name), in status-bar order."""
     return {
         key: (device.name, device.short_name)
@@ -55,14 +56,16 @@ class DeviceStatus:
         return "\n".join(lines)
 
 
-def device_connected(devices: WorkspaceDevices, kind: str) -> bool:
+def device_connected(devices: WorkspaceConnections, kind: str) -> bool:
     device = devices.contributed.get(kind)
     if device is None:
         raise KeyError(kind)
     return bool(device.is_connected(devices.connection(kind)))
 
 
-def device_status(devices: WorkspaceDevices, kind: str, holder_id: str) -> DeviceStatus:
+def device_status(
+    devices: WorkspaceConnections, kind: str, holder_id: str
+) -> DeviceStatus:
     holder = devices.lease_holder(kind)
     label = None
     if holder is not None:
@@ -98,7 +101,7 @@ class DeviceStatusBar(QtCore.QObject):
 
     def __init__(
         self,
-        devices: WorkspaceDevices,
+        devices: WorkspaceConnections,
         status_bar: QtWidgets.QStatusBar,
         holder_id: str,
         contents: dict[str, QtWidgets.QWidget],

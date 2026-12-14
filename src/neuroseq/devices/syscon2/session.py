@@ -16,7 +16,7 @@ KIND = "syscon2"
 
 class SysCon2Link(QtCore.QObject):
     """The SysCon2 connection shared by every project tab (lives in
-    WorkspaceDevices.connections["syscon2"]): the connection manager and the
+    WorkspaceConnections.connections["syscon2"]): the connection manager and the
     last known connection state, replayed to tabs opened later."""
 
     def __init__(self, parent: QtCore.QObject | None = None) -> None:

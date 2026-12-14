@@ -1,10 +1,10 @@
-"""Application connections to the lab devices, shared by all project tabs.
+"""The app's external connections, shared by all project tabs.
 
-Every device comes from a plugin (``LabDevice``: a device plugin's
-DEVICE_GUI, or a substrate's, e.g. the BrainScaleS-2 helper); its
-connection lives here as ``connections[key]`` and each tab talks to it
+Every connection comes from a plugin (``ExternalConnection``: a device
+plugin's DEVICE_GUI, or one a substrate brings, e.g. the BrainScaleS-2
+helper); it lives here as ``connections[kind]`` and each tab talks to it
 through the plugin's own session objects. Leases keep two tabs from
-interleaving blocks on one device."""
+interleaving blocks on one connection."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from typing import Any
 
 from qtpy import QtCore
 
-from neuroseq.network_gui_registry import lab_devices
+from neuroseq.network_gui_registry import external_connections
 
 
 @dataclass(eq=False)
@@ -37,7 +37,7 @@ class DeviceLease:
             self._release(self)
 
 
-class WorkspaceDevices(QtCore.QObject):
+class WorkspaceConnections(QtCore.QObject):
     """Own physical connections for the lifetime of the application.
 
     Sessions already serialise commands; leases keep two project tabs from
@@ -49,7 +49,7 @@ class WorkspaceDevices(QtCore.QObject):
     def __init__(self, parent: QtCore.QObject | None = None) -> None:
         super().__init__(parent)
         self._leases: dict[str, list[DeviceLease]] = {}
-        #: The devices the plugins bring (LabDevice), by key, in status-bar
+        #: The devices the plugins bring (ExternalConnection), by key, in status-bar
         #: order, and their app-level connections.
         self.contributed: dict[str, Any] = {}
         self.connections: dict[str, Any] = {}
@@ -57,7 +57,7 @@ class WorkspaceDevices(QtCore.QObject):
         #: (the window opens without them).
         self.unavailable: dict[str, str] = {}
         self._unavailable_names: dict[str, str] = {}
-        for device in lab_devices():
+        for device in external_connections():
             try:
                 connection = device.create(self)
             except Exception as exc:

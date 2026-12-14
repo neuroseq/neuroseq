@@ -104,7 +104,7 @@ class _Block:
     run_submitted: bool = False
     #: Holo4D states seen while uploading (changes only), for error messages.
     upload_states: list[str] = field(default_factory=list)
-    #: Device leases held while the block uses the rig (see WorkspaceDevices).
+    #: Device leases held while the block uses the rig (see WorkspaceConnections).
     leases: list = field(default_factory=list)
 
     def release_leases(self) -> None:

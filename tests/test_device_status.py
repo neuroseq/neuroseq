@@ -7,7 +7,7 @@ from pytestqt.qtbot import QtBot
 
 from neuroseq.device_control.device_status import DeviceStatus
 from neuroseq.device_control.device_status import device_status
-from neuroseq.device_control.workspace_devices import WorkspaceDevices
+from neuroseq.device_control.workspace_connections import WorkspaceConnections
 from neuroseq.project_workspace import ProjectWorkspace
 
 SYSCON2 = "syscon2"
@@ -27,7 +27,7 @@ def test_status_texts() -> None:
 
 
 def test_plugins_contribute_their_devices(qtbot: QtBot) -> None:
-    devices = WorkspaceDevices()
+    devices = WorkspaceConnections()
     status = device_status(devices, SCANIMAGE, "me")
     assert status.text == "○ ScanImage" and "ScanImage" in status.tooltip
     assert devices.device_name(SCANIMAGE) == "ScanImage"
@@ -38,7 +38,7 @@ def test_plugins_contribute_their_devices(qtbot: QtBot) -> None:
 
 
 def test_lease_holder_is_this_tab_or_the_other_one(qtbot: QtBot) -> None:
-    devices = WorkspaceDevices()
+    devices = WorkspaceConnections()
     assert device_status(devices, SYSCON2, "me").holder is None
     lease = devices.lease(SYSCON2, "other", "project B")
     assert not isinstance(lease, str)
@@ -50,7 +50,7 @@ def test_lease_holder_is_this_tab_or_the_other_one(qtbot: QtBot) -> None:
 
 
 def test_a_lease_shows_in_the_status_bar_of_both_tabs(qtbot: QtBot) -> None:
-    devices = WorkspaceDevices()
+    devices = WorkspaceConnections()
     first = ProjectWorkspace(devices=devices)
     second = ProjectWorkspace(devices=devices)
     for gui in (first, second):
@@ -88,7 +88,7 @@ def test_indicators_open_the_device_controls(qtbot: QtBot) -> None:
 
 
 def test_a_closed_tab_stops_listening_to_the_shared_devices(qtbot: QtBot) -> None:
-    devices = WorkspaceDevices()
+    devices = WorkspaceConnections()
     gui = ProjectWorkspace(devices=devices)
     gui._close_confirmed = True
     gui.dispose()
@@ -123,21 +123,21 @@ def test_a_device_failing_to_connect_does_not_stop_the_window(
 ) -> None:
     import dataclasses
 
-    from neuroseq.device_control import workspace_devices
+    from neuroseq.device_control import workspace_connections
 
     def broken(parent):
         raise RuntimeError("no driver")
 
-    real = workspace_devices.lab_devices()
+    real = workspace_connections.external_connections()
     monkeypatch.setattr(
-        workspace_devices,
-        "lab_devices",
+        workspace_connections,
+        "external_connections",
         lambda: [
             dataclasses.replace(d, create=broken) if d.kind == failing else d
             for d in real
         ],
     )
-    devices = WorkspaceDevices()
+    devices = WorkspaceConnections()
     assert failing not in devices.connections
     assert failing not in devices.contributed
     assert "no driver" in devices.unavailable[failing]

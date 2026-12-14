@@ -599,10 +599,10 @@ def test_hand_off_runs_need_no_rig_and_switching_mode_prepares_again(
 
 
 def test_device_leases_keep_other_tabs_out(qtbot) -> None:
-    from neuroseq.device_control.workspace_devices import DeviceLease
-    from neuroseq.device_control.workspace_devices import WorkspaceDevices
+    from neuroseq.device_control.workspace_connections import DeviceLease
+    from neuroseq.device_control.workspace_connections import WorkspaceConnections
 
-    devices = WorkspaceDevices()
+    devices = WorkspaceConnections()
     try:
         with qtbot.waitSignal(devices.lease_changed, timeout=1000):
             first = devices.lease("syscon2", "tab-a", "project A")

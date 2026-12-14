@@ -40,7 +40,7 @@ class NetworkPanelContext:
     """What a substrate's setup panel may use from the workspace, passed
     explicitly (panels never reach into ProjectWorkspace)."""
 
-    #: The app-level device connections (WorkspaceDevices).
+    #: The app-level device connections (WorkspaceConnections).
     devices: Any = None
     #: The workspace's WorkspaceSelection.
     selection: Any = None
@@ -65,17 +65,19 @@ class NetworkPanelContext:
 
 
 @dataclass(frozen=True)
-class LabDevice:
-    """A lab device a substrate brings: one app-level connection shared by
-    all project tabs (WorkspaceDevices.connections[key]), shown in the
-    status bar."""
+class ExternalConnection:
+    """A connection to something outside NeuroSeq (an instrument, a helper
+    in a container) that the app keeps open for all project tabs
+    (WorkspaceConnections.connections[kind]) and shows in the status bar. A
+    device plugin's DEVICE_GUI is one; a substrate may bring some
+    (SubstrateGui.connections), e.g. the BrainScaleS-2 helper."""
 
     kind: str
     #: "BrainScaleS-2" (tooltips, "… is busy" messages).
     name: str
     #: "BSS-2" (the status-bar indicator).
     short_name: str
-    #: Creates the connection (its parent: the WorkspaceDevices).
+    #: Creates the connection (its parent: the WorkspaceConnections).
     create: Callable[[Any], Any]
     #: Whether the connection is connected.
     is_connected: Callable[[Any], bool]
@@ -198,7 +200,7 @@ def _nothing(*_args: Any) -> None:
 @dataclass(frozen=True)
 class WorkspaceTool:
     """What one project tab gets from a device's or substrate's tool: the
-    ``workspace_tool`` factory of a LabDevice or SubstrateGui returns one.
+    ``workspace_tool`` factory of a ExternalConnection or SubstrateGui returns one.
     Every hook but ``tool`` is optional; the workspace uses what a tool
     offers and looks nothing up by name."""
 
@@ -208,7 +210,7 @@ class WorkspaceTool:
     tool: Any
     # Every tool ------------------------------------------------------------
     #: The device whose status-bar popover shows ``connection_widget``.
-    device_kind: str = ""
+    connection_kind: str = ""
     connection_widget: QtWidgets.QWidget | None = None
     #: The tab's project changed (or was replaced).
     set_project: Callable[[Any], None] = _nothing
@@ -291,8 +293,8 @@ class SubstrateGui:
     #: Entry of "New project with…" ("a biological network"); empty: not
     #: offered there.
     start_label: str = ""
-    #: Lab devices this substrate brings (app-level connections).
-    devices: tuple[LabDevice, ...] = ()
+    #: External connections this substrate brings (app-level).
+    connections: tuple[ExternalConnection, ...] = ()
     #: Builds the substrate's tool of one project tab (e.g. the BrainScaleS-2
     #: panel) and returns its WorkspaceTool.
     workspace_tool: Callable[[ToolContext], WorkspaceTool] | None = None
@@ -326,12 +328,12 @@ def substrate_guis() -> dict[str, SubstrateGui]:
     return dict(sorted(_registry.items(), key=lambda kv: order.get(kv[0], len(order))))
 
 
-#: Device plugins' DEVICE_GUI (LabDevice), by device key.
-_device_registry: dict[str, LabDevice] = {}
+#: Device plugins' DEVICE_GUI (ExternalConnection), by device key.
+_device_registry: dict[str, ExternalConnection] = {}
 _devices_looked_up: set[str] = set()
 
 
-def device_guis() -> dict[str, LabDevice]:
+def device_guis() -> dict[str, ExternalConnection]:
     """The device plugins' GUIs (DEVICE_GUI in their gui package), in
     device-registry order."""
     from neuroseq.core.devices import devices
@@ -347,7 +349,7 @@ def device_guis() -> dict[str, LabDevice]:
             logger.warning("GUI of device %s unavailable: %s", adapter.kind, exc)
             continue
         gui = getattr(module, "DEVICE_GUI", None)
-        if isinstance(gui, LabDevice):
+        if isinstance(gui, ExternalConnection):
             _device_registry[adapter.kind] = gui
     order = {adapter.kind: k for k, adapter in enumerate(devices())}
     return dict(
@@ -355,10 +357,13 @@ def device_guis() -> dict[str, LabDevice]:
     )
 
 
-def lab_devices() -> list[LabDevice]:
-    """Every lab device: the device plugins', then those substrates bring."""
+def external_connections() -> list[ExternalConnection]:
+    """Every external connection: the device plugins', then those the
+    substrates bring."""
     return [*device_guis().values()] + [
-        device for gui in substrate_guis().values() for device in gui.devices
+        connection
+        for gui in substrate_guis().values()
+        for connection in gui.connections
     ]
 
 

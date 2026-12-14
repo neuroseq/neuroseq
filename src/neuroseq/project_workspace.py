@@ -53,7 +53,7 @@ from neuroseq.data_kinds import infer_kind
 from neuroseq.data_views_controller import DataViewsController
 from neuroseq.detached_panels import build_detached_widget
 from neuroseq.device_control.device_status import DeviceStatusBar
-from neuroseq.device_control.workspace_devices import WorkspaceDevices
+from neuroseq.device_control.workspace_connections import WorkspaceConnections
 from neuroseq.example_projects import default_project
 from neuroseq.export.stimulus_export_dialog import show_stimulus_export_dialog
 from neuroseq.gui_settings import GuiSettings
@@ -405,14 +405,14 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         *,
         parent: QtWidgets.QWidget | None = None,
         settings: GuiSettings | None = None,
-        devices: WorkspaceDevices | None = None,
+        devices: WorkspaceConnections | None = None,
     ) -> None:
         super().__init__(parent)
         if parent is not None:
             self.setWindowFlags(QtCore.Qt.WindowType.Widget)
         self._embedded = parent is not None
         self._owns_devices = devices is None
-        self.devices = devices if devices is not None else WorkspaceDevices(self)
+        self.devices = devices if devices is not None else WorkspaceConnections(self)
         self._disposed = False
         # Movies the Imaging views were last refreshed for (see
         # _project_history_changed).
@@ -500,7 +500,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self._extraction_progress_run: str | None = None
         #: The lab devices' tools of this tab (e.g. the stimulator's panel and
         #: the imager's acquisition controller), by device key
-        #: (LabDevice.workspace_tool); wired by role in _connect_device_tools.
+        #: (ExternalConnection.workspace_tool); wired by role in _connect_device_tools.
         self.device_tools: dict[str, WorkspaceTool] = {}
         device_context = ToolContext(
             self.devices,
@@ -553,7 +553,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             if gui.workspace_tool is None:
                 continue
             missing = [
-                d.kind for d in gui.devices if d.kind in self.devices.unavailable
+                d.kind for d in gui.connections if d.kind in self.devices.unavailable
             ]
             if missing:
                 self.logger.warning(
@@ -577,12 +577,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.statusBar(),
             holder_id=self.lease_holder,
             contents={
-                tool.device_kind: tool.connection_widget
+                tool.connection_kind: tool.connection_widget
                 for tool in (
                     *self.device_tools.values(),
                     *self.substrate_tools.values(),
                 )
-                if tool.device_kind and tool.connection_widget is not None
+                if tool.connection_kind and tool.connection_widget is not None
             },
             parent=self,
         )
@@ -2874,8 +2874,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def show_image_acquisition(self) -> None:
         """Open the imager's controls (its status-bar popover)."""
         imager = self.imager_tool()
-        if imager is not None and imager.device_kind:
-            self.device_status.show_device(imager.device_kind)
+        if imager is not None and imager.connection_kind:
+            self.device_status.show_device(imager.connection_kind)
 
     def _network_panel_context(self) -> NetworkPanelContext:
         return NetworkPanelContext(

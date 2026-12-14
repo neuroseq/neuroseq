@@ -163,7 +163,7 @@ def plugin_gui_problems(plugin: Any) -> list[str]:
 
     from neuroseq.core.devices import BaseDeviceAdapter
     from neuroseq.core.processing import BaseProcessingPlugin
-    from neuroseq.network_gui_registry import LabDevice
+    from neuroseq.network_gui_registry import ExternalConnection
     from neuroseq.network_gui_registry import ProcessingGui
     from neuroseq.network_gui_registry import gui_module_name
 
@@ -179,7 +179,7 @@ def plugin_gui_problems(plugin: Any) -> list[str]:
     problems = []
     expected: list[tuple[str, type]] = []
     if isinstance(plugin, BaseDeviceAdapter):
-        expected.append(("DEVICE_GUI", LabDevice))
+        expected.append(("DEVICE_GUI", ExternalConnection))
     if isinstance(plugin, BaseProcessingPlugin):
         expected.append(("PROCESSING_GUI", ProcessingGui))
     for attribute, kind in expected:

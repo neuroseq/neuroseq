@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from neuroseq.network_gui_registry import LabDevice
+from neuroseq.network_gui_registry import ExternalConnection
 from neuroseq.network_gui_registry import WorkspaceTool
 
 
@@ -34,7 +34,7 @@ def _tool(context: Any) -> WorkspaceTool:
     )
     return WorkspaceTool(
         controller,
-        device_kind="scanimage",
+        connection_kind="scanimage",
         connection_widget=controller.controls,
         set_project=controller.set_project,
         busy_reason=lambda: controller.busy_reason,
@@ -50,7 +50,7 @@ def _tool(context: Any) -> WorkspaceTool:
     )
 
 
-DEVICE_GUI = LabDevice(
+DEVICE_GUI = ExternalConnection(
     "scanimage",
     "ScanImage (imaging)",
     "ScanImage",

@@ -240,7 +240,7 @@ def test_broken_plugin_command_lines_do_not_stop_neuroseq(
 def test_a_substrate_tool_whose_device_failed_is_left_out(
     registries: None, qtbot: QtBot
 ) -> None:
-    from neuroseq.network_gui_registry import LabDevice
+    from neuroseq.network_gui_registry import ExternalConnection
 
     def broken(parent: Any) -> Any:
         raise RuntimeError("helper missing")
@@ -248,10 +248,14 @@ def test_a_substrate_tool_whose_device_failed_is_left_out(
     def tool(context: Any) -> Any:
         return context.devices.connection("chip")  # would raise KeyError
 
-    device = LabDevice("chip", "Chip", "Chip", broken, lambda c: False, lambda c: ())
+    device = ExternalConnection(
+        "chip", "Chip", "Chip", broken, lambda c: False, lambda c: ()
+    )
     register_substrate(AdoptingAdapter())
     register_substrate_gui(
-        SubstrateGui("new", "New network", None, devices=(device,), workspace_tool=tool)
+        SubstrateGui(
+            "new", "New network", None, connections=(device,), workspace_tool=tool
+        )
     )
     ws = ProjectWorkspace()
     qtbot.addWidget(ws)
