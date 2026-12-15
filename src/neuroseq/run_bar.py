@@ -36,6 +36,11 @@ class RunBar(QtWidgets.QToolBar):
         self.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.cmb_network = QtWidgets.QComboBox(self)
         self.cmb_network.setMinimumWidth(180)
+        # Fits the network names whenever they change (not only those there
+        # at its first show), so a theme switch does not resize it.
+        self.cmb_network.setSizeAdjustPolicy(
+            QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents
+        )
         self.cmb_network.setToolTip("The active network: Run acts on it.")
         self.cmb_network.activated.connect(self._on_network_chosen)
         self.addWidget(self.cmb_network)

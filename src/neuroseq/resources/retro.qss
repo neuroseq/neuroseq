@@ -132,11 +132,13 @@ QToolButton:checked, QToolButton:on {
     border-right-color: %(bevel_light)s;
 }
 
+/* Disabled controls lose the bevel: flat and paler than the chrome, so they
+   read as unavailable at a glance (the text keeps its contrast). */
 QPushButton:disabled, QToolButton:disabled, QComboBox:disabled,
 QSpinBox:disabled, QDoubleSpinBox:disabled {
-    background: #d3d9e1;
+    background: #e3e8ee;
     color: %(disabled_text)s;
-    border: 1px solid #a9b4c1;
+    border: 1px solid #bcc5d0;
 }
 
 QPushButton:focus, QToolButton:focus,

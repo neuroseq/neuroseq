@@ -2788,6 +2788,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         """Apply a light/dark/retro theme to the whole application and all plots."""
         theme = theme_module.normalize_theme(theme)
         self.logger.info(f"Applying {theme} theme")
+        # Widgets below read the theme from the settings.
+        self.settings.theme = theme
         theme_module.apply_app_theme(QtWidgets.QApplication.instance(), theme)
         self._apply_right_splitter_style(theme)
         icons.apply_theme(theme)
@@ -2797,10 +2799,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.custom_analysis_widget.apply_theme(theme)
         self.spatial_footprint_widget.apply_theme(theme)
         self.dynamic_input_controller.apply_dynamic_input_theme(theme)
+        self.data_views.apply_theme(theme)
         action = getattr(self, "_theme_actions", {}).get(theme)
         if action is not None and not action.isChecked():
             action.setChecked(True)
-        self.settings.theme = theme
         self.theme_changed.emit(theme)
 
     def _apply_right_splitter_style(self, theme: str) -> None:

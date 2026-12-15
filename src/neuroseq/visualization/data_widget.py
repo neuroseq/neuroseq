@@ -331,6 +331,10 @@ class DataWidget(QtWidgets.QWidget):
         self.spike_widget.apply_theme(theme)
         self.heatmap_widget.apply_theme(theme)
         self.curve_widget.apply_theme(theme)
+        # The lock icons are painted in the palette's text colour.
+        for axis, button in (("X", self.lock_x_checkbox), ("Y", self.lock_y_checkbox)):
+            if button is not None:
+                self._update_lock_button(button, axis, button.isChecked())
 
     def set_time_ms(self, time_ms: int) -> None:
         self.trace_widget.set_time_ms(time_ms)

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from qtpy import QtCore
 from qtpy import QtWidgets
 
+from neuroseq import theme as theme_module
 from neuroseq.data_badges import badge
 from neuroseq.data_badges import broadcast_traces
 from neuroseq.data_badges import stim_header
@@ -44,8 +45,18 @@ class DataViewsController(QtCore.QObject):
             if group not in self.ws.project.experiments:
                 label.set_badge("")
                 continue
-            found = badge(self.ws.project, group, dataset, self.ws.settings.theme)
+            # The swatch sits on the badge, coloured like the plot under it.
+            on_dark = theme_module.plots_are_dark(self.ws.settings.theme)
+            found = badge(
+                self.ws.project, group, dataset, "dark" if on_dark else "light"
+            )
             label.set_badge(found.text, found.color, found.tooltip)
+
+    def apply_theme(self, theme: str) -> None:
+        """Recolour the badges for ``theme`` (and their network swatches)."""
+        for label in (*self.badges.values(), self.input_header):
+            label.set_theme(theme)
+        self.show_badges()
 
     def show_input_header(self) -> None:
         """Say what the shown input array drives and on which networks."""
