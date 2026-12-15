@@ -463,19 +463,22 @@ class Brian2Network(PortCalibrations, BaseNetwork):
         stim_arrays: dict[str, Any] = {}
         ports = referenced_ports(self.model)
         for stim in request.stim_arrays:
+            if stim.name not in ports:
+                # The model reads only its ports; any other array (whose name
+                # need not even be a valid Brian2 name) stays out of the run.
+                continue
             native = self.native_values(stim.name, stim)
             if native is None:
-                if stim.name in ports:
-                    issues.append(
-                        CompileIssue(
-                            Severity.ERROR,
-                            "uncalibrated_input",
-                            f"'{stim.name}' is in a.u., but the model's "
-                            f"'{stim.name}' input has no calibration: set its "
-                            "native unit and gain (Network calibration).",
-                            stim.name,
-                        )
+                issues.append(
+                    CompileIssue(
+                        Severity.ERROR,
+                        "uncalibrated_input",
+                        f"'{stim.name}' is in a.u., but the model's "
+                        f"'{stim.name}' input has no calibration: set its "
+                        "native unit and gain (Network calibration).",
+                        stim.name,
                     )
+                )
                 continue
             if stim.units == ARBITRARY_UNIT:
                 values, unit = native

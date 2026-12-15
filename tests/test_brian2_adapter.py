@@ -266,3 +266,25 @@ def test_monitors_on_subgroups_report_their_group_and_offset() -> None:
         _note_group(readout, stored, monitor, model)  # type: ignore[arg-type]
     assert readout.groups == {"whole": "P", "part": "P", "nested": "P"}
     assert readout.group_offsets == {"part": 80, "nested": 90}
+
+
+def test_input_arrays_the_model_does_not_read_stay_out_of_the_run() -> None:
+    """Brian2 takes only the arrays the model reads (its ports); another
+    array's name need not be a valid Brian2 name (a routine's own array,
+    'stimulus Chip rheobase ...')."""
+    from neuroseq.stimulation.stim import StimArray
+
+    project = default_project()
+    stim = project.stim_arrays["stimulus"]
+    project.add_stim_array(
+        StimArray(
+            "my extra input",
+            stim.stim_type,
+            np.zeros_like(stim.values),
+            stim.units,
+            float(stim.dt),
+        )
+    )
+    handle = project.run_network(0.02)
+    assert handle.finished and handle.error is None
+    assert _network(project).clock_head_s() == pytest.approx(0.02)
