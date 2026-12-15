@@ -10,6 +10,7 @@ import pathlib
 import shutil
 import tempfile
 import uuid
+import weakref
 import zipfile
 from collections.abc import Callable
 from collections.abc import Iterable
@@ -20,6 +21,7 @@ from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass
 from dataclasses import field
+from inspect import ismethod
 from typing import Any
 from typing import Protocol
 from typing import cast
@@ -192,6 +194,11 @@ class Project:
         self.substrate_state: dict[str, Any] = {}
         # Network id -> name of the data group its runs are stored in.
         self._network_sessions: dict[str, str] = {}
+        # Called with (network id, data group, whether the group is new)
+        # whenever a run's data is stored (see on_run_stored).
+        self._run_stored_listeners: list[
+            Callable[[str, str, bool], None] | weakref.WeakMethod
+        ] = []
         #: Network id -> palette slot of its colour (network_colors.py).
         self.network_colors: dict[str, int] = {}
         # Links between networks (same tissue, model twin, derived).
@@ -1917,6 +1924,7 @@ class Project:
                 return  # nothing recorded, or already in its data group
             if block.network_id not in self.networks:
                 return  # removed meanwhile; nothing to attach the data to
+            groups_before = set(self.experiments)
             provenance = RunProvenance(
                 run_id=handle.run_id,
                 network_id=network.id,
@@ -1933,10 +1941,40 @@ class Project:
                 time_scale=float(readout.time_scale),
                 broadcast_id=broadcast_id,
             )
-            self.store_readout(network, readout, provenance, group=group)
+            stored = self.store_readout(network, readout, provenance, group=group)
+            if stored in self.experiments:
+                self._notify_run_stored(network.id, stored, stored not in groups_before)
 
         handle.on_done(on_done)
         return handle
+
+    def on_run_stored(
+        self, callback: Callable[[str, str, bool], None]
+    ) -> Callable[[], None]:
+        """Call ``callback(network_id, group, created)`` whenever a submitted
+        block's data is stored (a Run, or a routine's block in its own data
+        group); returns unsubscribe. Bound methods are held weakly."""
+        listener = weakref.WeakMethod(callback) if ismethod(callback) else callback
+        self._run_stored_listeners.append(listener)
+
+        def unsubscribe() -> None:
+            if listener in self._run_stored_listeners:
+                self._run_stored_listeners.remove(listener)
+
+        return unsubscribe
+
+    def _notify_run_stored(self, network_id: str, group: str, created: bool) -> None:
+        for listener in tuple(self._run_stored_listeners):
+            callback = (
+                listener() if isinstance(listener, weakref.WeakMethod) else listener
+            )
+            if callback is None:
+                self._run_stored_listeners.remove(listener)
+                continue
+            try:
+                callback(network_id, group, created)
+            except Exception:
+                self.logger.exception("Run-stored listener failed")
 
     def attach_import_to_pending_run(
         self, network_id: str, run_id: str, group: str

@@ -435,6 +435,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         # Start folder of the import file dialogs, per project (#646).
         self.import_folders = ImportFolders(lambda: self.project, self.settings)
         self._unsubscribe_project_history: Callable[[], None] | None = None
+        self._unsubscribe_run_stored: Callable[[], None] | None = None
+        #: Data groups a stored run created since the views last refreshed.
+        self._new_run_groups: list[str] = []
+        self._run_refresh_pending = False
         self.setWindowTitle("NeuroSeq")
         #: What the workspace shows (input, data sets, network); the Project
         #: tree writes it, the input editor and the data views follow it.
@@ -1402,9 +1406,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if project is not self.project or self._unsubscribe_project_history is None:
             if self._unsubscribe_project_history is not None:
                 self._unsubscribe_project_history()
+            if self._unsubscribe_run_stored is not None:
+                self._unsubscribe_run_stored()
             self._unsubscribe_project_history = project.history.subscribe(
                 self._project_history_changed
             )
+            self._unsubscribe_run_stored = project.on_run_stored(self._on_run_stored)
         self.project = project
         self._saved_vertical_views.clear()
         self._update_window_title()
@@ -1470,6 +1477,28 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if event != "clear" and command is not None and command.affects_inputs:
             # Forced: slice edits change the values in place.
             self._refresh_stim_overlays(self._current_stim_array(), force=True)
+
+    def _on_run_stored(self, _network_id: str, group: str, created: bool) -> None:
+        """A run's data was stored (a Run, or a routine's block in its own
+        data group): show it. A group the run created is shown in the data
+        views; later blocks only refresh them. Coalesced, since a routine
+        stores many blocks."""
+        if created and group not in self._new_run_groups:
+            self._new_run_groups.append(group)
+        if not self._run_refresh_pending:
+            self._run_refresh_pending = True
+            QtCore.QTimer.singleShot(0, self._refresh_stored_runs)
+
+    def _refresh_stored_runs(self) -> None:
+        self._run_refresh_pending = False
+        groups, self._new_run_groups = self._new_run_groups, []
+        if self._disposed:
+            return
+        self.update_limits()
+        self._update_data_selection()
+        for group in groups:
+            if group in self.project.experiments:
+                self._select_experiment_data(group)
 
     def _warn_if_segmentation_model_mismatch(self) -> None:
         """Warn when Cellpose data is present but its cell count differs from the
@@ -3414,6 +3443,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if self._unsubscribe_project_history is not None:
             self._unsubscribe_project_history()
             self._unsubscribe_project_history = None
+        if self._unsubscribe_run_stored is not None:
+            self._unsubscribe_run_stored()
+            self._unsubscribe_run_stored = None
         self.stim_editor.disconnect_history()
         self.set_active(False)
         for tool in (*self.device_tools.values(), *self.substrate_tools.values()):

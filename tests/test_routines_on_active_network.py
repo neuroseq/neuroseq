@@ -137,3 +137,40 @@ def test_change_opens_the_network_picker(gui: ProjectWorkspace, monkeypatch) -> 
     )
     dialog.runs_on.link.linkActivated.emit("change")
     assert shown == [True]
+
+
+def test_a_routines_data_group_is_shown_once_its_first_block_is_in(
+    gui: ProjectWorkspace, qtbot: QtBot
+) -> None:
+    """A routine stores its blocks in a data group of its own (not the
+    network's session group): the views show it once its data arrives."""
+    import numpy as np
+
+    from neuroseq.core.capabilities import ObservableKind
+    from neuroseq.core.runs import Readout
+    from neuroseq.data import SpikeData
+    from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
+    from tests.wait_timeout import WAIT_TIMEOUT_MS
+
+    def spikes(block):
+        return Readout(
+            [SpikeData("spikes", np.array([1], np.uint32), np.array([0.001]))],
+            {"spikes": ObservableKind.SPIKES},
+            t0_s=block.request.window_s[0],
+        )
+
+    chip = FakeNetwork(
+        n_neurons=2,
+        name="Chip",
+        capabilities=spiking_capabilities(),
+        auto_complete=True,
+        readout_factory=spikes,
+    )
+    gui.project.add_network(chip)
+    gui.update_project(gui.project, preserve_dynamic_input=True)
+    assert gui.selection.spike is None
+    session = RoutineSession(gui.project, chip.id, group="Chip rheobase")
+    stim = next(iter(gui.project.stim_arrays))
+    assert session.submit(stim, 0, 10).finished
+    shown = "Chip rheobase :: spikes"
+    qtbot.waitUntil(lambda: gui.selection.spike == shown, timeout=WAIT_TIMEOUT_MS)
