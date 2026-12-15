@@ -7,9 +7,9 @@ import numpy as np
 from neuroseq.data import Data
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
-from neuroseq.example_models.NN import NN
-from neuroseq.example_models.NN import ParamValue
-from neuroseq.example_models.NN import ProgressCallback
+from neuroseq.substrates.python_model.simulator import NN
+from neuroseq.substrates.python_model.simulator import ParamValue
+from neuroseq.substrates.python_model.simulator import ProgressCallback
 
 FlatParams = dict[str, ParamValue]
 N_UNITS = 5
