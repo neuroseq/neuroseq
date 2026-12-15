@@ -652,9 +652,13 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.dynamic_input_controller.routine_running_changed.connect(
             self._on_routine_running_changed
         )
-        self.stim_editor.time_range_focus_requested.connect(
-            self.trace_controller.focus_time_range
-        )
+        # The trace and spike panels show the input's time range (e.g. a
+        # routine's live view, pinned wider than the data while blocks are
+        # appended), so the three stay aligned.
+        for data_controller in (self.trace_controller, self.spike_controller):
+            self.stim_editor.time_range_focus_requested.connect(
+                data_controller.focus_time_range
+            )
         self.stim_editor.current_stim_changed.connect(self._on_current_stim_changed)
         self.stim_editor.stimulation_host = self.stimulator_host()
         self.stim_editor.trim_to_mapped_neurons_requested.connect(
@@ -1496,6 +1500,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         self.update_limits()
         self._update_data_selection()
+        # The network's clock and its data groups and runs changed.
+        self.network_panel.refresh()
+        self._refresh_run_bar()
         for group in groups:
             if group in self.project.experiments:
                 self._select_experiment_data(group)

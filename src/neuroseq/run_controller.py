@@ -394,3 +394,4 @@ class RunController(QtCore.QObject):
         if visible_time_range is not None:
             self.ws.controller.focus_time_range(*visible_time_range)
             self.ws.trace_controller.focus_time_range(*visible_time_range)
+            self.ws.spike_controller.focus_time_range(*visible_time_range)

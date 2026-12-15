@@ -174,3 +174,15 @@ def test_a_routines_data_group_is_shown_once_its_first_block_is_in(
     assert session.submit(stim, 0, 10).finished
     shown = "Chip rheobase :: spikes"
     qtbot.waitUntil(lambda: gui.selection.spike == shown, timeout=WAIT_TIMEOUT_MS)
+
+
+def test_the_spike_panel_follows_the_inputs_time_range(gui: ProjectWorkspace) -> None:
+    """A routine's live view pins the input's time range wider than the
+    data; the trace and spike panels follow it, so they stay aligned when
+    the array is trimmed afterwards."""
+    gui.stim_editor.time_range_focus_requested.emit(0.0, 2.0)
+    gui.update_limits()
+    trace = gui.trace_controller
+    spike = gui.spike_controller
+    assert spike.max_width == pytest.approx(trace.max_width)
+    assert spike.current_time_range() == pytest.approx(trace.current_time_range())
