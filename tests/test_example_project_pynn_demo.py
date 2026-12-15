@@ -16,10 +16,8 @@ import pytest
 
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.example_models import pynn_demo
-from neuroseq.example_models.pynn_demo import (
-    _channels_to_neurons as channels_to_neurons,
-)
+from neuroseq.python_models import pynn_demo
+from neuroseq.python_models.pynn_demo import _channels_to_neurons as channels_to_neurons
 from neuroseq.substrates.python_model.adapter import require_python_model_network
 
 

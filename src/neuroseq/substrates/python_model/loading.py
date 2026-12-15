@@ -2,7 +2,7 @@
 
 ``source`` is either a path to a ``.py`` file defining ``simulate`` (loaded
 with runpy) or ``neuroseq:<module>``, resolving to
-``neuroseq.example_models.<module>``: its ``get_simulator()`` (or ``NN()``)
+``neuroseq.python_models.<module>``: its ``get_simulator()`` (or ``NN()``)
 object's ``simulate`` when it has one, else the module's ``simulate``.
 """
 
@@ -22,7 +22,7 @@ def resolve(source: str) -> tuple[Any, Callable[..., Any]]:
     """(simulator object or None, simulate function) for ``source``."""
     if source.startswith(BUILTIN_PREFIX):
         module_name = source[len(BUILTIN_PREFIX) :]
-        qualified = f"neuroseq.example_models.{module_name}"
+        qualified = f"neuroseq.python_models.{module_name}"
         try:
             module = importlib.import_module(qualified)
         except ModuleNotFoundError as exc:
@@ -44,7 +44,7 @@ def resolve(source: str) -> tuple[Any, Callable[..., Any]]:
         if hasattr(module, "simulate"):
             return simulator, module.simulate
         raise AttributeError(
-            f"Module neuroseq.example_models.{module_name} has no simulator entry point"
+            f"Module neuroseq.python_models.{module_name} has no simulator entry point"
         )
     return None, runpy.run_path(source)["simulate"]
 

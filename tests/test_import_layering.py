@@ -151,12 +151,12 @@ def test_shell_modules_do_not_import_substrates(module_file: str) -> None:
 
 
 #: Code that may name a substrate: the substrate packages themselves and
-#: content written for one substrate (example projects and models, bundled
-#: resources).
+#: content written for one substrate (example projects, bundled Python models,
+#: bundled resources).
 SUBSTRATE_SPECIFIC = (
     "substrates/",
     "example_projects/",
-    "example_models/",
+    "python_models/",
     "resources/",
 )
 #: Shared modules that still name a substrate (rule R5). Entries only ever

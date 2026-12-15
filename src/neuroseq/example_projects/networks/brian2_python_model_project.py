@@ -6,7 +6,7 @@ from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.substrates.python_model.adapter import add_python_model_network
 
-#: Neurons of the bundled network (example_models/brian2_external.py).
+#: Neurons of the bundled network (python_models/brian2_external.py).
 N_NEURONS = 30
 
 
@@ -17,7 +17,7 @@ def brian2_python_model_project() -> Project:
     """A Brian2 E/I network written as a plain ``simulate()`` function.
 
     Shows how any Python simulator becomes a network: NeuroSeq hands the
-    input array "stimulus" to ``neuroseq.example_models.brian2_external``
+    input array "stimulus" to ``neuroseq.python_models.brian2_external``
     and stores the traces, spikes and synapse weights it returns.
     """
     project = Project()

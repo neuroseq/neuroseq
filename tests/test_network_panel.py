@@ -113,7 +113,7 @@ def test_calibration_is_edited_in_the_panel(gui: ProjectWorkspace) -> None:
 
 
 def test_python_model_parameters_apply(gui: ProjectWorkspace) -> None:
-    from neuroseq.example_models.sinus_offset import DEFAULT_PARAMS
+    from neuroseq.python_models.sinus_offset import DEFAULT_PARAMS
 
     project = Project()
     network = add_python_model_network(

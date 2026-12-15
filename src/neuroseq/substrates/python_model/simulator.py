@@ -3,7 +3,7 @@ Python-model network runs (template role: engine contract).
 
 A simulator keeps its editable parameter schema and its state between runs,
 and ``simulate(stims_dict, simulation_time, params, progress)`` returns one
-``Experiment`` chunk. The bundled example models (example_models/) and
+``Experiment`` chunk. The bundled models (neuroseq.python_models) and
 private models (e.g. ELiSe) subclass it.
 """
 

@@ -3,7 +3,7 @@
 Rule R3 of the substrate-agnostic refactor
 (.ai_dev/handoffs/substrate_agnostic_00_overview.txt): brian2 may be
 imported at runtime only under ``substrates/brian2/``, ``example_projects/``
-and ``example_models/``. Phases 01-04 emptied the allowlist this test started with.
+and ``python_models/``. Phases 01-04 emptied the allowlist this test started with.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 from tests.import_scan import SRC
 from tests.import_scan import module_runtime_imports
 
-EXEMPT_PREFIXES = ("substrates/brian2/", "example_projects/", "example_models/")
+EXEMPT_PREFIXES = ("substrates/brian2/", "example_projects/", "python_models/")
 
 
 def _is_brian2(module: str) -> bool:

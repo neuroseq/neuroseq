@@ -14,9 +14,9 @@ pytest.importorskip("pyNN.brian2", reason="pyNN not installed")
 
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
-from neuroseq.example_models.pynn_demo import DEFAULT_PARAMS
-from neuroseq.example_models.pynn_demo import PynnDemo
-from neuroseq.example_models.pynn_demo import simulate
+from neuroseq.python_models.pynn_demo import DEFAULT_PARAMS
+from neuroseq.python_models.pynn_demo import PynnDemo
+from neuroseq.python_models.pynn_demo import simulate
 
 
 def _drive_all_neurons(n_neurons: int, duration_s: float, stim_dt_s: float):

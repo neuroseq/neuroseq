@@ -211,7 +211,7 @@ def _make_backend(backend: str):
 class PynnDemo(NN):
     """Small AdEx spiking network driven by NeuroSeq stimulus arrays.
 
-    Unlike :class:`~neuroseq.example_models.sinus_offset.SinusOffset`, this
+    Unlike :class:`~neuroseq.python_models.sinus_offset.SinusOffset`, this
     backend is *stateless* between runs: PyNN's ``setup()``/``end()`` lifecycle
     rebuilds the network each call, so the network always restarts at t=0.
     """

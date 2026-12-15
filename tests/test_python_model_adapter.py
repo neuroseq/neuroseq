@@ -45,7 +45,7 @@ def test_a_new_project_has_no_python_model() -> None:
 
 def test_builtin_source_resolves_to_its_simulator() -> None:
     simulator, simulate = loading.resolve("neuroseq:sinus_offset")
-    assert simulator.__class__.__module__ == "neuroseq.example_models.sinus_offset"
+    assert simulator.__class__.__module__ == "neuroseq.python_models.sinus_offset"
     assert callable(simulate)
 
 

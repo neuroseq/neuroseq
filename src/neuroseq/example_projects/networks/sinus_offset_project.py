@@ -36,10 +36,10 @@ def _build_sinus_offset_pattern(
 def sinus_offset_project() -> Project:
     """Five-unit sinus-wave simulator with additive stimulation offsets.
 
-    Uses ``neuroseq.example_models.sinus_offset`` through the external
+    Uses ``neuroseq.python_models.sinus_offset`` through the external
     simulation interface so model parameters can be edited from the GUI.
     """
-    from neuroseq.example_models.sinus_offset import DEFAULT_PARAMS
+    from neuroseq.python_models.sinus_offset import DEFAULT_PARAMS
 
     project = Project()
     add_python_model_network(

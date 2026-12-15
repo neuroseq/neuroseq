@@ -6,8 +6,8 @@ from neuroseq.data import TraceData
 
 
 def test_sinus_offset_runs_and_has_expected_shape() -> None:
-    from neuroseq.example_models.sinus_offset import DEFAULT_PARAMS
-    from neuroseq.example_models.sinus_offset import simulate
+    from neuroseq.python_models.sinus_offset import DEFAULT_PARAMS
+    from neuroseq.python_models.sinus_offset import simulate
 
     duration_s = 0.2
     stim_dt_s = 0.01
@@ -42,7 +42,7 @@ def test_sinus_offset_runs_and_has_expected_shape() -> None:
 
 
 def test_sinus_offset_continues_phase_between_runs() -> None:
-    from neuroseq.example_models.sinus_offset import SinusOffset
+    from neuroseq.python_models.sinus_offset import SinusOffset
 
     sim = SinusOffset()
 
@@ -76,7 +76,7 @@ def test_sinus_offset_continues_phase_between_runs() -> None:
 
 
 def test_sinus_offset_simulate_emits_progress_callback() -> None:
-    from neuroseq.example_models.sinus_offset import simulate
+    from neuroseq.python_models.sinus_offset import simulate
 
     duration_s = 0.05
     stim_dt_s = 0.001

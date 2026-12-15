@@ -7,9 +7,9 @@ import numpy as np
 import pytest
 
 from neuroseq.data import Experiment
-from neuroseq.example_models.sinus_offset import SinusOffset
-from neuroseq.example_models.sinus_offset import _float_param as sinus_float_param
-from neuroseq.example_models.sinus_offset import _stim_as_unit_time_series
+from neuroseq.python_models.sinus_offset import SinusOffset
+from neuroseq.python_models.sinus_offset import _float_param as sinus_float_param
+from neuroseq.python_models.sinus_offset import _stim_as_unit_time_series
 from neuroseq.substrates.python_model.simulator import NN
 
 

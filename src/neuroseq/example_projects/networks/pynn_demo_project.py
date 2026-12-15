@@ -37,7 +37,7 @@ def _build_pynn_stim_pattern(
 def pynn_demo_project() -> Project:
     """AdEx spiking network run through PyNN (Brian2 backend by default).
 
-    Uses ``neuroseq.example_models.pynn_demo`` through the external simulation
+    Uses ``neuroseq.python_models.pynn_demo`` through the external simulation
     interface. A rolling holographic stimulation sweeps the population one
     neuron at a time. The same network description can run on another PyNN
     backend by switching the ``backend`` parameter (see the module docstring).
@@ -45,7 +45,7 @@ def pynn_demo_project() -> Project:
     Running this project needs ``pyNN`` installed (``pip install pyNN``); Brian2
     is already a NeuroSeq dependency. Building the project does not import pyNN.
     """
-    from neuroseq.example_models.pynn_demo import DEFAULT_PARAMS
+    from neuroseq.python_models.pynn_demo import DEFAULT_PARAMS
 
     project = Project()
     add_python_model_network(
