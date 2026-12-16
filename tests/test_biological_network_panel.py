@@ -89,19 +89,48 @@ def test_the_biological_network_views_follow_the_selected_biological_network(
     ] == ["rec A"]
 
 
-def test_a_non_biological_network_selection_keeps_the_last_biological_network_and_says_so(
+def test_the_imaging_views_show_only_for_a_network_with_a_field_of_view(
     gui: ProjectWorkspace,
 ) -> None:
     first, _second = _two_slices(gui)
     brian2 = add_brian2_network(gui.project)
     gui.update_project(gui.project)
+    panel = gui.spatial_footprint_widget
+    action = gui._view_actions[panel]
     gui.selection.set_network_id(first.id)
+    assert not panel.isHidden() and action.isEnabled()
     gui.selection.set_network_id(brian2.id)
-    assert gui.spatial_footprint_widget.source_label.text() == "Network A"
-    assert (
-        "not a biological network"
-        in gui.spatial_footprint_widget.source_label.toolTip()
+    assert panel.isHidden() and not action.isEnabled()
+    # The user's choice is kept for the next network with a field of view.
+    assert action.isChecked()
+    gui.selection.set_network_id(None)
+    assert panel.isHidden()
+    gui.selection.set_network_id(first.id)
+    assert not panel.isHidden()
+    assert panel.source_label.text() == "Network A"
+    action.trigger()
+    assert panel.isHidden()
+    gui.selection.set_network_id(brian2.id)
+    gui.selection.set_network_id(first.id)
+    assert panel.isHidden() and not action.isChecked()
+
+
+def test_imported_imaging_selects_its_network_to_show_it(
+    gui: ProjectWorkspace,
+) -> None:
+    brian2 = next(iter(gui.project.networks.values()), None) or add_brian2_network(
+        gui.project
     )
+    assert not isinstance(brian2, BiologicalNetwork)
+    gui.update_project(gui.project)
+    gui.selection.set_network_id(brian2.id)
+    # As the segmentation and TIFF import handlers do.
+    gui._apply_segmentation_import(_cellpose(3))
+    gui._auto_show_widget(gui.spatial_footprint_widget)
+    network = biological_network_ops.current_network(gui.project)
+    assert network is not None and network is not brian2
+    assert gui.selection.network_id == network.id
+    assert not gui.spatial_footprint_widget.isHidden()
 
 
 def test_a_segmentation_goes_to_the_selected_biological_network_only(

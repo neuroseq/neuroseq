@@ -47,6 +47,7 @@ from neuroseq.stimulation.stim import StimType
 from neuroseq.stimulation.stim_editor import DrawMode
 from neuroseq.stimulation.stim_editor import StimEditor
 from neuroseq.substrates.biological_network import project_ops as biological_network_ops
+from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.substrates.brian2.model_editor import EditableSynapseTree
 from neuroseq.substrates.brian2.model_editor import ModelEditorDialog
@@ -569,6 +570,14 @@ def test_spatial_footprint_panel_toggle_shows_and_hides(qtbot: QtBot) -> None:
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     action = gui._view_actions[gui.spatial_footprint_widget]
+    # Only a network with a field of view has imaging views.
+    assert not action.isEnabled()
+    network = BiologicalNetwork(name="Slice")
+    gui.project.add_network(network)
+    gui.update_project(gui.project)
+    gui.selection.set_network_id(network.id)
+    with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
+        gui.show()
 
     assert action.text() == "Show &Imaging views"
     assert action.isChecked()

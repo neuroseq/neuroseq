@@ -721,7 +721,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.trace_widget.setVisible(False)
         self.spike_widget.setVisible(False)
         self.network_structure_view.setVisible(False)
-        self.spatial_footprint_widget.setVisible(True)
+        # Shown only for a network with a field of view (_update_imaging_panel).
+        self.spatial_footprint_widget.setVisible(False)
         self.custom_analysis_widget.setVisible(False)
         # heatmap / custom analysis widget / console
         split_vertical.addWidget(split_left_right)
@@ -813,6 +814,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
         self._install_detach_context_menus()
         self.selection.subscribe(self._on_selection_changed)
+        self._update_imaging_panel()
         self.stim_editor.limits_modified.connect(self.update_limits)
         self.stim_editor.limits_modified.connect(self._rewindow_simulation_views)
         # Longest stim length last used to window simulated data; lets
@@ -976,6 +978,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self._update_data_selection()
         self.refresh_plugin_actions()
         self.biological_network_views.refresh()
+        self._update_imaging_panel()
 
     def _on_selection_changed(self, field: str, value: str | None) -> None:
         if field in DATA_FIELDS:
@@ -992,6 +995,31 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 imaging_ops().focus_biological_network(self.project, value)
                 self.biological_network_views.refresh()
             self.biological_network_views.show_source()
+        if field == "network_id":
+            self._update_imaging_panel()
+
+    def _selected_network_has_fov(self) -> bool:
+        """Whether the network selected in the Project tree has a field of
+        view (cell segmentation, imaging): a network that keeps imaging state."""
+        network = self.project.networks.get(self.selection.network_id or "")
+        return isinstance(network, KeepsImagingState)
+
+    def _update_imaging_panel(self) -> None:
+        """The imaging views (Cell segmentation, Imaging) belong to the
+        selected network: shown only while it has a field of view, and then
+        only if the user has not hidden them (View > Show Imaging views)."""
+        action = getattr(self, "_view_actions", {}).get(self.spatial_footprint_widget)
+        has_fov = self._selected_network_has_fov()
+        if action is not None:
+            action.setEnabled(has_fov)
+            action.setToolTip(
+                "Show the selected network's cell segmentation and imaging"
+                if has_fov
+                else "The selected network has no field of view (no cell "
+                "segmentation or imaging)"
+            )
+        wanted = action.isChecked() if action is not None else True
+        self.spatial_footprint_widget.setVisible(has_fov and wanted)
 
     def _show_selected_data(self, field: str) -> None:
         name = getattr(self.selection, field) or ""
@@ -2928,6 +2956,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             detached_window = self._plain_detached_windows.pop(widget, None)
             if detached_window is not None:
                 detached_window.close()
+        if widget is self.spatial_footprint_widget:
+            toggled = toggled and self._selected_network_has_fov()
         widget.setVisible(toggled)
         if toggled and widget is self.data_widget:
             self.set_data(self.selection.any_data or "")
@@ -2956,6 +2986,19 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
 
     def _auto_show_widget(self, widget: QtWidgets.QWidget) -> None:
+        if (
+            widget
+            in (
+                self.spatial_footprint_widget,
+                self.calcium_video_widget,
+            )
+            and not self._selected_network_has_fov()
+        ):
+            # Imaging data just arrived: select the network holding it, whose
+            # field of view the imaging views show.
+            network = imaging_ops().current_network(self.project)
+            if network is not None:
+                self.selection.set_network_id(network.id)
         if widget is self.heatmap_widget:
             self.network_structure_view.show_connectivity()
         if widget is self.calcium_video_widget:

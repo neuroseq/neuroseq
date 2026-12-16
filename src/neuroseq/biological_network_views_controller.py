@@ -85,7 +85,6 @@ class BiologicalNetworkViewsController(QtCore.QObject):
         if not hasattr(self.ws, "spatial_footprint_widget"):
             return
         network = imaging_ops().current_network(self.ws.project)
-        selected = self.ws.project.networks.get(self.ws.selection.network_id or "")
         if network is None:
             text, tip = (
                 "",
@@ -96,10 +95,6 @@ class BiologicalNetworkViewsController(QtCore.QObject):
             tip = (
                 f"Segmentation and imaging of the biological network '{network.name}'."
             )
-            if selected is not None and selected is not network:
-                tip += (
-                    f" ('{selected.name}' is selected; it is not a biological network.)"
-                )
         self.ws.spatial_footprint_widget.set_source(text, tip)
 
     def remove_video(self) -> None:

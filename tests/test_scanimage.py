@@ -891,11 +891,13 @@ def test_video_tab_canvas_overlays_cell_segmentation_canvas(qtbot, recording):
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
         gui.show()
     footprint = gui.spatial_footprint_widget
-    footprint.set_data(_cellpose_result())
     biological_network_ops.add_calcium_video(
         gui.project, [Path(p) for p in recording[0]], 10
     )
     gui.biological_network_views.refresh_videos()
+    # The imaging views show the field of view of the selected network.
+    gui._auto_show_widget(gui.calcium_video_widget)
+    footprint.set_data(_cellpose_result())
 
     def canvas_rect(canvas):
         top_left = canvas.mapTo(footprint.tabs, QtCore.QPoint(0, 0))
@@ -903,7 +905,11 @@ def test_video_tab_canvas_overlays_cell_segmentation_canvas(qtbot, recording):
 
     footprint.tabs.setCurrentIndex(0)
     qtbot.waitUntil(
-        lambda: footprint.overlay_widget.isVisible(), timeout=WAIT_TIMEOUT_MS
+        lambda: (
+            footprint.overlay_widget.isVisible()
+            and not footprint.overlay_widget.size().isEmpty()
+        ),
+        timeout=WAIT_TIMEOUT_MS,
     )
     cell_rect = canvas_rect(footprint.overlay_widget)
     footprint.tabs.setCurrentIndex(1)
