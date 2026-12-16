@@ -7,8 +7,11 @@ from typing import Any
 
 import numpy as np
 
+from neuroseq.core.inputs import values_hash
 from neuroseq.data import CurveData
 from neuroseq.data import Experiment
+from neuroseq.data import InputData
+from neuroseq.data import InputSegment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -80,6 +83,18 @@ def _save_array(zf: zipfile.ZipFile, name: str, array: np.ndarray) -> str:
         name = f"{original_name}_{suffix_counter}"
         suffix_counter += 1
     zf.writestr(name, npy_buffer.getvalue())
+    return name
+
+
+def _save_shared_array(zf: zipfile.ZipFile, array: np.ndarray) -> str:
+    """Save ``array`` under its content hash (``inputs/<sha256>.npy``); an
+    equal array already in the archive is reused, so a block delivered many
+    times is stored once."""
+    name = f"inputs/{values_hash(array)}.npy"
+    if name not in zf.namelist():
+        npy_buffer = BytesIO()
+        np.save(npy_buffer, np.ascontiguousarray(array))
+        zf.writestr(name, npy_buffer.getvalue())
     return name
 
 
@@ -158,6 +173,26 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                         "network_id": obj.network_id,
                         "runs": obj.runs,
                         "kinds": obj.kinds,
+                    }
+                case InputData():
+                    return {
+                        "!InputData": True,
+                        "name": obj.name,
+                        "units": obj.units,
+                        "dt": obj.dt,
+                        "channel_neurons": list(obj.channel_neurons),
+                        "stim_type": int(obj.stim_type),
+                        "segments": [
+                            {
+                                "t0_s": float(seg.t0_s),
+                                "values": _save_shared_array(zf, seg.values),
+                                "run_id": seg.run_id,
+                                "protocol": seg.protocol,
+                                "protocol_hash": seg.protocol_hash,
+                                "gain": float(seg.gain),
+                            }
+                            for seg in obj.segments
+                        ],
                     }
                 case CurveData():
                     return {
@@ -287,6 +322,14 @@ def _object_hook_factory(zf: zipfile.ZipFile):
         with _zf.open(path) as fp:
             return np.load(fp)
 
+    # Content-addressed blobs (delivered input) load once and are shared.
+    shared: dict[str, np.ndarray] = {}
+
+    def load_shared(path: str) -> np.ndarray:
+        if path not in shared:
+            shared[path] = load_array(path)
+        return shared[path]
+
     def neuroseq_object_hook(dct: dict, _zf=zf):
         for tag, decode in _EXTRA_DECODERS.items():
             if dct.get(tag) is True:
@@ -359,6 +402,28 @@ def _object_hook_factory(zf: zipfile.ZipFile):
                     units,
                     _to_seconds(dt),
                     loaded_raw_roi_ids,
+                )
+            case {"!InputData": True, "name": name, "segments": segments, **rest}:
+                return InputData(
+                    name,
+                    str(rest.get("units", "")),
+                    _to_seconds(rest.get("dt", 1.0)),
+                    tuple(
+                        None if n is None else int(n)
+                        for n in rest.get("channel_neurons", ())
+                    ),
+                    [
+                        InputSegment(
+                            float(seg["t0_s"]),
+                            load_shared(seg["values"]),
+                            str(seg.get("run_id", "")),
+                            str(seg.get("protocol", "")),
+                            str(seg.get("protocol_hash", "")),
+                            float(seg.get("gain", 1.0)),
+                        )
+                        for seg in segments
+                    ],
+                    int(rest.get("stim_type", 1)),
                 )
             case {"!CurveData": True, "name": name, "x": x, "y": y, **rest}:
                 with _zf.open(x) as fp:

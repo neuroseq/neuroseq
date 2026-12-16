@@ -170,19 +170,97 @@ def test_a_routines_data_group_is_shown_once_its_first_block_is_in(
     gui.update_project(gui.project, preserve_dynamic_input=True)
     assert gui.selection.spike is None
     session = RoutineSession(gui.project, chip.id, group="Chip rheobase")
-    stim = next(iter(gui.project.stim_arrays))
-    assert session.submit(stim, 0, 10).finished
+    stim = next(iter(gui.project.stim_arrays.values()))
+    session.queue_block(stim, np.ones((10, 2), np.float32))
+    assert session.deliver().finished
     shown = "Chip rheobase :: spikes"
     qtbot.waitUntil(lambda: gui.selection.spike == shown, timeout=WAIT_TIMEOUT_MS)
+    # The input it delivered is stored with it and shown in the input lane.
+    qtbot.waitUntil(
+        lambda: gui.delivered_input_widget.group == "Chip rheobase",
+        timeout=WAIT_TIMEOUT_MS,
+    )
+    assert gui.delivered_input_widget.input is not None
 
 
-def test_the_spike_panel_follows_the_inputs_time_range(gui: ProjectWorkspace) -> None:
-    """A routine's live view pins the input's time range wider than the
-    data; the trace and spike panels follow it, so they stay aligned when
-    the array is trimmed afterwards."""
-    gui.stim_editor.time_range_focus_requested.emit(0.0, 2.0)
-    gui.update_limits()
-    trace = gui.trace_controller
-    spike = gui.spike_controller
-    assert spike.max_width == pytest.approx(trace.max_width)
-    assert spike.current_time_range() == pytest.approx(trace.current_time_range())
+def test_a_running_block_shows_its_input_where_its_data_will_land(
+    gui: ProjectWorkspace, qtbot: QtBot
+) -> None:
+    """A block's input is known when it is submitted: the input lane shows it
+    (dimmed) at once, the data panels follow its time range together, and it
+    clears once the block's data are stored."""
+    import numpy as np
+
+    from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
+    from tests.wait_timeout import WAIT_TIMEOUT_MS
+
+    chip = FakeNetwork(
+        n_neurons=2,
+        name="Chip",
+        capabilities=spiking_capabilities(StateContinuity.CONTINUOUS),
+    )
+    chip._clock = 1.0
+    gui.project.add_network(chip)
+    gui.update_project(gui.project, preserve_dynamic_input=True)
+    session = RoutineSession(gui.project, chip.id, group="Chip routine")
+    stim = next(iter(gui.project.stim_arrays.values()))
+    rows = int(round(0.5 / float(stim.dt)))
+    session.queue_block(stim, np.ones((rows, 2), np.float32))
+    session.deliver()
+    assert chip.pending is not None
+    assert gui.delivered_input_widget.pending
+    trace = gui.trace_controller.current_time_range()
+    spike = gui.spike_controller.current_time_range()
+    assert trace is not None and spike == pytest.approx(trace)
+    assert trace[0] <= 1.0 + 1e-6 and trace[1] >= 1.5 - 1e-6
+    chip.complete()
+    qtbot.waitUntil(
+        lambda: not gui.delivered_input_widget.pending, timeout=WAIT_TIMEOUT_MS
+    )
+
+
+def test_an_episodic_network_gets_each_routine_block_after_the_last() -> None:
+    """An episodic network starts every block from rest and keeps its clock
+    at 0: its routine blocks follow one another in the routine's data group
+    instead of replacing each other."""
+    import numpy as np
+
+    from neuroseq.data import InputData
+    from neuroseq.data import SpikeData
+    from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
+    from neuroseq.stimulation.stim import StimArray
+    from neuroseq.stimulation.stim import StimType
+    from tests.fake_network import threshold_readout
+
+    project = Project()
+    stim = StimArray(
+        "stimulus", StimType.Excitation, np.zeros((5, 4), np.float32), "a.u.", 0.001
+    )
+    project.add_stim_array(stim)
+    chip = FakeNetwork(
+        name="Chip",
+        capabilities=spiking_capabilities(),
+        auto_complete=True,
+        readout_factory=threshold_readout(0.5),
+    )
+    project.add_network(chip, activate=True)
+    session = RoutineSession(project, chip.id, group="Chip rheobase")
+    starts = []
+    for amplitude in (1.0, 2.0, 3.0):
+        block = np.zeros((10, 4), np.float32)
+        block[2:5, 1] = amplitude
+        starts.append(session.queue_block(stim, block))
+        handle = session.deliver(label="probe")
+        assert handle.finished, handle.error
+    assert starts == [0, 10, 20]
+    assert chip.clock_head_s() == 0.0
+    assert [b.request.window_s[0] for b in chip.submitted] == pytest.approx(
+        [0.0, 0.01, 0.02]
+    )
+    group = project.experiments["Chip rheobase"]
+    (delivered,) = [d for d in group.data if isinstance(d, InputData)]
+    assert [s.t0_s for s in delivered.segments] == pytest.approx([0.0, 0.01, 0.02])
+    assert [float(s.values.max()) for s in delivered.segments] == [1.0, 2.0, 3.0]
+    (spikes,) = [d for d in group.data if isinstance(d, SpikeData)]
+    assert len(spikes.spike_times) == 3
+    assert np.asarray(stim.values).sum() == 0  # the design is unchanged

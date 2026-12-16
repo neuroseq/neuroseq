@@ -34,7 +34,6 @@ def test_gui_save_config_settings(tmp_config_dir) -> None:
     # change all settings
     settings.max_ram_synapse_plot_matrix = 512
     settings.max_ram_trace_plot_matrix = 384
-    settings.stim_padding_secs = 6
 
     # check if settings file exists and contains the correct values
     config_dir = Path(tmp_config_dir)
@@ -48,7 +47,6 @@ def test_gui_save_config_settings(tmp_config_dir) -> None:
 
     assert config["max_ram_synapse_plot_matrix"] == settings.max_ram_synapse_plot_matrix
     assert config["max_ram_trace_plot_matrix"] == settings.max_ram_trace_plot_matrix
-    assert config["stim_padding_secs"] == settings.stim_padding_secs
     with open(config_file) as f:
         config = json.load(f)
     assert config["theme"] == "dark"
@@ -60,12 +58,10 @@ def test_gui_load_config_settings(tmp_config_dir) -> None:
     # change all settings
     settings.max_ram_synapse_plot_matrix = 512
     settings.max_ram_trace_plot_matrix = 384
-    settings.stim_padding_secs = 6
 
     # set settings to original to check if loading works
     settings.__dict__["max_ram_synapse_plot_matrix"] = 256
     settings.__dict__["max_ram_trace_plot_matrix"] = 256
-    settings.__dict__["stim_padding_secs"] = 0
 
     # load settings from file
     settings.load_config_settings()
@@ -73,32 +69,20 @@ def test_gui_load_config_settings(tmp_config_dir) -> None:
     # check if settings were loaded correctly
     assert settings.max_ram_synapse_plot_matrix == 512
     assert settings.max_ram_trace_plot_matrix == 384
-    assert settings.stim_padding_secs == 6
 
     # try loading invalid values
     settings.max_ram_synapse_plot_matrix = -5
-    settings.stim_padding_secs = -3
 
     # try loading invalid values
     settings.load_config_settings()
     # max_ram_synapse_plot_matrix - should be set to 0
     assert settings.max_ram_synapse_plot_matrix == 0
-    # stim_padding_secs - should be set to 0
-    assert settings.stim_padding_secs == 0
 
     # try setting RAM to string
     settings.max_ram_synapse_plot_matrix = "this is not even a number!"  # type: ignore[assignment]
-    settings.stim_padding_secs = 0  # valid again
     # should log a ValueError and default to 256
     settings.load_config_settings()
     assert settings.max_ram_synapse_plot_matrix == 256
-
-    # try setting stim_padding_secs to string
-    settings.max_ram_synapse_plot_matrix = 256  # valid again
-    settings.stim_padding_secs = "this is not even a number!"  # type: ignore[assignment]
-    # should log a ValueError and default to 0s
-    settings.load_config_settings()
-    assert settings.stim_padding_secs == 0
 
 
 def _resolved(path: str) -> str:

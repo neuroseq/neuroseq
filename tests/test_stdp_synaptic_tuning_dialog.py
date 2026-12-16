@@ -75,6 +75,9 @@ def _complete(dialog) -> None:
 
 
 class _FakeEditor:
+    """The input designer as a routine sees it: the selected input array (the
+    template of the routine's blocks); routines never write into it."""
+
     def __init__(self, project: _FakeProject) -> None:
         self.project = project
         self.routine_running = False
@@ -88,67 +91,27 @@ class _FakeEditor:
         )
         self.current_stim_modifier = SimpleNamespace(stim_array=stim)
         project.stim_arrays = {stim.name: stim}
-        self.calls: list[np.ndarray] = []
-        self.time_slices: list[slice] = []
-        self.cleared = 0
-        self.pad_calls: list[float] = []
-        self.focused_ranges: list[tuple[float, float]] = []
-        self.controller = SimpleNamespace(
-            focus_time_range=lambda start, stop: self.focused_ranges.append(
-                (start, stop)
-            )
-        )
 
-    def focus_time_range(self, start: float, stop: float) -> None:
-        self.controller.focus_time_range(start, stop)
+    def _submitted(self) -> list:
+        return list(self.project.model.submitted)
 
-    def clear_stim_array(self) -> None:
-        self.cleared += 1
+    @property
+    def calls(self) -> list[np.ndarray]:
+        """The blocks the routine delivered (block-local)."""
+        return [np.asarray(b.request.stim_arrays[0].values) for b in self._submitted()]
 
-    def zero_current_stim_array(self) -> None:
-        self.cleared += 1
-        stim = self.current_stim_modifier.stim_array
-        stim.values = np.zeros_like(stim.values)
-
-    def reset_stim_array(self) -> None:
-        self.reset_count = getattr(self, "reset_count", 0) + 1
-
-    def trim_stim_array_after(self, end_seconds: float) -> None:
-        self.trimmed_after = end_seconds
-
-    def current_stim_array_has_any_data(self) -> bool:
-        return bool(np.any(self.current_stim_modifier.stim_array.values))
-
-    def current_stim_array_last_stimulus_sample(self) -> int:
-        values = self.current_stim_modifier.stim_array.values
-        nonzero_rows = np.flatnonzero(np.any(values != 0, axis=1))
-        if nonzero_rows.size == 0:
-            return 0
-        return int(nonzero_rows[-1]) + 1
+    @property
+    def time_slices(self) -> list[slice]:
+        """Where each delivered block ran, in samples of the network's clock."""
+        slices = []
+        for block in self._submitted():
+            stim = block.request.stim_arrays[0]
+            start = round(float(block.request.window_s[0]) / float(stim.dt))
+            slices.append(slice(start, start + np.asarray(stim.values).shape[0]))
+        return slices
 
     def window(self) -> SimpleNamespace:
         return SimpleNamespace(raise_=lambda: None, activateWindow=lambda: None)
-
-    def _ensure_len(self, n_samples: int) -> None:
-        stim = self.current_stim_modifier.stim_array
-        if stim.values.shape[0] < n_samples:
-            pad = n_samples - stim.values.shape[0]
-            stim.values = np.pad(stim.values, ((0, pad), (0, 0)))
-
-    def pad_stim_array_to(self, total_length_secs: float) -> None:
-        self.pad_calls.append(total_length_secs)
-        stim = self.current_stim_modifier.stim_array
-        self._ensure_len(round(total_length_secs / stim.dt))
-
-    def apply_pattern(
-        self, neuron_slice: slice, time_slice: slice, values: np.ndarray
-    ) -> None:
-        del neuron_slice
-        self.time_slices.append(time_slice)
-        self.calls.append(values.copy())
-        stim = self.current_stim_modifier.stim_array
-        self._ensure_len(time_slice.stop)
-        stim.values[time_slice.start : time_slice.stop, :] = values
 
 
 def test_stdp_synaptic_tuning_runs_probe_pairing_probe_and_reaches_target(
@@ -185,11 +148,9 @@ def test_stdp_synaptic_tuning_runs_probe_pairing_probe_and_reaches_target(
 
     _complete(dialog)
     assert len(editor.calls) == 3
-    # The camera is only refocused when the array is padded ahead again, not
-    # once per block; this routine alternates long probe blocks and short
-    # pairing blocks, so the running-average pad width itself varies a lot
-    # between pads - just check padding (and therefore focusing) happened.
-    assert editor.focused_ranges
+    # Each block runs from the network's clock, after the previous one.
+    starts = [time_slice.start for time_slice in editor.time_slices]
+    assert starts == sorted(starts) and len(set(starts)) == 3
     _complete(dialog)
 
     assert not dialog._running
@@ -197,11 +158,8 @@ def test_stdp_synaptic_tuning_runs_probe_pairing_probe_and_reaches_target(
     assert "target achieved" in dialog.log.toPlainText()
     assert "absolute 5.000%" in dialog.lbl_relative_difference.text()
     assert measured_neurons[0] == 1
-    # record_measurement() called self.finish() on the backend directly,
-    # bypassing the dialog's own stop()/_finish() - _on_backend_finished,
-    # wired as RoutineBackend.on_finished, is what actually ran the cleanup.
-    assert dialog._array_cursor is None
-    assert hasattr(editor, "trimmed_after")  # padding after the last block trimmed
+    # The blocks are delivered on their own: the input array is unchanged.
+    assert not np.any(editor.current_stim_modifier.stim_array.values)
 
 
 def test_stdp_synaptic_tuning_uses_post_pre_pairing_for_depression(
@@ -227,115 +185,21 @@ def test_stdp_synaptic_tuning_uses_post_pre_pairing_for_depression(
     assert "depression" in dialog.log.toPlainText()
 
 
-def test_stdp_synaptic_tuning_no_warning_when_stim_array_is_empty(
-    qtbot, monkeypatch
-) -> None:
-    """An all-zero array needs no start-routine prompt at all -
-    confirm_start_routine() itself short-circuits to "continue" without
-    showing any dialog, so a routine starts immediately."""
+def test_stdp_synaptic_tuning_leaves_existing_input_alone(qtbot) -> None:
+    """The routine's blocks are its own: content of the selected input array
+    is neither delivered with them nor changed."""
     project = _FakeProject()
     editor = _FakeEditor(project)
+    editor.current_stim_modifier.stim_array.values[5, 1] = 1.0
     dialog = StdpSynapticTuningDialog(editor)  # type: ignore[arg-type]
     qtbot.addWidget(dialog)
-    monkeypatch.setattr(
-        dialog, "_measure_epsps", lambda trace: EPSPMeasurement(2.0, (2.0,) * 5)
-    )
 
     dialog.start()
 
     assert editor.calls
-
-
-def test_stdp_synaptic_tuning_cancel_keeps_existing_input(qtbot, monkeypatch) -> None:
-    project = _FakeProject()
-    editor = _FakeEditor(project)
-    dialog = StdpSynapticTuningDialog(editor)  # type: ignore[arg-type]
-    qtbot.addWidget(dialog)
-    editor.current_stim_modifier.stim_array.values[5, 0] = 1.0
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.stdp_synaptic_tuning_dialog.confirm_start_routine",
-        lambda *args, **kwargs: "cancel",
-    )
-
-    dialog.start()
-
-    assert not dialog._running
-    assert editor.calls == []
-    assert "cancelled" in dialog.log.toPlainText()
-
-
-def test_stdp_synaptic_tuning_continue_after_existing_input(qtbot, monkeypatch) -> None:
-    project = _FakeProject()
-    editor = _FakeEditor(project)
-    dialog = StdpSynapticTuningDialog(editor)  # type: ignore[arg-type]
-    qtbot.addWidget(dialog)
-    editor.current_stim_modifier.stim_array.values[5, 0] = 1.0
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.stdp_synaptic_tuning_dialog.confirm_start_routine",
-        lambda *args, **kwargs: "continue",
-    )
-    monkeypatch.setattr(
-        dialog, "_measure_epsps", lambda trace: EPSPMeasurement(2.0, (2.0,) * 5)
-    )
-
-    dialog.start()
-
-    # "Continue" never trims - unlike "clear" it does not touch the array
-    # before appending; a network keeping its state runs from its clock, so
-    # the existing stimulus is delivered with the first block.
-    assert getattr(editor, "reset_count", 0) == 0
-    assert editor.calls
-    assert project.model.submitted[0].request.window_s[0] == pytest.approx(0.0)
-    assert editor.current_stim_modifier.stim_array.values[5, 0] == 1.0
-    assert editor.time_slices[0].start == 6  # right after the last stimulus
-
-
-def test_stdp_synaptic_tuning_clear_zeroes_existing_input_before_start(
-    qtbot, monkeypatch
-) -> None:
-    project = _FakeProject()
-    editor = _FakeEditor(project)
-    dialog = StdpSynapticTuningDialog(editor)  # type: ignore[arg-type]
-    qtbot.addWidget(dialog)
-    editor.current_stim_modifier.stim_array.values[5, 0] = 1.0
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.stdp_synaptic_tuning_dialog.confirm_start_routine",
-        lambda *args, **kwargs: "clear",
-    )
-    monkeypatch.setattr(
-        dialog, "_measure_epsps", lambda trace: EPSPMeasurement(2.0, (2.0,) * 5)
-    )
-
-    dialog.start()
-
-    assert editor.calls
-    assert editor.cleared == 1
-    # Trimmed back afterwards: nothing real is left once the array is
-    # zeroed, and the probes start at its beginning.
-    assert getattr(editor, "reset_count", 0) == 1
-    assert editor.time_slices[0].start == 0
-
-
-def test_stdp_synaptic_tuning_pads_ahead_and_focuses_camera_once_on_first_probe(
-    qtbot,
-) -> None:
-    project = _FakeProject()
-    editor = _FakeEditor(project)
-    dialog = StdpSynapticTuningDialog(editor)  # type: ignore[arg-type]
-    qtbot.addWidget(dialog)
-
-    dialog.start()
-
-    assert len(editor.pad_calls) == 1
-    assert len(editor.focused_ranges) == 1
-    stim = editor.current_stim_modifier.stim_array
-    # The initial pad estimate is based on a pairing block's length
-    # (pairing_interval_ms + pulse_ms), not a probe's - the first block is
-    # always a probe, which is much longer (5 pulses), so it commonly
-    # exceeds that first pad on its own; apply_pattern's own safety-net
-    # padding (ResizableReversibleAction._ensure_padded) covers the rest,
-    # same as it always has.
-    assert stim.values.shape[0] >= editor.time_slices[0].stop
+    assert editor.time_slices[0].start == 0  # from the network's clock
+    assert np.count_nonzero(editor.calls[0][:, 1]) == 0  # the probe is pre-only
+    assert editor.current_stim_modifier.stim_array.values[5, 1] == 1.0
 
 
 def test_stdp_synaptic_tuning_protocol_defaults(qtbot) -> None:
@@ -769,7 +633,7 @@ def test_stdp_synaptic_tuning_plots_open_in_separate_window(qtbot) -> None:
     qtbot.waitUntil(lambda: not dialog.plot_window.isVisible(), timeout=WAIT_TIMEOUT_MS)
 
 
-def test_stdp_synaptic_tuning_shows_stim_array_info_and_clear_button(qtbot) -> None:
+def test_stdp_synaptic_tuning_shows_stim_array_info(qtbot) -> None:
     project = _FakeProject()
     editor = _FakeEditor(project)
     dialog = StdpSynapticTuningDialog(editor)  # type: ignore[arg-type]
@@ -780,11 +644,8 @@ def test_stdp_synaptic_tuning_shows_stim_array_info_and_clear_button(qtbot) -> N
     assert dialog.lbl_stim_units.text() == "mwatt / um2"
     assert dialog.lbl_stim_dt.text() == "1 ms"  # dt = 0.001 s
     assert dialog.lbl_stim_neurons.text() == "2"
-
-    # The Clear input array button delegates to the editor.
-    assert dialog.btn_clear.text() == "Clear input array"
-    dialog.btn_clear.click()
-    assert editor.cleared == 1
+    # The routine never writes into the array, so it offers no clearing.
+    assert not hasattr(dialog, "btn_clear")
 
 
 def test_stdp_synaptic_tuning_pulse_duration_controls_probe_width(qtbot) -> None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -161,7 +163,7 @@ def test_a_new_group_mid_run_is_filled_from_the_start() -> None:
 def test_capabilities_ports_and_calibration() -> None:
     project = default_project()
     network = _network(project)
-    project.compile_block(network.id, (0.0, 0.01))  # syncs the stim arrays
+    project.compile_run(network.id, 0.01)  # syncs the stim arrays
     capabilities = network.capabilities()
     ports = {c.port: c for c in capabilities.inputs}
     assert set(ports) == {"stimulus"}
@@ -180,12 +182,15 @@ def test_compile_errors() -> None:
     project = default_project()
     network = _network(project)
     del project.stim_arrays["stimulus"]
-    block = project.compile_block(network.id, (0.0, 0.01))
+    block = project.compile_run(network.id, 0.01)
     assert "port_without_input" in {i.code for i in block.report.errors}
 
     project = default_project()
     network = _network(project)
-    block = project.compile_block(network.id, (0.5, 0.6))
+    request = dataclasses.replace(
+        project.delivery_request(network.id, 0.1), window_s=(0.5, 0.6)
+    )
+    block = project.compile_block(network.id, request)
     assert "window_not_at_clock" in {i.code for i in block.report.errors}
     with pytest.raises(ValueError):
         network.submit(block)

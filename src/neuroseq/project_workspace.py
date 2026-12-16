@@ -42,14 +42,17 @@ from neuroseq.core.devices import device as device_adapter
 from neuroseq.core.extensions import AwaitsImports
 from neuroseq.core.extensions import KeepsImagingState
 from neuroseq.core.network import NeuralNetwork
+from neuroseq.core.runs import RunStatus
 from neuroseq.core.substrates import imaging_ops
 from neuroseq.core.substrates import imported_data_substrate
 from neuroseq.core.substrates import substrates
 from neuroseq.data import Experiment
+from neuroseq.data import InputData
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
 from neuroseq.data_kinds import infer_kind
+from neuroseq.data_names import split_data_name
 from neuroseq.data_views_controller import DataViewsController
 from neuroseq.detached_panels import build_detached_widget
 from neuroseq.device_control.device_status import DeviceStatusBar
@@ -98,6 +101,7 @@ from neuroseq.stimulation.static_input.static_input_controller import (
     StaticInputController,
 )
 from neuroseq.stimulation.stim import StimArray
+from neuroseq.stimulation.stim import StimType
 from neuroseq.stimulation.stim_editor import StimEditor
 from neuroseq.synthetic_data_dialog import SyntheticDataDialog
 from neuroseq.utils import add_action
@@ -107,6 +111,7 @@ from neuroseq.visualization.custom_analysis_widget import CustomAnalysisType
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWidget
 from neuroseq.visualization.custom_analysis_widget import CustomAnalysisWindow
 from neuroseq.visualization.data_widget import DataWidget
+from neuroseq.visualization.delivered_input_widget import DeliveredInputWidget
 from neuroseq.visualization.heatmap_widget import HeatmapWidget
 from neuroseq.visualization.network_structure_view import NetworkStructureView
 from neuroseq.visualization.spatial_footprint_widget import SpatialFootprintWidget
@@ -436,6 +441,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.import_folders = ImportFolders(lambda: self.project, self.settings)
         self._unsubscribe_project_history: Callable[[], None] | None = None
         self._unsubscribe_run_stored: Callable[[], None] | None = None
+        self._unsubscribe_block_submitted: Callable[[], None] | None = None
         #: Data groups a stored run created since the views last refreshed.
         self._new_run_groups: list[str] = []
         self._run_refresh_pending = False
@@ -444,7 +450,11 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         #: tree writes it, the input editor and the data views follow it.
         self.selection = WorkspaceSelection()
         self.selection.project_source = lambda: getattr(self, "project", None)
+        #: The protocol designer's own time axis (protocol time, from 0).
         self.controller = ConstrainedPanZoomController()
+        #: The data's time axis (run time): the Delivered input lane's; the
+        #: trace, spike and data panels link to it.
+        self.data_controller = ConstrainedPanZoomController()
         self.trace_controller = ConstrainedPanZoomController()
         self.spike_controller = ConstrainedPanZoomController()
         # Vertical views of the plots per set of hidden neurons; see
@@ -457,7 +467,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.trace_widget = TraceWidget(
             self.trace_controller,
             parent=self,
-            default_controller=self.controller,
+            default_controller=self.data_controller,
             show_axis_link_controls=True,
             state=self._trace_state,
         )
@@ -652,14 +662,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.dynamic_input_controller.routine_running_changed.connect(
             self._on_routine_running_changed
         )
-        # The trace and spike panels show the input's time range (e.g. a
-        # routine's live view, pinned wider than the data while blocks are
-        # appended), so the three stay aligned.
-        for data_controller in (self.trace_controller, self.spike_controller):
-            self.stim_editor.time_range_focus_requested.connect(
-                data_controller.focus_time_range
-            )
         self.stim_editor.current_stim_changed.connect(self._on_current_stim_changed)
+        self.stim_editor.run_selection_requested.connect(
+            lambda start, stop: self.run_controller.run_selection((start, stop))
+        )
         self.stim_editor.stimulation_host = self.stimulator_host()
         self.stim_editor.trim_to_mapped_neurons_requested.connect(
             self.btn_trim_to_mapped_neurons_clicked
@@ -672,41 +678,45 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         )
         self._add_stim_array_ops_button_to_data_toolbar()
         split_timeseries.addWidget(self.stim_editor)
-        self.trace_widget.set_default_scroll_bars(
-            self.stim_editor.x_scrollbar,
-            self.stim_editor.y_scrollbar,
+        #: What the networks received, on the data's time axis (read only).
+        self.delivered_input_widget = DeliveredInputWidget(
+            self.data_controller, parent=self
         )
+        split_timeseries.addWidget(self.delivered_input_widget)
+        data_scroll_bars = (
+            self.delivered_input_widget.x_scrollbar,
+            self.delivered_input_widget.y_scrollbar,
+        )
+        self.trace_widget.set_default_scroll_bars(*data_scroll_bars)
         split_timeseries.addWidget(self.trace_widget)
         self.spike_widget = SpikeWidget(
             self.spike_controller,
             parent=self,
-            default_controller=self.controller,
+            default_controller=self.data_controller,
             show_axis_link_controls=True,
         )
-        self.spike_widget.set_default_scroll_bars(
-            self.stim_editor.x_scrollbar,
-            self.stim_editor.y_scrollbar,
-        )
+        self.spike_widget.set_default_scroll_bars(*data_scroll_bars)
         split_timeseries.addWidget(self.spike_widget)
-        self.data_widget = DataWidget(self.controller, parent=self)
-        self.data_widget.set_default_scroll_bars(
-            self.stim_editor.x_scrollbar,
-            self.stim_editor.y_scrollbar,
-        )
+        self.data_widget = DataWidget(self.data_controller, parent=self)
+        self.data_widget.set_default_scroll_bars(*data_scroll_bars)
         split_timeseries.addWidget(self.data_widget)
         self.time_slider = TimeSliderWidget(self)
         self.plot_widgets: list[
             TimeseriesWidget | HeatmapWidget | DataWidget | CalciumVideoWidget
         ] = [
             self.stim_editor.stim_widget,
+            self.delivered_input_widget.stim_widget,
             self.trace_widget,
             self.spike_widget,
             self.data_widget,
             self.heatmap_widget,
             self.calcium_video_widget,
         ]
+        # The slider moves through the data (run time); the protocol designer
+        # has a time axis of its own.
         for widget in self.plot_widgets:
-            self.time_slider.connect_widget(widget)
+            if widget is not self.stim_editor.stim_widget:
+                self.time_slider.connect_widget(widget)
         self.time_slider.time_changed.connect(self._on_time_changed)
         split_timeseries.addWidget(self.time_slider)
         # Synapses / cell segmentation sit beside the whole timeseries column,
@@ -718,6 +728,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         split_timeseries_row.setSizes([3000, 1000])
         split_vertical.addWidget(split_timeseries_row)
         self.data_widget.setVisible(False)
+        self.delivered_input_widget.setVisible(False)
         self.trace_widget.setVisible(False)
         self.spike_widget.setVisible(False)
         self.network_structure_view.setVisible(False)
@@ -816,12 +827,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.selection.subscribe(self._on_selection_changed)
         self._update_imaging_panel()
         self.stim_editor.limits_modified.connect(self.update_limits)
-        self.stim_editor.limits_modified.connect(self._rewindow_simulation_views)
-        # Longest stim length last used to window simulated data; lets
-        # ``_rewindow_simulation_views`` re-fetch traces only when a stim
-        # edit actually changed the timeline (e.g. trim/undo), not on every
-        # pixel drawn.
-        self._last_sim_timeline_secs: float | None = None
         self.last_segmentation_import: Segmentation | None = None
         self._last_custom_analysis: (
             tuple[
@@ -877,11 +882,14 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             self.time_slider.timer.stop()
 
     def _plot_limits(self) -> tuple[float, int]:
-        return float(self.project.max_time_secs), int(self.project.max_neurons)
+        """The data's extent (run time; the protocol designer has its own)."""
+        return float(self.project.data_time_secs), int(self.project.max_neurons)
 
     def update_limits(self) -> None:
+        protocol_secs = max(self.project.protocol_duration_seconds(), 1e-3)
+        self.controller.set_limits(protocol_secs, int(self.project.max_neurons))
         max_time_secs, max_neurons = self._plot_limits()
-        self.controller.set_limits(max_time_secs, max_neurons)
+        self.data_controller.set_limits(max_time_secs, max_neurons)
         self.trace_controller.set_limits(max_time_secs, max_neurons)
         self.spike_controller.set_limits(max_time_secs, max_neurons)
         self.data_widget.set_limits(max_time_secs, max_neurons)
@@ -1031,6 +1039,114 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         }[field](name)
         if hasattr(self, "data_views"):
             self.data_views.show_badges()
+        self._refresh_delivered_input()
+
+    # Delivered input: the data view's input lane ---------------------------
+    def _delivered_input_group(self) -> str | None:
+        """The data group whose input the lane shows: that of the selected
+        traces, else spikes, else data set, else the active network's."""
+        experiments = self.project.experiments
+        for name in (
+            self.selection.trace,
+            self.selection.spike,
+            split_any_data(self.selection.any_data)[0],
+        ):
+            if name:
+                group = split_data_name(name)[0]
+                if group in experiments:
+                    return group
+        network = self.project.active_network()
+        if network is not None:
+            group = self.project.session_group_name(network.id)
+            if group in experiments:
+                return group
+        return None
+
+    def _shown_delivered_input(self) -> tuple[str | None, InputData | None]:
+        """(group, input) for the lane: an input selected in the Project tree,
+        else the first input of the group (see _delivered_input_group)."""
+        name, data_type = split_any_data(self.selection.any_data)
+        if data_type is InputData and name:
+            data = self.project.get_data(name, InputData)
+            if data is not None:
+                return split_data_name(name)[0], data
+        group = self._delivered_input_group()
+        experiment = self.project.experiments.get(group or "")
+        inputs = (
+            [d for d in experiment.data if isinstance(d, InputData)]
+            if experiment is not None
+            else []
+        )
+        return group, (inputs[0] if inputs else None)
+
+    def _refresh_delivered_input(self) -> None:
+        """Show the delivered input of the data shown, and overlay it."""
+        if not hasattr(self, "delivered_input_widget"):
+            return
+        group, data = self._shown_delivered_input()
+        self.delivered_input_widget.set_input(group, data)
+        self._refresh_stim_overlays(self._delivered_overlay(), force=True)
+
+    def _delivered_overlay(self) -> StimArray | None:
+        """The shown delivered input by neuron, as the trace views overlay it
+        (on the data's time axis)."""
+        data = self.delivered_input_widget.input
+        if data is None:
+            return None
+        try:
+            stim_type = StimType(int(data.stim_type))
+        except ValueError:
+            stim_type = StimType.Excitation
+        return StimArray(data.name, stim_type, data.by_neuron(), data.units, data.dt)
+
+    def _on_block_submitted(
+        self, _network_id: str, _group: str, block: Any, handle: Any
+    ) -> None:
+        """A block went out: show its input at once (dimmed) where its data
+        will land, and follow it, until its data are stored."""
+        if self._disposed or not block.delivered:
+            return
+        if handle.status == RunStatus.AWAITING_IMPORT or handle.finished:
+            self._refresh_delivered_input()
+            return
+        delivered = block.delivered[0]
+        values = np.asarray(delivered.values, np.float32)
+        neurons = [n for n in delivered.channel_neurons if n is not None]
+        by_neuron = np.zeros(
+            (values.shape[0], (max(neurons) + 1) if neurons else 0), np.float32
+        )
+        for channel, neuron in enumerate(delivered.channel_neurons):
+            if neuron is not None and channel < values.shape[1]:
+                by_neuron[:, neuron] += values[:, channel]
+        t0, t1 = (float(t) for t in block.request.window_s)
+        self.delivered_input_widget.set_pending(
+            by_neuron, t0, delivered.dt, delivered.units, delivered.stim_type
+        )
+        if not self.action_overlay_stim_on_traces.isChecked():
+            self._auto_show_widget(self.delivered_input_widget)
+        view = self.data_controller.current_time_range()
+        if view is None or t1 > view[1] or t0 < view[0]:
+            width = max(t1 - t0, (view[1] - view[0]) if view is not None else 0.0)
+            start = max(0.0, t1 - width)
+            for controller in (
+                self.data_controller,
+                self.trace_controller,
+                self.spike_controller,
+            ):
+                controller.focus_time_range(start, start + width)
+
+        def clear(*_args: object) -> None:
+            QtCore.QTimer.singleShot(0, self._clear_pending_input)
+
+        handle.on_done(clear)
+        handle.on_failed(clear)
+        handle.on_cancelled(clear)
+
+    def _clear_pending_input(self) -> None:
+        if self._disposed:
+            return
+        self.delivered_input_widget.set_pending(None)
+        self._refresh_delivered_input()
 
     def _update_data_selection(self) -> None:
         """Refresh the Project tree and the data views after the project's
@@ -1049,6 +1165,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.data_views.show_network_structure()
         self.data_views.show_badges()
         self.data_views.show_input_header()
+        self._refresh_delivered_input()
 
     def _on_project_tree_changed(self) -> None:
         self.update_project(self.project, preserve_dynamic_input=True)
@@ -1440,10 +1557,15 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 self._unsubscribe_project_history()
             if self._unsubscribe_run_stored is not None:
                 self._unsubscribe_run_stored()
+            if self._unsubscribe_block_submitted is not None:
+                self._unsubscribe_block_submitted()
             self._unsubscribe_project_history = project.history.subscribe(
                 self._project_history_changed
             )
             self._unsubscribe_run_stored = project.on_run_stored(self._on_run_stored)
+            self._unsubscribe_block_submitted = project.on_block_submitted(
+                self._on_block_submitted
+            )
         self.project = project
         self._saved_vertical_views.clear()
         self._update_window_title()
@@ -1502,13 +1624,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             if self.biological_network_views.videos_state() != videos_before:
                 # Imported data and its movies are undone/redone together.
                 self.biological_network_views.refresh_videos()
-        # An edit, undo or redo of an input array may have changed the
-        # values the trace views overlay (issue #663); other edits (data
-        # groups) and clearing the history cannot.
-        command = self.project.history.last_command
-        if event != "clear" and command is not None and command.affects_inputs:
-            # Forced: slice edits change the values in place.
-            self._refresh_stim_overlays(self._current_stim_array(), force=True)
+        # The trace views overlay the delivered input of their data group:
+        # undo/redo of a run changes it (designs never do).
+        if event in ("undo", "redo"):
+            self._refresh_delivered_input()
 
     def _on_run_stored(self, _network_id: str, group: str, created: bool) -> None:
         """A run's data was stored (a Run, or a routine's block in its own
@@ -1648,52 +1767,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         self.controller.focus_neuron_range(0, int(n_neurons))
 
-    def _rewindow_simulation_views(self) -> None:
-        """Re-fetch the shown simulated data when the stim timeline changes.
-
-        Simulated traces/spikes/synapses are windowed to the longest stim
-        array (see ``Project.get_data``), so trimming a stim (or undoing the
-        trim) must re-pull the currently displayed data. The combo selections
-        do not change, so ``currentTextChanged`` never fires; refresh here
-        instead -- but only when the timeline length actually changed, so
-        ordinary drawing edits don't trigger a costly re-fetch.
-        """
-        if self.project is None:
-            return
-        timeline = self.project.simulation_timeline_seconds()
-        if (
-            self._last_sim_timeline_secs is not None
-            and timeline == self._last_sim_timeline_secs
-        ):
-            return
-        self._last_sim_timeline_secs = timeline
-        # Refresh in place without auto-showing hidden widgets or changing the
-        # focused neuron range -- this is a re-window of already-shown data,
-        # not a new user selection. While the project is being replaced the
-        # selectors can still name the previous project's data (issue #595),
-        # which this project may not have; those are refilled right after.
-        trace_name = self.selection.existing(self.project, "trace")
-        if trace_name:
-            self.project.max_ram_trace_plot_matrix = (
-                self.settings.max_ram_trace_plot_matrix
-            )
-            self.trace_widget.set_data(self.project.get_data(trace_name, TraceData))
-            self._keep_cell_selection(self.trace_widget)
-        spike_name = self.selection.existing(self.project, "spike")
-        if spike_name:
-            self.spike_widget.set_data(self.project.get_data(spike_name, SpikeData))
-            self._keep_cell_selection(self.spike_widget)
-        synapse_name = self.selection.existing(self.project, "synapse")
-        if synapse_name:
-            self.project.max_ram_synapse_plot_matrix = (
-                self.settings.max_ram_synapse_plot_matrix
-            )
-            self.heatmap_widget.set_data(
-                self.project.get_data(synapse_name, SynapseData)
-            )
-        if self.selection.existing(self.project, "any_data"):
-            self._apply_data_selection(self.selection.any_data or "")
-
     def _keep_cell_selection(self, widget: TimeseriesWidget | DataWidget) -> None:
         """New data shows every neuron; hide again those that the cells
         selected in the spatial footprints exclude (issue #596)."""
@@ -1776,10 +1849,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         return modifier.stim_array if modifier is not None else None
 
     def _on_current_stim_changed(self, stim_array: StimArray | None) -> None:
-        self._refresh_stim_overlays(stim_array)
         if hasattr(self, "data_views"):
             self.data_views.show_input_header()
-        self._on_time_changed(self.time_slider.t_ms)
 
     def _stim_overlay_trace_widgets(self) -> list[TraceWidget]:
         """Every trace view that can overlay the selected input: the Neuron
@@ -1797,13 +1868,12 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def _refresh_stim_overlays(
         self, stim_array: StimArray | None, *, force: bool = False
     ) -> None:
-        """Point every trace view's input overlay at the selected input
-        array (re-reading its values, e.g. after an edit or undo). Views
-        with the overlay switched off only store the array.
+        """Point every trace view's input overlay at ``stim_array`` (the
+        delivered input of the data shown, by neuron). Views with the
+        overlay switched off only store it.
 
-        Skipped when the same array, values buffer and dt are already shown
-        (the stim editor re-announces its selection after every undo/redo),
-        unless ``force``d after an input edit."""
+        Skipped when the same array, values buffer and dt are already shown,
+        unless ``force``d."""
         token = (
             None
             if stim_array is None
@@ -1818,10 +1888,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def _on_time_changed(self, time_ms: int) -> None:
         """Highlight, with a red cross in the Spatial Footprints panel,
         every neuron receiving nonzero stimulation at the current time
-        slider position - driven by the currently active stim array, not
+        slider position - from the input delivered in the data shown, not
         by an interaction with the panel itself."""
         self._spatial_footprint_state.set_active_stim_ids(
-            self._stim_ids_active_at(self._current_stim_array(), time_ms)
+            self._stim_ids_active_at(self._delivered_overlay(), time_ms)
         )
 
     @staticmethod
@@ -1840,9 +1910,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         row for now - overlaying a different neuron's stim/trace pair is
         deferred."""
         enabled = self.action_overlay_stim_on_traces.isChecked()
-        self.trace_widget.set_stim_overlay_data(self._current_stim_array())
+        self.trace_widget.set_stim_overlay_data(self._delivered_overlay())
         self.trace_widget.set_stim_overlay_enabled(enabled)
-        stim_panel_action = self._view_actions[self.stim_editor]
+        # The overlay replaces the Delivered input lane above the traces.
+        stim_panel_action = self._view_actions[self.delivered_input_widget]
         if enabled:
             self._stim_panel_visible_before_overlay = stim_panel_action.isChecked()
             if stim_panel_action.isChecked():
@@ -1863,7 +1934,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         """Overlay the selected input on the All data panel's traces,
         independently of the Neuron data panel (issue #663)."""
         trace_widget = self.data_widget.trace_widget
-        trace_widget.set_stim_overlay_data(self._current_stim_array())
+        trace_widget.set_stim_overlay_data(self._delivered_overlay())
         trace_widget.set_stim_overlay_enabled(
             self.action_overlay_stim_on_data_traces.isChecked()
         )
@@ -1951,6 +2022,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         run_bar.set_state(RunBarState.from_project(self.project, busy=self._run_busy))
         run_bar.set_busy(self._run_busy)
+        if hasattr(self, "data_views"):
+            # The input's native unit follows the active network (D2).
+            self.data_views.show_input_header()
         locked = self.active_network_lock()
         run_bar.cmb_network.setEnabled(
             locked is None and run_bar.cmb_network.count() > 0
@@ -2443,17 +2517,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self._update_data_selection()
         self.update_limits()
 
-    def _on_block_recorded(self, _run_id: str, payload: object) -> None:
-        """Show the traces and spikes of a run started in new arrays once its first
-        block is in, so it is followed without picking its data group. Other runs,
-        and later blocks, leave the selection to the user."""
-        group = payload.get("experiment") if isinstance(payload, dict) else None
-        followed = self.stim_editor.followed_run_groups
-        if not group or str(group) not in followed:
-            return
-        followed.discard(str(group))
-        self._select_experiment_data(str(group))
-
     def _on_block_extraction_progress(
         self, run_id: str, stage: str, percent: int
     ) -> None:
@@ -2540,7 +2603,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         for tool in self.device_tools.values():
             for signal, slot in (
                 (tool.recording_added, self._on_recording_added),
-                (tool.block_recorded, self._on_block_recorded),
                 (tool.block_extraction_progress, self._on_block_extraction_progress),
                 (tool.block_extraction_ended, self._on_block_extraction_ended),
                 (tool.fov_ready, self._segment_field_of_view),
@@ -3145,7 +3207,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     ) -> None:
         """A detached trace view starts with its source's input overlay
         setting, then toggles on its own (context menu)."""
-        target.set_stim_overlay_data(self._current_stim_array())
+        target.set_stim_overlay_data(self._delivered_overlay())
         target.set_stim_overlay_enabled(source.stim_overlay_enabled)
 
     def _background_job_busy(self) -> bool:
@@ -3498,6 +3560,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if self._unsubscribe_run_stored is not None:
             self._unsubscribe_run_stored()
             self._unsubscribe_run_stored = None
+        if self._unsubscribe_block_submitted is not None:
+            self._unsubscribe_block_submitted()
+            self._unsubscribe_block_submitted = None
         self.stim_editor.disconnect_history()
         self.set_active(False)
         for tool in (*self.device_tools.values(), *self.substrate_tools.values()):

@@ -16,9 +16,9 @@ from neuroseq.core.compile import CompileIssue
 from neuroseq.core.compile import CompileReport
 from neuroseq.core.compile import Severity
 from neuroseq.core.compile import block_content_hash
+from neuroseq.core.compile import block_rows
 from neuroseq.core.compile import generic_checks
 from neuroseq.core.compile import seconds_to_samples
-from neuroseq.core.compile import window_rows
 from neuroseq.core.id_assignment import IdAssignment
 from neuroseq.core.neurons import NeuronId
 from neuroseq.stimulation.stim import StimArray
@@ -83,13 +83,23 @@ def test_empty_request_is_valid() -> None:
     assert report.ok and not report.issues
 
 
-def test_window_outside_protocol() -> None:
+def test_an_array_shorter_than_the_block_is_an_error() -> None:
+    # Block-local arrays cover the block: 1 s of input, a 1.5 s block.
     report = generic_checks(
         BlockRequest((_stim(),), (0.5, 2.0), IdAssignment.identity(3)),
         CAPS,
         Calibration(),
     )
-    assert "window_outside_protocol" in _codes(report) and not report.ok
+    assert "input_shorter_than_block" in _codes(report) and not report.ok
+
+
+def test_a_block_can_start_anywhere_on_the_clock() -> None:
+    report = generic_checks(
+        BlockRequest((_stim(),), (5.0, 6.0), IdAssignment.identity(3)),
+        CAPS,
+        Calibration(),
+    )
+    assert report.ok
 
 
 def test_window_ending_before_start() -> None:
@@ -111,9 +121,10 @@ def test_mixed_dt_is_only_a_note() -> None:
     assert report.ok and _codes(report) == {"dt_mixed"}
 
 
-def test_window_rows_use_each_arrays_dt() -> None:
-    assert window_rows(_stim(dt=0.01), (0.1, 0.2)) == slice(10, 20)
-    assert window_rows(_stim(dt=0.005), (0.1, 0.2)) == slice(20, 40)
+def test_block_rows_start_at_row_0_and_use_each_arrays_dt() -> None:
+    request = BlockRequest((), (3.1, 3.2))
+    assert block_rows(_stim(dt=0.01), request) == slice(0, 10)
+    assert block_rows(_stim(dt=0.005), request) == slice(0, 20)
 
 
 def test_unused_modality_is_ignored_but_not_an_error() -> None:
@@ -234,9 +245,13 @@ def test_content_hash_is_stable_and_sensitive() -> None:
         BlockRequest((_stim(values=changed),), (0.0, 0.5), IdAssignment.identity(3))
     )
     outside = values.copy()
-    outside[90, 1] += 0.01  # outside the window: same hash
+    outside[90, 1] += 0.01  # past the block: same hash
     assert block_content_hash(request) == block_content_hash(
         BlockRequest((_stim(values=outside),), (0.0, 0.5), IdAssignment.identity(3))
+    )
+    # The same input delivered later (another clock) hashes the same.
+    assert block_content_hash(request) == block_content_hash(
+        BlockRequest((_stim(values=values),), (7.0, 7.5), IdAssignment.identity(3))
     )
     assert block_content_hash(request) != block_content_hash(
         BlockRequest((_stim(values=values),), (0.0, 0.6), IdAssignment.identity(3))

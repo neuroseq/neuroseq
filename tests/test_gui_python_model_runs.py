@@ -63,9 +63,13 @@ def _blocking(block: threading.Event, name: str, calls: list | None = None):
     return simulate
 
 
-def _set_simulation_time(monkeypatch: MonkeyPatch, seconds: float) -> None:
+def _set_simulation_time(
+    monkeypatch: MonkeyPatch, seconds: float, repeat: bool = False
+) -> None:
     monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getText", lambda *a, **k: (f"{seconds}", True)
+        neuroseq.run_controller,
+        "ask_run_duration",
+        lambda *a, **k: (seconds, repeat),
     )
 
 
@@ -175,36 +179,64 @@ def test_old_style_simulators_get_no_progress(
     assert gui.project.session_group_name(network.id) in gui.project.experiments
 
 
-def test_run_dialog_default_is_the_suggested_time(
+def test_run_for_offers_the_protocol_length_and_repeats_for_python_models(
     gui: ProjectWorkspace, monkeypatch: MonkeyPatch
 ) -> None:
+    """Run for… starts at the protocol's length; a Python model repeats its
+    (periodic) protocol by default."""
     _wire(gui, lambda *a, **k: None)
     seen: list = []
     monkeypatch.setattr(
         neuroseq.run_controller,
-        "getSimulationTime",
-        lambda parent, default_seconds=None: seen.append(default_seconds),
+        "ask_run_duration",
+        lambda parent, protocol_seconds, repeat=False: seen.append(
+            (protocol_seconds, repeat)
+        ),
     )
     gui.run_controller.run_for()
-    assert seen == [pytest.approx(gui.project.suggested_simulation_time_seconds())]
+    assert seen == [(pytest.approx(gui.project.protocol_duration_seconds()), True)]
 
 
-def test_inputs_are_tiled_before_the_run(qtbot: QtBot, gui: ProjectWorkspace) -> None:
+def test_a_run_past_the_protocol_repeats_it_without_changing_the_design(
+    qtbot: QtBot, gui: ProjectWorkspace, monkeypatch: MonkeyPatch
+) -> None:
     gui.project.add_stim_array(
         StimArray("offset", StimType.External, np.arange(10.0)[:, None], "1", 0.1)
     )
-    lengths: list[int] = []
+    arrays: list[np.ndarray] = []
 
     def simulate(stims_dict, simulation_time, params=None):
-        lengths.append(len(stims_dict["offset"]["array"]))
+        arrays.append(np.asarray(stims_dict["offset"]["array"])[:, 0].copy())
         return _experiment("tiled", simulation_time)
 
     _wire(gui, simulate)
-    gui.run_controller.run_on_network(2.5)
+    _set_simulation_time(monkeypatch, 2.5, repeat=True)
+    gui.run_controller.run_for()
     _wait_idle(qtbot, gui)
-    assert lengths == [25]
-    values = gui.project.stim_arrays["offset"].values[:, 0]
-    np.testing.assert_array_equal(values[10:20], np.arange(10.0))
+    assert len(arrays) == 1 and len(arrays[0]) == 25
+    np.testing.assert_array_equal(arrays[0][10:20], np.arange(10.0))
+    # The design keeps its own length.
+    assert gui.project.stim_arrays["offset"].values.shape[0] == 10
+
+
+def test_a_run_past_the_protocol_without_repeat_gets_no_input_after_it(
+    qtbot: QtBot, gui: ProjectWorkspace, monkeypatch: MonkeyPatch
+) -> None:
+    gui.project.add_stim_array(
+        StimArray("offset", StimType.External, np.ones((10, 1)), "1", 0.1)
+    )
+    arrays: list[np.ndarray] = []
+
+    def simulate(stims_dict, simulation_time, params=None):
+        arrays.append(np.asarray(stims_dict["offset"]["array"])[:, 0].copy())
+        return _experiment("padded", simulation_time)
+
+    _wire(gui, simulate)
+    _set_simulation_time(monkeypatch, 2.5, repeat=False)
+    gui.run_controller.run_for()
+    _wait_idle(qtbot, gui)
+    np.testing.assert_array_equal(arrays[0][:10], np.ones(10))
+    np.testing.assert_array_equal(arrays[0][10:], np.zeros(15))
 
 
 # Editing and loading ---------------------------------------------------------------

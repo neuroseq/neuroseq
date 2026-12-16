@@ -4,7 +4,6 @@ import dataclasses
 import datetime
 import json
 import logging
-import math
 import os
 import pathlib
 import shutil
@@ -50,6 +49,7 @@ from neuroseq.core.extensions import MigratesProjects
 from neuroseq.core.extensions import ReadsOlderFiles
 from neuroseq.core.extensions import ReadsStimArrays
 from neuroseq.core.extensions import SwitchesExecutionMode
+from neuroseq.core.inputs import DeliveredInput
 from neuroseq.core.links import LinkKind
 from neuroseq.core.links import NetworkLink
 from neuroseq.core.links import NeuronMap
@@ -59,6 +59,7 @@ from neuroseq.core.network import new_network_id
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunProvenance
+from neuroseq.core.runs import RunStatus
 from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.substrates import code_version
 from neuroseq.core.substrates import substrate
@@ -68,6 +69,8 @@ from neuroseq.core.unavailable import UnavailableNetwork
 from neuroseq.data import CurveData
 from neuroseq.data import Data
 from neuroseq.data import Experiment
+from neuroseq.data import InputData
+from neuroseq.data import InputSegment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -133,6 +136,9 @@ def _experiment_data_neuron_count(data: Data) -> int:
         return _spike_data_neuron_count(data)
     if isinstance(data, CurveData):
         return 0  # a relation y(x), not per neuron
+    if isinstance(data, InputData):
+        neurons = [n for n in data.channel_neurons if n is not None]
+        return max(neurons) + 1 if neurons else 0
     return _synapse_data_neuron_count(data)
 
 
@@ -199,6 +205,11 @@ class Project:
         self._run_stored_listeners: list[
             Callable[[str, str, bool], None] | weakref.WeakMethod
         ] = []
+        # Called with (network id, data group, block, handle) whenever a
+        # block is submitted (see on_block_submitted).
+        self._block_submitted_listeners: list[
+            Callable[[str, str, CompiledBlock, RunHandle], None] | weakref.WeakMethod
+        ] = []
         #: Network id -> palette slot of its colour (network_colors.py).
         self.network_colors: dict[str, int] = {}
         # Links between networks (same tissue, model twin, derived).
@@ -216,6 +227,7 @@ class Project:
         self.max_ram_synapse_plot_matrix = 256
         self.max_ram_trace_plot_matrix = 256
         self.max_time_secs = 0.0
+        self.data_time_secs = 0.0
         self.max_neurons = 0
 
         # Schema version of the most recently loaded archive (1 == pre-kinetic).
@@ -723,6 +735,8 @@ class Project:
     ) -> SynapseData | None: ...
     @overload
     def get_data(self, name: str, data_type: type[CurveData]) -> CurveData | None: ...
+    @overload
+    def get_data(self, name: str, data_type: type[InputData]) -> InputData | None: ...
     def get_data(
         self,
         name: str,
@@ -814,16 +828,6 @@ class Project:
         group = split_data_name(name)[0]
         experiment = self.experiments.get(group)
         return float(experiment.duration) if experiment is not None else 0.0
-
-    def simulation_timeline_seconds(self) -> float:
-        """Duration of the stim timeline (the longest stim array) in seconds,
-        ``0.0`` without stim arrays."""
-        longest = 0.0
-        for stim_array in self.stim_arrays.values():
-            longest = max(
-                longest, float(stim_array.dt) * float(stim_array.values.shape[0])
-            )
-        return longest
 
     def add_stim_array(self, stim_array: StimArray):
         stim_dt = validate_stim_dt_seconds(stim_array.dt)
@@ -942,6 +946,8 @@ class Project:
                     self.max_neurons,
                     _experiment_data_neuron_count(datum),
                 )
+        #: How far the data reach (run time), without the protocol design.
+        self.data_time_secs = self.max_time_secs
         for stim_array in self.stim_arrays.values():
             stim_array.values = ensure_2d_stim_values(stim_array.values)
             stim_dt = validate_stim_dt_seconds(stim_array.dt)
@@ -1094,7 +1100,17 @@ class Project:
                     existing_experiment.data = [
                         d for d in existing_experiment.data if d is not existing_datum
                     ] + [datum]
-                elif existing_datum is not None:
+                elif isinstance(datum, InputData):
+                    # Delivered input is placed by time, like a run's.
+                    _place_block_input(
+                        existing_experiment,
+                        datum,
+                        time_offset_seconds,
+                        datum.end_s,
+                    )
+                elif existing_datum is not None and not isinstance(
+                    existing_datum, InputData
+                ):
                     self.logger.info(
                         f"  - appending '{datum.name}' to '{datum.name}' at {time_offset_seconds}s"
                     )
@@ -1519,56 +1535,6 @@ class Project:
         self.update_limits()
         self.mark_dirty()
 
-    def suggested_simulation_time_seconds(self) -> float:
-        """Return the longest stim-array duration across the project.
-
-        The full stim length is used as the suggested simulation time so
-        that any pre-Run modification (Pad, Loop, Trim, manual editing)
-        is faithfully reflected in the Run dialog's default. In particular,
-        padding a stim with trailing zeros to create a "ring-out" period
-        produces the same end state as the dialog would: the simulator
-        reads the entire stim, including the trailing zeros, and produces
-        no teaching current during that interval.
-        """
-        if not self.stim_arrays:
-            return float(self.max_time_secs) if self.max_time_secs > 0 else 1.0
-        candidates: list[float] = []
-        for stim_array in self.stim_arrays.values():
-            n_rows = int(stim_array.values.shape[0])
-            if n_rows == 0:
-                continue
-            candidates.append(n_rows * stim_array.dt)
-        if not candidates:
-            return 1.0
-        return max(candidates)
-
-    def _stim_array_lengths(self) -> dict[str, int]:
-        return {
-            name: int(stim_array.values.shape[0])
-            for name, stim_array in self.stim_arrays.items()
-        }
-
-    def tile_stim_arrays_to_length(self, target_seconds: float) -> None:
-        """Extend every stim array via tiling so each covers `target_seconds`."""
-        if target_seconds < 0:
-            raise ValueError(f"target_seconds must be >= 0, got {target_seconds}")
-        lengths_before = self._stim_array_lengths()
-        for stim_array in self.stim_arrays.values():
-            current_n = int(stim_array.values.shape[0])
-            if current_n == 0:
-                continue
-            n_target = int(math.ceil(target_seconds / stim_array.dt))
-            if n_target <= current_n:
-                continue
-            full_tiles = (n_target + current_n - 1) // current_n
-            tiled = np.tile(stim_array.values, (full_tiles, 1))
-            stim_array.values = tiled[:n_target]
-        if self._stim_array_lengths() != lengths_before:
-            # Not undoable; earlier length-changing commands would go stale.
-            self.history.clear()
-        self.update_limits()
-        self.mark_dirty()
-
     def trim_stim_array_would_delete_data(self, total_time_seconds: float) -> bool:
         """
         Check whether trimming all StimArrays in the project to a length of total_time_seconds would delete data
@@ -1807,12 +1773,6 @@ class Project:
         network = self.networks.get(experiment.network_id)
         return network is not None and network.capabilities().simulated
 
-    def simulated_until_s(self) -> float:
-        """The furthest any network has run (0 without networks)."""
-        return max(
-            (float(n.clock_head_s()) for n in self.networks.values()), default=0.0
-        )
-
     @property
     def stim_arrays(self) -> dict[str, StimArray]:
         """The project's input arrays, by name."""
@@ -1847,61 +1807,89 @@ class Project:
         self._network_sessions[network_id] = name
         return name
 
-    def prepare_run(
-        self, network_id: str, seconds: float, padding_s: float = 0.0
-    ) -> tuple[float, float]:
-        """Size the stim arrays for a run of ``seconds`` on a network.
-
-        For a continuous network (state carries over, e.g. Brian2) the arrays
-        are padded in time to its clock + ``seconds`` + ``padding_s``; every
-        network gets them at least as wide as its neuron count (trailing zero
-        columns: no stimulation). Padding may clear the undo history, whose
-        listeners update widgets: call this on the GUI thread. Returns the
-        block window (clock, clock + seconds).
-        """
-        network = self.networks[network_id]
-        self.sync_network_inputs(network)
-        clock = float(network.clock_head_s())
-        lengths_before = self._stim_array_lengths()
-        capabilities = network.capabilities()
-        mode = capabilities.input_extension or (
-            "pad"
-            if capabilities.state_continuity == StateContinuity.CONTINUOUS
-            else "none"
+    def protocol_duration_seconds(self, names: Sequence[str] | None = None) -> float:
+        """Length of the protocol (the longest of the input arrays ``names``,
+        default all), ``0.0`` without arrays."""
+        arrays = [
+            self.stim_arrays[n]
+            for n in (self.stim_arrays if names is None else names)
+            if n in self.stim_arrays
+        ]
+        return max(
+            (float(a.dt) * float(a.values.shape[0]) for a in arrays), default=0.0
         )
-        if mode == "tile":
-            # Some models repeat periodic stimuli rather than pad.
-            self.tile_stim_arrays_to_length(clock + seconds)
-        elif mode == "pad":
-            self.pad_stim_arrays(clock + seconds + padding_s)
-        if self._stim_array_lengths() != lengths_before:
-            # Padding outside the history would make undoing an earlier
-            # length change (Trim/Resize/Pad) slice the wrong rows.
-            self.history.clear()
-        self.pad_stim_arrays_to_neuron_count(len(network.neurons()))
-        return clock, clock + seconds
 
-    def compile_block(
+    def delivery_request(
         self,
         network_id: str,
-        window_s: tuple[float, float],
+        seconds: float | None = None,
+        *,
+        span_s: tuple[float, float] | None = None,
+        repeat: bool | None = None,
         stim_names: Sequence[str] | None = None,
         label: str = "",
-    ) -> CompiledBlock:
+    ) -> BlockRequest:
+        """The block delivering protocol span ``span_s`` (default: the whole
+        protocol) on a network, from its clock.
+
+        The block lasts ``seconds`` (default: the span's length). Past the
+        span it is filled with zeros, or with the span repeated (``repeat``;
+        default: when the network repeats periodic input, capability
+        ``input_extension == "tile"``). Arrays are cut block-local (row 0 at
+        the clock) and at least as wide as the network's channel count; the
+        design arrays are not changed."""
+        network = self.networks[network_id]
+        self.sync_network_inputs(network)
+        names = list(self.stim_arrays) if stim_names is None else list(stim_names)
+        arrays = [self.stim_arrays[name] for name in names]
+        protocol_s = self.protocol_duration_seconds(names)
+        a, b = (0.0, protocol_s) if span_s is None else span_s
+        a, b = max(0.0, float(a)), max(float(a), float(b))
+        duration = (b - a) if seconds is None else max(0.0, float(seconds))
+        if repeat is None:
+            repeat = network.capabilities().input_extension == "tile"
+        assignment = network.default_id_assignment()
+        blocks = tuple(
+            _block_local(stim, a, b, duration, repeat, assignment.n_channels)
+            for stim in arrays
+        )
+        clock = float(network.clock_head_s())
+        return BlockRequest(
+            blocks, (clock, clock + duration), assignment, label, (a, b)
+        )
+
+    def compile_block(self, network_id: str, request: BlockRequest) -> CompiledBlock:
+        """Compile a block (see delivery_request) on its network."""
         network = self.networks[network_id]
         self.sync_network_inputs(network)
         if network.state() in (NetworkState.DEFINED, NetworkState.FAULTED):
             # Prepare first (again after a fault: e.g. the rig is connected
             # now, or a helper restarts); compile reports a remaining fault.
             network.prepare()
-        names = list(self.stim_arrays) if stim_names is None else list(stim_names)
-        request = BlockRequest(
-            tuple(self.stim_arrays[name] for name in names),
-            (float(window_s[0]), float(window_s[1])),
-            network.default_id_assignment(),
-            label,
-        )
         return network.compile(request)
+
+    def compile_run(
+        self,
+        network_id: str,
+        seconds: float | None = None,
+        *,
+        span_s: tuple[float, float] | None = None,
+        repeat: bool | None = None,
+        stim_names: Sequence[str] | None = None,
+        label: str = "",
+    ) -> CompiledBlock:
+        """delivery_request, compiled."""
+        return self.compile_block(
+            network_id,
+            self.delivery_request(
+                network_id,
+                seconds,
+                span_s=span_s,
+                repeat=repeat,
+                stim_names=stim_names,
+                label=label,
+            ),
+        )
 
     def submit_block(
         self,
@@ -1918,14 +1906,10 @@ class Project:
         network = self.networks[block.network_id]
         started_at = _now_iso()
         handle = network.submit(block)
+        target = self.session_group_name(network.id) if group is None else group
 
-        def on_done(readout: Readout | None) -> None:
-            if readout is None or readout.stored_group is not None:
-                return  # nothing recorded, or already in its data group
-            if block.network_id not in self.networks:
-                return  # removed meanwhile; nothing to attach the data to
-            groups_before = set(self.experiments)
-            provenance = RunProvenance(
+        def provenance(readout: Readout | None) -> RunProvenance:
+            return RunProvenance(
                 run_id=handle.run_id,
                 network_id=network.id,
                 network_name=network.name,
@@ -1936,17 +1920,91 @@ class Project:
                 content_hash=block.content_hash,
                 window_s=block.request.window_s,
                 started_at=started_at,
-                finished_at=_now_iso(),
+                finished_at=None if readout is None else _now_iso(),
                 accepted_issues=tuple(accepted_issue_codes),
-                time_scale=float(readout.time_scale),
+                time_scale=1.0 if readout is None else float(readout.time_scale),
                 broadcast_id=broadcast_id,
+                inputs=tuple(d.port for d in block.delivered),
+                protocol_span_s=block.request.protocol_span_s,
             )
-            stored = self.store_readout(network, readout, provenance, group=group)
+
+        def on_done(readout: Readout | None) -> None:
+            if readout is None or readout.stored_group is not None:
+                return  # nothing recorded, or already in its data group
+            if block.network_id not in self.networks:
+                return  # removed meanwhile; nothing to attach the data to
+            groups_before = set(self.experiments)
+            stored = self.store_readout(
+                network,
+                readout,
+                provenance(readout),
+                group=group,
+                delivered=block.delivered,
+            )
             if stored in self.experiments:
                 self._notify_run_stored(network.id, stored, stored not in groups_before)
 
+        if handle.status == RunStatus.AWAITING_IMPORT and block.delivered:
+            # A hand-off: its input is recorded when its files are written
+            # (now); the recording's import later takes it over.
+            self.store_handed_off_input(network, block, provenance(None), target)
         handle.on_done(on_done)
+        self._notify_block_submitted(network.id, target, block, handle)
         return handle
+
+    def store_handed_off_input(
+        self,
+        network: NeuralNetwork,
+        block: CompiledBlock,
+        provenance: RunProvenance,
+        group: str,
+    ) -> None:
+        """Record what a handed-off block delivers in ``group`` (one undoable
+        step); attach_import_to_pending_run moves it to the recording."""
+        start = float(block.request.window_s[0])
+        with self.edit_experiments([group], f"Hand off to {network.name}"):
+            experiment = self.experiments.get(group)
+            if experiment is None:
+                experiment = Experiment(group, 0.0, [0.0], [])
+                self.experiments[group] = experiment
+            for datum in _input_datasets(block.delivered, provenance.run_id):
+                _place_block_input(experiment, datum, start, block.request.duration_s)
+            experiment.network_id = network.id
+            end = start + block.request.duration_s
+            experiment.duration = max(experiment.duration, end)
+            experiment.timepoints = sorted(set(experiment.timepoints) | {start, end})
+            self.update_limits()
+            self.mark_dirty()
+
+    def on_block_submitted(
+        self, callback: Callable[[str, str, CompiledBlock, RunHandle], None]
+    ) -> Callable[[], None]:
+        """Call ``callback(network_id, group, block, handle)`` whenever a
+        block is submitted (its delivered input is known before its data
+        arrive); returns unsubscribe. Bound methods are held weakly."""
+        listener = weakref.WeakMethod(callback) if ismethod(callback) else callback
+        self._block_submitted_listeners.append(listener)
+
+        def unsubscribe() -> None:
+            if listener in self._block_submitted_listeners:
+                self._block_submitted_listeners.remove(listener)
+
+        return unsubscribe
+
+    def _notify_block_submitted(
+        self, network_id: str, group: str, block: CompiledBlock, handle: RunHandle
+    ) -> None:
+        for listener in tuple(self._block_submitted_listeners):
+            callback = (
+                listener() if isinstance(listener, weakref.WeakMethod) else listener
+            )
+            if callback is None:
+                self._block_submitted_listeners.remove(listener)
+                continue
+            try:
+                callback(network_id, group, block, handle)
+            except Exception:
+                self.logger.exception("Block-submitted listener failed")
 
     def on_run_stored(
         self, callback: Callable[[str, str, bool], None]
@@ -2015,30 +2073,101 @@ class Project:
             started_at=str(record.get("written_at", "")),
             finished_at=_now_iso(),
         )
-        with self.edit_experiments([group], f"Attach {group} to {record['label']}"):
+        # The input recorded when the block was handed off moves to the
+        # recording, on the recording's time axis (it starts with the block).
+        holders = [
+            name
+            for name, held in self.experiments.items()
+            if name != group
+            and any(
+                isinstance(d, InputData) and any(s.run_id == run_id for s in d.segments)
+                for d in held.data
+            )
+        ]
+        with self.edit_experiments(
+            [group, *holders], f"Attach {group} to {record['label']}"
+        ):
             experiment = self.experiments[group]
             experiment.network_id = network.id
+            moved_inputs: list[str] = []
+            for name in holders:
+                for datum in self.experiments[name].data:
+                    if not isinstance(datum, InputData):
+                        continue
+                    mine = [s for s in datum.segments if s.run_id == run_id]
+                    if not mine:
+                        continue
+                    datum.segments = [s for s in datum.segments if s.run_id != run_id]
+                    t0 = float(mine[0].t0_s)
+                    _place_block_input(
+                        experiment,
+                        InputData(
+                            datum.name,
+                            datum.units,
+                            datum.dt,
+                            datum.channel_neurons,
+                            [
+                                InputSegment(
+                                    float(s.t0_s) - t0,
+                                    s.values,
+                                    s.run_id,
+                                    s.protocol,
+                                    s.protocol_hash,
+                                    s.gain,
+                                )
+                                for s in mine
+                            ],
+                            datum.stim_type,
+                        ),
+                        0.0,
+                        max(
+                            float(s.t0_s) - t0 + s.rows * float(datum.dt) for s in mine
+                        ),
+                    )
+                    moved_inputs.append(datum.name)
+                holder = self.experiments[name]
+                # Inputs left without runs go; so does a group left empty
+                # (e.g. the one the hand-off was recorded in).
+                holder.data = [
+                    d
+                    for d in holder.data
+                    if not (isinstance(d, InputData) and not d.segments)
+                ]
+                if not holder.data:
+                    del self.experiments[name]
+            provenance = dataclasses.replace(provenance, inputs=tuple(moved_inputs))
             experiment.runs = [*experiment.runs, provenance.to_dict()]
         self.mark_dirty()
 
     def compile_broadcast(
-        self, network_ids: Sequence[str], seconds: float, padding_s: float = 0.0
+        self,
+        network_ids: Sequence[str],
+        seconds: float | None = None,
+        *,
+        span_s: tuple[float, float] | None = None,
+        repeat: bool | None = None,
     ) -> list[CompiledBlock]:
-        """Compile the stim arrays for each network (``seconds`` from its own
-        clock), all before any runs, so every report can be shown at once."""
-        blocks = []
-        for network_id in network_ids:
-            window = self.prepare_run(network_id, seconds, padding_s)
-            blocks.append(self.compile_block(network_id, window))
-        return blocks
+        """Compile the protocol for each network (from its own clock), all
+        before any runs, so every report can be shown at once."""
+        return [
+            self.compile_run(network_id, seconds, span_s=span_s, repeat=repeat)
+            for network_id in network_ids
+        ]
 
     def run_broadcast(
-        self, network_ids: Sequence[str], seconds: float, padding_s: float = 0.0
+        self,
+        network_ids: Sequence[str],
+        seconds: float | None = None,
+        *,
+        span_s: tuple[float, float] | None = None,
+        repeat: bool | None = None,
     ) -> tuple[str, list[RunHandle]]:
         """Run the same input on several networks, one after another (scripts
         and tests; the GUI waits for each run). Raises ``ValueError`` with the
         reports when any block has errors. Returns the broadcast id."""
-        blocks = self.compile_broadcast(network_ids, seconds, padding_s)
+        blocks = self.compile_broadcast(
+            network_ids, seconds, span_s=span_s, repeat=repeat
+        )
         problems = [
             f"{self.networks[b.network_id].name}:\n{b.report.summary()}"
             for b in blocks
@@ -2059,11 +2188,14 @@ class Project:
 
     def run_network(
         self,
-        seconds: float,
+        seconds: float | None = None,
         network_id: str | None = None,
-        padding_s: float = 0.0,
+        *,
+        span_s: tuple[float, float] | None = None,
+        repeat: bool | None = None,
     ) -> RunHandle:
-        """Prepare, compile and submit one block (scripts, console, tests).
+        """Deliver the protocol (``span_s``, default all of it) for ``seconds``
+        (default: its length) on a network (scripts, console, tests).
 
         Raises ``ValueError`` with the report when the block has errors;
         warnings are accepted. With the default synchronous executor the
@@ -2074,8 +2206,7 @@ class Project:
             if network is None:
                 raise ValueError("The project has no network to run.")
             network_id = network.id
-        window = self.prepare_run(network_id, seconds, padding_s)
-        block = self.compile_block(network_id, window)
+        block = self.compile_run(network_id, seconds, span_s=span_s, repeat=repeat)
         if not block.report.ok:
             raise ValueError(block.report.summary())
         return self.submit_block(
@@ -2089,12 +2220,14 @@ class Project:
         provenance: RunProvenance,
         *,
         group: str | None = None,
+        delivered: Sequence[DeliveredInput] = (),
     ) -> str:
-        """Put a run's data into the network's session group, or ``group``
-        (one undoable step); returns the group name."""
+        """Put a run's data, and the input it ``delivered``, into the
+        network's session group, or ``group`` (one undoable step); returns
+        the group name."""
         session = group is None
         group = self.session_group_name(network.id) if group is None else group
-        if not readout.datasets:
+        if not readout.datasets and not delivered:
             return group  # nothing recorded: no (empty) data group
         existing = self.experiments.get(group)
         if session and existing is not None and not _fits(existing, readout.datasets):
@@ -2154,6 +2287,9 @@ class Project:
             and not refilled
             else None
         )
+        # The input goes where the block started, for as long as it ran.
+        input_start = float(provenance.window_s[0])
+        inputs = _input_datasets(delivered, provenance.run_id)
         self._place_readout(
             group,
             network.id,
@@ -2162,6 +2298,7 @@ class Project:
             max(0.0, stop - start),
             provenance,
             cut_after=cut_after,
+            inputs=(inputs, input_start, max(0.0, stop - input_start)),
         )
         return group
 
@@ -2183,6 +2320,7 @@ class Project:
         provenance: RunProvenance,
         *,
         cut_after: float | None = None,
+        inputs: tuple[Sequence[InputData], float, float] = ((), 0.0, 0.0),
     ) -> None:
         label = f"Run on {provenance.network_name}"
         datasets = [
@@ -2190,6 +2328,18 @@ class Project:
             for d in readout.datasets
             if isinstance(d, (TraceData, SpikeData, SynapseData))
         ]
+        input_data, input_offset, input_duration = inputs
+
+        def place(experiment: Experiment) -> None:
+            _place_datasets(experiment, datasets, offset, duration)
+            for datum in input_data:
+                _place_block_input(experiment, datum, input_offset, input_duration)
+            end = input_offset + input_duration
+            if input_data and end > experiment.duration:
+                experiment.duration = end
+                experiment.timepoints = sorted(
+                    set(experiment.timepoints) | {input_offset, end}
+                )
 
         def annotate(experiment: Experiment) -> None:
             experiment.network_id = network_id
@@ -2201,13 +2351,15 @@ class Project:
 
         existing = self.experiments.get(group)
         if existing is not None and (
-            cut_after is not None or not _appends_only(existing, datasets, offset)
+            cut_after is not None
+            or not _appends_only(existing, datasets, offset)
+            or not _appends_only(existing, input_data, input_offset)
         ):
             # Overwrites earlier data (e.g. after a checkpoint restore): the
             # general path snapshots the group for undo.
             with self.edit_experiments([group], label):
                 experiment = self.experiments[group]
-                _place_datasets(experiment, datasets, offset, duration)
+                place(experiment)
                 if cut_after is not None:
                     _cut_after(experiment, cut_after, runs_from=offset)
                 annotate(experiment)
@@ -2224,7 +2376,7 @@ class Project:
             if experiment is None:
                 experiment = Experiment(group, 0.0, [0.0], [])
                 self.experiments[group] = experiment
-            _place_datasets(experiment, datasets, offset, duration)
+            place(experiment)
             annotate(experiment)
             self.update_limits()
 
@@ -2766,6 +2918,35 @@ def _place_block_trace(
     existing.traces = np.concatenate([old[:, :start], values, old[:, stop:]], axis=1)
 
 
+def _block_local(
+    stim: StimArray,
+    span_start: float,
+    span_stop: float,
+    duration: float,
+    repeat: bool,
+    n_channels: int,
+) -> StimArray:
+    """``stim``'s protocol span [span_start, span_stop) as a block of
+    ``duration`` seconds from row 0: zeros past the span, or the span
+    repeated; at least ``n_channels`` columns."""
+    dt = float(stim.dt)
+    values = ensure_2d_stim_values(stim.values)
+    first = min(seconds_to_samples_nearest(span_start, dt), values.shape[0])
+    last = min(seconds_to_samples_nearest(span_stop, dt), values.shape[0])
+    span = values[first:last]
+    rows = seconds_to_samples_nearest(duration, dt)
+    width = max(int(values.shape[1]), int(n_channels))
+    block = np.zeros((rows, width), dtype=values.dtype)
+    if span.shape[0] and rows:
+        if repeat:
+            reps = -(-rows // span.shape[0])
+            block[:, : span.shape[1]] = np.tile(span, (reps, 1))[:rows]
+        else:
+            n = min(rows, span.shape[0])
+            block[:n, : span.shape[1]] = span[:n]
+    return StimArray(stim.name, stim.stim_type, block, stim.units, dt)
+
+
 def _now_iso() -> str:
     return datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
 
@@ -2786,6 +2967,101 @@ def _place_datasets(
     end = offset + duration
     experiment.duration = max(experiment.duration, end)
     experiment.timepoints = sorted(set(experiment.timepoints) | {offset, end})
+
+
+def _input_datasets(
+    delivered: Sequence[DeliveredInput], run_id: str
+) -> list[InputData]:
+    """A block's delivered input as block-local InputData (one segment at 0)."""
+    return [
+        InputData(
+            d.port,
+            d.units,
+            float(d.dt),
+            tuple(d.channel_neurons),
+            [
+                InputSegment(
+                    0.0, d.values, run_id, d.protocol, d.protocol_hash, float(d.gain)
+                )
+            ],
+            int(d.stim_type),
+        )
+        for d in delivered
+    ]
+
+
+def _input_name(experiment: Experiment, datum: InputData) -> str:
+    """The name ``datum`` is stored under: its port, unless the group holds
+    that port in other units or at another step (then "port [units]")."""
+    existing = find_by_name_and_type(experiment.data, datum.name, InputData)
+    if existing is None or (
+        existing.units == datum.units and np.isclose(existing.dt, datum.dt)
+    ):
+        return datum.name
+    return f"{datum.name} [{datum.units}, {datum.dt:g} s]"
+
+
+def _place_block_input(
+    experiment: Experiment, datum: InputData, offset: float, duration: float
+) -> None:
+    """Append a block's input (block-local segments) at ``offset``, cut to
+    ``duration`` (what ran); it replaces what earlier blocks left from the
+    offset on. New buffers and lists, never in place (undo keeps the old)."""
+    dt = float(datum.dt)
+    rows = int(round(max(0.0, duration) / dt))
+    segments = [
+        InputSegment(
+            offset + float(seg.t0_s),
+            seg.values[: max(0, rows - int(round(float(seg.t0_s) / dt)))],
+            seg.run_id,
+            seg.protocol,
+            seg.protocol_hash,
+            seg.gain,
+        )
+        for seg in datum.segments
+    ]
+    segments = [seg for seg in segments if seg.rows]
+    if not segments:
+        return
+    name = _input_name(experiment, datum)
+    existing = find_by_name_and_type(experiment.data, name, InputData)
+    if existing is None:
+        experiment.data.append(
+            InputData(
+                name,
+                datum.units,
+                dt,
+                tuple(datum.channel_neurons),
+                segments,
+                datum.stim_type,
+            )
+        )
+        return
+    kept = _segments_before(existing, offset)
+    existing.segments = kept + segments
+    if len(datum.channel_neurons) > len(existing.channel_neurons):
+        existing.channel_neurons = tuple(datum.channel_neurons)
+
+
+def _segments_before(datum: InputData, end: float) -> list[InputSegment]:
+    """``datum``'s segments cut at ``end`` (new list; cut segments copied)."""
+    dt = float(datum.dt)
+    kept = []
+    for seg in datum.segments:
+        if seg.t0_s >= end - 1e-9:
+            continue
+        rows = int(round((end - float(seg.t0_s)) / dt))
+        if rows < seg.rows:
+            seg = InputSegment(
+                seg.t0_s,
+                seg.values[:rows].copy(),
+                seg.run_id,
+                seg.protocol,
+                seg.protocol_hash,
+                seg.gain,
+            )
+        kept.append(seg)
+    return kept
 
 
 def _fits(experiment: Experiment, datasets: Sequence[Data]) -> bool:
@@ -2818,6 +3094,8 @@ def _cut_after(experiment: Experiment, end: float, *, runs_from: float) -> None:
             mask = datum.timestamps < end - 1e-12
             datum.values = datum.values[:, :, mask].copy()
             datum.timestamps = datum.timestamps[mask].copy()
+        elif isinstance(datum, InputData):
+            datum.segments = _segments_before(datum, end)
     experiment.duration = end
     experiment.timepoints = sorted(
         {t for t in experiment.timepoints if t <= end} | {end}
@@ -2833,7 +3111,7 @@ def _cut_after(experiment: Experiment, end: float, *, runs_from: float) -> None:
 
 def _appends_only(
     experiment: Experiment,
-    datasets: Sequence[TraceData | SpikeData | SynapseData],
+    datasets: Sequence[TraceData | SpikeData | SynapseData | InputData],
     offset: float,
 ) -> bool:
     """Whether placing ``datasets`` at ``offset`` only extends the group."""
@@ -2849,6 +3127,8 @@ def _appends_only(
         elif isinstance(existing, SynapseData):
             times = existing.timestamps
             overlaps = bool(times.size) and float(np.max(times)) >= offset - eps
+        elif isinstance(existing, InputData):
+            overlaps = existing.end_s > offset + eps
         else:
             overlaps = False
         if overlaps:
@@ -2872,6 +3152,8 @@ def _group_extent(experiment: Experiment) -> dict:
                 if isinstance(datum, SpikeData)
                 else datum.timestamps.size
                 if isinstance(datum, SynapseData)
+                else len(datum.segments)
+                if isinstance(datum, InputData)
                 else 0  # a curve has no time axis
             )
             for datum in experiment.data
@@ -2898,6 +3180,8 @@ def _truncate_group(experiment: Experiment, extent: dict) -> None:
         elif isinstance(datum, SynapseData):
             datum.values = datum.values[:, :, :size].copy()
             datum.timestamps = datum.timestamps[:size].copy()
+        elif isinstance(datum, InputData):
+            datum.segments = list(datum.segments[:size])
         kept.append(datum)
     experiment.data = kept
     experiment.duration = extent["duration"]

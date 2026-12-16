@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from neuroseq.data import InputData
 from neuroseq.example_projects import two_hh_neurons_with_plasticity
 from neuroseq.stimulation.dynamic_input.stdp_window_dialog import StdpWindowDialog
 from neuroseq.substrates.brian2.adapter import require_brian2_network
@@ -17,6 +18,9 @@ pytestmark = pytest.mark.timeout(300)
 
 
 class _BrianEditor:
+    """The input designer as a routine sees it: the selected input array (the
+    template of the routine's blocks); routines never write into it."""
+
     def __init__(self, project) -> None:
         self.project = project
         self.routine_running = False
@@ -25,92 +29,20 @@ class _BrianEditor:
         self.current_stim_modifier = SimpleNamespace(
             stim_array=project.stim_arrays["Exc_stimulation"]
         )
-        self.calls: list[np.ndarray] = []
-        self.focused_ranges: list[tuple[float, float]] = []
-        self.pad_calls: list[float] = []
-        self.cleared = 0
 
-    def clear_stim_array(self) -> None:
-        self.cleared += 1
-        self.current_stim_modifier.stim_array.values[:] = 0.0
-
-    def zero_current_stim_array(self) -> None:
-        self.cleared += 1
-        self.current_stim_modifier.stim_array.values[:] = 0.0
-
-    def current_stim_array_has_any_data(self) -> bool:
-        return bool(np.any(self.current_stim_modifier.stim_array.values))
-
-    def current_stim_array_last_stimulus_sample(self) -> int:
-        values = self.current_stim_modifier.stim_array.values
-        nonzero_rows = np.flatnonzero(np.any(values != 0, axis=1))
-        if nonzero_rows.size == 0:
-            return 0
-        return int(nonzero_rows[-1]) + 1
+    @property
+    def calls(self) -> list[np.ndarray]:
+        """The blocks the routine delivered, as its data group recorded them."""
+        stim = self.current_stim_modifier.stim_array
+        blocks: list[np.ndarray] = []
+        for group in self.project.experiments.values():
+            for datum in group.data:
+                if isinstance(datum, InputData) and datum.name == stim.name:
+                    blocks.extend(segment.values for segment in datum.segments)
+        return blocks
 
     def window(self) -> SimpleNamespace:
         return SimpleNamespace(raise_=lambda: None, activateWindow=lambda: None)
-
-    def pad_stim_array_to(self, total_length_secs: float) -> None:
-        self.pad_calls.append(total_length_secs)
-        stim = self.current_stim_modifier.stim_array
-        target_samples = int(round(total_length_secs / stim.dt))
-        if stim.values.shape[0] < target_samples:
-            pad = np.zeros(
-                (target_samples - stim.values.shape[0], stim.values.shape[1])
-            )
-            stim.values = np.vstack((stim.values, pad))
-            self.project.stim_arrays[stim.name] = stim
-            self.current_stim_modifier.stim_array = stim
-
-    def _target_samples(self) -> int:
-        stim = self.current_stim_modifier.stim_array
-        return max(
-            1,
-            int(
-                np.ceil(
-                    require_brian2_network(self.project).model.get_sim_time_secs()
-                    / stim.dt
-                )
-            ),
-        )
-
-    def reset_stim_array(self) -> None:
-        # Mirrors StimEditor.reset_stim_array(): trim the array back to the
-        # current simulation head (never growing it). dynamic_input_blocks
-        # .append_block() relies on this actually trimming - the example
-        # project's stim arrays ship pre-authored at several seconds long,
-        # so without a real trim here every appended probe would land far
-        # past the end of the recorded trace.
-        self.reset_count = getattr(self, "reset_count", 0) + 1
-        stim = self.current_stim_modifier.stim_array
-        target_samples = self._target_samples()
-        if stim.values.shape[0] > target_samples:
-            stim.values = stim.values[:target_samples]
-
-    def current_stim_array_has_unsimulated_tail(self) -> bool:
-        stim = self.current_stim_modifier.stim_array
-        return bool(np.any(stim.values[self._target_samples() :, :]))
-
-    def trim_stim_array_after(self, end_seconds: float) -> None:
-        self.trimmed_after = end_seconds
-
-    def focus_time_range(self, start: float, stop: float) -> None:
-        self.focused_ranges.append((start, stop))
-
-    def apply_pattern(
-        self, neuron_slice: slice, time_slice: slice, values: np.ndarray
-    ) -> None:
-        del neuron_slice
-        self.calls.append(values.copy())
-        stim = self.current_stim_modifier.stim_array
-        stop = int(time_slice.stop)
-        if stop > stim.values.shape[0]:
-            pad = np.zeros((stop - stim.values.shape[0], stim.values.shape[1]))
-            stim.values = np.vstack((stim.values, pad))
-            self.project.stim_arrays[stim.name] = stim
-            self.current_stim_modifier.stim_array = stim
-        stim.values[time_slice, :] = values
 
 
 def test_stdp_window_closed_loop_measures_ltd_and_ltp_on_real_model(
@@ -126,18 +58,9 @@ def test_stdp_window_closed_loop_measures_ltd_and_ltp_on_real_model(
     editor = _BrianEditor(project)
     dialog = StdpWindowDialog(editor)  # type: ignore[arg-type]
     qtbot.addWidget(dialog)
-    # The fixture ships a stim array with pre-authored content past the
-    # (unsimulated) start; confirm clearing it so the sweep runs from a
-    # clean slate at the simulation head, matching the carefully controlled
-    # initial state set up above - this also exercises the
-    # confirm-start-routine path. ("Continue" would instead preserve that
-    # pre-authored content and simulate through it first, which is exactly
-    # what test_continue_preserves_existing_stimulus_in_continuous_mode
-    # covers on a fast fake model.)
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.stdp_window_dialog.confirm_start_routine",
-        lambda *args, **kwargs: "clear",
-    )
+    # The fixture ships a stim array with pre-authored content; the sweep's
+    # blocks are its own, so that content is neither delivered nor changed.
+    kept = project.stim_arrays["Exc_stimulation"].values.copy()
 
     # Continuous mode: append-and-run-forward, no checkpoints.
     dialog.cmb_sweep_mode.setCurrentText(dialog.CONTINUOUS_MODE)
@@ -164,8 +87,9 @@ def test_stdp_window_closed_loop_measures_ltd_and_ltp_on_real_model(
     assert any(
         name.startswith(f"{network.name} STDP window ") for name in project.experiments
     )
-    assert project.stim_arrays["Exc_stimulation"].values.shape[0] > 2000
-    assert editor.reset_count >= 1
+    np.testing.assert_array_equal(project.stim_arrays["Exc_stimulation"].values, kept)
+    # Its data group recorded every block it delivered.
+    assert len(editor.calls) == 1 + 2 * (1 + 1)
     assert b2_model.checkpoints == ["Initial state"]
 
 
@@ -181,11 +105,6 @@ def test_stdp_window_weight_readout_measures_ltd_and_ltp(qtbot, monkeypatch) -> 
     editor = _BrianEditor(project)
     dialog = StdpWindowDialog(editor)  # type: ignore[arg-type]
     qtbot.addWidget(dialog)
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.stdp_window_dialog.confirm_start_routine",
-        lambda *args, **kwargs: "continue",
-    )
-
     # Reset mode (the default): each Δt is measured from the baseline weight via
     # a store/restore checkpoint, giving a clean window on the real synapse.
     dialog.cmb_readout.setCurrentText(dialog.WEIGHT_READOUT)
@@ -206,9 +125,9 @@ def test_stdp_window_weight_readout_measures_ltd_and_ltp(qtbot, monkeypatch) -> 
     result_by_delta = dict(dialog._results)
     assert result_by_delta[-30.0] < 0.0  # post-before-pre depresses (LTD)
     assert result_by_delta[30.0] > 0.0  # pre-before-post potentiates (LTP)
-    # Weight mode reads the monitor, so no pre-only probe blocks are appended
-    # (reset mode's own per-point zero-out write - see _restore_baseline() in
-    # stdp_window_dialog.py - is excluded here, since it is neither).
+    # Weight mode reads the monitor, so no pre-only probe blocks are delivered
+    # (the idle run reading the baseline weight is all zeros).
+    assert editor.calls
     for block in editor.calls:
         if not np.any(block):
             continue

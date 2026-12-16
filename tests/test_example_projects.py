@@ -264,7 +264,7 @@ def test_hh_stdp_example_is_two_neuron_and_potentiates() -> None:
     assert len(model.network["Ce"]) == 1
 
     # the pre-before-post pairing protocol potentiates the plastic weight
-    project.run_network(project.suggested_simulation_time_seconds())
+    project.run_network()
     we = np.asarray(model.network["synapse"].we).ravel() / float(b2.nS)
     assert we[-1] > we[0]
 

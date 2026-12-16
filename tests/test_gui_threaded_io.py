@@ -273,18 +273,22 @@ def _record_history_threads(project: Project) -> list[tuple[str, bool]]:
     return events
 
 
-def test_simulation_clears_history_on_the_gui_thread(
+def test_a_run_past_the_protocol_leaves_the_design_and_its_history(
     qtbot: QtBot, gui: ProjectWorkspace
 ) -> None:
+    """Runs deliver a copy of the protocol from the clock: a run longer than
+    the protocol neither pads the input arrays nor clears their history."""
     project = default_project()
     gui.load_project(project)
     events = _record_history_threads(project)
+    lengths = {n: s.values.shape for n, s in project.stim_arrays.items()}
     longest = max(s.values.shape[0] * s.dt for s in project.stim_arrays.values())
 
     gui.run_controller.run_on_network(longest + 0.01)
     qtbot.waitUntil(lambda: gui._background_job.worker is None, timeout=WAIT_TIMEOUT_MS)
 
-    assert ("clear", True) in events
+    assert {n: s.values.shape for n, s in project.stim_arrays.items()} == lengths
+    assert ("clear", True) not in events
     assert all(on_main for _event, on_main in events)
 
 
@@ -320,7 +324,7 @@ def test_simulation_that_cannot_be_prepared_is_reported_and_releases_the_guard(
     def _fail(*_args: object) -> None:
         raise ValueError("bad stim arrays")
 
-    monkeypatch.setattr(project, "prepare_run", _fail)
+    monkeypatch.setattr(project, "delivery_request", _fail)
     gui.run_controller.run_on_network(0.01)
 
     assert [call["name"] for call in qmessagebox_calls] == ["critical"]

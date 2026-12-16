@@ -43,6 +43,8 @@ from neuroseq.core.compile import CompileIssue
 from neuroseq.core.compile import CompileReport
 from neuroseq.core.compile import Severity
 from neuroseq.core.compile import StimArrayLike
+from neuroseq.core.compile import block_rows
+from neuroseq.core.compile import seconds_to_samples
 from neuroseq.core.network import BaseNetwork
 from neuroseq.core.network import NetworkState
 from neuroseq.core.neurons import NeuronRegistry
@@ -210,7 +212,7 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
             ),
             execution_modes=frozenset({ExecutionMode.DIRECT}),
             simulated=True,
-            # Stim arrays are tiled (repeated) to the run's end, as before.
+            # A run longer than the protocol repeats it (periodic input).
             input_extension="tile",
         )
 
@@ -263,11 +265,13 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
         plan = PythonRunPlan(
             stims_dict={
                 stim.name: {
-                    "array": (self.native_values(stim.name, stim) or (stim.values, ""))[
-                        0
-                    ]
-                    if stim.units == ARBITRARY_UNIT
-                    else stim.values,
+                    "array": _network_time(
+                        (self.native_values(stim.name, stim) or (stim.values, ""))[0]
+                        if stim.units == ARBITRARY_UNIT
+                        else stim.values,
+                        block_rows(stim, request),
+                        seconds_to_samples(clock, float(stim.dt)),
+                    ),
                     "dt": stim.dt,
                 }
                 for stim in request.stim_arrays
@@ -307,3 +311,16 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
                 kinds[datum.name] = ObservableKind.MEMBRANE_VOLTAGE
         notes = [f"The model named its data group '{experiment.name}'."]
         return Readout(list(experiment.data), kinds, t0, notes=notes)
+
+
+def _network_time(values: Any, rows: slice, lead: int) -> Any:
+    """A block-local array as the simulator reads it: in network time,
+    zeros before the clock (``lead`` rows), then the block."""
+    import numpy as np
+
+    block = np.asarray(values)[rows]
+    if block.ndim == 1:
+        block = block[:, None]
+    timed = np.zeros((lead + block.shape[0], *block.shape[1:]), dtype=block.dtype)
+    timed[lead:] = block
+    return timed

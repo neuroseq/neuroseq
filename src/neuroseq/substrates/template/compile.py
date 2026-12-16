@@ -69,7 +69,8 @@ def compile_plan(
         )
     steps = max(0, int(round((stop - start) / dt_s)))
     drive = np.zeros((steps, n_neurons), dtype=np.float64)
-    times = start + np.arange(steps) * dt_s
+    # The arrays are block-local: row 0 is the block's start.
+    times = np.arange(steps) * dt_s
     for stim in request.stim_arrays:
         modality = modality_for_stim_type(int(stim.stim_type))
         if modality not in SIGNS:

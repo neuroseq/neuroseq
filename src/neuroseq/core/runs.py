@@ -68,6 +68,10 @@ class RunProvenance:
     time_scale: float = 1.0
     #: Ties together the runs of one broadcast (one input, several networks).
     broadcast_id: str | None = None
+    #: The inputs it delivered (InputData names in its data group).
+    inputs: tuple[str, ...] = ()
+    #: The protocol span delivered (``stim_arrays`` are the protocols).
+    protocol_span_s: tuple[float, float] = (0.0, 0.0)
 
     def to_dict(self) -> dict[str, Any]:
         payload = {
@@ -84,6 +88,8 @@ class RunProvenance:
             "finished_at": self.finished_at,
             "accepted_issues": list(self.accepted_issues),
             "time_scale": self.time_scale,
+            "inputs": list(self.inputs),
+            "protocol_span_s": [float(t) for t in self.protocol_span_s],
         }
         if self.broadcast_id is not None:
             payload["broadcast_id"] = self.broadcast_id
@@ -107,6 +113,8 @@ class RunProvenance:
             tuple(payload.get("accepted_issues", ())),
             float(payload.get("time_scale", 1.0)),
             payload.get("broadcast_id"),
+            tuple(payload.get("inputs", ())),
+            tuple(float(t) for t in payload.get("protocol_span_s", (0.0, 0.0))),  # type: ignore[arg-type]
         )
 
 

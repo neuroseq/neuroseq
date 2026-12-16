@@ -115,12 +115,24 @@ class CompileReport:
 
 @dataclass(frozen=True)
 class BlockRequest:
-    """Substrate-free description of one block to deliver."""
+    """Substrate-free description of one block to deliver.
+
+    ``window_s`` is in network time (the clock the block starts at, and
+    where it ends). The stim arrays are BLOCK-LOCAL: row 0 is delivered at
+    ``window_s[0]`` and each array covers the block (see block_rows); the
+    project cuts them from its protocols (Project.delivery_request).
+    ``protocol_span_s`` is the protocol span they came from (provenance).
+    """
 
     stim_arrays: tuple[StimArrayLike, ...]
     window_s: tuple[float, float]
     id_assignment: IdAssignment = field(default_factory=IdAssignment)
     label: str = ""
+    protocol_span_s: tuple[float, float] = (0.0, 0.0)
+
+    @property
+    def duration_s(self) -> float:
+        return max(0.0, float(self.window_s[1]) - float(self.window_s[0]))
 
 
 @dataclass
@@ -133,22 +145,27 @@ class CompiledBlock:
     #: How the block will run: DIRECT, or HANDOFF (a person runs the files
     #: compile wrote and the recording is imported later).
     execution_mode: ExecutionMode = ExecutionMode.DIRECT
+    #: What the block delivers, in the network's units (core.inputs): the
+    #: run stores it next to its traces and spikes.
+    delivered: tuple[Any, ...] = ()
 
 
-def window_rows(stim: StimArrayLike, window_s: tuple[float, float]) -> slice:
-    """Rows of ``stim`` covering the protocol-time window, from its own dt."""
-    start = seconds_to_samples(window_s[0], float(stim.dt))
-    stop = seconds_to_samples(window_s[1], float(stim.dt))
-    return slice(start, max(start, stop))
+def block_rows(stim: StimArrayLike, request: BlockRequest) -> slice:
+    """Rows of a block-local array that the block delivers (from row 0,
+    the block's duration at the array's own dt)."""
+    stop = seconds_to_samples(request.duration_s, float(stim.dt))
+    return slice(0, min(stop, int(np.asarray(stim.values).shape[0])))
 
 
 def block_content_hash(request: BlockRequest) -> str:
+    """Hash of what the block delivers (not of when): the same protocol
+    delivered twice hashes the same."""
     digest = hashlib.sha256()
-    digest.update(repr(tuple(float(t) for t in request.window_s)).encode())
+    digest.update(repr(float(request.duration_s)).encode())
     digest.update(repr(request.id_assignment.to_dict()["targets"]).encode())
     for stim in sorted(request.stim_arrays, key=lambda s: s.name):
         values = np.ascontiguousarray(
-            np.asarray(stim.values)[window_rows(stim, request.window_s)]
+            np.asarray(stim.values)[block_rows(stim, request)]
         )
         for part in (
             stim.name,
@@ -192,16 +209,16 @@ def generic_checks(
                 Severity.INFO, "dt_mixed", "The stim arrays use different time steps."
             )
         )
-    if arrays:
-        longest = max(_duration(s) for s in arrays)
-        tolerance = min(float(s.dt) for s in arrays) / 2
-        if start < -tolerance or stop > longest + tolerance:
+    for stim in arrays:
+        # Block-local arrays cover the block (the project sizes them).
+        if _duration(stim) < request.duration_s - float(stim.dt) / 2:
             issues.append(
                 CompileIssue(
                     Severity.ERROR,
-                    "window_outside_protocol",
-                    f"The block window {start:g}-{stop:g} s lies outside the "
-                    f"protocol (0-{longest:g} s).",
+                    "input_shorter_than_block",
+                    f"'{stim.name}' covers {_duration(stim):g} s of the "
+                    f"{request.duration_s:g} s block.",
+                    stim.name,
                 )
             )
     ignored = 0
@@ -219,7 +236,7 @@ def generic_checks(
                 )
             )
             continue
-        values = np.asarray(stim.values)[window_rows(stim, request.window_s)]
+        values = np.asarray(stim.values)[block_rows(stim, request)]
         # Values in a.u. have no fixed range (a negative current is a
         # negative value); limits of a device are its adapter's to check.
         if stim.units != ARBITRARY_UNIT and not capabilities.checks_units_itself:

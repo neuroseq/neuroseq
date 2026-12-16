@@ -435,7 +435,8 @@ def _view(
         is_checked=ws.settings.network_panel_visible,
     )
     for name, widget, icon, is_checked in [
-        ("&Input", ws.stim_editor, "mdi6.chart-timeline", True),
+        ("&Input designer", ws.stim_editor, "mdi6.chart-timeline", True),
+        ("Deli&vered input", ws.delivered_input_widget, "mdi6.import", False),
         ("&Traces", ws.trace_widget, "mdi.waves", False),
         ("&Spikes", ws.spike_widget, "ph.barcode-light", False),
         ("&Data", ws.data_widget, "mdi6.chart-donut", False),

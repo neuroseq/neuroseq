@@ -81,9 +81,7 @@ def test_brian2_structure_has_groups_and_connectivity_after_a_run(qtbot: QtBot) 
     assert structure.connectivity is not None
     assert structure.connectivity.static() is None  # not built yet: nothing invented
     assert structure.connectivity.over_time == "Cee / wee"
-    handle = project.submit_block(
-        project.compile_block(network.id, project.prepare_run(network.id, 0.02, 0))
-    )
+    handle = project.submit_block(project.compile_run(network.id, 0.02))
     qtbot.waitUntil(
         lambda: handle.status not in (RunStatus.PENDING, RunStatus.RUNNING),
         timeout=WAIT_TIMEOUT_MS * 4,

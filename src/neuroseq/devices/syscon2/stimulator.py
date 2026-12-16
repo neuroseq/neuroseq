@@ -17,7 +17,7 @@ from neuroseq.core.compile import BlockRequest
 from neuroseq.core.compile import CompileIssue
 from neuroseq.core.compile import CompileReport
 from neuroseq.core.compile import Severity
-from neuroseq.core.compile import window_rows
+from neuroseq.core.compile import block_rows
 from neuroseq.devices.syscon2.biological_network_settings import settings_of
 from neuroseq.devices.syscon2.export_service import SysconExportError
 from neuroseq.devices.syscon2.export_service import SysconExportResult
@@ -122,7 +122,7 @@ def check_block(
     """The block, and the exporter's errors/warnings as compile issues (a dry
     run into a temporary folder)."""
     issues: list[CompileIssue] = []
-    rows = window_rows(stim, request.window_s)
+    rows = block_rows(stim, request)
     settings = settings_of(state).export_settings
     if settings is None:
         settings = default_export_settings(state)

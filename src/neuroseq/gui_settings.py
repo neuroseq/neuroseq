@@ -103,7 +103,6 @@ def _load_plugin_settings(config: dict) -> dict:
 class GuiSettings:
     max_ram_synapse_plot_matrix: int = 256
     max_ram_trace_plot_matrix: int = 256
-    stim_padding_secs: int = 0
     theme: str = theme_module.DEFAULT
     llm_provider: str = "ollama"
     llm_model: str = "qwen2.5:7b"
@@ -213,7 +212,6 @@ class GuiSettings:
         return {
             "max_ram_synapse_plot_matrix": self.max_ram_synapse_plot_matrix,
             "max_ram_trace_plot_matrix": self.max_ram_trace_plot_matrix,
-            "stim_padding_secs": self.stim_padding_secs,
             "theme": self.theme,
             "llm_provider": self.llm_provider,
             "llm_model": self.llm_model,
@@ -278,7 +276,6 @@ class GuiSettings:
             max_ram_trace_plot_matrix = config.get(
                 "max_ram_trace_plot_matrix", self.max_ram_trace_plot_matrix
             )
-            stim_padding_secs = config.get("stim_padding_secs", self.stim_padding_secs)
             theme = config.get("theme", self.theme)
             llm_provider = config.get("llm_provider", self.llm_provider)
             llm_model = config.get("llm_model", self.llm_model)
@@ -333,16 +330,6 @@ class GuiSettings:
                     f"Invalid max RAM trace plot matrix in config file {config_file}: {max_ram_trace_plot_matrix}. Restoring default of 256MB"
                 )
                 self.__dict__["max_ram_trace_plot_matrix"] = 256
-            try:
-                self.__dict__["stim_padding_secs"] = max(0, int(stim_padding_secs))
-                self.logger.info(
-                    f"Loaded input padding from config file {config_file}: {stim_padding_secs}"
-                )
-            except ValueError:
-                self.logger.warning(
-                    f"Invalid input padding in config file {config_file}: {stim_padding_secs}. Restoring default of 0 s"
-                )
-                self.__dict__["stim_padding_secs"] = 0
             if theme in theme_module.THEMES:
                 self.__dict__["theme"] = theme
                 self.logger.info(

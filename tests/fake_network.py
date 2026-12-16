@@ -180,12 +180,12 @@ def threshold_readout(
     import numpy as np
 
     from neuroseq.core.capabilities import ObservableKind
-    from neuroseq.core.compile import window_rows
+    from neuroseq.core.compile import block_rows
     from neuroseq.data import SpikeData
 
     def factory(block: CompiledBlock) -> Readout:
         stim = block.request.stim_arrays[0]
-        rows = window_rows(stim, block.request.window_s)
+        rows = block_rows(stim, block.request)
         values = np.asarray(stim.values)[rows]
         indices, times = [], []
         for neuron in range(values.shape[1] if values.ndim == 2 else 0):

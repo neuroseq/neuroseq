@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,7 +16,6 @@ from qtpy import QtWidgets
 
 from neuroseq import theme as theme_module
 from neuroseq.core.calibration import ARBITRARY_UNIT
-from neuroseq.core.calibration import PortCalibrations
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
@@ -31,10 +29,7 @@ from neuroseq.stimulation.dynamic_input.active_network import RoutineTarget
 from neuroseq.stimulation.dynamic_input.active_network import RunsOnRow
 from neuroseq.stimulation.dynamic_input.active_network import rheobase_requires
 from neuroseq.stimulation.dynamic_input.active_network import routine_target
-from neuroseq.stimulation.dynamic_input.dialog_helpers import confirm_start_routine
 from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_blocked
-from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_sample
-from neuroseq.stimulation.dynamic_input.dynamic_input_blocks import RoutineArrayCursor
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
     calcium_rise_fraction,
 )
@@ -234,7 +229,7 @@ class RheobaseBackend(RoutineBackend):
         self.pulse_onset_seconds = (block_start + recovery_n) * c.stim_dt
         if not self.logged_recovery_note:
             self._log(
-                "Each probe is appended after the existing input with a recovery lead before the pulse so the membrane returns to rest."
+                "Each probe runs as its own block from the network's clock, with a recovery lead before the pulse so the membrane returns to rest."
             )
             self.logged_recovery_note = True
         if not repeat:
@@ -514,15 +509,8 @@ class RheobaseBackend(RoutineBackend):
             self.chronaxie_upper_bound_ms = shortest
 
 
-#: The run name that "Start in new arrays" appends to an input array's name,
-#: stripped first so repeated runs don't stack them.
 #: The dataset a rheobase run keeps its strength-duration curve in.
 STRENGTH_DURATION = "Strength-duration"
-
-_RUN_SUFFIX = re.compile(
-    r" (rheobase_\d{4}-\d\d-\d\d_\d{6}|BSS-2 rheobase \d{4}-\d\d-\d\d \d\d-\d\d-\d\d)"
-    r"( \(\d+\))?$"
-)
 
 
 @dataclass(frozen=True)
@@ -594,15 +582,8 @@ class RheobaseDialog(SelfRaisingDialog):
         self._theme = theme_module.LIGHT
         self._expanded_height: int | None = None
         self._compact_height: int | None = None
-        self._array_cursor: RoutineArrayCursor | None = None
-        self._append_start_sample = 0
-        #: The stim-array range of the block in flight, and the data group
-        #: measured for the previous probe.
-        self._block_range = (0, 0)
+        #: The data group measured for the previous probe.
         self._last_measured_dataset: str | None = None
-        #: End of the last block delivered (samples): the stim array keeps
-        #: everything up to here when the routine ends.
-        self._delivered_end_sample = 0
         #: The network the routine runs on (the active one when last synced).
         self._target_id: str | None = None
         #: The routine run on the network, see routine_session, and the run
@@ -883,29 +864,11 @@ class RheobaseDialog(SelfRaisingDialog):
                 "Pause", QtWidgets.QDialogButtonBox.ButtonRole.ActionRole
             ),
         )
-        self.btn_clear = cast(
-            QtWidgets.QPushButton,
-            buttons.addButton(
-                "Clear input array", QtWidgets.QDialogButtonBox.ButtonRole.ResetRole
-            ),
-        )
-        self.btn_reset = cast(
-            QtWidgets.QPushButton,
-            buttons.addButton(
-                "Reset input array", QtWidgets.QDialogButtonBox.ButtonRole.ResetRole
-            ),
-        )
-        self.btn_reset.setToolTip(
-            "Trim the input array back to the simulation head so the routine does "
-            "not run a long empty tail."
-        )
         self.btn_stop.setEnabled(False)
         self.btn_pause.setEnabled(False)
         self.btn_start.clicked.connect(self.start)
         self.btn_stop.clicked.connect(self.stop)
         self.btn_pause.clicked.connect(self.toggle_pause)
-        self.btn_clear.clicked.connect(self.editor.clear_stim_array)
-        self.btn_reset.clicked.connect(self.editor.reset_stim_array)
         buttons.rejected.connect(self.close)
         layout.addWidget(buttons)
         # The network a routine runs on is fixed while it runs.
@@ -1056,23 +1019,11 @@ class RheobaseDialog(SelfRaisingDialog):
         if self.project is None or self.editor.current_stim_modifier is None:
             self._append_log("No input array is selected.")
             return
-        # Checked before anything changes the array (clear, a new array, the
-        # minimized dialog): a refused start leaves everything as it was.
         problem = self._settings_problem()
         if problem is not None:
             self._append_log(problem)
             return
-        # A run of its own input array only reaches networks that do not
-        # choose their inputs by name (a model reading named ports would not
-        # read the new array).
-        network = target.network
-        # Networks without named input ports read whatever array runs.
-        offer_new = network is not None and not isinstance(network, PortCalibrations)
-        choice = confirm_start_routine(self, self.editor, offer_new=offer_new)
-        if choice == "cancel":
-            self._append_log("Routine cancelled.")
-            return
-        self._start_network(choice)
+        self._start_network()
 
     def _target_network_id(self) -> str | None:
         """The network the routine runs on: the active one (fixed while a
@@ -1145,25 +1096,7 @@ class RheobaseDialog(SelfRaisingDialog):
         than by spikes."""
         return self.cmb_response.currentText() == self.RISE_RESPONSE
 
-    def _routine_start_sample(self, choice: str, run_label: str) -> int:
-        """Where a hardware run places its first block. With ``choice == "new"``
-        the run gets an input array of its own: an empty copy of the selected one,
-        named after the run (as its data group of traces and spikes is), so its
-        probes start at 0 and earlier runs keep their array and data."""
-        if choice != "new":
-            return routine_start_sample(self.editor, choice)
-        old_name = self._require_stim().name
-        base = _RUN_SUFFIX.sub("", old_name) or old_name
-        name = self.editor.add_empty_stim_array_like_current(f"{base} {run_label}")
-        self.editor.followed_run_groups.add(run_label)
-        self.refresh()
-        self._append_log(
-            f"'{old_name}' is kept; this run uses the new input array '{name}'"
-            f" and the new data group '{run_label}'."
-        )
-        return 0
-
-    def _start_network(self, choice: str) -> None:
+    def _start_network(self) -> None:
         """Begin a routine whose probes run as blocks on a project network."""
         network_id = self._target_network_id()
         project = self._require_project()
@@ -1178,11 +1111,6 @@ class RheobaseDialog(SelfRaisingDialog):
         group = f"{network.name} rheobase {datetime.now():%Y-%m-%d %H-%M-%S}"
         self._session = RoutineSession(project, network_id, group=group)
         self._result_group = group
-        self._append_start_sample = self._session.start_sample(
-            self._require_stim().name, self._routine_start_sample(choice, group)
-        )
-        # Nothing delivered yet: ending now keeps the array up to here.
-        self._delivered_end_sample = self._append_start_sample
         hint = self._amplitude_units(self._require_stim().units)
         self._append_log(
             f"Runs on '{network.name}' ({network.substrate}): amplitudes are "
@@ -1242,12 +1170,6 @@ class RheobaseDialog(SelfRaisingDialog):
             n_neurons=int(stim.values.shape[1]),
             repeats=self.spn_repeats.value(),
         )
-        initial_estimate_seconds = (
-            config.recovery_ms + config.pulse_ms + config.response_ms
-        ) / 1000.0
-        self._array_cursor = RoutineArrayCursor(
-            self._append_start_sample, initial_estimate_seconds
-        )
         if clear_log:
             self.log.clear()
         self._running = True
@@ -1280,12 +1202,11 @@ class RheobaseDialog(SelfRaisingDialog):
         return self.project
 
     def append_block(self, block: np.ndarray) -> int:
-        if self._array_cursor is None:
+        """Queue the probe's block (delivered by request_simulation); its
+        start sample on the run's time axis (the network's clock)."""
+        if self._session is None:
             raise RuntimeError("No routine is running.")
-        stim = self._require_stim()
-        start = self._array_cursor.place_block(self.editor, stim, block)
-        self._block_range = (start, start + block.shape[0])
-        return start
+        return self._session.queue_block(self._require_stim(), block)
 
     def _request_simulation(self, seconds: float) -> None:
         self._backend.request_simulation(seconds)
@@ -1299,11 +1220,8 @@ class RheobaseDialog(SelfRaisingDialog):
         if session is None or self.project is None:
             self._finish("The network target is not available.")
             return
-        start, stop = self._block_range
         self._append_log(f"Running the probe on {session.network.name}...")
-        handle = session.submit(
-            self._require_stim().name, start, stop, label="rheobase"
-        )
+        handle = session.deliver(label="rheobase")
         self._block_handle = handle
         for issue in session.warnings:
             self._append_log(f"{session.network.name}: {issue.message}")
@@ -1334,8 +1252,6 @@ class RheobaseDialog(SelfRaisingDialog):
     def _on_network_block_done(self, readout: Readout | None) -> None:
         if not self._running or self._session is None:
             return
-        # Kept in the array when the routine ends (see _on_backend_finished).
-        self._delivered_end_sample = self._block_range[1]
         self._network_readout = readout
         self._backend.simulation_finished()
 
@@ -1790,18 +1706,10 @@ class RheobaseDialog(SelfRaisingDialog):
         # without going through this dialog's _finish(), so this callback -
         # wired to RoutineBackend.on_finished - is the one hook guaranteed to
         # run on every completion path; it is what actually resets the
-        # buttons and trims any padding placed ahead of the routine's last
-        # block, so a stopped or completed run never leaves a long empty
-        # tail. It is also what restores the dialog after start() minimized
-        # it out of the way of the stim array/traces.
+        # buttons. It is also what restores the dialog after start()
+        # minimized it out of the way of the data view.
         self.showNormal()
         self._store_result(message)
-        # Keep the delivered blocks; drop only the padding (and a block placed
-        # but never delivered) after them.
-        if self.editor.current_stim_modifier is not None:
-            dt = float(self._require_stim().dt)
-            self.editor.trim_stim_array_after(self._delivered_end_sample * dt)
-        self._array_cursor = None
         self.btn_start.setEnabled(True)
         self.btn_stop.setEnabled(False)
         self.btn_pause.setEnabled(False)

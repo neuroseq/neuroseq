@@ -22,8 +22,11 @@ from neuroseq.core.compile import CompileReport
 from neuroseq.core.compile import Severity
 from neuroseq.core.compile import StimArrayLike
 from neuroseq.core.compile import block_content_hash
+from neuroseq.core.compile import block_rows
 from neuroseq.core.compile import generic_checks
 from neuroseq.core.id_assignment import IdAssignment
+from neuroseq.core.inputs import DeliveredInput
+from neuroseq.core.inputs import generic_delivered_input
 from neuroseq.core.neurons import NeuronRegistry
 from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunStatus
@@ -147,6 +150,20 @@ class BaseNetwork(ABC):
         """Networks that run work in the background take the app's executor."""
         return None  # optional: networks that run work in-process ignore it
 
+    def delivered_input(self, request: BlockRequest) -> tuple[DeliveredInput, ...]:
+        """What a block of ``request`` delivers, in this network's units (the
+        run stores it with its data). Default: every input array the network
+        uses, a.u. converted through its calibration, channels mapped by the
+        request's assignment. Networks delivering something else (e.g. power
+        per spot, spike trains) override it."""
+        return generic_delivered_input(
+            request.stim_arrays,
+            {stim.name: block_rows(stim, request) for stim in request.stim_arrays},
+            self.capabilities(),
+            self.calibration(),
+            request.id_assignment,
+        )
+
     # shared lifecycle (final) -------------------------------------------
     @final
     def state(self) -> NetworkState:
@@ -206,9 +223,12 @@ class BaseNetwork(ABC):
             request, self.capabilities(), self.calibration(), _port_of
         )
         payload: object = None
+        delivered: tuple[DeliveredInput, ...] = ()
         if report.ok:
             payload, native_report = self._compile_native(request)
             report = report.merged(native_report)
+        if report.ok:
+            delivered = self.delivered_input(request)
         return CompiledBlock(
             request,
             self.id,
@@ -216,6 +236,7 @@ class BaseNetwork(ABC):
             block_content_hash(request),
             payload,
             self._execution_mode(request),
+            delivered,
         )
 
     @final

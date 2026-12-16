@@ -31,10 +31,7 @@ from neuroseq.stimulation.dynamic_input.active_network import RoutineTarget
 from neuroseq.stimulation.dynamic_input.active_network import RunsOnRow
 from neuroseq.stimulation.dynamic_input.active_network import routine_target
 from neuroseq.stimulation.dynamic_input.active_network import stdp_requires
-from neuroseq.stimulation.dynamic_input.dialog_helpers import confirm_start_routine
 from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_blocked
-from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_sample
-from neuroseq.stimulation.dynamic_input.dynamic_input_blocks import RoutineArrayCursor
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import EPSPMeasurement
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import NoEpspDetected
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
@@ -85,8 +82,6 @@ class StdpWindowBackend(RoutineBackend):
         self.epsp_trajectory: list[float] = []
         self.probe_pulse_times: list[float] = []
         self.checkpoint: str | None = None
-        self.baseline_sample = 0
-        self.point_start = 0
         self.saturation_warned = False
         self.resolution_warning_logged = False
         self.config: StdpWindowRunConfig | None = None
@@ -356,18 +351,10 @@ class StdpWindowDialog(SelfRaisingDialog):
         self._expanded_height: int | None = None
         self._compact_height: int | None = None
         self._plot_window_positioned = False
-        self._array_cursor: RoutineArrayCursor | None = None
-        self._append_start_sample = 0
-        self._point_span_end_sample = 0
-        #: The stim-array range of the block in flight and the data group
-        #: measured for the previous probe.
-        self._block_range = (0, 0)
+        #: The data group measured for the previous probe.
         self._last_measured_dataset: str | None = None
         #: The readout of the block that just completed.
         self._block_readout: Readout | None = None
-        #: End of the last block delivered (samples): the stim array keeps
-        #: everything up to here when the routine ends.
-        self._delivered_end_sample = 0
         #: The network the routine runs on (the active one when last synced),
         #: whether it can be reset to a checkpoint, and the routine run on it.
         self._target_id: str | None = None
@@ -598,29 +585,11 @@ class StdpWindowDialog(SelfRaisingDialog):
                 "Pause", QtWidgets.QDialogButtonBox.ButtonRole.ActionRole
             ),
         )
-        self.btn_clear = cast(
-            QtWidgets.QPushButton,
-            buttons.addButton(
-                "Clear input array", QtWidgets.QDialogButtonBox.ButtonRole.ResetRole
-            ),
-        )
-        self.btn_reset = cast(
-            QtWidgets.QPushButton,
-            buttons.addButton(
-                "Reset input array", QtWidgets.QDialogButtonBox.ButtonRole.ResetRole
-            ),
-        )
-        self.btn_reset.setToolTip(
-            "Trim the input array back to the simulation head so the routine does "
-            "not run a long empty tail."
-        )
         self.btn_stop.setEnabled(False)
         self.btn_pause.setEnabled(False)
         self.btn_start.clicked.connect(self.start)
         self.btn_stop.clicked.connect(self.stop)
         self.btn_pause.clicked.connect(self.toggle_pause)
-        self.btn_clear.clicked.connect(self.editor.clear_stim_array)
-        self.btn_reset.clicked.connect(self.editor.reset_stim_array)
         buttons.rejected.connect(self.close)
         layout.addWidget(buttons)
 
@@ -843,10 +812,6 @@ class StdpWindowDialog(SelfRaisingDialog):
         if problem is not None:
             self._append_log(problem)
             return
-        choice = confirm_start_routine(self, self.editor)
-        if choice == "cancel":
-            self._append_log("Routine cancelled.")
-            return
         project = self._require_project()
         network = project.network(self._target_id) if self._target_id else None
         if network is None:
@@ -854,11 +819,6 @@ class StdpWindowDialog(SelfRaisingDialog):
             return
         group = f"{network.name} STDP window {datetime.now():%Y-%m-%d %H-%M-%S}"
         self._session = RoutineSession(project, network.id, group=group)
-        self._append_start_sample = self._session.start_sample(
-            self._require_stim().name, routine_start_sample(self.editor, choice)
-        )
-        # Nothing delivered yet: ending now keeps the array up to here.
-        self._delivered_end_sample = self._append_start_sample
         # Get this dialog out of the way so the user can watch the stim
         # array and traces fill up as the routine runs. Z-order hints
         # (lower()/raise()) are not reliably honored by every window manager
@@ -947,14 +907,9 @@ class StdpWindowDialog(SelfRaisingDialog):
         # stays a distinct dialog-side step rather than moving into the
         # backend's begin_sweep().
         self._checkpoint = None
-        self._baseline_sample = 0
-        self._point_start = 0
-        self._array_cursor = None
         if self._reset_mode():
             assert self._session is not None
             network = self._session.network
-            self._baseline_sample = int(np.ceil(network.clock_head_s() / stim.dt))
-            self._point_start = self._baseline_sample
             self._checkpoint = f"STDP window baseline {id(self)}"
             # A scratch checkpoint of this sweep, taken and restored on the
             # network itself, not through Project.store_checkpoint: it is not
@@ -963,37 +918,6 @@ class StdpWindowDialog(SelfRaisingDialog):
             # group from the network's clock (store_readout).
             assert isinstance(network, Checkpointable)  # reset mode needs it
             network.checkpoint(self._checkpoint)
-            # Reset mode reuses the same array region for every Δt point (each
-            # rewinds to this checkpoint), so - unlike the append-forward
-            # routines - the padded window is sized exactly once, to fit the
-            # worst-case point, and never needs to grow or jump afterwards.
-            worst_case_gap_ms = max(abs(config.dt_min_ms), abs(config.dt_max_ms))
-            point_span_seconds = (
-                config.pairings_per_point
-                * (
-                    config.recovery_ms
-                    + worst_case_gap_ms
-                    + config.pulse_ms
-                    + config.response_ms
-                )
-                / 1000.0
-            )
-            baseline_seconds = self._baseline_sample * float(stim.dt)
-            self.editor.pad_stim_array_to(baseline_seconds + point_span_seconds)
-            self._point_span_end_sample = stim.values.shape[0]
-            self.editor.focus_time_range(
-                baseline_seconds, baseline_seconds + point_span_seconds
-            )
-        else:
-            probe_estimate_ms = (
-                config.recovery_ms
-                + (StdpWindowDialog.PROBE_PULSES - 1) * StdpWindowDialog.PROBE_PERIOD_MS
-                + config.pulse_ms
-                + config.response_ms
-            )
-            self._array_cursor = RoutineArrayCursor(
-                self._append_start_sample, probe_estimate_ms / 1000.0
-            )
         weight_baseline: float | None = None
         if self._weight_mode():
             weight_baseline = self._weight_baseline
@@ -1022,59 +946,21 @@ class StdpWindowDialog(SelfRaisingDialog):
         return self.project
 
     def append_block(self, block: np.ndarray) -> int:
-        start = self._place_block(block)
-        self._block_range = (start, start + block.shape[0])
-        return start
+        """Queue the next block (delivered by request_simulation); its start
+        sample on the run's time axis (the network's clock: after a reset,
+        the baseline)."""
+        if self._session is None:
+            raise RuntimeError("No routine is running.")
+        return self._session.queue_block(self._require_stim(), block)
 
     def _restore_baseline(self) -> None:
-        """Reset mode: rewind the network to the baseline checkpoint and
-        clear the point's stim region.
-
-        Every point reuses the same (padded-once) region, so a point with
-        fewer or shorter pairings than the previous one must not inherit
-        that previous point's leftover pulses past its own end - clearing
-        the whole region before writing keeps it honest without resizing
-        the array (and therefore without moving the camera) between points.
-        """
+        """Reset mode: rewind the network to the baseline checkpoint; the
+        point's blocks then run from the baseline again."""
         if self._checkpoint is not None and self._session is not None:
             network = self._session.network
             # The sweep's scratch checkpoint (see _begin_sweep), not the user's.
             assert isinstance(network, Checkpointable)  # it took the checkpoint
             network.restore(self._checkpoint)
-        self._point_start = self._baseline_sample
-        stim = self._require_stim()
-        if self._point_span_end_sample > self._baseline_sample:
-            zeros = np.zeros(
-                (
-                    self._point_span_end_sample - self._baseline_sample,
-                    stim.values.shape[1],
-                ),
-                dtype=np.float32,
-            )
-            self.editor.apply_pattern(
-                slice(0, stim.values.shape[1]),
-                slice(self._baseline_sample, self._point_span_end_sample),
-                zeros,
-            )
-
-    def _place_block(self, block: np.ndarray) -> int:
-        stim = self._require_stim()
-        if self._reset_mode():
-            # A reset point deliberately reuses the baseline region, already
-            # cleared and padded once in _restore_baseline() /
-            # _begin_sweep() - blocks are just written in place at the
-            # point's own cursor.
-            start = self._point_start
-            self.editor.apply_pattern(
-                slice(0, stim.values.shape[1]),
-                slice(start, start + block.shape[0]),
-                block,
-            )
-            self._point_start = start + block.shape[0]
-            return start
-        if self._array_cursor is None:
-            raise RuntimeError("No routine is running.")
-        return self._array_cursor.place_block(self.editor, stim, block)
 
     def _request_simulation(self, seconds: float) -> None:
         self._backend.request_simulation(seconds)
@@ -1087,15 +973,13 @@ class StdpWindowDialog(SelfRaisingDialog):
             self._finish("The network is not available.")
             return
         self._append_log(f"Running the block on {session.network.name}...")
-        stim_name = self._require_stim().name
         if self._phase == "initialize_weight":
-            # No block written yet: a short run from the clock reads the weight.
-            handle = session.run_next(stim_name, seconds, label="stdp_window")
+            # No block yet: a short idle run reads the weight.
+            handle = session.run_idle(
+                self._require_stim(), seconds, label="stdp_window"
+            )
         else:
-            # The block as written (a network keeping its state runs from its
-            # clock, so any gap before the block is delivered too).
-            start, stop = self._block_range
-            handle = session.submit(stim_name, start, stop, label="stdp_window")
+            handle = session.deliver(label="stdp_window")
         self._block_handle = handle
         for issue in session.warnings:
             self._append_log(f"{session.network.name}: {issue.message}")
@@ -1132,8 +1016,6 @@ class StdpWindowDialog(SelfRaisingDialog):
     def _on_block_done(self, readout: Readout | None) -> None:
         if not self._running or self._session is None or not self._awaiting_simulation:
             return
-        # Kept in the array when the routine ends (see _on_backend_finished).
-        self._delivered_end_sample = self._block_range[1]
         self._block_readout = readout
         self._backend.simulation_finished()
 
@@ -1153,13 +1035,6 @@ class StdpWindowDialog(SelfRaisingDialog):
                 )
                 return
             self._weight_baseline = self._read_synapse_weight(readout)
-            # The baseline run moved the clock: the sweep's first block goes
-            # after it.
-            if self._session is not None:
-                self._append_start_sample = self._session.start_sample(
-                    self._require_stim().name, self._append_start_sample
-                )
-                self._delivered_end_sample = self._append_start_sample
             self._append_log("Baseline weight read; starting the STDP window sweep.")
             self._begin_sweep(clear_log=False)
             return
@@ -1449,19 +1324,11 @@ class StdpWindowDialog(SelfRaisingDialog):
         # without going through this dialog's _finish(), so this callback -
         # wired to RoutineBackend.on_finished - is the one hook guaranteed to
         # run on every completion path; it is what actually resets the
-        # buttons and trims any padding placed ahead of the routine's last
-        # block, so a stopped or completed run never leaves a long empty
-        # tail. It is also what restores the dialog after start() minimized
-        # it out of the way of the stim array/traces.
+        # buttons. It is also what restores the dialog after start()
+        # minimized it out of the way of the data view.
         del message
         self.showNormal()
-        # Keep the delivered blocks; drop only the padding (and a block placed
-        # but never delivered) after them.
-        if self.editor.current_stim_modifier is not None:
-            dt = float(self._require_stim().dt)
-            self.editor.trim_stim_array_after(self._delivered_end_sample * dt)
         self._session = None
-        self._array_cursor = None
         self.btn_start.setEnabled(True)
         self.btn_stop.setEnabled(False)
         self.btn_pause.setEnabled(False)
@@ -1518,8 +1385,6 @@ class StdpWindowDialog(SelfRaisingDialog):
     _epsp_trajectory = backend_property("epsp_trajectory")
     _probe_pulse_times = backend_property("probe_pulse_times")
     _checkpoint = backend_property("checkpoint")
-    _baseline_sample = backend_property("baseline_sample")
-    _point_start = backend_property("point_start")
     _saturation_warned = backend_property("saturation_warned")
     _resolution_warning_logged = backend_property("resolution_warning_logged")
 

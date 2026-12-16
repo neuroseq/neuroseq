@@ -158,14 +158,16 @@ def test_uncalibrated_arbitrary_units_on_a_brian2_input_are_an_error() -> None:
     stim.units = ARBITRARY_UNIT
     stim.values = np.clip(stim.values, 0, 1)
     network = require_brian2_network(project)
-    block = project.compile_block(network.id, (0.0, 0.01))
+    block = project.compile_run(network.id, 0.01)
     assert "uncalibrated_input" in {i.code for i in block.report.errors}
     network.set_port_calibration("stimulus", ChannelCalibration(EXC, "pA", 300.0))
-    block = project.compile_block(network.id, (0.0, 0.01))
+    block = project.compile_run(network.id, 0.01)
     assert block.report.ok
     sent = block.payload.stim_arrays["stimulus"]  # type: ignore[attr-defined]
     assert sent.units == "pA"
-    np.testing.assert_allclose(sent.values, stim.values * 300.0, rtol=1e-6)
+    # The block: the protocol's first 10 ms, from the clock (0).
+    rows = sent.values.shape[0]
+    np.testing.assert_allclose(sent.values, stim.values[:rows] * 300.0, rtol=1e-6)
 
 
 def test_one_protocol_reaches_each_network_through_its_own_gain() -> None:
@@ -177,16 +179,24 @@ def test_one_protocol_reaches_each_network_through_its_own_gain() -> None:
     brian2.set_port_calibration("stimulus", ChannelCalibration(EXC, "pA", 1000.0))
     python = add_python_model_network(project, "neuroseq:sinus_offset")
     python.set_port_calibration("stimulus", ChannelCalibration(EXC, "mV", 3.0))
-    b2_block = project.compile_block(brian2.id, (0.0, 0.01))
-    py_block = project.compile_block(python.id, (0.0, 0.01))
+    b2_block = project.compile_run(brian2.id, 0.01)
+    py_block = project.compile_run(python.id, 0.01)
     b2_plan: Any = b2_block.payload
     py_plan: Any = py_block.payload
-    expected = np.asarray(stim.values, dtype=np.float64)
+    rows = round(0.01 / float(stim.dt))
+    expected = np.asarray(stim.values, dtype=np.float64)[:rows]
     np.testing.assert_allclose(
         b2_plan.stim_arrays["stimulus"].values, expected * 1000.0, rtol=1e-6
     )
+    # The simulator reads network time: the block ends its array.
     np.testing.assert_allclose(
-        py_plan.stims_dict["stimulus"]["array"], expected * 3.0, rtol=1e-6
+        py_plan.stims_dict["stimulus"]["array"][-rows:], expected * 3.0, rtol=1e-6
+    )
+    # Each network stores what it received, in its own units.
+    assert b2_block.delivered[0].units == "pA"
+    assert py_block.delivered[0].units == "mV"
+    np.testing.assert_allclose(
+        py_block.delivered[0].values[:, : expected.shape[1]], expected * 3.0, rtol=1e-6
     )
 
 
@@ -198,8 +208,9 @@ def test_python_models_get_uncalibrated_arbitrary_units_unchanged() -> None:
         )
     )
     network = add_python_model_network(project, "neuroseq:sinus_offset")
-    block = project.compile_block(network.id, (0.0, 0.05))
-    np.testing.assert_array_equal(block.payload.stims_dict["opsin"]["array"], 0.5)  # type: ignore[attr-defined]
+    block = project.compile_run(network.id, 0.05)
+    sent = block.payload.stims_dict["opsin"]["array"]  # type: ignore[attr-defined]
+    np.testing.assert_array_equal(sent[-5:], 0.5)  # in network time: the block last
 
 
 def test_convert_to_arbitrary_units_is_one_undoable_step() -> None:

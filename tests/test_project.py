@@ -494,24 +494,18 @@ def test_save_load_without_simulation(tmp_path: Path) -> None:
     reconstructed_project.run_network(0.01)
 
 
-def test_stim_array_simulation_padding() -> None:
-    sim_time = 0.010
-    stim_padding_seconds = 3
+def test_a_run_leaves_the_protocol_unchanged() -> None:
+    """A run cuts its block from the protocol; the design arrays are not
+    padded to the run (or the clock)."""
     arr = np.random.rand(100, 30)
     project = default_project()
     project.stim_arrays["stim"] = StimArray(
         "stim", StimType.Excitation, arr.copy(), "mS", dt=0.001
     )
+    project.run_network(1.5)
+    project.run_network(0.01)
     assert project.stim_arrays["stim"].values.shape == (100, 30)
-    project.run_network(sim_time, padding_s=stim_padding_seconds)
-    new_stim_array = project.stim_arrays["stim"]
-    # timed array length is simulation length + padding
-    assert new_stim_array.values.shape[0] == pytest.approx(
-        sim_time / 0.001 + stim_padding_seconds / 0.001
-    )
-    # timed array is padded with zeros - original values are preserved
-    assert np.allclose(new_stim_array.values[0:100, :], arr)
-    assert np.max(new_stim_array.values[100:, :]) == pytest.approx(0)
+    assert np.allclose(project.stim_arrays["stim"].values, arr)
 
 
 def test_trimming_a_stim_keeps_stored_simulated_data() -> None:
@@ -607,10 +601,10 @@ def test_resize_stim_arrays_to_neuron_count_grows_and_trims() -> None:
     assert np.allclose(project.stim_arrays["stim"].values, arr[:, :10])
 
 
-def test_run_simulation_widens_stim_arrays_to_neuron_count() -> None:
-    # Reproduces the "neuron count locked" bug: editing the neuron count up
-    # used to crash the run with an out-of-bounds stim index. The run must now
-    # auto-widen the stim arrays to the model's neuron count.
+def test_a_run_reaches_every_neuron_without_resizing_the_protocol() -> None:
+    # Editing the neuron count up used to crash the run with an out-of-bounds
+    # stim index. The block is widened to the network's channels at delivery;
+    # the protocol keeps its own channel count.
     project = default_project()
     model = require_brian2_network(project).model
     stim_names = list(project.stim_arrays.keys())
@@ -624,7 +618,7 @@ def test_run_simulation_widens_stim_arrays_to_neuron_count() -> None:
     project.run_network(0.01)
 
     for name in stim_names:
-        assert project.stim_arrays[name].values.shape[1] >= new_count
+        assert project.stim_arrays[name].values.shape[1] == original_width
     assert new_count == model.network["P"].N
 
 
@@ -680,16 +674,17 @@ def test_trim_would_delete_negative_or_cancelling_values() -> None:
     assert project.trim_stim_array_would_delete_data(0.008) is True
 
 
-def test_simulation_timeline_seconds_uses_longest_stim() -> None:
+def test_protocol_duration_seconds_uses_longest_stim() -> None:
     project = Project()
-    assert project.simulation_timeline_seconds() == pytest.approx(0.0)
+    assert project.protocol_duration_seconds() == pytest.approx(0.0)
     project.add_stim_array(
         StimArray("a", StimType.Excitation, np.zeros((1000, 2)), "mV", dt=0.001)
     )
     project.add_stim_array(
         StimArray("b", StimType.Excitation, np.zeros((3000, 2)), "mV", dt=0.001)
     )
-    assert project.simulation_timeline_seconds() == pytest.approx(3.0)
+    assert project.protocol_duration_seconds() == pytest.approx(3.0)
+    assert project.protocol_duration_seconds(["a"]) == pytest.approx(1.0)
 
 
 def test_stim_array_properties() -> None:
@@ -1474,7 +1469,6 @@ def test_mark_dirty_and_save_roundtrip(tmp_path: Path) -> None:
         lambda p: p.pad_stim_arrays_to_neuron_count(5),
         lambda p: p.resize_stim_arrays_to_neuron_count(5),
         lambda p: p.loop_stim_arrays(2),
-        lambda p: p.tile_stim_arrays_to_length(0.5),
         lambda p: p.add_experiment(
             Experiment(
                 "e",
@@ -1895,13 +1889,13 @@ def _trimmed_project_with_history() -> tuple[Project, StimArray]:
     return project, stim
 
 
-def test_run_simulation_padding_clears_stale_history() -> None:
+def test_a_run_longer_than_the_protocol_keeps_the_history() -> None:
     project, stim = _trimmed_project_with_history()
 
     project.run_network(0.8)  # longer than the trimmed 0.5 s array
 
-    assert stim.values.shape[0] >= 80
-    assert not project.history.can_undo()
+    assert stim.values.shape[0] == 50  # the design is not padded
+    assert project.history.can_undo()
 
 
 def test_run_simulation_without_padding_keeps_history() -> None:
@@ -1913,17 +1907,6 @@ def test_run_simulation_without_padding_keeps_history() -> None:
 
     assert stim.values.shape[0] == 50
     assert project.history.can_undo()
-
-
-def test_tile_stim_arrays_to_length_clears_stale_history() -> None:
-    project, stim = _trimmed_project_with_history()
-
-    project.tile_stim_arrays_to_length(0.4)
-    assert project.history.can_undo()  # nothing changed
-
-    project.tile_stim_arrays_to_length(2.0)
-    assert stim.values.shape[0] == 200
-    assert not project.history.can_undo()
 
 
 def test_set_cellpose_data_updates_limits_and_marks_dirty() -> None:

@@ -176,33 +176,50 @@ def broadcast_traces(project: Project, broadcast_id: str) -> list[tuple[str, Any
 
 
 def stim_header(project: Project, stim: StimArray) -> str:
-    """ "stimulus · a.u. · read by: Brian2 (1 a.u. = 2 nS), Slice A (1 a.u. = 23 mW)"."""
+    """What the input means where it runs, the active network first:
+    "stimulus · a.u. = 1 nS on Brian2 model (active) · also read by: Slice A
+    (1 a.u. = 23 mW)"."""
     from neuroseq.core.calibration import ARBITRARY_UNIT
     from neuroseq.core.capabilities import modality_for_stim_type
 
     is_arbitrary = stim.units == ARBITRARY_UNIT
-    unit = "a.u." if is_arbitrary else f"in {stim.units}"
-    readers = []
-    for network in project.networks.values():
-        if not _reads(network, stim.name):
-            continue
-        hint = ""
-        if not is_arbitrary:  # used as they are: no calibration involved
-            readers.append(network.name)
-            continue
+
+    def native(network: NeuralNetwork) -> str:
+        if not is_arbitrary:
+            return ""  # used as they are: no calibration involved
         try:
             calibration = network.calibration().lookup(
-                modality_for_stim_type(int(stim.stim_type)), None
+                modality_for_stim_type(int(stim.stim_type)), stim.name
             )
         except Exception:
             calibration = None
-        if calibration is not None:
-            hint = f" (1 a.u. = {calibration.gain:g} {calibration.native_unit})"
-        readers.append(network.name + hint)
-    text = f"{stim.name} · {unit}"
-    return text + (
-        f" · read by: {', '.join(readers)}" if readers else " · read by: no network"
-    )
+        if calibration is None:
+            return ""
+        unit = calibration.native_unit
+        return f"{calibration.gain:g} " + (
+            "(dimensionless)" if unit in ("", "1") else unit
+        )
+
+    active = project.active_network()
+    readers = [n for n in project.networks.values() if _reads(n, stim.name)]
+    text = f"{stim.name} · " + ("a.u." if is_arbitrary else f"in {stim.units}")
+    if active is not None and active in readers:
+        unit = native(active)
+        text += (
+            f" = {unit} on {active.name} (active)"
+            if unit
+            else f" · runs on {active.name} (active)"
+        )
+        readers = [n for n in readers if n is not active]
+        label = "also read by"
+    else:
+        label = "read by"
+    others = [
+        n.name + (f" (1 a.u. = {native(n)})" if native(n) else "") for n in readers
+    ]
+    if others:
+        return text + f" · {label}: {', '.join(others)}"
+    return text if label == "also read by" else text + " · read by: no network"
 
 
 def _reads(network: NeuralNetwork, stim_name: str) -> bool:

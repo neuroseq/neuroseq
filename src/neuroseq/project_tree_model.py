@@ -16,6 +16,7 @@ from typing import Any
 
 from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.data import CurveData
+from neuroseq.data import InputData
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -69,6 +70,8 @@ _DATASET_KINDS: dict[type, tuple[str, str]] = {
     SynapseData: ("synapse", "synapse"),
     #: A relation y(x) (e.g. a strength-duration curve): the All data view.
     CurveData: ("curve", "any_data"),
+    #: What a network received (shown in the Delivered input lane).
+    InputData: ("input", "any_data"),
 }
 
 
@@ -135,6 +138,9 @@ def _dataset_details(datum: Data) -> str:
         return f"{datum.values.shape[0]}x{datum.values.shape[1]} matrix"
     if isinstance(datum, CurveData):
         return f"{datum.x.size} points, {datum.y_label} vs {datum.x_label}"
+    if isinstance(datum, InputData):
+        runs = len({s.run_id for s in datum.segments})
+        return f"input delivered by {runs} run(s), {datum.units or 'a.u.'}"
     return ""
 
 
@@ -238,6 +244,7 @@ def _group_node(
                     "spike": "mdi6.chart-scatter-plot",
                     "synapse": "mdi6.grid",
                     "curve": "mdi6.chart-bell-curve-cumulative",
+                    "input": "mdi6.sine-wave",
                 }.get(kind, ""),
                 tooltip="\n".join(
                     [f"{kind}: {_dataset_details(datum)}", *data_badge.lines]

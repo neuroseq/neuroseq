@@ -13,6 +13,7 @@ from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.network import NetworkState
 from neuroseq.core.runs import Readout
+from neuroseq.data import InputData
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.project import Project
@@ -20,19 +21,20 @@ from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from tests.fake_network import FakeNetwork
-from tests.fake_network import FakePortNetwork
 from tests.fake_network import spiking_capabilities
 from tests.fake_network import threshold_readout
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
 class _FakeEditor:
+    """The input designer as a routine sees it: the selected input array
+    (the template of the routine's blocks); routines never write into it."""
+
     def __init__(self, project: Project) -> None:
         self.project = project
         self.routine_running = False
         self.routine_stim_name: str | None = None
         self.stimulation_host = None
-        self.followed_run_groups: set[str] = set()
         stim = StimArray(
             "Exc_stimulation",
             StimType.Excitation,
@@ -41,74 +43,9 @@ class _FakeEditor:
             0.001,
         )
         self.current_stim_modifier = SimpleNamespace(stim_array=stim)
-        self.calls: list[np.ndarray] = []
-        self.time_slices: list[slice] = []
-        self.cleared = 0
-        self.pad_calls: list[float] = []
-        self.focused_ranges: list[tuple[float, float]] = []
-        self.controller = SimpleNamespace(
-            focus_time_range=lambda start, stop: self.focused_ranges.append(
-                (start, stop)
-            )
-        )
-
-    def focus_time_range(self, start: float, stop: float) -> None:
-        self.controller.focus_time_range(start, stop)
-
-    def clear_stim_array(self) -> None:
-        self.cleared += 1
-
-    def zero_current_stim_array(self) -> None:
-        self.cleared += 1
-        stim = self.current_stim_modifier.stim_array
-        stim.values = np.zeros_like(stim.values)
-
-    def reset_stim_array(self) -> None:
-        self.reset_count = getattr(self, "reset_count", 0) + 1
-
-    def trim_stim_array_after(self, end_seconds: float) -> None:
-        self.trimmed_after = end_seconds
-
-    def current_stim_array_has_any_data(self) -> bool:
-        return bool(np.any(self.current_stim_modifier.stim_array.values))
-
-    def current_stim_array_last_stimulus_sample(self) -> int:
-        values = self.current_stim_modifier.stim_array.values
-        nonzero_rows = np.flatnonzero(np.any(values != 0, axis=1))
-        if nonzero_rows.size == 0:
-            return 0
-        return int(nonzero_rows[-1]) + 1
-
-    def add_empty_stim_array_like_current(self, name: str) -> str:
-        stim = self.current_stim_modifier.stim_array
-        new = dataclasses.replace(stim, name=name, values=np.zeros_like(stim.values))
-        self.project.stim_arrays[name] = new
-        self.current_stim_modifier = SimpleNamespace(stim_array=new)
-        return name
 
     def window(self) -> SimpleNamespace:
         return SimpleNamespace(raise_=lambda: None, activateWindow=lambda: None)
-
-    def _ensure_len(self, n_samples: int) -> None:
-        stim = self.current_stim_modifier.stim_array
-        if stim.values.shape[0] < n_samples:
-            pad = n_samples - stim.values.shape[0]
-            stim.values = np.pad(stim.values, ((0, pad), (0, 0)))
-
-    def pad_stim_array_to(self, total_length_secs: float) -> None:
-        self.pad_calls.append(total_length_secs)
-        stim = self.current_stim_modifier.stim_array
-        self._ensure_len(round(total_length_secs / stim.dt))
-
-    def apply_pattern(
-        self, neuron_slice: slice, time_slice: slice, values: np.ndarray
-    ) -> None:
-        del neuron_slice
-        self.time_slices.append(time_slice)
-        self.calls.append(values.copy())
-        stim = self.current_stim_modifier.stim_array
-        self._ensure_len(time_slice.stop)
-        stim.values[time_slice.start : time_slice.stop, :] = values
 
 
 # Every probe runs as a block on the project's active network (here a fake
@@ -161,6 +98,21 @@ def _finish_search(dialog: RheobaseDialog, limit: int = 200) -> None:
     raise AssertionError("Rheobase search did not finish.")
 
 
+def _blocks(dialog: RheobaseDialog) -> list[np.ndarray]:
+    """The probe blocks delivered, block-local (rows x channels)."""
+    return [
+        np.asarray(block.request.stim_arrays[0].values)
+        for block in _network(dialog.project).submitted
+    ]
+
+
+def _starts(dialog: RheobaseDialog) -> list[float]:
+    """Where each delivered block started on the network's clock."""
+    return [
+        float(block.request.window_s[0]) for block in _network(dialog.project).submitted
+    ]
+
+
 def _use_fixed_duration_strategy(dialog: RheobaseDialog) -> None:
     dialog.cmb_sweeping_strategy.setCurrentText(
         dialog.FIXED_DURATION_VARYING_AMPLITUDE_STRATEGY
@@ -190,8 +142,8 @@ def test_rheobase_brackets_then_bisects_to_threshold(qtbot, monkeypatch) -> None
         dialog.spn_max_amplitude.value(),
         dialog.spn_min_amplitude.value(),
     ]
-    assert len(editor.calls) == len(tested)
-    for block in editor.calls:
+    assert len(_blocks(dialog)) == len(tested)
+    for block in _blocks(dialog):
         assert np.count_nonzero(block[:, 1]) == 0
 
 
@@ -206,55 +158,47 @@ def test_rheobase_appends_each_probe_forward(qtbot, monkeypatch) -> None:
     dialog.start()
     _finish_search(dialog)
 
-    starts = [time_slice.start for time_slice in editor.time_slices]
-    # Each probe is appended after the previous one (STDP-style), never
-    # overwriting a fixed region, so block starts strictly increase.
+    starts = _starts(dialog)
+    # Each probe runs from the network's clock, after the previous one.
     assert starts == sorted(starts)
     assert len(set(starts)) == len(starts)
-    # The fixture's stim array is 10 samples but entirely zero, so there is
-    # no "last stimulus" to continue after - probes start at sample 0.
-    assert starts[0] == 0
+    assert starts[0] == 0.0
 
 
-def test_rheobase_pads_ahead_and_focuses_camera_once_on_first_probe(
+def test_a_routine_delivers_its_probes_and_leaves_the_input_array_alone(
     qtbot, monkeypatch
 ) -> None:
-    _project, editor, dialog = _make_dialog(qtbot)
+    """Probes are blocks of their own: the selected input array (a design)
+    is neither delivered nor changed, and the routine's data group records
+    what each probe delivered (one segment per block)."""
+    project, editor, dialog = _make_dialog(qtbot)
     _use_fixed_duration_strategy(dialog)
-    monkeypatch.setattr(dialog, "_probe_response", lambda trace: 1)
-
-    dialog.start()
-
-    # One pad call (ahead of the first block) and one matching camera focus -
-    # the array-cursor plumbing is exercised, not just a bare append.
-    assert len(editor.pad_calls) == 1
-    assert len(editor.focused_ranges) == 1
     stim = editor.current_stim_modifier.stim_array
-    assert stim.values.shape[0] > editor.time_slices[0].stop
-
-
-def test_rheobase_trims_leftover_padding_when_search_converges_on_its_own(
-    qtbot, monkeypatch
-) -> None:
-    """The backend can call finish() on itself (search converged) without
-    going through the dialog's own stop()/_finish() path; _on_backend_finished
-    - wired as RoutineBackend.on_finished - must still run and trim any
-    padding placed ahead of the last block."""
-    _project, editor, dialog = _make_dialog(qtbot)
-    _use_fixed_duration_strategy(dialog)
+    stim.values[0, 0] = 1.0
+    kept = stim.values.copy()
     monkeypatch.setattr(
         dialog, "_probe_response", lambda trace: int(dialog._pending_amplitude >= 2.6)
     )
     dialog.spn_tolerance.setValue(0.1)
+    dialog.spn_neuron.setValue(1)
 
     dialog.start()
+    assert np.count_nonzero(_blocks(dialog)[0][:, 0]) == 0
     _finish_search(dialog)
 
     assert not dialog._running
-    assert dialog._array_cursor is None
-    # The delivered blocks stay; the padding after the last one goes.
-    stim = editor.current_stim_modifier.stim_array
-    assert editor.trimmed_after == pytest.approx(dialog._delivered_end_sample * stim.dt)
+    np.testing.assert_array_equal(stim.values, kept)
+    (group,) = [
+        g for g in project.experiments.values() if g.network_id == _network(project).id
+    ]
+    (delivered,) = [d for d in group.data if isinstance(d, InputData)]
+    assert delivered.name == stim.name
+    assert len(delivered.segments) == len(_blocks(dialog))
+    for segment, block, start in zip(
+        delivered.segments, _blocks(dialog), _starts(dialog), strict=True
+    ):
+        assert segment.t0_s == pytest.approx(start)
+        np.testing.assert_array_equal(segment.values, block)
 
 
 def test_rheobase_sweeping_strategy_controls(qtbot) -> None:
@@ -306,7 +250,7 @@ def test_rheobase_reports_when_no_spike_at_max(qtbot, monkeypatch) -> None:
     _complete(dialog)
 
     assert not dialog._running
-    assert len(editor.calls) == 1
+    assert len(_blocks(dialog)) == 1
     assert "Increase the maximum amplitude." in dialog.log.toPlainText()
 
 
@@ -320,7 +264,7 @@ def test_rheobase_reports_when_spikes_at_min(qtbot, monkeypatch) -> None:
     _complete(dialog)
 
     assert not dialog._running
-    assert len(editor.calls) == 2
+    assert len(_blocks(dialog)) == 2
     assert dialog._rheobase == pytest.approx(dialog.spn_min_amplitude.value())
     assert "threshold <= minimum" in dialog.log.toPlainText()
 
@@ -444,7 +388,7 @@ def test_rheobase_fixed_amplitude_varies_duration(qtbot, monkeypatch) -> None:
     dialog.start()
     _finish_search(dialog)
 
-    assert len(editor.calls) > 3
+    assert len(_blocks(dialog)) > 3
     assert dialog._thresholds == []
     assert dialog._rheobase is None
     assert dialog._fixed_spiking_duration_ms == pytest.approx(20.0)
@@ -493,7 +437,7 @@ def test_rheobase_pulse_only_on_target_column(qtbot, monkeypatch) -> None:
 
     dialog.start()
 
-    block = editor.calls[0]
+    block = _blocks(dialog)[0]
     recovery_n = round(dialog.spn_recovery_ms.value() / 1000.0 / 0.001)
     pulse_n = round(dialog.spn_pulse_ms.value() / 1000.0 / 0.001)
     assert np.count_nonzero(block[:, 0]) == 0
@@ -521,89 +465,6 @@ def test_rheobase_matplotlib_plots_follow_theme(qtbot) -> None:
     dialog.apply_theme(theme.LIGHT)
     assert to_hex(dialog.rheobase_axes.get_facecolor()) == "#ffffff"
     assert to_hex(dialog.search_axes.get_facecolor()) == "#ffffff"
-
-
-def test_rheobase_no_warning_when_stim_array_is_empty(qtbot, monkeypatch) -> None:
-    """An all-zero array needs no start-routine prompt at all -
-    confirm_start_routine() itself short-circuits to "continue" without
-    showing any dialog, so a routine starts immediately."""
-    _project, editor, dialog = _make_dialog(qtbot)
-    _use_fixed_duration_strategy(dialog)
-    monkeypatch.setattr(dialog, "_probe_response", lambda trace: 1)
-
-    dialog.start()
-
-    assert len(editor.calls) >= 1
-
-
-def test_rheobase_continue_preserves_existing_stimulus_and_catches_up_simulation(
-    qtbot, monkeypatch
-) -> None:
-    """ "Continue" keeps existing stimulus content - even content that has
-    never been simulated (e.g. an example project's pre-authored pattern) -
-    rather than discarding it as an "unsimulated tail". When the simulation
-    has not run over that content yet, it is caught up first so the network
-    actually experiences it before probes are appended after it."""
-    _project, editor, dialog = _make_dialog(qtbot)
-    _use_fixed_duration_strategy(dialog)
-    editor.current_stim_modifier.stim_array.values[0, 0] = 1.0
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.rheobase_dialog.confirm_start_routine",
-        lambda *args, **kwargs: "continue",
-    )
-    monkeypatch.setattr(dialog, "_probe_response", lambda trace: 1)
-
-    dialog.start()
-
-    # "Continue" never trims - unlike "clear" it does not touch the array
-    # before appending, and the first probe goes right after the last stimulus.
-    assert getattr(editor, "reset_count", 0) == 0
-    assert editor.time_slices[0].start == 1
-    # A network that keeps its state runs from its clock, so the existing
-    # stimulus is delivered with the first probe (it is caught up).
-    network = _network(dialog.project)
-    assert network.submitted[0].request.window_s[0] == pytest.approx(0.0)
-
-    _finish_search(dialog)
-
-    assert editor.current_stim_modifier.stim_array.values[0, 0] == 1.0
-
-
-def test_rheobase_cancel_keeps_existing_input(qtbot, monkeypatch) -> None:
-    _project, editor, dialog = _make_dialog(qtbot)
-    _use_fixed_duration_strategy(dialog)
-    editor.current_stim_modifier.stim_array.values[5, 0] = 1.0
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.rheobase_dialog.confirm_start_routine",
-        lambda *args, **kwargs: "cancel",
-    )
-    monkeypatch.setattr(dialog, "_probe_response", lambda trace: 1)
-
-    dialog.start()
-
-    assert not dialog._running
-    assert editor.calls == []
-    assert "cancelled" in dialog.log.toPlainText()
-
-
-def test_rheobase_clear_zeroes_existing_input_before_start(qtbot, monkeypatch) -> None:
-    _project, editor, dialog = _make_dialog(qtbot)
-    _use_fixed_duration_strategy(dialog)
-    editor.current_stim_modifier.stim_array.values[5, 0] = 1.0
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.rheobase_dialog.confirm_start_routine",
-        lambda *args, **kwargs: "clear",
-    )
-    monkeypatch.setattr(dialog, "_probe_response", lambda trace: 1)
-
-    dialog.start()
-
-    assert len(editor.calls) >= 1
-    assert editor.cleared == 1
-    # Trimmed back afterwards: there is nothing real left to lose once the
-    # array is zeroed, and the probes start at its beginning.
-    assert getattr(editor, "reset_count", 0) == 1
-    assert editor.time_slices[0].start == 0
 
 
 def test_rheobase_estimate_updates_with_settings(qtbot) -> None:
@@ -715,32 +576,17 @@ def test_plot_window_is_deleted_with_the_dialog(qtbot) -> None:
     assert destroyed
 
 
-@pytest.mark.parametrize("choice", ["continue", "clear"])
-def test_rheobase_invalid_settings_leave_input_untouched(
-    qtbot, monkeypatch, choice
-) -> None:
-    """Settings that cannot start a search are refused before the array is
-    cleared, trimmed or the dialog minimized - nothing ran, so nothing changes."""
+def test_rheobase_invalid_settings_leave_input_untouched(qtbot) -> None:
+    """Settings that cannot start a search are refused before anything runs
+    or the dialog is minimized."""
     _project, editor, dialog = _make_dialog(qtbot)
     editor.current_stim_modifier.stim_array.values[5, 0] = 1.0
-    confirmations: list[str] = []
-
-    def confirm(*args, **kwargs) -> str:
-        confirmations.append(choice)
-        return choice
-
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.rheobase_dialog.confirm_start_routine",
-        confirm,
-    )
     dialog.spn_max_amplitude.setValue(dialog.spn_min_amplitude.value())
 
     dialog.start()
 
     assert not dialog._running
-    assert confirmations == []
-    assert editor.cleared == 0
-    assert getattr(editor, "reset_count", 0) == 0
+    assert _blocks(dialog) == []
     assert editor.current_stim_modifier.stim_array.values[5, 0] == 1.0
     assert not dialog.isMinimized()
     assert "Maximum amplitude must be greater" in dialog.log.toPlainText()
@@ -769,18 +615,6 @@ def _network_dialog(qtbot, continuity=None, threshold: float = 0.5, auto=True):
     dialog.spn_recovery_ms.setValue(100.0)
     dialog.spn_repeats.setValue(1)
     return project, editor, dialog, network
-
-
-def _previous_run(editor, monkeypatch, choice: str):
-    """An earlier run left stimulus in the array; the user picks ``choice``."""
-    previous = editor.current_stim_modifier.stim_array
-    previous.values[5, 1] = 0.7
-    kept = previous.values.copy()
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.rheobase_dialog.confirm_start_routine",
-        lambda *args, **kwargs: choice,
-    )
-    return previous, kept
 
 
 @pytest.mark.parametrize("continuity", ["episodic", "continuous"])
@@ -875,7 +709,7 @@ def test_network_stop_cancels_its_block_and_drops_it(qtbot) -> None:
     dialog.stop()
     assert network.pending is None
     assert dialog.runs_on.link.isVisibleTo(dialog)
-    assert editor.trimmed_after == 0.0
+    assert not np.any(editor.current_stim_modifier.stim_array.values)
 
 
 def test_network_repeats_each_probe_and_takes_the_majority(qtbot) -> None:
@@ -922,18 +756,6 @@ def factory_fire(block, dialog):
     return Readout(
         [spikes], {"spikes": ObservableKind.SPIKES}, t0_s=block.request.window_s[0]
     )
-
-
-def test_network_new_arrays_use_the_runs_data_group_name(qtbot, monkeypatch) -> None:
-    _project, editor, dialog, network = _network_dialog(qtbot, auto=False)
-    previous, kept = _previous_run(editor, monkeypatch, "new")
-    dialog.start()
-    stim = editor.current_stim_modifier.stim_array
-    group = dialog._session.group
-    assert stim.name == f"Exc_stimulation {group}"
-    np.testing.assert_array_equal(previous.values, kept)
-    assert network.submitted[0].request.window_s[0] == 0.0
-    assert network.submitted[0].request.stim_arrays[0] is stim
 
 
 def test_rheobase_pause_defers_the_next_block_and_resets_on_finish(
@@ -1091,48 +913,17 @@ def test_the_routine_needs_a_network_reporting_a_response(qtbot) -> None:
 def test_the_first_probe_never_starts_before_the_networks_clock(
     qtbot, monkeypatch
 ) -> None:
-    """A network that keeps its state has run up to its clock: "clear and
-    start over" places the first probe there, not at the array's start."""
-    project, editor, dialog = _make_dialog(qtbot)
+    """A network that keeps its state has run up to its clock: the first
+    probe runs from there, and its pulse onset is on that time axis."""
+    project, _editor, dialog = _make_dialog(qtbot)
     _use_fixed_duration_strategy(dialog)
     network = _network(project)
     network._clock = 0.25
-    editor.current_stim_modifier.stim_array.values[5, 0] = 1.0
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.rheobase_dialog.confirm_start_routine",
-        lambda *args, **kwargs: "clear",
-    )
     monkeypatch.setattr(dialog, "_probe_response", lambda readout: 1)
     dialog.start()
-    assert editor.time_slices[0].start == 250
     assert network.submitted[0].request.window_s[0] == pytest.approx(0.25)
-
-
-def test_new_arrays_are_offered_only_to_networks_reading_any_array(
-    qtbot, monkeypatch
-) -> None:
-    offers: list[bool] = []
-
-    def confirm(*args, **kwargs):
-        offers.append(kwargs.get("offer_new", False))
-        return "cancel"
-
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.rheobase_dialog.confirm_start_routine",
-        confirm,
-    )
-    project, _editor, dialog = _make_dialog(qtbot)
-    dialog.start()
-    # A model reading named input arrays would never read a new one.
-    model = FakePortNetwork(
-        ports=("Exc_stimulation",),
-        n_neurons=2,
-        capabilities=spiking_capabilities(StateContinuity.CONTINUOUS),
-    )
-    project.add_network(model)
-    project.set_active_network(model.id)
-    dialog.start()
-    assert offers == [True, False]
+    recovery_s = dialog.spn_recovery_ms.value() / 1000.0
+    assert dialog._pulse_onset_seconds == pytest.approx(0.25 + recovery_s)
 
 
 def test_a_cancelled_probe_stops_the_routine(qtbot, monkeypatch) -> None:
@@ -1155,10 +946,6 @@ def test_a_stopped_runs_late_result_does_not_reach_the_next_routine(
     monkeypatch.setattr(dialog, "_probe_response", lambda readout: measured.append(1))
     # Like a simulation that cannot be interrupted: it completes after all.
     monkeypatch.setattr(_network(project), "_cancel", lambda: None)
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.rheobase_dialog.confirm_start_routine",
-        lambda *args, **kwargs: "continue",
-    )
     dialog.start()
     stale = dialog._block_handle
     dialog.stop()

@@ -1,0 +1,207 @@
+DELIVERED INPUT: protocols are designed, runs record what they delivered
+=======================================================================
+Branch: substrate_agnostic_refactor (PR #686). Date: 2026-12-16.
+Status: DECIDED (user, 2026-12-16); IMPLEMENTED 2026-12-16 in the working
+tree, uncommitted (public + neuroseq-private). Written before
+implementation; see "AS BUILT" at the end for what differs.
+
+GOAL
+Separate the input DESIGN (project level, editable, substrate-free) from
+what a run DELIVERED (substrate data, immutable, in native units, next to
+the run's traces and spikes). Today the editable stim arrays double as the
+run timeline: runs read windows of them at the network clock, routines
+append their probes into them, and a run's data only names the arrays and
+hashes the window, so editing an array rewrites what past runs appear to
+have received.
+
+DECISIONS (user, 2026-12-16)
+D1 The input editor becomes a protocol designer with its own time axis
+   (starts at 0, not linked to the data axes). The data view shows the
+   delivered input, on run time, as it is being run.
+D2 The designer shows the target (active) network's native unit live
+   (e.g. "a.u. (1 a.u. = 1 nS on Brian2 model)").
+D3 One InputData per input (port) per data group, appended along time the
+   way traces are.
+D4 Stored as .npy, deduplicated (identical blocks stored once).
+D5 No backward compatibility work (old runs simply have no InputData).
+D6 Hand-off runs (SysCon2 files): the delivered input is stored when the
+   files are exported (at submit), not when the recording is imported.
+Smaller points (recommendations accepted):
+S1 Run for… longer than the protocol: zeros by default, "repeat the
+   protocol" as an option.
+S2 Protocols keep their own channel count; channels are mapped to neurons
+   at delivery (IdAssignment), arrays are no longer resized to a
+   network's neuron count by a run.
+S3 Several ports: one InputData per port; the data view's input lane shows
+   one at a time (the selected one, default the first).
+S4 This handoff before implementation.
+
+CONSTRAINTS (standing)
+- No docs/ or CLAUDE.md edits (docs freeze). Stale docs are listed at the
+  end for the docs pass.
+- core stays Qt-free and imports nothing else from neuroseq; substrate
+  packages never import each other (tests/test_import_layering.py).
+- Private substrates live in neuroseq-private; update them
+  to the new contract there; keep their names out of public commit text.
+- Commit/push only when asked.
+
+
+1. TWO TIME AXES
+----------------
+Protocol time: each design array starts at 0 (its rows times its dt).
+Run time: the network's clock; the data group follows it.
+
+Delivering protocol span [a, b) at clock t0 puts the input at
+[t0, t0 + (b - a)) in run time, where the run's traces land.
+
+Contract change (core/compile.py):
+- BlockRequest.stim_arrays are BLOCK-LOCAL: row 0 is delivered at
+  window_s[0]; window_s stays in network time (t0, t0 + T). Every array
+  covers the block (rows = T / dt); the project builds them.
+- window_rows() is replaced by block_rows(stim, request) (rows of a
+  block-local array covering the block); adapters stop slicing absolute
+  rows. generic_checks no longer checks "window outside protocol" (the
+  project sizes the arrays); it checks every array covers the block.
+- block_content_hash hashes the block-local values (+ window length,
+  assignment), so the same protocol delivered twice hashes the same
+  regardless of clock (used for dedupe).
+- BlockRequest gains `protocol_span_s` (the design span delivered) for
+  provenance.
+
+Project:
+- prepare_run (padding/tiling design arrays to the clock, resizing them to
+  the neuron count) is removed. New Project.delivery_request(network_id,
+  seconds=None, *, span_s=None, repeat=False, stim_names=None, label="")
+  builds the block-local arrays from the design: span default = whole
+  protocol (0, longest array); duration default = span length; longer
+  durations are filled with zeros (repeat=True: the span repeats);
+  shorter truncate. Columns: at least the network's channel count
+  (IdAssignment.n_channels), extra protocol channels stay (unbound ->
+  generic warning). Window = (clock, clock + duration).
+- compile_block(network_id, request) compiles a prepared request;
+  compile_run(...) = delivery_request + compile (Run, Run for, broadcast,
+  run_network, Run selection).
+- Brian2 builds its TimedArrays in network time (zeros before the clock,
+  then the block); the Python-model, biological, template and private
+  adapters read the block-local arrays.
+- "tile" input extension (periodic stimuli) becomes repeat=True.
+
+
+2. DELIVERED INPUT
+------------------
+core/inputs.py (Qt-free): DeliveredInput(port, values (rows x channels,
+float32, block-local), units, dt, channel_neurons (neuron id or None per
+channel), protocol, protocol_hash, gain). What a network says it delivered
+for one block, in its native units.
+
+BaseNetwork.delivered_input(request) -> tuple[DeliveredInput, ...]
+(optional, default generic): every array the network uses
+(capabilities.input_for), a.u. converted through the calibration (gain,
+native unit), channels mapped by the request's IdAssignment. Adapters
+override when they deliver something else (e.g. mW per spot). compile()
+stores it on CompiledBlock.delivered.
+
+data.py: InputData(name = port, units, dt, channel_neurons, segments).
+InputSegment(t0_s, values, run_id, protocol, protocol_hash, gain).
+- dense(t_stop=None) materializes one (rows x channels) array from 0,
+  zeros between segments, for plots and the trace overlay.
+- Appended per run: Project stores the block's DeliveredInput as a new
+  segment at the run's start, cut to what actually ran (a cancelled
+  continuous run stores up to the clock; nothing ran: nothing stored).
+- A run replacing a timeline (checkpoint restore) cuts segments after its
+  start like traces; undo of an append drops the segment.
+- RunProvenance gains `inputs`: the ports it delivered (name of the
+  InputData) and protocol_span_s; stim_arrays keeps the protocol names.
+
+io.py: segments saved as content-addressed blobs `inputs/<sha256>.npy`;
+a blob already in the archive is reused (D4).
+
+Hand-off (D6): submit stores the block's input in the network's session
+group with the pending run; attach_import_to_pending_run moves the run's
+segments into the group the recording is attached to.
+
+
+3. RUNNING, AND WATCHING IT RUN
+-------------------------------
+Run = the whole current protocol once on the active network from its
+clock. Run for… = a duration (zeros past the protocol; "Repeat the
+protocol" checkbox). Run selection (stim editor context menu) = the
+time-selected part. Broadcast = the same span on each network at its own
+clock.
+
+Project.on_block_submitted(callback(network_id, group, block, t0)) tells
+the workspace a block went out: the data view's input lane shows its
+DeliveredInput at once as PENDING (the lane's dimmed background layer),
+focused on [t0, t0 + T). When the run is stored the lane shows the stored
+InputData (solid); cancel/failure clears the pending layer.
+
+Data view: a read-only "Delivered input" lane (a StimWidget on the data
+time axis, trace_controller) sits above Traces in the timeseries column;
+View > Show Delivered input. It shows the InputData of the group of the
+selected trace (or spikes), its selected port (S3). Colour bar in native
+units. "Overlay input on traces" uses the same group's InputData.
+
+Protocol designer (stim editor): its own time axis; no longer linked to the
+data panels (their axis-lock buttons link to the trace axis instead) or the
+time slider. Trims/resizes of a design never touch data (no "simulated"
+warnings, no unsimulated-tail logic). Units label shows the active
+network's native unit live (D2).
+
+
+4. ROUTINES
+-----------
+Rheobase, STDP window, synaptic tuning and the cross-network loop build
+each probe block in memory and deliver it with
+RoutineSession.deliver(stim_name, block, label) -> (start_s, handle): a
+transient protocol named like the routine's array (other ports the network
+reads get zeros), compiled and submitted from the clock into the routine's
+data group. Probe onsets are in run time (start_s + lead).
+Removed: RoutineArrayCursor, confirm_start_routine (continue / clear / new
+arrays), routine_start_sample, start_sample/run_next/window, the editor's
+routine lock and array growth, followed_run_groups,
+add_empty_stim_array_like_current, reset_stim_array & friends.
+"Only one routine at a time" moves to the dynamic input controller.
+
+
+5. FILES
+--------
+core/compile.py, core/network.py, core/runs.py, new core/inputs.py
+data.py, io.py, project.py (run path, storing, cut/undo helpers)
+run_controller.py, project_workspace.py, workspace_menus.py,
+data_views_controller.py, simulation time dialog
+stimulation/stim_editor.py, stimulation/dynamic_input/*
+substrates/brian2/adapter.py, substrates/python_model/network.py,
+substrates/template/compile.py, devices/syscon2/stimulator.py,
+substrates/biological_network/adapter.py
+neuroseq-private: its networks and setup panels (block_rows, block-local requests)
+tests: run path, routines, editor, io, adapters.
+
+
+6. DOCS TO UPDATE LATER (docs freeze)
+-------------------------------------
+docs on running (Run/Run for, padding to the clock), dynamic input
+routines (continue/clear/new arrays prompt), the stim editor timeline,
+data groups (InputData), adapter template (block-local arrays,
+delivered_input), CLAUDE.md run path summary.
+
+
+7. AS BUILT (2026-12-16)
+------------------------
+- Episodic networks (clock stays at 0, e.g. a chip): RoutineSession places
+  each routine block after the routine's previous one
+  (RoutineSession.next_start_s), so probes follow one another in the group.
+- Run with no input arrays runs 1 s with no input (protocol length 0).
+- Input header: the a.u. calibration is looked up per port; a native unit
+  of "1" reads "(dimensionless)".
+- A private setup panel's Deliver builds a block-local request of the current
+  array from the chip's clock; delivered input uses the generic default
+  (no event segments yet for spike-input/replay blocks).
+- Removed: Settings "Input automatic padding" (stim_padding_secs),
+  Project.prepare_run / tile_stim_arrays_to_length /
+  suggested_simulation_time_seconds / simulation_timeline_seconds /
+  simulated_until_s, window_rows, dynamic_input_blocks.py, the routines'
+  start prompt and Clear/Reset input array buttons, the editor's
+  simulated-tail helpers, workspace re-windowing of data to the stim.
+- Tests: tests/test_delivered_input.py, tests/test_delivered_input_view.py,
+  routine/GUI/adapter tests updated; public 3312 passed, private 217 passed.
+- Not done: event (spike-train) segments in InputData; lane default height.

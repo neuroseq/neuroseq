@@ -24,7 +24,6 @@ import brian2 as b2
 import numpy as np
 
 from neuroseq.core.backends import ExecutorBackend
-from neuroseq.core.calibration import ARBITRARY_UNIT
 from neuroseq.core.calibration import Calibration
 from neuroseq.core.calibration import ChannelCalibration
 from neuroseq.core.calibration import PortCalibrations
@@ -41,6 +40,8 @@ from neuroseq.core.compile import CompileIssue
 from neuroseq.core.compile import CompileReport
 from neuroseq.core.compile import Severity
 from neuroseq.core.compile import StimArrayLike
+from neuroseq.core.compile import block_rows
+from neuroseq.core.compile import seconds_to_samples
 from neuroseq.core.network import BaseNetwork
 from neuroseq.core.network import NetworkState
 from neuroseq.core.network import NeuralNetwork
@@ -480,10 +481,16 @@ class Brian2Network(PortCalibrations, BaseNetwork):
                     )
                 )
                 continue
-            if stim.units == ARBITRARY_UNIT:
-                values, unit = native
-                stim = StimArray(stim.name, stim.stim_type, values, unit, stim.dt)
-            stim_arrays[stim.name] = stim
+            values, unit = native
+            # Brian2 reads its TimedArrays in network time: the block-local
+            # array starts at the clock (zeros before it).
+            lead = seconds_to_samples(clock, float(stim.dt))
+            block = np.asarray(values)[block_rows(stim, request)]
+            timed = np.zeros((lead + block.shape[0], block.shape[1]), block.dtype)
+            timed[lead:] = block
+            stim_arrays[stim.name] = StimArray(
+                stim.name, stim.stim_type, timed, unit, stim.dt
+            )
         plan = Brian2RunPlan(
             duration_s=max(0.0, stop - clock),
             stim_arrays=stim_arrays,

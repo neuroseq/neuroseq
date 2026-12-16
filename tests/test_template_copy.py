@@ -50,8 +50,7 @@ def test_a_copy_of_the_template_is_a_working_substrate(tmp_path, monkeypatch) ->
         project.add_stim_array(
             StimArray("drive", StimType.Excitation, values, "a.u.", 0.001)
         )
-        window = project.prepare_run(network.id, 0.1)
-        handle = project.submit_block(project.compile_block(network.id, window))
+        handle = project.submit_block(project.compile_run(network.id, 0.1))
         assert handle.status == RunStatus.DONE and handle.readout is not None
     finally:
         substrates._registry.pop("my_lif", None)

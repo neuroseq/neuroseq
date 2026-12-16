@@ -15,6 +15,7 @@ from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.network import NetworkState
 from neuroseq.core.runs import RunStatus
 from neuroseq.data import Experiment
+from neuroseq.data import InputData
 from neuroseq.data import TraceData
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
@@ -264,11 +265,24 @@ def test_runs_are_stored_one_after_the_other() -> None:
     assert calls[0][2] == network.params_flat()
 
 
-def test_inputs_are_tiled_to_the_end_of_the_run() -> None:
-    project, network = _simulating_project(lambda s, t, params=None: _experiment(t))
+def test_a_run_longer_than_the_protocol_repeats_it() -> None:
+    received: list[np.ndarray] = []
+
+    def simulate(stims, seconds, params=None):
+        received.append(np.asarray(stims["offset"]["array"]))
+        return _experiment(seconds)
+
+    project, network = _simulating_project(simulate)
     project.run_network(0.25, network.id)
-    assert project.stim_arrays["offset"].values.shape[0] == 250
-    np.testing.assert_array_equal(project.stim_arrays["offset"].values, 1)
+    # The protocol (100 rows) repeats to the run's end; the design stays.
+    assert received[0].shape[0] == 250
+    np.testing.assert_array_equal(received[0], 1)
+    assert project.stim_arrays["offset"].values.shape[0] == 100
+    # The next run starts at the clock: zeros before it in network time.
+    project.run_network(0.05, network.id)
+    assert received[1].shape[0] == 300
+    np.testing.assert_array_equal(received[1][:250], 0)
+    np.testing.assert_array_equal(received[1][250:], 1)
 
 
 def test_progress_is_passed_only_to_simulators_that_take_it() -> None:
@@ -314,8 +328,11 @@ def test_real_example_model_runs_through_the_network() -> None:
     network = _require(project)
     project.run_network(0.2)
     group = project.experiments[project.session_group_name(network.id)]
-    names = {d.name for d in group.data}
+    names = {d.name for d in group.data if not isinstance(d, InputData)}
     assert names == {"sinusoid_membrane_potential", "stimulus_offset"}
+    assert {d.name for d in group.data if isinstance(d, InputData)} == set(
+        project.stim_arrays
+    )
 
 
 def test_a_new_python_model_network_knows_its_inputs_before_running() -> None:

@@ -150,10 +150,17 @@ def test_the_input_header_names_the_networks_that_read_it() -> None:
     brian2 = project.network_of_kind("brian2")
     assert brian2 is not None
     stim = project.stim_arrays["stimulus"]
-    assert stim_header(project, stim) == f"stimulus · in 1 · read by: {brian2.name}"
+    # The active network leads, with what 1 a.u. is there (D2).
+    assert (
+        stim_header(project, stim)
+        == f"stimulus · in 1 · runs on {brian2.name} (active)"
+    )
     drive = StimArray("stimulus", StimType.Excitation, stim.values, "a.u.", stim.dt)
-    text = stim_header(project, drive)
-    assert text.startswith(f"stimulus · a.u. · read by: {brian2.name}")
+    # What 1 a.u. is on the active network (its port's calibration).
+    assert (
+        stim_header(project, drive)
+        == f"stimulus · a.u. = 1 (dimensionless) on {brian2.name} (active)"
+    )
     project.remove_network(brian2.id)
     assert stim_header(project, drive).endswith("read by: no network")
 

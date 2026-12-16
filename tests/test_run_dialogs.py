@@ -5,7 +5,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from pytestqt.qtbot import QtBot
-from qtpy import QtWidgets
 
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
@@ -45,7 +44,8 @@ def test_the_same_input_runs_on_every_network(
     gui.project.add_network(fake)
     gui.project_tree.refresh()
     monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("0.05", True)
+        "neuroseq.run_controller.ask_run_duration",
+        lambda *a, **k: (0.05, False),
     )
     gui.run_controller.fill_run_on_menu()
     entries = [a.text() for a in gui.menu_run_on.actions()]

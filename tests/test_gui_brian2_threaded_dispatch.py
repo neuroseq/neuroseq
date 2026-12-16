@@ -37,8 +37,8 @@ def gui_with_b2_project(qtbot: QtBot, test_project: Project):
 def _set_simulation_time(monkeypatch: MonkeyPatch, seconds: float) -> None:
     monkeypatch.setattr(
         neuroseq.run_controller,
-        "getSimulationTime",
-        lambda *args, **kwargs: seconds,
+        "ask_run_duration",
+        lambda *args, **kwargs: (seconds, False),
     )
 
 

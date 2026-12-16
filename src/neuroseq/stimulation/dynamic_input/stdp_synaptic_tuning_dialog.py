@@ -26,10 +26,7 @@ from neuroseq.stimulation.dynamic_input.active_network import RoutineTarget
 from neuroseq.stimulation.dynamic_input.active_network import RunsOnRow
 from neuroseq.stimulation.dynamic_input.active_network import routine_target
 from neuroseq.stimulation.dynamic_input.active_network import tuning_requires
-from neuroseq.stimulation.dynamic_input.dialog_helpers import confirm_start_routine
 from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_blocked
-from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_sample
-from neuroseq.stimulation.dynamic_input.dynamic_input_blocks import RoutineArrayCursor
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import EPSPMeasurement
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import measure_epsp
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import RoutineBackend
@@ -295,12 +292,6 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         self._theme = theme_module.LIGHT
         self._expanded_height: int | None = None
         self._compact_height: int | None = None
-        self._array_cursor: RoutineArrayCursor | None = None
-        self._append_start_sample = 0
-        #: The stim-array range of the block in flight and the end of the last
-        #: delivered one (the array keeps everything up to it at the end).
-        self._block_range = (0, 0)
-        self._delivered_end_sample = 0
         #: The network the routine runs on (the active one when last synced),
         #: the routine run on it and the readout of the block just completed.
         self._target_id: str | None = None
@@ -532,29 +523,11 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
                 "Pause", QtWidgets.QDialogButtonBox.ButtonRole.ActionRole
             ),
         )
-        self.btn_clear = cast(
-            QtWidgets.QPushButton,
-            buttons.addButton(
-                "Clear input array", QtWidgets.QDialogButtonBox.ButtonRole.ResetRole
-            ),
-        )
-        self.btn_reset = cast(
-            QtWidgets.QPushButton,
-            buttons.addButton(
-                "Reset input array", QtWidgets.QDialogButtonBox.ButtonRole.ResetRole
-            ),
-        )
-        self.btn_reset.setToolTip(
-            "Trim the input array back to the simulation head so the routine does "
-            "not run a long empty tail."
-        )
         self.btn_stop.setEnabled(False)
         self.btn_pause.setEnabled(False)
         self.btn_start.clicked.connect(self.start)
         self.btn_stop.clicked.connect(self.stop)
         self.btn_pause.clicked.connect(self.toggle_pause)
-        self.btn_clear.clicked.connect(self.editor.clear_stim_array)
-        self.btn_reset.clicked.connect(self.editor.reset_stim_array)
         buttons.rejected.connect(self.close)
         layout.addWidget(buttons)
         self.apply_theme(self._theme)
@@ -694,10 +667,6 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         if self.project is None or self.editor.current_stim_modifier is None:
             self._append_log("No input array is selected.")
             return
-        choice = confirm_start_routine(self, self.editor)
-        if choice == "cancel":
-            self._append_log("Routine cancelled.")
-            return
         project = self._require_project()
         network = project.network(self._target_id) if self._target_id else None
         if network is None:
@@ -705,11 +674,6 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
             return
         group = f"{network.name} synaptic tuning {datetime.now():%Y-%m-%d %H-%M-%S}"
         self._session = RoutineSession(project, network.id, group=group)
-        self._append_start_sample = self._session.start_sample(
-            self._require_stim().name, routine_start_sample(self.editor, choice)
-        )
-        # Nothing delivered yet: ending now keeps the array up to here.
-        self._delivered_end_sample = self._append_start_sample
         # Get this dialog out of the way so the user can watch the stim
         # array and traces fill up as the routine runs (minimizing, since
         # window managers do not reliably honour raise/lower hints).
@@ -747,12 +711,6 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
             stim_dt=float(stim.dt),
             n_neurons=int(stim.values.shape[1]),
         )
-        initial_estimate_seconds = (
-            config.pairing_interval_ms + config.pulse_ms
-        ) / 1000.0
-        self._array_cursor = RoutineArrayCursor(
-            self._append_start_sample, initial_estimate_seconds
-        )
         self.btn_start.setEnabled(False)
         self.btn_stop.setEnabled(True)
         self.btn_pause.setEnabled(True)
@@ -782,12 +740,11 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         return self._append_block(block)
 
     def _append_block(self, block: np.ndarray) -> int:
-        if self._array_cursor is None:
+        """Queue the next block (delivered by request_simulation); its start
+        sample on the run's time axis (the network's clock)."""
+        if self._session is None:
             raise RuntimeError("No routine is running.")
-        stim = self._require_stim()
-        start = self._array_cursor.place_block(self.editor, stim, block)
-        self._block_range = (start, start + block.shape[0])
-        return start
+        return self._session.queue_block(self._require_stim(), block)
 
     def _request_simulation(self, seconds: float) -> None:
         self._backend.request_simulation(seconds)
@@ -798,12 +755,7 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         if session is None or self.project is None:
             self._finish("The network is not available.")
             return
-        # The block as written (a network keeping its state runs from its
-        # clock, so any gap before the block is delivered too).
-        start, stop = self._block_range
-        handle = session.submit(
-            self._require_stim().name, start, stop, label="synaptic_tuning"
-        )
+        handle = session.deliver(label="synaptic_tuning")
         self._block_handle = handle
         for issue in session.warnings:
             self._append_log(f"{session.network.name}: {issue.message}")
@@ -830,7 +782,6 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
     def _on_block_done(self, readout: Readout | None) -> None:
         if not self._running or self._session is None or not self._awaiting_simulation:
             return
-        self._delivered_end_sample = self._block_range[1]
         self._block_readout = readout
         self._backend.simulation_finished()
 
@@ -981,19 +932,11 @@ class StdpSynapticTuningDialog(SelfRaisingDialog):
         # without going through this dialog's _finish(), so this callback -
         # wired to RoutineBackend.on_finished - is the one hook guaranteed to
         # run on every completion path; it is what actually resets the
-        # buttons and trims any padding placed ahead of the routine's last
-        # block, so a stopped or completed run never leaves a long empty
-        # tail. It is also what restores the dialog after start() minimized
-        # it out of the way of the stim array/traces.
+        # buttons. It is also what restores the dialog after start()
+        # minimized it out of the way of the data view.
         del message
         self.showNormal()
-        # Keep the delivered blocks; drop only the padding (and a block placed
-        # but never delivered) after them.
-        if self.editor.current_stim_modifier is not None:
-            dt = float(self._require_stim().dt)
-            self.editor.trim_stim_array_after(self._delivered_end_sample * dt)
         self._session = None
-        self._array_cursor = None
         self.btn_start.setEnabled(True)
         self.btn_stop.setEnabled(False)
         self.btn_pause.setEnabled(False)

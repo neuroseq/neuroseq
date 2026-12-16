@@ -1,4 +1,4 @@
-"""Dialogs of the Run actions ("Run on several networks…")."""
+"""Dialogs of the Run actions ("Run for…", "Run on several networks…")."""
 
 from __future__ import annotations
 
@@ -22,8 +22,9 @@ class BroadcastDialog(QtWidgets.QDialog):
         layout = QtWidgets.QVBoxLayout(self)
         layout.addWidget(
             QtWidgets.QLabel(
-                "The input arrays run on each checked network in turn; every "
-                "network's data goes to its own session group.",
+                "The protocol runs on each checked network in turn, from its "
+                "clock; every network's data (and the input it received) goes "
+                "to its own session group.",
                 self,
             )
         )
@@ -51,7 +52,7 @@ class BroadcastDialog(QtWidgets.QDialog):
         self.spn_seconds.setRange(0.001, 1e6)
         self.spn_seconds.setDecimals(3)
         self.spn_seconds.setValue(
-            max(0.001, project.suggested_simulation_time_seconds())
+            max(0.001, project.protocol_duration_seconds() or 1.0)
         )
         self.spn_seconds.setSuffix(" s")
         form.addRow("Duration", self.spn_seconds)
@@ -76,3 +77,64 @@ class BroadcastDialog(QtWidgets.QDialog):
 
     def seconds(self) -> float:
         return float(self.spn_seconds.value())
+
+
+class RunForDialog(QtWidgets.QDialog):
+    """ "Run for…": how long to run the protocol, and whether to repeat it
+    when that is longer than the protocol (otherwise it is followed by no
+    input)."""
+
+    def __init__(
+        self,
+        protocol_seconds: float,
+        parent: QtWidgets.QWidget | None = None,
+        *,
+        repeat: bool = False,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Run for")
+        layout = QtWidgets.QVBoxLayout(self)
+        form = QtWidgets.QFormLayout()
+        self.spn_seconds = QtWidgets.QDoubleSpinBox(self)
+        self.spn_seconds.setRange(0.001, 1e6)
+        self.spn_seconds.setDecimals(3)
+        self.spn_seconds.setSuffix(" s")
+        self.spn_seconds.setValue(max(0.001, float(protocol_seconds) or 1.0))
+        form.addRow("Duration", self.spn_seconds)
+        layout.addLayout(form)
+        self.chk_repeat = QtWidgets.QCheckBox(
+            "Repeat the protocol to fill the duration", self
+        )
+        self.chk_repeat.setChecked(repeat)
+        self.chk_repeat.setToolTip(
+            f"The protocol is {float(protocol_seconds):g} s long. Past its end the "
+            "run gets no input, unless the protocol repeats."
+        )
+        layout.addWidget(self.chk_repeat)
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.StandardButton.Ok
+            | QtWidgets.QDialogButtonBox.StandardButton.Cancel,
+            parent=self,
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def seconds(self) -> float:
+        return float(self.spn_seconds.value())
+
+    def repeat(self) -> bool:
+        return self.chk_repeat.isChecked()
+
+
+def ask_run_duration(
+    parent: QtWidgets.QWidget | None,
+    protocol_seconds: float,
+    *,
+    repeat: bool = False,
+) -> tuple[float, bool] | None:
+    """(seconds, repeat) for "Run for…", or None when cancelled."""
+    dialog = RunForDialog(protocol_seconds, parent, repeat=repeat)
+    if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+        return None
+    return dialog.seconds(), dialog.repeat()

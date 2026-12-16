@@ -297,6 +297,7 @@ CONTRACT: tuple[ContractEntry, ...] = (
         describe: an inspectable summary
         fault_message: why it is faulted or unavailable
         set_executor: the app's executor for background work
+        delivered_input: what a block delivers, in its native units (stored with the run)
         _execution_mode: the mode a compiled block runs in
         _prepare_native: substrate-specific preparation
         _compile_native: substrate-specific compile step

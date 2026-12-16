@@ -65,6 +65,8 @@ class StimEditor(QtWidgets.QWidget):
     time_range_focus_requested = QtCore.Signal(float, float)
     current_stim_changed = QtCore.Signal(object)  # StimArray | None
     trim_to_mapped_neurons_requested = QtCore.Signal()
+    #: Run the protocol span (start, stop) in seconds on the active network.
+    run_selection_requested = QtCore.Signal(float, float)
 
     def __init__(
         self,
@@ -80,10 +82,10 @@ class StimEditor(QtWidgets.QWidget):
         self.project: Project | None = None
         self._unsubscribe_history: Callable[[], None] | None = None
         self.history_enabled = True
-        #: True while a dynamic input routine runs: the array selection and
-        #: undo/redo are locked, and the array it writes into stays selected.
+        #: True while a dynamic input routine runs: the array it designs its
+        #: blocks after (units, time step, channels) stays selected.
         self.routine_running = False
-        #: Name of the input array the running routine writes into.
+        #: Name of the input array the running routine designs after.
         self.routine_stim_name: str | None = None
         #: Which input array is shown (the Project tree writes it).
         self.selection = selection if selection is not None else WorkspaceSelection()
@@ -91,9 +93,6 @@ class StimEditor(QtWidgets.QWidget):
             self._on_selection_changed
         )
         self.current_stim_modifier: StimArrayModifier | None = None
-        #: Data groups of hardware routine runs started in new arrays: the
-        #: workspace shows each one's traces and spikes once its first block is in.
-        self.followed_run_groups: set[str] = set()
         self.mode = InteractMode.DRAW
         self.draw_mode = DrawMode.DRAW
         self.select_mode = SelectMode.SELECT
@@ -198,38 +197,27 @@ class StimEditor(QtWidgets.QWidget):
             self.select_stim(value or "")
 
     def set_routine_running(self, running: bool) -> None:
-        """Lock the input-array selection and undo/redo while a routine runs.
-
-        A running dynamic input routine writes each block into the selected
-        array, so switching arrays would redirect its next block and undo
-        would remove a block it already delivered. The array selected when
-        the routine started stays selected (by name) until it ends.
-        """
+        """Keep the input array selected while a routine runs: the routine
+        shapes its blocks after it (units, time step, channels). Its blocks
+        are delivered on their own, so the array stays editable."""
         running = bool(running)
         if running and not self.routine_running:
             self.routine_stim_name = self.selection.input
         elif not running:
             self.routine_stim_name = None
         self.routine_running = running
-        self.selection.set_lock("input", self.routine_edit_blocked_message())
+        name = self.routine_stim_name or "the input array"
+        self.selection.set_lock(
+            "input",
+            f"A dynamic input routine runs with '{name}'. Stop it before "
+            "choosing another input array."
+            if running
+            else None,
+        )
         self._stim_values_updated()
 
     def _history_allowed(self) -> bool:
-        return self.history_enabled and not self.routine_running
-
-    def routine_edit_blocked_message(self) -> str | None:
-        """Why manual edits are refused now, or None.
-
-        A running routine writes each block into the locked array; a manual
-        draw, clear or pattern there would overwrite or shift its blocks.
-        """
-        if not self.routine_running:
-            return None
-        name = self.routine_stim_name or "the input array"
-        return (
-            f"A dynamic input routine is writing into '{name}'. Stop it "
-            "before editing the array."
-        )
+        return self.history_enabled
 
     def set_project(
         self, project: Project, keep_undo_history=False, stim_to_select=""
@@ -268,7 +256,7 @@ class StimEditor(QtWidgets.QWidget):
         self.stim_widget.clear_data()
         self.stim_widget.setEnabled(have_stims)
         self.controller.set_limits(
-            float(self.project.max_time_secs),
+            max(self.project.protocol_duration_seconds(), 1e-3),
             max(1, int(self.project.max_neurons)),
         )
         if not have_stims:
@@ -425,17 +413,6 @@ class StimEditor(QtWidgets.QWidget):
         caveats: list[str] = []
         if self.project.trim_stim_array_would_delete_data(new_length_secs):
             caveats.append("• Trimming would delete non-zero input data.")
-        if self.project.simulated_until_s() > new_length_secs:
-            # The trim cuts into the recorded simulation. Trimming only windows
-            # the traces (see Project.get_data); it does not shorten the run,
-            # so a later "Continue" resumes from the full untrimmed state.
-            caveats.append(
-                "• A simulated trace extends past the new length. Trimming only "
-                "hides the simulated data beyond it (undo restores it) — it does "
-                "not shorten the simulation. Continuing the simulation resumes "
-                "from the full, untrimmed end of the last run, not the trimmed "
-                "point, and re-extends the input so the hidden data reappears."
-            )
         if caveats:
             continue_with_trim = QtWidgets.QMessageBox.question(
                 self,
@@ -455,10 +432,8 @@ class StimEditor(QtWidgets.QWidget):
         """Trim stim arrays to ``new_length_secs`` as one undoable step.
 
         Trimming is routed through the modifier's undo stack (rather than
-        clearing it) so Ctrl+Z restores the stim length -- and, because the
-        stim array is the authoritative timeline, the simulated data that was
-        windowed out by the trim reappears with it. ``only_stim_name`` limits
-        the trim to a single array (used by :meth:`reset_stim_array`).
+        clearing it) so Ctrl+Z restores the stim length. ``only_stim_name``
+        limits the trim to a single array.
         """
         if self.current_stim_modifier is None or self.project is None:
             return
@@ -471,128 +446,29 @@ class StimEditor(QtWidgets.QWidget):
         )
         self._push_timeline_action(action)
 
-    def reset_stim_array(self) -> None:
-        """Trim the current stim array back to the simulation head.
-
-        Design routines append their probe/pairing blocks after the end of the
-        current stim array, so a long left-over array makes each run simulate a
-        huge empty tail for nothing. Resetting trims the array to the current
-        simulation time (or to zero when nothing has run yet), so blocks are
-        appended right after the simulated state. It is undoable and never cuts
-        into the recorded simulation (it only removes the unused trailing tail).
-        """
-        if self.current_stim_modifier is None or self.project is None:
+    def run_selection(self) -> None:
+        """Ask to run the selected time range of the protocol (all of it
+        without a selection)."""
+        modifier = self.current_stim_modifier
+        if modifier is None:
             return
-        stim = self.current_stim_modifier.stim_array
-        current_secs = float(stim.dt) * stim.values.shape[0]
-        # Keep at least one sample so the array never becomes empty (an empty
-        # stim would break the widget's min/max scaling); when nothing has run
-        # this collapses the array to a single baseline sample.
-        target_secs = max(self.project.simulated_until_s(), float(stim.dt))
-        if current_secs <= target_secs + float(stim.dt) * 0.5:
-            return  # already at (or within a sample of) the simulation head
-        self._apply_trim(target_secs, only_stim_name=stim.name)
-
-    def trim_stim_array_after(self, end_seconds: float) -> None:
-        """Trim the current stim array to ``end_seconds`` (never below the
-        simulation head), removing only the tail after it.
-
-        Hardware routines (SysCon2, BrainScaleS-2) use this instead of
-        :meth:`reset_stim_array`: their delivered blocks are not simulated, so the
-        simulation head would discard them.
-        """
-        if self.current_stim_modifier is None or self.project is None:
-            return
-        stim = self.current_stim_modifier.stim_array
-        current_secs = float(stim.dt) * stim.values.shape[0]
-        target_secs = max(end_seconds, self.project.simulated_until_s(), float(stim.dt))
-        if current_secs <= target_secs + float(stim.dt) * 0.5:
-            return
-        self._apply_trim(target_secs, only_stim_name=stim.name)
-
-    def current_stim_array_has_unsimulated_tail(self) -> bool:
-        """Would reset_stim_array() actually discard nonzero content?
-
-        Every design routine calls reset_stim_array() right before it
-        starts. Content at or before the simulation head is never touched
-        by that trim, so stacking routines back to back - each appending
-        after the previous one's already-simulated output - never loses
-        anything and needs no confirmation. The one case that does is
-        nonzero content *past* the simulation head (a manually drawn
-        pattern, or a routine stopped mid-run): reset_stim_array() would
-        silently drop it.
-        """
-        if self.current_stim_modifier is None or self.project is None:
-            return False
-        stim = self.current_stim_modifier.stim_array
-        target_secs = max(self.project.simulated_until_s(), float(stim.dt))
-        n_keep = seconds_to_samples_nearest(target_secs, float(stim.dt))
-        return bool(np.any(stim.values[n_keep:, :]))
-
-    def current_stim_array_has_any_data(self) -> bool:
-        """Does the current stim array contain any nonzero stimuli at all?
-
-        Used before starting a design routine to decide whether to ask the
-        user how to start (clear the array, or continue after the last
-        existing stimulus) - an empty array needs no such prompt.
-        """
-        if self.current_stim_modifier is None:
-            return False
-        return bool(np.any(self.current_stim_modifier.stim_array.values))
-
-    def current_stim_array_last_stimulus_sample(self) -> int:
-        """Sample index right after the last nonzero row in the current stim
-        array (0 if it has no stimuli at all).
-
-        Used by "continue after last stimulus" so a design routine resumes
-        appending where the array's actual content ends - not where the
-        simulation happens to be. Those can differ: a stim array may hold
-        pre-authored content (e.g. an example project's designed pattern)
-        that has never been simulated in this session, and reset_stim_array()
-        would discard exactly that content, mistaking it for an unused tail.
-        """
-        if self.current_stim_modifier is None:
-            return 0
-        values = self.current_stim_modifier.stim_array.values
-        nonzero_rows = np.flatnonzero(np.any(values != 0, axis=1))
-        if nonzero_rows.size == 0:
-            return 0
-        return int(nonzero_rows[-1]) + 1
-
-    def add_empty_stim_array_like_current(self, name: str) -> str:
-        """Add an all-zero input array with the current one's type, neurons,
-        units, dt and length, and select it; the current one is left as it is.
-
-        ``name`` gets a " (2)", " (3)", ... suffix if already taken. Returns the
-        name used. Used by hardware routines so each run gets its own array.
-        """
-        if self.project is None or self.current_stim_modifier is None:
-            raise RuntimeError("No input array is selected.")
-        stim = self.current_stim_modifier.stim_array
-        unique = name
-        suffix = 2
-        while unique in self.project.stim_arrays:
-            unique = f"{name} ({suffix})"
-            suffix += 1
-        self.project.add_stim_array(
-            StimArray(
-                unique,
-                stim.stim_type,
-                np.zeros_like(stim.values),
-                stim.units,
-                float(stim.dt),
-            )
+        dt = float(modifier.stim_array.dt)
+        rows = int(modifier.stim_array.values.shape[0])
+        time_slice = self.stim_widget.selected_time_slice
+        start = (
+            0 if time_slice is None or time_slice.start is None else time_slice.start
         )
-        self.set_project(self.project, stim_to_select=unique)
-        return unique
+        stop = (
+            rows if time_slice is None or time_slice.stop is None else time_slice.stop
+        )
+        start, stop = max(0, int(start)), min(rows, int(stop))
+        self.run_selection_requested.emit(start * dt, stop * dt)
 
     def zero_current_stim_array(self) -> None:
         """Set every value in the current stim array to zero, without prompting.
 
         Undoable via the modifier's action stack, like every other edit.
-        Used by clear_stim_array() (after its own confirmation) and by
-        design routines that start by clearing the array (after the
-        shared confirm-start-routine prompt has already asked once).
+        Used by clear_stim_array() (after its own confirmation).
         """
         if self.current_stim_modifier is None:
             return
@@ -600,29 +476,6 @@ class StimEditor(QtWidgets.QWidget):
         self.replace_stim_values_with_undo(
             self.current_stim_modifier.stim_array.name, new_values
         )
-
-    def pad_stim_array_to(self, total_length_secs: float) -> None:
-        """Pad the current stim array's timeline forward to ``total_length_secs``.
-
-        A no-op if the array is already at least that long. Used by design
-        routines to keep a buffer of already-padded (unsimulated) space
-        ahead of the point where they are appending blocks, so the live
-        view has room to show upcoming inserts without resizing - and
-        therefore moving the camera - on every single block.
-
-        Only the current array grows: the routine's end-of-run trim
-        (:meth:`reset_stim_array` / :meth:`trim_stim_array_after`) trims only
-        that array, so padding the others too left them - and the project
-        timeline - long after the run while the routine's own array ended
-        early, and drawing past its end did nothing (#656).
-        """
-        if self.current_stim_modifier is None or self.project is None:
-            return
-        stim = self.current_stim_modifier.stim_array
-        current_secs = float(stim.dt) * stim.values.shape[0]
-        if total_length_secs <= current_secs + float(stim.dt) * 0.5:
-            return
-        self._apply_pad(total_length_secs, only_stim_name=stim.name)
 
     def _push_timeline_action(
         self, action: TrimReversibleAction | PadReversibleAction
@@ -633,7 +486,7 @@ class StimEditor(QtWidgets.QWidget):
         modifier = self.current_stim_modifier
         modifier.execute_action(action)
         self.controller.set_limits(
-            float(self.project.max_time_secs),
+            max(self.project.protocol_duration_seconds(), 1e-3),
             max(1, int(self.project.max_neurons)),
         )
         self.limits_modified.emit()
@@ -847,10 +700,6 @@ class StimEditor(QtWidgets.QWidget):
     ) -> None:
         if self.current_stim_modifier is None:
             return
-        blocked = self.routine_edit_blocked_message()
-        if blocked is not None:
-            self.logger.warning(blocked)
-            return
         time_slice = slice(time_slice.start, time_slice.stop)
         if not self._is_valid_slice(neuron_slice, time_slice) and (
             erase or not self._ensure_time_capacity_for_slice(time_slice)
@@ -1045,7 +894,7 @@ class StimEditor(QtWidgets.QWidget):
         self.project.history.undo()
         if self.project is not None:
             self.controller.set_limits(
-                float(self.project.max_time_secs),
+                max(self.project.protocol_duration_seconds(), 1e-3),
                 max(1, int(self.project.max_neurons)),
             )
             self.limits_modified.emit()
@@ -1057,7 +906,7 @@ class StimEditor(QtWidgets.QWidget):
         self.project.history.redo()
         if self.project is not None:
             self.controller.set_limits(
-                float(self.project.max_time_secs),
+                max(self.project.protocol_duration_seconds(), 1e-3),
                 max(1, int(self.project.max_neurons)),
             )
             self.limits_modified.emit()
@@ -1278,7 +1127,7 @@ class StimEditor(QtWidgets.QWidget):
         )
         if dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
             n_timestamps = seconds_to_samples_ceil(
-                float(self.project.max_time_secs), float(dialog.dt)
+                max(self.project.protocol_duration_seconds(), 1e-3), float(dialog.dt)
             )
             self.project.add_stim_array(
                 StimArray(
@@ -1441,14 +1290,6 @@ class StimEditor(QtWidgets.QWidget):
     def clear_stim_array(self) -> None:
         if self.current_stim_modifier is None:
             return
-        blocked = self.routine_edit_blocked_message()
-        if blocked is not None:
-            QtWidgets.QMessageBox.information(
-                QtWidgets.QApplication.activeWindow() or self,
-                "Clear input array",
-                blocked,
-            )
-            return
         name = self.current_stim_modifier.stim_array.name
         # Parented to whichever top-level window is actually active, not to
         # this widget: the routine dialogs' "Clear input array" button calls
@@ -1495,7 +1336,7 @@ class StimEditor(QtWidgets.QWidget):
         )
         modifier.execute_action(action)
         self.controller.set_limits(
-            float(self.project.max_time_secs),
+            max(self.project.protocol_duration_seconds(), 1e-3),
             max(1, int(self.project.max_neurons)),
         )
         self.limits_modified.emit()
@@ -1522,6 +1363,14 @@ class StimEditor(QtWidgets.QWidget):
             icon="mdi6.redo",
         )
         self.action_redo.setEnabled(False)
+        self.action_run_selection = add_action(
+            "Run selection on the active network",
+            self.run_selection,
+            menu,
+            None,
+            self,
+            icon="mdi6.play-box-outline",
+        )
         toolbar.addSeparator()
         self.action_draw_mode = add_action(
             "Draw mode (1)",

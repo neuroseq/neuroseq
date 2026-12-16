@@ -4,8 +4,9 @@ A :class:`CrossNetworkLoop` alternates between two networks of the project,
 block by block (decision D4, no streaming): it runs a block on one network,
 turns its readout into the next block for the other with a transducer
 (mapped through their link's neuron map), runs that, and so on. Every block
-is written into its network's input array through the project and compiled
-and checked on its network like any other block. With a biological network and
+is delivered from its network's clock (shaped like that side's input
+array, which is not changed) and compiled and checked on its network like
+any other block; the input delivered is stored with its data. With a biological network and
 its Brian2 twin this is "model in the loop" — experimental.
 """
 
@@ -57,7 +58,6 @@ class CrossNetworkLoop:
         )
         self.readouts: list[Readout | None] = []
         self.on_finished: Callable[[str], None] | None = None
-        self._cursor = [0, 0]
         self._step = 0
         self._stopped = False
 
@@ -71,21 +71,12 @@ class CrossNetworkLoop:
             session.cancel()
 
     def _submit(self, side: int, block: np.ndarray) -> None:
-        name = self.sides[side].stim_name
-        stim = self.project.stim_arrays[name]
-        # A network that keeps its state runs from its clock, not before.
-        start = self.sessions[side].start_sample(name, self._cursor[side])
-        values = np.asarray(stim.values, dtype=np.float32)
-        needed = start + block.shape[0]
-        if values.shape[0] < needed:
-            values = np.pad(values, ((0, needed - values.shape[0]), (0, 0)))
-        values = values.copy()
-        width = min(values.shape[1], block.shape[1])
-        values[start:needed, :] = 0
-        values[start:needed, :width] = block[:, :width]
-        self.project.replace_stim_values(name, values, label="Cross-network block")
-        self._cursor[side] = needed
-        handle = self.sessions[side].submit(name, start, needed, label="loop")
+        stim = self.project.stim_arrays[self.sides[side].stim_name]
+        width = int(np.asarray(stim.values).shape[1])
+        values = np.zeros((block.shape[0], max(width, block.shape[1])), np.float32)
+        values[:, : block.shape[1]] = block
+        self.sessions[side].queue_block(stim, values)
+        handle = self.sessions[side].deliver(label="loop")
         handle.on_done(lambda readout: self._done(side, readout))
         handle.on_failed(lambda message: self._finish(f"Failed: {message}"))
 

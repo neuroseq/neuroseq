@@ -1,9 +1,11 @@
 """Run a closed-loop routine's blocks on any network of the project (Qt-free).
 
-A routine (rheobase, ...) writes a block into its input array and hands the
-block's sample range to a :class:`RoutineSession`, which compiles it for the
-chosen network, submits it through the project (so the readout lands in the
-routine run's data group with provenance) and returns the run handle. What
+A routine (rheobase, ...) builds each block in memory and hands it to a
+:class:`RoutineSession`, which delivers it from the network's clock: it
+compiles it for the network, submits it through the project (so the
+readout, and the input delivered, land in the routine run's data group with
+provenance) and returns the run handle. The project's input arrays (the
+protocol design) are never written. What
 the routine measures comes from the readout, by observable kind, never from
 the substrate's name.
 """
@@ -21,6 +23,7 @@ from neuroseq.core.capabilities import Capabilities
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.capabilities import modality_for_stim_type
+from neuroseq.core.compile import BlockRequest
 from neuroseq.core.compile import CompileIssue
 from neuroseq.core.extensions import DrivesGroups
 from neuroseq.core.network import NeuralNetwork
@@ -33,6 +36,7 @@ from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import DFF_UNI
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
     measure_calcium_spike_count,
 )
+from neuroseq.stimulation.stim import StimArray
 
 if TYPE_CHECKING:
     from neuroseq.project import Project
@@ -73,44 +77,88 @@ class RoutineSession:
         #: Warnings of the last compiled block (the routine logs them).
         self.warnings: list[CompileIssue] = []
         self._warned: set[str] = set()
+        #: The block queue_block took, until deliver() runs it.
+        self._pending: tuple[Any, np.ndarray] | None = None
+        #: End of the last block delivered (episodic networks, see next_start_s).
+        self._next_start_s = 0.0
 
     @property
     def network(self) -> NeuralNetwork:
         return self.project.network(self.network_id)
 
-    def window(self, stim_name: str, start: int, stop: int) -> tuple[float, float]:
-        """Protocol-time window that delivers samples ``[start, stop)``.
+    def queue_block(self, stim: Any, block: np.ndarray) -> int:
+        """Take the routine's next block (rows x channels, in ``stim``'s units
+        and dt; ``stim`` is the input array the routine designs for) and
+        return the sample, on the run's time axis, where it will start: the
+        network's clock. deliver() runs it."""
+        dt = float(stim.dt)
+        self._pending = (stim, np.asarray(block, dtype=np.float32))
+        return int(round(self.next_start_s() / dt))
 
-        An EPISODIC network runs just the block (it starts from rest); a
-        CONTINUOUS one runs from its clock, so the time since its last block
-        (the recovery) is part of the run."""
-        dt = float(self.project.stim_arrays[stim_name].dt)
-        begin, end = start * dt, stop * dt
-        capabilities = self.network.capabilities()
-        if capabilities.state_continuity == StateContinuity.CONTINUOUS:
-            begin = min(begin, float(self.network.clock_head_s()))
-        return begin, end
+    def next_start_s(self) -> float:
+        """Where the next block goes on the run's time axis: the network's
+        clock. An episodic network starts every block from rest (its clock
+        may stay at 0), so its blocks follow one another in the routine's
+        data group instead of replacing each other."""
+        clock = float(self.network.clock_head_s())
+        if self.network.capabilities().state_continuity == StateContinuity.EPISODIC:
+            return max(clock, self._next_start_s)
+        return clock
 
-    def submit(
-        self, stim_name: str, start: int, stop: int, *, label: str = ""
-    ) -> RunHandle:
-        """Compile and submit samples ``[start, stop)`` of ``stim_name``. A
-        block with compile errors returns a failed handle with the report."""
+    def deliver(self, *, label: str = "") -> RunHandle:
+        """Compile and submit the queued block from the network's clock (a
+        block of its own: the project's input arrays are not changed). Other
+        inputs the network reads get zeros. A block with compile errors
+        returns a failed handle with the report."""
+        if self._pending is None:
+            raise RuntimeError("No block is queued.")
+        stim, values = self._pending
+        self._pending = None
+        return self._submit(stim, values, label)
+
+    def run_idle(self, stim: Any, seconds: float, *, label: str = "") -> RunHandle:
+        """Run ``seconds`` with no input (e.g. to read a baseline)."""
+        dt = float(stim.dt)
+        rows = max(1, int(round(float(seconds) / dt)))
+        width = max(1, int(np.asarray(stim.values).shape[1]))
+        return self._submit(stim, np.zeros((rows, width), np.float32), label)
+
+    def _submit(self, stim: Any, values: np.ndarray, label: str) -> RunHandle:
         network = self.network
-        self.project.pad_stim_arrays_to_neuron_count(len(network.neurons()))
-        window = self.window(stim_name, start, stop)
-        # Networks reading several input arrays (ports of a model) get all
-        # they read; the routine's array comes first.
-        others = [
-            name
-            for name in self.project.stim_arrays
-            if name != stim_name
-            and isinstance(network, PortCalibrations)
-            and network.consumes(name)
-        ]
-        block = self.project.compile_block(
-            self.network_id, window, [stim_name, *others], label
+        dt = float(stim.dt)
+        width = max(values.shape[1], network.default_id_assignment().n_channels)
+        if values.shape[1] < width:
+            values = np.pad(values, ((0, 0), (0, width - values.shape[1])))
+        arrays = [StimArray(stim.name, stim.stim_type, values, stim.units, dt)]
+        # Networks reading several inputs (ports of a model) get all they
+        # read; only the routine's carries the block.
+        for name, other in self.project.stim_arrays.items():
+            if (
+                name != stim.name
+                and isinstance(network, PortCalibrations)
+                and network.consumes(name)
+            ):
+                zeros = np.zeros(
+                    (
+                        int(round(values.shape[0] * dt / float(other.dt))),
+                        max(int(np.asarray(other.values).shape[1]), width),
+                    ),
+                    np.float32,
+                )
+                arrays.append(
+                    StimArray(name, other.stim_type, zeros, other.units, other.dt)
+                )
+        start = self.next_start_s()
+        duration = values.shape[0] * dt
+        self._next_start_s = start + duration
+        request = BlockRequest(
+            tuple(arrays),
+            (start, start + duration),
+            network.default_id_assignment(),
+            label,
+            (0.0, duration),
         )
+        block = self.project.compile_block(self.network_id, request)
         new = [i for i in block.report.warnings if i.code not in self._warned]
         self._warned.update(i.code for i in new)
         self.warnings = new
@@ -124,29 +172,12 @@ class RoutineSession:
         )
         return self.handle
 
-    def start_sample(self, stim_name: str, sample: int) -> int:
-        """Where the routine's first block may go: a network that keeps its
-        state cannot run before its clock, so not before it."""
-        if self.network.capabilities().state_continuity != StateContinuity.CONTINUOUS:
-            return int(sample)
-        dt = float(self.project.stim_arrays[stim_name].dt)
-        clock_sample = int(np.ceil(float(self.network.clock_head_s()) / dt - 1e-9))
-        return max(int(sample), clock_sample)
-
     def driven_groups(self, stim_name: str) -> tuple[str, ...]:
         """The network's neuron groups the input ``stim_name`` drives (empty
         when the network has no groups or does not say)."""
         if not isinstance(self.network, DrivesGroups):
             return ()
         return tuple(self.network.groups_driven_by(stim_name))
-
-    def run_next(self, stim_name: str, seconds: float, *, label: str = "") -> RunHandle:
-        """Run the next ``seconds`` of ``stim_name`` from the network's clock
-        (continuous networks: a routine appends a block, then runs it)."""
-        dt = float(self.project.stim_arrays[stim_name].dt)
-        start = int(round(float(self.network.clock_head_s()) / dt))
-        stop = start + max(1, int(round(float(seconds) / dt)))
-        return self.submit(stim_name, start, stop, label=label)
 
     def cancel(self) -> None:
         if self.handle is not None and not self.handle.finished:

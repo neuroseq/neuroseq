@@ -27,6 +27,9 @@ from tests.fake_network import FakeNetwork
 
 
 class _FakeEditor:
+    """The input designer as a routine sees it: the selected input array (the
+    template of the routine's blocks); routines never write into it."""
+
     def __init__(self, project: Project) -> None:
         self.project = project
         self.routine_running = False
@@ -40,68 +43,28 @@ class _FakeEditor:
             0.001,
         )
         self.current_stim_modifier = SimpleNamespace(stim_array=stim)
-        self.calls: list[np.ndarray] = []
-        self.time_slices: list[slice] = []
-        self.cleared = 0
-        self.pad_calls: list[float] = []
-        self.focused_ranges: list[tuple[float, float]] = []
-        self.controller = SimpleNamespace(
-            focus_time_range=lambda start, stop: self.focused_ranges.append(
-                (start, stop)
-            )
-        )
 
-    def focus_time_range(self, start: float, stop: float) -> None:
-        self.controller.focus_time_range(start, stop)
+    def _submitted(self) -> list:
+        network = self.project.active_network()
+        return list(getattr(network, "submitted", []))
 
-    def clear_stim_array(self) -> None:
-        self.cleared += 1
+    @property
+    def calls(self) -> list[np.ndarray]:
+        """The blocks the routine delivered (block-local)."""
+        return [np.asarray(b.request.stim_arrays[0].values) for b in self._submitted()]
 
-    def zero_current_stim_array(self) -> None:
-        self.cleared += 1
-        stim = self.current_stim_modifier.stim_array
-        stim.values = np.zeros_like(stim.values)
-
-    def reset_stim_array(self) -> None:
-        self.reset_count = getattr(self, "reset_count", 0) + 1
-
-    def trim_stim_array_after(self, end_seconds: float) -> None:
-        self.trimmed_after = end_seconds
-
-    def current_stim_array_has_any_data(self) -> bool:
-        return bool(np.any(self.current_stim_modifier.stim_array.values))
-
-    def current_stim_array_last_stimulus_sample(self) -> int:
-        values = self.current_stim_modifier.stim_array.values
-        nonzero_rows = np.flatnonzero(np.any(values != 0, axis=1))
-        if nonzero_rows.size == 0:
-            return 0
-        return int(nonzero_rows[-1]) + 1
+    @property
+    def time_slices(self) -> list[slice]:
+        """Where each delivered block ran, in samples of the network's clock."""
+        slices = []
+        for block in self._submitted():
+            stim = block.request.stim_arrays[0]
+            start = round(float(block.request.window_s[0]) / float(stim.dt))
+            slices.append(slice(start, start + np.asarray(stim.values).shape[0]))
+        return slices
 
     def window(self) -> SimpleNamespace:
         return SimpleNamespace(raise_=lambda: None, activateWindow=lambda: None)
-
-    def _ensure_len(self, n_samples: int) -> None:
-        stim = self.current_stim_modifier.stim_array
-        if stim.values.shape[0] < n_samples:
-            pad = n_samples - stim.values.shape[0]
-            stim.values = np.pad(stim.values, ((0, pad), (0, 0)))
-            self.project.stim_arrays[stim.name] = stim
-
-    def pad_stim_array_to(self, total_length_secs: float) -> None:
-        self.pad_calls.append(total_length_secs)
-        stim = self.current_stim_modifier.stim_array
-        self._ensure_len(round(total_length_secs / stim.dt))
-
-    def apply_pattern(
-        self, neuron_slice: slice, time_slice: slice, values: np.ndarray
-    ) -> None:
-        del neuron_slice
-        self.time_slices.append(time_slice)
-        self.calls.append(values.copy())
-        stim = self.current_stim_modifier.stim_array
-        self._ensure_len(int(time_slice.stop))
-        stim.values[time_slice, :] = values
 
 
 class _ModelWithoutCheckpoints(FakeNetwork):
@@ -198,10 +161,8 @@ def _use_weight_readout(dialog) -> None:
 
 
 def _real_blocks(editor: "_FakeEditor") -> list[np.ndarray]:
-    """The actual probe/pairing blocks, excluding reset-mode's per-point
-    zero-out write (see _restore_baseline() in stdp_window_dialog.py) - that
-    write goes through the same apply_pattern() path as every other block,
-    but is entirely zero, so filtering it out is unambiguous."""
+    """The probe/pairing blocks delivered, without the idle (all-zero) run
+    that reads the baseline weight."""
     return [block for block in editor.calls if np.any(block)]
 
 
@@ -294,12 +255,8 @@ def test_continuous_mode_appends_each_block_forward(qtbot, monkeypatch) -> None:
     assert len(starts) == len(set(starts))
     # No checkpoints in continuous mode.
     assert _project.stored_checkpoints == []
-    # Continuous mode grows forward through a RoutineArrayCursor, so the
-    # array gets padded ahead (and the camera focused) at least once.
-    assert editor.pad_calls
-    assert editor.focused_ranges
-    assert dialog._array_cursor is None  # cleared once the sweep finished
-    assert hasattr(editor, "trimmed_after")  # leftover padding trimmed on finish
+    # The blocks are delivered on their own: the input array is unchanged.
+    assert not np.any(editor.current_stim_modifier.stim_array.values)
 
 
 def test_reset_mode_restores_baseline_and_overwrites_region(qtbot, monkeypatch) -> None:
@@ -313,18 +270,11 @@ def test_reset_mode_restores_baseline_and_overwrites_region(qtbot, monkeypatch) 
     # A baseline checkpoint is stored once and restored before each Δt point.
     assert len(project.stored_checkpoints) == 1
     assert len(project.restored_checkpoints) == len(dialog._results)
-    # Each point overwrites the same fixed region, so the pairing blocks reuse a
-    # small set of start samples rather than marching forward indefinitely.
+    # Each point rewinds the network to the baseline, so the pairing blocks
+    # run from a small set of clock times rather than marching forward.
     starts = [time_slice.start for time_slice in editor.time_slices]
     assert min(starts) == 0
     assert max(starts) < sum(block.shape[0] for block in editor.calls)
-    # Unlike continuous mode, reset mode pads the region it will reuse
-    # exactly once, up front - every point overwrites the same space
-    # rather than growing forward, so there is nothing to re-pad or jump
-    # the camera for.
-    assert len(editor.pad_calls) == 1
-    assert len(editor.focused_ranges) == 1
-    assert dialog._array_cursor is None
 
 
 def test_pairing_only_on_pre_and_post_columns(qtbot, monkeypatch) -> None:
@@ -389,80 +339,23 @@ def test_estimate_matches_run_count(qtbot) -> None:
     assert "~13" in dialog.lbl_estimate.text()
 
 
-def test_continue_preserves_existing_stimulus_in_continuous_mode(
-    qtbot, monkeypatch
-) -> None:
-    """ "Continue" keeps existing stimulus content - even content that has
-    never been simulated - rather than discarding it. Continuous mode is
-    selected explicitly: reset mode always anchors to the actual simulation
-    head (see test_reset_mode_restores_baseline_and_overwrites_region), so
-    this is where "continue" vs. "clear" actually changes the cursor."""
+def test_existing_input_is_neither_delivered_nor_changed(qtbot, monkeypatch) -> None:
+    """The sweep's blocks are its own: content of the selected input array
+    is not delivered with them, and stays as it was."""
     _project, editor, dialog = _make_dialog(qtbot)
     editor.current_stim_modifier.stim_array.values[5, 0] = 1.0
     dialog.cmb_sweep_mode.setCurrentText(dialog.CONTINUOUS_MODE)
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.stdp_window_dialog.confirm_start_routine",
-        lambda *args, **kwargs: "continue",
-    )
     _patch_directional_measurement(monkeypatch, dialog)
 
     dialog.start()
 
-    # "Continue" never trims - unlike "clear" it does not touch the array
-    # before appending; a network keeping its state runs from its clock, so
-    # the existing stimulus is delivered with the first block.
-    assert getattr(editor, "reset_count", 0) == 0
     assert len(editor.calls) == 1
+    assert editor.time_slices[0].start == 0  # from the network's clock
+    probe = editor.calls[0]
+    assert np.count_nonzero(probe[:, 0]) == np.count_nonzero(
+        probe[:, dialog.spn_presynaptic.value()]
+    )
     assert editor.current_stim_modifier.stim_array.values[5, 0] == 1.0
-    assert editor.time_slices[0].start == 6  # right after the last stimulus
-
-
-def test_clear_zeroes_existing_input_before_start(qtbot, monkeypatch) -> None:
-    _project, editor, dialog = _make_dialog(qtbot)
-    editor.current_stim_modifier.stim_array.values[5, 0] = 1.0
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.stdp_window_dialog.confirm_start_routine",
-        lambda *args, **kwargs: "clear",
-    )
-    _patch_directional_measurement(monkeypatch, dialog)
-
-    dialog.start()
-
-    assert len(editor.calls) == 1
-    assert editor.cleared == 1
-    # Trimmed back to the simulation head afterwards, same as reset_stim_array()
-    # always did - there is nothing real left to lose once the array is zeroed.
-    assert getattr(editor, "reset_count", 0) == 1
-    # Default sweep mode is reset-mode, which always anchors to the actual
-    # simulation head (here 0, the fake's constant sim time) regardless of
-    # clear/continue - "clear" only matters for continuous mode's cursor.
-    assert editor.time_slices[0].start == 0
-
-
-def test_cancel_keeps_existing_input(qtbot, monkeypatch) -> None:
-    _project, editor, dialog = _make_dialog(qtbot)
-    editor.current_stim_modifier.stim_array.values[5, 0] = 1.0
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.stdp_window_dialog.confirm_start_routine",
-        lambda *args, **kwargs: "cancel",
-    )
-
-    dialog.start()
-
-    assert not dialog._running
-    assert editor.calls == []
-
-
-def test_no_warning_when_stim_array_is_empty(qtbot, monkeypatch) -> None:
-    """An all-zero array needs no start-routine prompt at all -
-    confirm_start_routine() itself short-circuits to "continue" without
-    showing any dialog, so a sweep starts immediately."""
-    _project, editor, dialog = _make_dialog(qtbot)
-    _patch_directional_measurement(monkeypatch, dialog)
-
-    dialog.start()
-
-    assert len(editor.calls) == 1
 
 
 def test_stops_when_dialog_closed(qtbot, monkeypatch) -> None:
@@ -648,30 +541,17 @@ def test_plot_window_is_deleted_with_the_dialog(qtbot) -> None:
     assert destroyed
 
 
-@pytest.mark.parametrize("choice", ["continue", "clear"])
-def test_invalid_settings_leave_input_untouched(qtbot, monkeypatch, choice) -> None:
-    """Settings that cannot start a sweep are refused before the array is
-    cleared, trimmed or the dialog minimized - nothing ran, so nothing changes."""
+def test_invalid_settings_leave_input_untouched(qtbot) -> None:
+    """Settings that cannot start a sweep are refused before anything runs
+    or the dialog is minimized."""
     _project, editor, dialog = _make_dialog(qtbot)
     editor.current_stim_modifier.stim_array.values[5, 0] = 1.0
-    confirmations: list[str] = []
-
-    def confirm(*args, **kwargs) -> str:
-        confirmations.append(choice)
-        return choice
-
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.stdp_window_dialog.confirm_start_routine",
-        confirm,
-    )
     dialog.spn_postsynaptic.setValue(dialog.spn_presynaptic.value())
 
     dialog.start()
 
     assert not dialog._running
-    assert confirmations == []
-    assert editor.cleared == 0
-    assert getattr(editor, "reset_count", 0) == 0
+    assert editor.calls == []
     assert editor.current_stim_modifier.stim_array.values[5, 0] == 1.0
     assert not dialog.isMinimized()
     assert "must differ" in dialog.log.toPlainText()

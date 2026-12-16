@@ -129,7 +129,7 @@ class RunBarState:
                 None,
                 False,
                 (),
-                project.suggested_simulation_time_seconds(),
+                project.protocol_duration_seconds() or 1.0,
                 choices,
             )
         capabilities = network.capabilities()
@@ -165,6 +165,6 @@ class RunBarState:
             network_mode(network),
             isinstance(network, Checkpointable),
             pending,
-            project.suggested_simulation_time_seconds(),
+            project.protocol_duration_seconds() or 1.0,
             choices,
         )

@@ -55,17 +55,6 @@ class GeneralPage(QtWidgets.QWidget):
             lambda i: apply_theme(str(self.cmb_theme.itemData(i)))
         )
         form.addRow("Theme", self.cmb_theme)
-        self.spn_padding = QtWidgets.QSpinBox(self)
-        self.spn_padding.setRange(0, 3600)
-        self.spn_padding.setSuffix(" s")
-        self.spn_padding.setValue(int(settings.stim_padding_secs))
-        self.spn_padding.setToolTip(
-            "Seconds of zero input added past the run time when inputs are shorter"
-        )
-        self.spn_padding.valueChanged.connect(
-            lambda v: setattr(settings, "stim_padding_secs", int(v))
-        )
-        form.addRow("Input automatic padding", self.spn_padding)
         self.spn_trace_ram = ram_spin(settings.max_ram_trace_plot_matrix, self)
         self.spn_trace_ram.valueChanged.connect(
             lambda v: setattr(settings, "max_ram_trace_plot_matrix", int(v))

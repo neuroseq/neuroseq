@@ -38,8 +38,7 @@ def _project(
 
 
 def _run(project: Project, network: TemplateNetwork, seconds: float = 0.1):
-    window = project.prepare_run(network.id, seconds)
-    block = project.compile_block(network.id, window)
+    block = project.compile_run(network.id, seconds)
     assert block.report.ok, block.report.summary()
     return project.submit_block(block)
 
@@ -98,8 +97,7 @@ def test_every_backend_gives_the_same_spikes(qtbot) -> None:
 
 def test_inputs_in_other_units_are_refused() -> None:
     project, network = _project(units="nA")
-    window = project.prepare_run(network.id, 0.1)
-    block = project.compile_block(network.id, window)
+    block = project.compile_run(network.id, 0.1)
     assert "template_units" in {i.code for i in block.report.errors}
 
 
@@ -172,15 +170,16 @@ def test_a_cancelled_helper_run_leaves_the_network_to_prepare_again(qtbot) -> No
     qtbot.waitUntil(
         lambda: network.state() == NetworkState.READY, timeout=WAIT_TIMEOUT_MS
     )
-    window = project.prepare_run(network.id, 5.0)  # long enough to cancel
-    run = project.submit_block(project.compile_block(network.id, window))
+    run = project.submit_block(
+        project.compile_run(network.id, 5.0)
+    )  # long enough to cancel
     run.cancel()
     qtbot.waitUntil(
         lambda: network.state() == NetworkState.DEFINED, timeout=WAIT_TIMEOUT_MS
     )
     assert run.status == RunStatus.CANCELLED
-    # compile_block prepares it again: the helper is started anew.
-    project.compile_block(network.id, (0.0, 0.0))
+    # Compiling prepares it again: the helper is started anew.
+    project.compile_run(network.id, 0.0)
     qtbot.waitUntil(
         lambda: network.state() == NetworkState.READY, timeout=WAIT_TIMEOUT_MS
     )

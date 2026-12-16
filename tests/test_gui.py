@@ -20,10 +20,13 @@ from qtpy import QtWidgets
 import neuroseq
 import neuroseq.devices.syscon2.gui.panel as syscon2_panel_module
 import neuroseq.export.stimulus_export_dialog as stimulus_export_dialog_module
+import neuroseq.run_controller
 import neuroseq.stimulation.stim
 import neuroseq.stimulation.stim_editor
 from neuroseq import detached_panels
 from neuroseq.data import Experiment
+from neuroseq.data import InputData
+from neuroseq.data import InputSegment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -855,25 +858,6 @@ def test_right_click_on_a_cell_centres_its_trace(qtbot: QtBot) -> None:
     assert not any(gui.trace_widget.is_neuron_greyed(n) for n in range(3))
 
 
-def test_switching_project_ignores_the_previous_projects_data_names(
-    qtbot: QtBot,
-) -> None:
-    """Issue #595: closing a tab or opening a project re-windows the shown
-    data before the data selectors are refilled, so they can still name the
-    previous project's simulation monitors, which this project lacks."""
-    gui = ProjectWorkspace()
-    qtbot.addWidget(gui)
-    # As while update_project() runs: the selection is not reconciled yet,
-    # and its subscribers have not run.
-    gui.selection.trace = "Simulation :: P"
-    gui.selection.spike = "Simulation :: P"
-    gui.selection.synapse = "Simulation :: P"
-    gui.selection.any_data = "Simulation :: P [spike]"
-    gui._last_sim_timeline_secs = None
-
-    gui._rewindow_simulation_views()  # raised KeyError: 'Simulation :: P'
-
-
 def test_cell_selection_applies_to_every_trace_view(qtbot: QtBot) -> None:
     """Issue #596: a selected cell also filters the universal data widget,
     and choosing data again keeps the selection in every view."""
@@ -1357,7 +1341,22 @@ def test_clicking_neuron_in_spatial_footprint_greys_trace_and_stim_rows(
     assert gui.spike_widget.n_neurons == 3
 
 
-def _stim_trace_overlay_project() -> tuple[Project, TraceData]:
+def _delivered(values: np.ndarray, name: str = "stim") -> InputData:
+    """An input delivered on 3 neurons from t = 0 (one run)."""
+    return InputData(
+        name,
+        "nS",
+        0.001,
+        (0, 1, 2),
+        [InputSegment(0.0, np.asarray(values, np.float32), "run1", name)],
+    )
+
+
+def _stim_trace_overlay_project(
+    delivered: np.ndarray | None = None,
+) -> tuple[Project, TraceData]:
+    """A design array and a data group whose traces came with the input
+    ``delivered`` (zeros by default)."""
     project = Project()
     project.add_stim_array(
         StimArray(
@@ -1375,41 +1374,19 @@ def _stim_trace_overlay_project() -> tuple[Project, TraceData]:
         units="mV",
         dt=0.001,
     )
+    values = np.zeros((10, 3), np.float32) if delivered is None else delivered
     project.add_experiment(
         Experiment(
             name="Experiment",
             duration=0.01,
             timepoints=[0.01],
-            data=[trace_data],
+            data=[trace_data, _delivered(values)],
         )
     )
     return project, trace_data
 
 
-def test_toggle_stim_trace_overlay_shows_and_hides_stim_panel(qtbot: QtBot) -> None:
-    gui = ProjectWorkspace()
-    qtbot.addWidget(gui)
-    project, _ = _stim_trace_overlay_project()
-    gui.update_project(project)
-    gui._apply_trace_selection("Experiment :: traces")
-
-    assert gui.trace_widget._stim_overlay_graphic is None
-    assert gui.stim_editor.isVisible()
-
-    gui.action_overlay_stim_on_traces.trigger()
-
-    assert gui.trace_widget._stim_overlay_enabled
-    assert gui.trace_widget._stim_overlay_graphic is not None
-    assert not gui.stim_editor.isVisible()
-
-    gui.action_overlay_stim_on_traces.trigger()
-
-    assert not gui.trace_widget._stim_overlay_enabled
-    assert gui.trace_widget._stim_overlay_graphic is None
-    assert gui.stim_editor.isVisible()
-
-
-def test_toggle_stim_trace_overlay_respects_manually_hidden_stim_panel(
+def test_toggle_stim_trace_overlay_replaces_the_delivered_input_lane(
     qtbot: QtBot,
 ) -> None:
     gui = ProjectWorkspace()
@@ -1417,32 +1394,41 @@ def test_toggle_stim_trace_overlay_respects_manually_hidden_stim_panel(
     project, _ = _stim_trace_overlay_project()
     gui.update_project(project)
     gui._apply_trace_selection("Experiment :: traces")
-    gui._view_actions[gui.stim_editor].trigger()
-    assert not gui.stim_editor.isVisible()
+    gui._view_actions[gui.delivered_input_widget].trigger()
+    lane = gui.delivered_input_widget
+
+    assert gui.trace_widget._stim_overlay_graphic is None
+    assert not lane.isHidden()
 
     gui.action_overlay_stim_on_traces.trigger()
-    assert not gui.stim_editor.isVisible()  # already hidden, unaffected
+
+    assert gui.trace_widget._stim_overlay_enabled
+    assert gui.trace_widget._stim_overlay_graphic is not None
+    assert lane.isHidden()
+    # The input designer is not a data view: it stays.
+    assert not gui.stim_editor.isHidden()
 
     gui.action_overlay_stim_on_traces.trigger()
-    assert not gui.stim_editor.isVisible()  # stays hidden, as it was before overlay
+
+    assert not gui.trace_widget._stim_overlay_enabled
+    assert gui.trace_widget._stim_overlay_graphic is None
+    assert not lane.isHidden()
 
 
-def test_stim_trace_overlay_updates_when_selected_stim_changes(qtbot: QtBot) -> None:
+def test_toggle_stim_trace_overlay_respects_a_hidden_lane(qtbot: QtBot) -> None:
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project, _ = _stim_trace_overlay_project()
-    other_values = np.full((10, 3), 5.0, dtype=np.float32)
-    project.add_stim_array(
-        StimArray("stim2", StimType.Excitation, other_values, "mV", 0.001)
-    )
     gui.update_project(project)
     gui._apply_trace_selection("Experiment :: traces")
+    lane = gui.delivered_input_widget
+    assert lane.isHidden()
+
     gui.action_overlay_stim_on_traces.trigger()
-    assert gui.trace_widget._stim_overlay_array is project.stim_arrays["stim"]
+    assert lane.isHidden()
 
-    gui.selection.set_input("stim2")
-
-    assert gui.trace_widget._stim_overlay_array is project.stim_arrays["stim2"]
+    gui.action_overlay_stim_on_traces.trigger()
+    assert lane.isHidden()  # stays hidden, as it was before the overlay
 
 
 def _overlay_values(widget) -> np.ndarray:
@@ -1453,14 +1439,55 @@ def _overlay_values(widget) -> np.ndarray:
 def _all_data_trace_overlay_gui(qtbot: QtBot) -> tuple[ProjectWorkspace, Project]:
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    project, _ = _stim_trace_overlay_project()
-    project.stim_arrays["stim"].values[2:4, 1] = 3.0
+    delivered = np.zeros((10, 3), np.float32)
+    delivered[2:4, 1] = 3.0
+    project, _ = _stim_trace_overlay_project(delivered)
     gui.update_project(project)
     gui._apply_trace_selection("Experiment :: traces")
     gui.selection.set_any_data("Experiment :: traces [trace]")
     gui._view_actions[gui.data_widget].trigger()  # show the All data panel
     assert gui.data_widget.trace_widget.n_neurons == 3
     return gui, project
+
+
+def test_trace_overlay_shows_the_input_delivered_in_the_data_group(
+    qtbot: QtBot,
+) -> None:
+    """The overlay is what the network received with these traces, not the
+    design array selected in the input designer."""
+    gui, project = _all_data_trace_overlay_gui(qtbot)
+    gui.action_overlay_stim_on_data_traces.trigger()
+    rendered = _overlay_values(gui.data_widget.trace_widget)
+    assert np.all(rendered[1, 2:4] == 3.0)
+
+    # Editing (or switching) the design leaves the delivered input alone.
+    project.replace_stim_values("stim", np.full((10, 3), 7.0, np.float32))
+    gui.selection.set_input("stim")
+    assert np.all(_overlay_values(gui.data_widget.trace_widget)[1, 2:4] == 3.0)
+    assert not np.any(_overlay_values(gui.data_widget.trace_widget) == 7.0)
+
+
+def test_trace_overlay_follows_the_shown_data_group(qtbot: QtBot) -> None:
+    gui, project = _all_data_trace_overlay_gui(qtbot)
+    other = np.zeros((10, 3), np.float32)
+    other[0:5, 0] = 5.0
+    project.add_experiment(
+        Experiment(
+            "Other",
+            0.01,
+            [0.01],
+            [
+                TraceData("traces", np.zeros((3, 10)), np.arange(3), "mV", 0.001),
+                _delivered(other),
+            ],
+        )
+    )
+    gui.update_project(project)
+    gui.action_overlay_stim_on_traces.trigger()
+    gui.selection.set_trace("Other :: traces")
+    assert np.all(_overlay_values(gui.trace_widget)[0, 0:5] == 5.0)
+    gui.selection.set_trace("Experiment :: traces")
+    assert np.all(_overlay_values(gui.trace_widget)[1, 2:4] == 3.0)
 
 
 def test_all_data_trace_overlay_toggles_independently(qtbot: QtBot) -> None:
@@ -1471,14 +1498,13 @@ def test_all_data_trace_overlay_toggles_independently(qtbot: QtBot) -> None:
 
     gui.action_overlay_stim_on_data_traces.trigger()
 
-    assert data_traces._stim_overlay_array is project.stim_arrays["stim"]
+    assert data_traces._stim_overlay_array is not None
+    assert data_traces._stim_overlay_array.units == "nS"
     rendered = _overlay_values(data_traces)
     assert rendered.shape == (3, 10)
     assert np.all(rendered[1, 2:4] == 3.0)
     assert gui.trace_widget._stim_overlay_graphic is None
     assert not gui.action_overlay_stim_on_traces.isChecked()
-    # Unlike the Neuron data toggle, the Stimuli panel stays put.
-    assert gui.stim_editor.isVisible()
 
     gui.action_overlay_stim_on_traces.trigger()
     gui.action_overlay_stim_on_data_traces.trigger()
@@ -1492,6 +1518,7 @@ def test_trace_view_context_menu_toggles_overlay_and_syncs_toolbar(
 ) -> None:
     gui, _ = _all_data_trace_overlay_gui(qtbot)
     data_traces = gui.data_widget.trace_widget
+    gui._view_actions[gui.delivered_input_widget].trigger()
 
     data_traces._rebuild_custom_analysis_menu()
     overlay_action = next(
@@ -1516,98 +1543,7 @@ def test_trace_view_context_menu_toggles_overlay_and_syncs_toolbar(
     main_action.trigger()
     assert gui.action_overlay_stim_on_traces.isChecked()
     assert gui.trace_widget._stim_overlay_graphic is not None
-    assert not gui.stim_editor.isVisible()
-
-
-def test_all_data_trace_overlay_follows_stim_edits_and_undo(qtbot: QtBot) -> None:
-    gui, project = _all_data_trace_overlay_gui(qtbot)
-    gui.action_overlay_stim_on_data_traces.trigger()
-    data_traces = gui.data_widget.trace_widget
-
-    new_values = np.zeros((10, 3), dtype=np.float32)
-    new_values[5:7, 0] = 2.0
-    project.replace_stim_values("stim", new_values)
-
-    rendered = _overlay_values(data_traces)
-    assert np.all(rendered[0, 5:7] == 2.0)
-    assert np.all(rendered[1] == 0.0)
-
-    project.history.undo()
-
-    rendered = _overlay_values(data_traces)
-    assert np.all(rendered[0] == 0.0)
-    assert np.all(rendered[1, 2:4] == 3.0)
-
-
-def test_overlays_are_rebuilt_only_for_input_edits_in_shown_overlays(
-    qtbot: QtBot, monkeypatch: MonkeyPatch
-) -> None:
-    """Data group edits (and their undo/redo) and clearing the history do not
-    re-point the input overlays; an input edit does, and only views showing
-    the overlay rebuild their graphics."""
-    gui, project = _all_data_trace_overlay_gui(qtbot)
-    gui.action_overlay_stim_on_data_traces.trigger()
-    data_traces = gui.data_widget.trace_widget
-    refreshes: list[object] = []
-    for widget in (gui.trace_widget, data_traces):
-        original_set = widget.set_stim_overlay_data
-
-        def _counted_set(stim_array, original_set=original_set) -> None:
-            refreshes.append(stim_array)
-            original_set(stim_array)
-
-        monkeypatch.setattr(widget, "set_stim_overlay_data", _counted_set)
-
-    project.add_experiment(Experiment("Other", 1.0, [], []))
-    project.history.undo()
-    project.history.redo()
-    project.history.clear()
-    assert refreshes == []
-
-    rebuilt: list[object] = []
-    for widget in (gui.trace_widget, data_traces):
-        original = widget._rebuild_stim_overlay
-
-        def _counted(widget=widget, original=original) -> None:
-            rebuilt.append(widget)
-            original()
-
-        monkeypatch.setattr(widget, "_rebuild_stim_overlay", _counted)
-    project.replace_stim_values("stim", np.zeros((10, 3), dtype=np.float32))
-    assert refreshes == [project.stim_arrays["stim"]] * 2
-    # Only the view showing the overlay is rebuilt; the other just stores it.
-    assert rebuilt == [data_traces]
-    assert gui.trace_widget._stim_overlay_array is project.stim_arrays["stim"]
-
-    # Undoing it re-points each view once, though the stim editor also
-    # re-announces its selection.
-    refreshes.clear()
-    project.history.undo()
-    assert len(refreshes) == 2
-    assert np.all(_overlay_values(data_traces)[1, 2:4] == 3.0)
-
-
-def test_all_data_trace_overlay_follows_selected_stim(qtbot: QtBot) -> None:
-    gui, project = _all_data_trace_overlay_gui(qtbot)
-    project.add_stim_array(
-        StimArray(
-            "stim2",
-            StimType.Excitation,
-            np.full((10, 3), 5.0, dtype=np.float32),
-            "mV",
-            0.001,
-        )
-    )
-    gui.update_project(project)
-    gui.selection.set_any_data("Experiment :: traces [trace]")
-    gui.action_overlay_stim_on_data_traces.trigger()
-
-    gui.selection.set_input("stim2")
-
-    assert (
-        gui.data_widget.trace_widget._stim_overlay_array is project.stim_arrays["stim2"]
-    )
-    assert np.all(_overlay_values(gui.data_widget.trace_widget) == 5.0)
+    assert gui.delivered_input_widget.isHidden()
 
 
 def test_detached_trace_views_keep_their_own_input_overlay(qtbot: QtBot) -> None:
@@ -1630,53 +1566,32 @@ def test_detached_trace_views_keep_their_own_input_overlay(qtbot: QtBot) -> None
     assert trace_copy._stim_overlay_graphic is not None
     assert data_copy.trace_widget._stim_overlay_graphic is None
     assert gui.data_widget.trace_widget._stim_overlay_graphic is not None
-
-    new_values = np.zeros((10, 3), dtype=np.float32)
-    new_values[0:2, 2] = 4.0
-    project.replace_stim_values("stim", new_values)
-
-    assert np.all(_overlay_values(trace_copy)[2, 0:2] == 4.0)
+    assert np.all(_overlay_values(trace_copy)[1, 2:4] == 3.0)
 
 
 def test_time_slider_highlights_stimulated_neurons_in_spatial_footprints(
     qtbot: QtBot,
 ) -> None:
+    """The highlight follows the input delivered in the data shown (run
+    time), not the design."""
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
-    project, _ = _stim_trace_overlay_project()
-    project.stim_arrays["stim"].values[5, 1] = 3.0  # neuron 1 stimulated at t=5ms
+    delivered = np.zeros((10, 3), np.float32)
+    delivered[5, 1] = 3.0  # neuron 1 stimulated at t=5ms
+    project, _ = _stim_trace_overlay_project(delivered)
+    project.stim_arrays["stim"].values[0, 2] = 1.0  # the design differs
     biological_network_ops.set_biological_network_field(
         project, "cell_segmentation", _make_gui_cellpose_result()
     )
     gui.update_project(project)
+    gui._apply_trace_selection("Experiment :: traces")
+    gui.selection.set_trace("Experiment :: traces")
 
     gui.time_slider.set_current_time_ms(5)
     assert gui._spatial_footprint_state.active_stim_ids == frozenset({1})
 
     gui.time_slider.set_current_time_ms(0)
     assert gui._spatial_footprint_state.active_stim_ids == frozenset()
-
-
-def test_switching_current_stim_array_refreshes_active_stim_highlight(
-    qtbot: QtBot,
-) -> None:
-    gui = ProjectWorkspace()
-    qtbot.addWidget(gui)
-    project, _ = _stim_trace_overlay_project()
-    other_values = np.zeros((10, 3), dtype=np.float32)
-    other_values[0, 2] = 1.0
-    project.add_stim_array(
-        StimArray("stim2", StimType.Excitation, other_values, "mV", 0.001)
-    )
-    biological_network_ops.set_biological_network_field(
-        project, "cell_segmentation", _make_gui_cellpose_result()
-    )
-    gui.update_project(project)
-    assert gui._spatial_footprint_state.active_stim_ids == frozenset()
-
-    gui.selection.set_input("stim2")
-
-    assert gui._spatial_footprint_state.active_stim_ids == frozenset({2})
 
 
 def test_import_cellpose_data_populates_and_shows_spatial_footprint_panel(
@@ -2343,7 +2258,9 @@ def test_gui_simulate_and_playback(
     simulation_time_s = 0.2
     # mock getText to return the desired simulation time
     monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getText", lambda *args: (f"{simulation_time_s}", True)
+        neuroseq.run_controller,
+        "ask_run_duration",
+        lambda *a, **k: (simulation_time_s, False),
     )
     simulation_time_ms = simulation_time_s * 1000
     gui.run_controller.run_for()
@@ -2427,7 +2344,9 @@ def test_gui_simulate_and_cancel(
     qtbot.addWidget(gui)
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
         gui.show()
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("1.0", True))
+    monkeypatch.setattr(
+        neuroseq.run_controller, "ask_run_duration", lambda *a, **k: (1.0, False)
+    )
 
     gui.run_controller.run_for()
     assert gui._background_job.worker is not None
@@ -2508,7 +2427,9 @@ def test_brian2_simulation_finish_updates_only_its_workspace(
     gui = Gui(test_project)
     qtbot.addWidget(gui)
     workspace = gui.active_workspace
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("0.2", True))
+    monkeypatch.setattr(
+        neuroseq.run_controller, "ask_run_duration", lambda *a, **k: (0.2, False)
+    )
     workspace.run_controller.run_for()
     other = gui._add_workspace(default_project())
     _wait_for_brian2_simulation(qtbot, workspace)
@@ -4511,7 +4432,9 @@ def test_gui_checkpoints(
     # simulate
     simulation_time = 0.1
     monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getText", lambda *args: (f"{simulation_time}", True)
+        neuroseq.run_controller,
+        "ask_run_duration",
+        lambda *a, **k: (simulation_time, False),
     )
     gui.run_controller.run_for()
     _wait_for_brian2_simulation(qtbot, gui)
@@ -4582,7 +4505,9 @@ def test_gui_synapse_ram_limit(
     simulation_time = 0.1
     # mock getText to return the desired simulation time
     monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getText", lambda *args: (f"{simulation_time}", True)
+        neuroseq.run_controller,
+        "ask_run_duration",
+        lambda *a, **k: (simulation_time, False),
     )
     gui.run_controller.run_for()
     _wait_for_brian2_simulation(qtbot, gui)
@@ -4619,30 +4544,31 @@ def test_gui_brian2_backend(
     dialog.accept()
 
 
-def test_gui_stim_padding(
+def test_a_run_never_pads_the_design(
     monkeypatch: MonkeyPatch,
     qtbot: QtBot,
-    qmessagebox_calls: list,
     tmp_config_dir,
 ) -> None:
+    """A run past the protocol gets no input after it; the input designer's
+    array keeps its own length (there is no padding setting any more)."""
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
         gui.show()
-    assert gui.heatmap_widget.idx == 0
-    # set 10secs of stim padding
-    dialog, general = _settings_page(gui, "General")
-    general.spn_padding.setValue(10)
-    dialog.accept()
-    # simulate 0.1s
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *args: ("0.1", True))
+    _dialog, general = _settings_page(gui, "General")
+    assert not hasattr(general, "spn_padding")
+    rows = gui.stim_editor.stim_widget.n_timestamps
+    protocol = gui.project.protocol_duration_seconds()
+    monkeypatch.setattr(
+        neuroseq.run_controller,
+        "ask_run_duration",
+        lambda *a, **k: (protocol + 0.1, False),
+    )
     gui.run_controller.run_for()
     _wait_for_brian2_simulation(qtbot, gui)
-    # should have ~0.1 secs of simulation data, and ~10.1 secs of stim array data with dt=0.1ms
-    assert gui.heatmap_widget.data is not None
+    assert gui.stim_editor.stim_widget.n_timestamps == rows
     assert gui.heatmap_widget.timestamps is not None
-    assert gui.heatmap_widget.timestamps[-1] == approx(100, rel=2)
-    assert gui.stim_editor.stim_widget.n_timestamps == 10100
+    assert gui.heatmap_widget.timestamps[-1] == approx(protocol + 0.1, rel=0.05)
 
 
 def test_gui_restore_settings_on_restart(
@@ -4656,11 +4582,9 @@ def test_gui_restore_settings_on_restart(
     dialog, brian2 = _settings_page(gui, "Brian2 model")
     brian2.cmb_backend.activated.emit(brian2.cmb_backend.findText("cython"))
     brian2.spn_synapse_ram.setValue(512)
-    dialog.page_widgets["General"].spn_padding.setValue(6)
     dialog.accept()
     assert b2.prefs.codegen.target == "cython"
     assert gui.settings.max_ram_synapse_plot_matrix == 512
-    assert gui.settings.stim_padding_secs == 6
 
     # close gui and reopen to check if settings were saved and reloaded correctly
     gui.close()
@@ -4671,7 +4595,6 @@ def test_gui_restore_settings_on_restart(
         gui2.show()
     assert b2.prefs.codegen.target == "cython"
     assert gui2.settings.max_ram_synapse_plot_matrix == 512
-    assert gui2.settings.stim_padding_secs == 6
 
 
 def test_gui_playback_speed(
@@ -4735,17 +4658,17 @@ def test_gui_simulate_external_model(
         "getOpenFileName",
         lambda *args: ("external_simulation_example/simulate.py", True),
     )
-    assert (
+    design_ms = (
         gui.stim_editor.stim_widget.n_timestamps * gui.stim_editor.stim_widget.dt_ms
-        == approx(2000, rel=2)
     )
+    assert design_ms == approx(2000, rel=2)
     # simulate for 10 seconds
     simulation_time_secs = 10
     gui.project_tree.add_network("python_model")  # Network ▸ Add ▸ Python model
     monkeypatch.setattr(
-        QtWidgets.QInputDialog,
-        "getText",
-        lambda *args: (f"{simulation_time_secs}", True),
+        neuroseq.run_controller,
+        "ask_run_duration",
+        lambda *a, **k: (simulation_time_secs, False),
     )
     monkeypatch.setattr(
         neuroseq.project_workspace,
@@ -4755,10 +4678,10 @@ def test_gui_simulate_external_model(
     gui.run_controller.run_for()  # the loaded model is active
     qtbot.waitUntil(lambda: not gui._background_job.busy, timeout=WAIT_TIMEOUT_MS)
     simulation_time_ms = simulation_time_secs * 1000
-    # stim array should be padded to simulation time + default padding of 5 secs
+    # The run delivers a copy of the protocol: the design keeps its length.
     assert (
         gui.stim_editor.stim_widget.n_timestamps * gui.stim_editor.stim_widget.dt_ms
-        == approx(simulation_time_ms + 5000, rel=2)
+        == approx(design_ms)
     )
     # select the newly added simulation data in the dropdowns
     gui.set_neuron(gui.selection.options(gui.project, "trace")[-1])
@@ -4908,9 +4831,9 @@ def test_a_routine_block_on_a_busy_tab_fails_instead_of_stalling(
     network = gui.project.active_network()
     assert network is not None
     session = RoutineSession(gui.project, network.id, group="routine")
-    stim_name = next(iter(gui.project.stim_arrays))
+    stim = next(iter(gui.project.stim_arrays.values()))
     failures: list[str] = []
-    handle = session.run_next(stim_name, 0.01)
+    handle = session.run_idle(stim, 0.01)
     handle.on_failed(failures.append)
 
     assert failures == ["another operation is already in progress"]
@@ -5093,8 +5016,9 @@ def test_main_menu_export_uses_stored_folder_and_settings(qtbot, monkeypatch, tm
     gui._close_confirmed = True
 
 
-def _gui_chip(project):
+def _gui_chip(project, continuity=None):
     """A fake spiking network standing in for a neuromorphic chip (refactor 09)."""
+    from neuroseq.core.capabilities import StateContinuity
     from tests.fake_network import FakeNetwork
     from tests.fake_network import spiking_capabilities
     from tests.fake_network import threshold_readout
@@ -5102,25 +5026,39 @@ def _gui_chip(project):
     network = FakeNetwork(
         n_neurons=2,
         name="Chip",
-        capabilities=spiking_capabilities(),
+        capabilities=spiking_capabilities(continuity or StateContinuity.EPISODIC),
         readout_factory=threshold_readout(0.5),
     )
     project.add_network(network)
     return network
 
 
-def test_hardware_rheobase_keeps_its_delivered_pulses_in_the_stim_array(qtbot):
-    """The probes delivered to a network stay in the input array when the
-    sweep ends; only the padding after the last delivered probe goes."""
+def _routine_inputs(project, network) -> list:
+    """The inputs stored in the network's routine data groups."""
+    return [
+        d
+        for name, group in project.experiments.items()
+        if group.network_id == network.id and "rheobase" in name
+        for d in group.data
+        if isinstance(d, InputData)
+    ]
+
+
+def test_hardware_rheobase_stores_its_probes_as_delivered_input(qtbot):
+    """A routine's probes are delivered on their own: the design array is
+    never written, and each probe is stored (in the network's units) with
+    the routine's data."""
     from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project = default_project()
     gui.update_project(project)
-    stim = gui.stim_editor.current_stim_modifier.stim_array
-    gui.stim_editor.zero_current_stim_array()
-    network = _gui_chip(project)
+    design = gui.stim_editor.current_stim_modifier.stim_array.values.copy()
+    from neuroseq.core.capabilities import StateContinuity
+
+    # A chip keeping its state: each probe runs from its clock, after the last.
+    network = _gui_chip(project, StateContinuity.CONTINUOUS)
     # Routines run on the active network (UI phase 07).
     project.set_active_network(network.id)
     dialog = RheobaseDialog(gui.stim_editor)
@@ -5138,24 +5076,25 @@ def test_hardware_rheobase_keeps_its_delivered_pulses_in_the_stim_array(qtbot):
             break
         network.complete()
     assert not dialog._running
-    stim = gui.stim_editor.current_stim_modifier.stim_array
-    last_block_end = dialog._delivered_end_sample
-    assert last_block_end > 0
-    # Every delivered probe is still there, and nothing after the last one.
-    assert stim.values.shape[0] == last_block_end
-    pulses = np.flatnonzero(np.diff((stim.values[:, 0] > 0).astype(int)) == 1)
+    np.testing.assert_array_equal(
+        gui.stim_editor.current_stim_modifier.stim_array.values, design
+    )
+    (delivered,) = _routine_inputs(project, network)
+    assert len(delivered.segments) == len(dialog._samples)
+    # One pulse per probe on the probed neuron, one after the other.
+    pulses = np.flatnonzero(np.diff((delivered.dense()[:, 0] > 0).astype(int)) == 1)
     assert len(pulses) == len(dialog._samples)
     project.dirty = False
 
 
-def test_hardware_rheobase_drops_a_probe_that_was_never_delivered(qtbot):
+def test_hardware_rheobase_stores_no_probe_that_was_never_delivered(qtbot):
     from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
 
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     project = default_project()
     gui.update_project(project)
-    gui.stim_editor.zero_current_stim_array()
+    design = gui.stim_editor.current_stim_modifier.stim_array.values.copy()
     network = _gui_chip(project)
     # Routines run on the active network (UI phase 07).
     project.set_active_network(network.id)
@@ -5165,13 +5104,14 @@ def test_hardware_rheobase_drops_a_probe_that_was_never_delivered(qtbot):
     assert dialog.runs_on.label.text() == "Chip (fake)"
     dialog.start()
     dialog.stop()  # before the network ran the first probe
-    stim = gui.stim_editor.current_stim_modifier.stim_array
-    assert not np.any(stim.values)
+    np.testing.assert_array_equal(
+        gui.stim_editor.current_stim_modifier.stim_array.values, design
+    )
+    assert _routine_inputs(project, network) == []
     project.dirty = False
 
 
-def test_refused_hardware_rheobase_keeps_the_existing_input(qtbot, monkeypatch):
-    from neuroseq.stimulation.dynamic_input import rheobase_dialog
+def test_refused_hardware_rheobase_leaves_the_design(qtbot):
     from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
 
     gui = ProjectWorkspace()
@@ -5181,10 +5121,6 @@ def test_refused_hardware_rheobase_keeps_the_existing_input(qtbot, monkeypatch):
     before = gui.stim_editor.current_stim_modifier.stim_array.values.copy()
     assert np.any(before)
     network = _gui_chip(project)
-    # The start prompt is answered "continue after the last stimulus".
-    monkeypatch.setattr(
-        rheobase_dialog, "confirm_start_routine", lambda *_args, **_kwargs: "continue"
-    )
     # Routines run on the active network (UI phase 07).
     project.set_active_network(network.id)
     dialog = RheobaseDialog(gui.stim_editor)
@@ -5194,11 +5130,9 @@ def test_refused_hardware_rheobase_keeps_the_existing_input(qtbot, monkeypatch):
     dialog.spn_min_amplitude.setValue(0.0)  # refused: a probe needs amplitude > 0
     dialog.start()
     assert not dialog._running
-    after = gui.stim_editor.current_stim_modifier.stim_array.values
-    assert np.any(after)
-    np.testing.assert_array_equal(after[: before.shape[0]], before[: after.shape[0]])
-    last = int(np.flatnonzero(np.any(before != 0, axis=1))[-1])
-    assert after.shape[0] > last
+    np.testing.assert_array_equal(
+        gui.stim_editor.current_stim_modifier.stim_array.values, before
+    )
     project.dirty = False
 
 
@@ -5250,28 +5184,6 @@ def test_renaming_a_data_group_in_the_tree_updates_the_selection(
     )
     assert f"e1 :: {trace_name}" in names()
     gui._close_confirmed = True
-
-
-def test_overlay_follows_in_place_input_edits(qtbot: QtBot) -> None:
-    """Slice edits write into the same values buffer: the overlay must still
-    re-read them (the identity token alone would not notice)."""
-    from neuroseq.project_history import ProjectCommand
-
-    gui, project = _all_data_trace_overlay_gui(qtbot)
-    gui.action_overlay_stim_on_data_traces.trigger()
-    data_traces = gui.data_widget.trace_widget
-    values = project.stim_arrays["stim"].values
-
-    def _set(value: float) -> None:
-        values[0:2, 2] = value
-
-    project.history.execute(
-        ProjectCommand("Draw", lambda: _set(4.0), lambda: _set(0.0))
-    )
-    assert project.stim_arrays["stim"].values is values
-    assert np.all(_overlay_values(data_traces)[2, 0:2] == 4.0)
-    project.history.undo()
-    assert np.all(_overlay_values(data_traces)[2, 0:2] == 0.0)
 
 
 def _open_getting_started_from_file(qtbot, tmp_path, monkeypatch) -> ProjectWorkspace:

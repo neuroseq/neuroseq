@@ -1,9 +1,9 @@
 """Running blocks on the project's networks, for the workspace.
 
-Run, Run for…, Stop, Run on ▸, Run on several networks…, checkpoints and
-hand-off runs. What ``ProjectWorkspace._run_on_network`` did before UI phase
-02, unchanged in behaviour: padding, the compile-warning question, the
-executor and the broadcast order.
+Run, Run for…, Run selection, Stop, Run on ▸, Run on several networks…,
+checkpoints and hand-off runs. Each run delivers (a span of) the protocol
+from the network's clock (Project.delivery_request), asks about compile
+warnings, attaches the executor and keeps the broadcast order.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import RunStatus
 from neuroseq.network_gui_registry import substrate_gui_of
 from neuroseq.run_dialogs import BroadcastDialog
-from neuroseq.utils import getSimulationTime
+from neuroseq.run_dialogs import ask_run_duration
 from neuroseq.workspace_execution import WorkspaceTaskExecutor
 
 if TYPE_CHECKING:
@@ -146,9 +146,7 @@ class RunController(QtCore.QObject):
     def broadcast(self, network_ids: list[str], seconds: float) -> str | None:
         if not network_ids:
             return None
-        blocks = self.ws.project.compile_broadcast(
-            network_ids, seconds, self.ws.settings.stim_padding_secs
-        )
+        blocks = self.ws.project.compile_broadcast(network_ids, seconds)
         errors = [b for b in blocks if not b.report.ok]
         if errors:
             QtWidgets.QMessageBox.critical(
@@ -191,19 +189,34 @@ class RunController(QtCore.QObject):
         return broadcast_id
 
     def run(self) -> None:
-        """Run: the active network for the suggested duration (the longest
-        input array), without asking."""
-        self.run_on_network(self.ws.project.suggested_simulation_time_seconds())
+        """Run: the whole protocol once on the active network, without asking
+        (without any input arrays: one second with no input)."""
+        protocol = self.ws.project.protocol_duration_seconds()
+        self.run_on_network(None if protocol > 0 else 1.0)
 
     def run_for(self, network_id: str | None = None) -> None:
-        """Run for…: ask the duration, then run (default: the active network)."""
-        simulation_time = getSimulationTime(
-            self.ws,
-            default_seconds=self.ws.project.suggested_simulation_time_seconds(),
+        """Run for…: ask the duration (and whether to repeat the protocol),
+        then run (default: the active network)."""
+        project = self.ws.project
+        target = project.networks.get(network_id or "") or project.active_network()
+        repeats = target is not None and target.capabilities().input_extension == "tile"
+        answer = ask_run_duration(
+            self.ws, project.protocol_duration_seconds(), repeat=repeats
         )
-        if simulation_time is None:
+        if answer is None:
             return
-        self.run_on_network(simulation_time, network_id)
+        seconds, repeat = answer
+        self.run_on_network(seconds, network_id, repeat=repeat)
+
+    def run_selection(self, span_s: tuple[float, float]) -> None:
+        """Run the time span ``span_s`` of the protocol on the active network."""
+        start, stop = span_s
+        if stop <= start:
+            QtWidgets.QMessageBox.information(
+                self.ws, "Run selection", "Select a time range of the input first."
+            )
+            return
+        self.run_on_network(None, span_s=(start, stop))
 
     def stop(self) -> None:
         """Stop: cancel the running block (as the progress bar's Cancel)."""
@@ -279,13 +292,16 @@ class RunController(QtCore.QObject):
 
     def run_on_network(
         self,
-        simulation_time: float,
+        simulation_time: float | None,
         network_id: str | None = None,
         *,
         broadcast_id: str | None = None,
+        span_s: tuple[float, float] | None = None,
+        repeat: bool | None = None,
     ) -> None:
-        """Run ``simulation_time`` seconds of the stim arrays on a network
-        (default: the active one)."""
+        """Deliver the protocol (``span_s``, default all of it) for
+        ``simulation_time`` seconds (default: its length) on a network
+        (default: the active one), from the network's clock."""
         project = self.ws.project
         network: NeuralNetwork | None
         if network_id is not None:
@@ -302,15 +318,12 @@ class RunController(QtCore.QObject):
             )
             return
         try:
-            # On this thread: padding may clear the undo history, which
-            # notifies widgets.
             # Biological networks deliver direct runs through this tab's host.
             if isinstance(network, DeliversThroughHost):
                 network.attach_host(self.ws.stimulator_host())
-            window = project.prepare_run(
-                network.id, simulation_time, self.ws.settings.stim_padding_secs
+            block = project.compile_run(
+                network.id, simulation_time, span_s=span_s, repeat=repeat
             )
-            block = project.compile_block(network.id, window)
         except Exception as exc:
             self.ws.logger.exception("Could not prepare the run")
             QtWidgets.QMessageBox.critical(
@@ -389,9 +402,9 @@ class RunController(QtCore.QObject):
 
     def _on_run_finished(self) -> None:
         self.ws.logger.info("Run finished.")
-        visible_time_range = self.ws.controller.current_time_range()
+        visible_time_range = self.ws.data_controller.current_time_range()
         self.ws._update_data(keep_undo_history=True)
         if visible_time_range is not None:
-            self.ws.controller.focus_time_range(*visible_time_range)
+            self.ws.data_controller.focus_time_range(*visible_time_range)
             self.ws.trace_controller.focus_time_range(*visible_time_range)
             self.ws.spike_controller.focus_time_range(*visible_time_range)

@@ -10,6 +10,7 @@ from qtpy import QtWidgets
 from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.links import LinkKind
 from neuroseq.data import Experiment
+from neuroseq.data import InputData
 from neuroseq.data import TraceData
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
@@ -116,7 +117,7 @@ def test_picker_changes_the_active_network(gui: ProjectWorkspace) -> None:
     assert gui.project_tree.require_node(f"network:{second.id}").bold
 
 
-def test_run_on_a_fake_network_runs_the_suggested_duration(
+def test_run_on_a_fake_network_runs_the_whole_protocol(
     qtbot: QtBot, gui: ProjectWorkspace, test_project: Project
 ) -> None:
     gui.update_project(test_project)
@@ -135,7 +136,12 @@ def test_run_on_a_fake_network_runs_the_suggested_duration(
     qtbot.waitUntil(lambda: len(fake.submitted) == 1, timeout=WAIT_TIMEOUT_MS)
     window = fake.submitted[0].request.window_s
     assert window[1] - window[0] == pytest.approx(
-        gui.project.suggested_simulation_time_seconds()
+        gui.project.protocol_duration_seconds()
+    )
+    # From the network's clock, delivering the protocol from its start.
+    assert block_request_span(fake) == (
+        0.0,
+        pytest.approx(gui.project.protocol_duration_seconds()),
     )
 
 
@@ -154,8 +160,7 @@ def test_mode_switch_changes_the_compiled_block(
     assert bar.cmb_mode.currentText() == "hand-off"
     bar.cmb_mode.activated.emit(0)
     assert network.execution_mode == "direct"
-    window = project.prepare_run(network.id, 800 * SYSCON_DT)
-    block = project.compile_block(network.id, window)
+    block = project.compile_run(network.id, 800 * SYSCON_DT)
     assert block.execution_mode == ExecutionMode.DIRECT
 
 
@@ -299,8 +304,7 @@ def test_the_brian2_python_model_example_runs(qtbot: QtBot) -> None:
     project = brian2_python_model_project()
     network = project.active_network()
     assert network is not None and network.substrate == "python_model"
-    window = project.prepare_run(network.id, 0.05, 0)
-    block = project.compile_block(network.id, window)
+    block = project.compile_run(network.id, 0.05)
     assert block.report.ok, block.report.summary()
     handle = project.submit_block(block)
     qtbot.waitUntil(
@@ -308,8 +312,14 @@ def test_the_brian2_python_model_example_runs(qtbot: QtBot) -> None:
         timeout=WAIT_TIMEOUT_MS * 4,
     )
     group = project.experiments[project.session_group_name(network.id)]
-    assert {d.name for d in group.data} == {
+    assert {d.name for d in group.data if not isinstance(d, InputData)} == {
         "trace_example",
         "spike_example",
         "heatmap_example",
     }
+    # The run stored what it delivered next to its data.
+    assert {d.name for d in group.data if isinstance(d, InputData)} == {"stimulus"}
+
+
+def block_request_span(network: FakeNetwork) -> tuple[float, float]:
+    return tuple(network.submitted[0].request.protocol_span_s)  # type: ignore[return-value]

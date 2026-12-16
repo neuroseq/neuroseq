@@ -69,9 +69,10 @@ def _editor(qtbot, project: Project) -> StimEditor:
     return editor
 
 
-def test_running_routine_locks_array_selection_and_undo(qtbot) -> None:
-    """A routine writes each block into the array it started with: switching
-    arrays would redirect the next block, and undo would remove a delivered one."""
+def test_running_routine_keeps_its_array_selected_but_editable(qtbot) -> None:
+    """A routine shapes its blocks after the array it started with (units,
+    dt, channels), so that array stays selected; its blocks are delivered on
+    their own, so the array stays editable (undo included)."""
     project = _two_array_project()
     editor = _editor(qtbot, project)
     assert editor.current_stim_modifier is not None
@@ -85,22 +86,19 @@ def test_running_routine_locks_array_selection_and_undo(qtbot) -> None:
     dialog._running = True
 
     assert editor.selection.lock_reason("input") is not None
-    assert not editor.action_undo.isEnabled()
-    editor.undo()
-    assert project.stim_arrays["b"].values[0, 0] == 1.0
     # Rebuilding the views of the same project keeps the routine's array.
     controller.update_project(project)
     editor.set_project(project)
     assert controller._rheobase_dialog is dialog
     assert editor.selection.input == "b"
     assert editor.selection.lock_reason("input") is not None
+    assert editor.action_undo.isEnabled()
+    editor.undo()
+    assert project.stim_arrays["b"].values[0, 0] == 0.0
 
     dialog._running = False
 
     assert editor.selection.lock_reason("input") is None
-    assert editor.action_undo.isEnabled()
-    editor.undo()
-    assert project.stim_arrays["b"].values[0, 0] == 0.0
 
 
 def test_controller_discards_routines_only_for_another_project(qtbot) -> None:
@@ -158,10 +156,10 @@ def test_workspace_refresh_keeps_running_routine_and_spares_new_project(
 
 
 def test_second_routine_refuses_to_start_while_one_runs(
-    qtbot, monkeypatch, qmessagebox_calls
+    qtbot,
 ) -> None:
-    """Two routines on one locked array would overwrite each other's blocks and
-    share one simulation's finished/failed notifications: only one may run."""
+    """Two routines would share the network's clock and one simulation's
+    finished/failed notifications: only one may run."""
     project = _two_array_project()
     editor = _editor(qtbot, project)
     controller = DynamicInputController(editor)
@@ -176,17 +174,6 @@ def test_second_routine_refuses_to_start_while_one_runs(
     assert rheobase is not None and window is not None and tuning is not None
     for dialog in (rheobase, window, tuning):
         qtbot.addWidget(dialog)
-    prompts = []
-
-    def _exec(box) -> int:
-        prompts.append(box)
-        return 0
-
-    monkeypatch.setattr(
-        "neuroseq.stimulation.dynamic_input.dialog_helpers.QtWidgets.QMessageBox.exec",
-        _exec,
-    )
-
     rheobase._running = True
     for dialog in (window, tuning):
         dialog.log.clear()
@@ -195,16 +182,11 @@ def test_second_routine_refuses_to_start_while_one_runs(
             dialog.log.toPlainText()
         )
         assert not dialog._running
-    assert prompts == []
     assert rheobase._running
 
-    # The editor refuses manual edits to the routine's array meanwhile.
-    values_before = project.stim_arrays["b"].values.copy()
+    # The routine's blocks are its own: the array stays editable meanwhile.
     editor.draw_stim_region(slice(0, 1), slice(0, 5))
-    editor.clear_stim_array()
-    np.testing.assert_array_equal(project.stim_arrays["b"].values, values_before)
-    assert [call["title"] for call in qmessagebox_calls] == ["Clear input array"]
-    assert "Stop it before editing" in qmessagebox_calls[0]["text"]
+    assert project.stim_arrays["b"].values[0, 0] != 0.0
 
     # Any routine blocks the others, rheobase included.
     rheobase._running = False
@@ -213,9 +195,6 @@ def test_second_routine_refuses_to_start_while_one_runs(
     rheobase.start()
     assert "Another dynamic input routine is running" in rheobase.log.toPlainText()
     assert not rheobase._running
-    assert prompts == []
 
     window._running = False
     assert not editor.routine_running
-    editor.draw_stim_region(slice(0, 1), slice(0, 5))
-    assert project.stim_arrays["b"].values[0, 0] != 0.0

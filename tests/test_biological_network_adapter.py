@@ -341,8 +341,7 @@ def _handoff_run(project: Project):
     network = biological_network(project)
     assert network is not None
     project.set_active_network(network.id)
-    window = project.prepare_run(network.id, 800 * SYSCON_DT)
-    block = project.compile_block(network.id, window)
+    block = project.compile_run(network.id, 800 * SYSCON_DT)
     assert block.report.ok, block.report.summary()
     return network, block, project.submit_block(block)
 
@@ -374,6 +373,7 @@ def test_a_handed_off_block_writes_the_seq_and_waits(tmp_path) -> None:
 
 def test_pending_runs_survive_a_restart_and_attach_to_an_import(tmp_path) -> None:
     from neuroseq.data import Experiment
+    from neuroseq.data import InputData
     from neuroseq.data import TraceData
 
     project = _pulse_project(tmp_path)
@@ -401,10 +401,18 @@ def test_pending_runs_survive_a_restart_and_attach_to_an_import(tmp_path) -> Non
     project.attach_import_to_pending_run(network.id, handle.run_id, "recording")
     assert handle.finished
     (readout,) = readouts
-    assert readout.datasets == project.experiments["recording"].data
+    # The recording is the readout; the input recorded at hand-off moved in.
+    recording = project.experiments["recording"].data
+    assert readout.datasets == [d for d in recording if not isinstance(d, InputData)]
+    (moved,) = [d for d in recording if isinstance(d, InputData)]
+    assert moved.units == "mW" and moved.segments[0].run_id == handle.run_id
+    assert project.experiments["recording"].runs[-1]["inputs"] == ["pulses"]
     assert readout.stored_group == "recording"
     assert readout.t0_s == pytest.approx(_block.request.window_s[0])
-    assert set(project.experiments) == groups_before
+    # The session group held only the handed-off input: it is gone.
+    assert set(project.experiments) == groups_before - {
+        project.session_group_name(network.id)
+    }
 
 
 def test_sanity_problems_are_compile_issues(tmp_path) -> None:
@@ -412,8 +420,7 @@ def test_sanity_problems_are_compile_issues(tmp_path) -> None:
     project.stim_arrays["pulses"].dt = 0.001
     network = biological_network(project)
     assert network is not None
-    window = project.prepare_run(network.id, 0.2)
-    block = project.compile_block(network.id, window)
+    block = project.compile_run(network.id, 0.2)
     assert not block.report.ok
     assert "syscon2_export" in {i.code for i in block.report.errors}
 
@@ -436,9 +443,7 @@ def _power_project(tmp_path, units: str, level: float, target_mw: float) -> Proj
 def _compile_all(project: Project):
     network = biological_network(project)
     assert network is not None
-    return project.compile_block(
-        network.id, project.prepare_run(network.id, 800 * SYSCON_DT)
-    )
+    return project.compile_run(network.id, 800 * SYSCON_DT)
 
 
 def test_arrays_in_mw_are_delivered_as_fractions_of_the_target_power(tmp_path) -> None:
@@ -515,8 +520,7 @@ def test_a_direct_block_is_recorded_into_the_session_group(tmp_path, qtbot) -> N
     network.attach_host(host)
     network.set_execution_mode("direct")
     project.set_active_network(network.id)
-    window = project.prepare_run(network.id, 800 * SYSCON_DT)
-    handle = project.submit_block(project.compile_block(network.id, window))
+    handle = project.submit_block(project.compile_run(network.id, 800 * SYSCON_DT))
     (_result, duration, owner, recording) = host.delivered[0]
     assert owner is handle and recording.store_data is False
     assert duration == pytest.approx(800 * SYSCON_DT)
@@ -537,9 +541,7 @@ def test_a_direct_block_needs_a_host(tmp_path) -> None:
     network = biological_network(project)
     assert network is not None
     network.set_execution_mode("direct")
-    block = project.compile_block(
-        network.id, project.prepare_run(network.id, 800 * SYSCON_DT)
-    )
+    block = project.compile_run(network.id, 800 * SYSCON_DT)
     # Preparing a direct run checks the rig: without a workspace host it
     # faults, and compile says why.
     assert network.state() == NetworkState.FAULTED
@@ -555,14 +557,13 @@ def test_preparing_a_direct_run_means_the_rig_is_connected(tmp_path, qtbot) -> N
     host.rig_problem = "Connect to SysCon2 first."
     network.attach_host(host)
     network.set_execution_mode("direct")
-    window = project.prepare_run(network.id, 800 * SYSCON_DT)
-    block = project.compile_block(network.id, window)
+    block = project.compile_run(network.id, 800 * SYSCON_DT)
     assert network.state() == NetworkState.FAULTED
     assert network.fault_message == "Connect to SysCon2 first."
     assert "not_prepared" in {i.code for i in block.report.errors}
     # Connecting the rig is enough: the next run prepares again.
     host.rig_problem = None
-    block = project.compile_block(network.id, window)
+    block = project.compile_run(network.id, 800 * SYSCON_DT)
     assert network.state() == NetworkState.READY and block.report.ok
 
 
@@ -575,8 +576,7 @@ def test_a_rig_lost_after_preparing_faults_the_run_and_writes_nothing(
     host = _FakeHost()
     network.attach_host(host)
     network.set_execution_mode("direct")
-    window = project.prepare_run(network.id, 800 * SYSCON_DT)
-    block = project.compile_block(network.id, window)
+    block = project.compile_run(network.id, 800 * SYSCON_DT)
     assert network.state() == NetworkState.READY
     host.rig_problem = "Connect to SysCon2 first."
     handle = project.submit_block(block)
@@ -592,7 +592,7 @@ def test_hand_off_runs_need_no_rig_and_switching_mode_prepares_again(
     network = biological_network(project)
     assert network is not None
     assert network.state() == NetworkState.DEFINED
-    project.compile_block(network.id, project.prepare_run(network.id, 800 * SYSCON_DT))
+    project.compile_run(network.id, 800 * SYSCON_DT)
     assert network.state() == NetworkState.READY  # hand-off: nothing to connect
     network.set_execution_mode("direct")
     assert network.state() == NetworkState.DEFINED
@@ -876,8 +876,7 @@ def test_a_direct_run_without_an_imager_is_refused(tmp_path) -> None:
     assert network is not None
     network.set_plugin("imager", "")
     network.set_execution_mode(DIRECT)
-    window = project.prepare_run(network.id, 800 * SYSCON_DT)
-    block = project.compile_block(network.id, window)
+    block = project.compile_run(network.id, 800 * SYSCON_DT)
     # Preparing the direct run finds no imager; compile says why.
     assert any(issue.code == "not_prepared" for issue in block.report.issues)
     assert "No imager is chosen." in block.report.summary()
