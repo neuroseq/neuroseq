@@ -636,7 +636,7 @@ table(
         ],
         [
             "05",
-            "External Python models (ELiSe, PyNN, scripts) become networks.",
+            "External Python models (PyNN, scripts) become networks.",
             "Several models can sit side by side in one project.",
         ],
         [

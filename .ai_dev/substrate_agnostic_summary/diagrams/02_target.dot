@@ -7,7 +7,7 @@ R [label="Run log\ndata groups + provenance"];
 K [label="Network links\nsame tissue, twin, derived"]; }
 subgraph cluster_n { label="networks: any number, any substrate"; fontname="Liberation Sans"; fontsize=11; color="#B0B8BF"; style="rounded";
 N1 [label="Brian2 model (at most one)", fillcolor="#D6E6F7"];
-N2 [label="Python model (ELiSe, PyNN, script)", fillcolor="#D5F0EC"];
+N2 [label="Python model (PyNN, script)", fillcolor="#D5F0EC"];
 N3 [label="BrainScaleS-2 chip", fillcolor="#E7DDF5"];
 N4 [label="Slice + field of view", fillcolor="#DDF2D8"];
 N5 [label="Recorded network (import only)", fillcolor="#ECECEC"]; }

@@ -23,11 +23,6 @@ checkouts without substrate entry points can live alongside the adapters as
 dependencies. Install any other dependencies in the `neuroseq` environment.
 Restart NeuroSeq after adding or changing checkouts.
 
-ELiSe's `sequence-learning` repository contains both the `elise_neuroseq_plugin`
-adapter package and the `elise` model library. It declares
-`elise = "elise_neuroseq_plugin.adapter:ADAPTER"` in the entry-point
-table above. No `substrates/elise/` shim is needed in public NeuroSeq.
-
 The private directory is ignored by Git and excluded from NeuroSeq's wheel,
 source distribution, public architecture checks and coverage. Installed substrate
 packages use the same entry-point group; a local entry takes precedence over an
@@ -81,8 +76,7 @@ types simple: the parameter editor reads them. Stateful backends should continue
 from the previous state and use `_simulated_time_s` to align time.
 
 For `neuroseq:<module>`, NeuroSeq takes the simulator from `get_simulator()`,
-else `NN()`, else the module-level `simulate`. The reference implementation is
-`src/neuroseq/example_models/elise.py`.
+else `NN()`, else the module-level `simulate`.
 
 ```python
 from neuroseq.data import Experiment
@@ -122,5 +116,5 @@ def simulate(stims_dict, simulation_time, params=None, progress=None) -> Experim
 
 To ship a backend with an example project, add a factory under
 `src/neuroseq/example_projects/networks/` with `@register_example_project` and
-import it in `example_projects/__init__.py` (see `elise_project.py`). Bundling a
+import it in `example_projects/__init__.py`. Bundling a
 backend this way is a core change; discuss it first (see [Contributing](contributing.md)).

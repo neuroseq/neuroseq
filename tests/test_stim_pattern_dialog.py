@@ -10,7 +10,6 @@ from neuroseq.stimulation.static_input.static_input_controller import (
     StaticInputController,
 )
 from neuroseq.stimulation.static_input.stim_pattern_dialog import StimPatternDialog
-from neuroseq.stimulation.static_input.stim_patterns import generate_fuer_elise
 from neuroseq.stimulation.static_input.stim_patterns import generate_per_neuron
 from neuroseq.stimulation.static_input.stim_patterns import generate_ramp
 from neuroseq.stimulation.static_input.stim_patterns import generate_sequential
@@ -312,55 +311,6 @@ def test_dialog_apply_ramp_multiple_neurons(qtbot: QtBot) -> None:
         assert np.all(project.stim_arrays["a"].values[:, col] == 0.0)
 
 
-def test_dialog_fuer_elise_clipped_to_six_neurons(qtbot: QtBot) -> None:
-    editor, project, static_input = _make_editor(
-        qtbot, length_samples=4000, n_neurons=6
-    )
-    dialog = _open_dialog(static_input)
-
-    dialog.radio_scope_all.setChecked(True)
-    dialog.radio_fuer_elise.setChecked(True)
-    dialog.btn_apply.click()
-
-    expected = generate_fuer_elise(6, 100, 18, 1.0, 1, 0.001)
-    np.testing.assert_allclose(
-        project.stim_arrays["a"].values[: expected.shape[0], :], expected
-    )
-
-
-def test_dialog_fuer_elise_has_independent_pulse_and_sequence_repeats(
-    qtbot: QtBot,
-) -> None:
-    editor, project, static_input = _make_editor(
-        qtbot, length_samples=20_000, n_neurons=13
-    )
-    dialog = _open_dialog(static_input)
-
-    dialog.radio_scope_all.setChecked(True)
-    dialog.radio_fuer_elise.setChecked(True)
-    assert dialog.spin_pulse_repetitions.isVisible()
-    assert dialog.spin_repeats.isVisible()
-    dialog.spin_pulse_ms.setValue(10)
-    dialog.spin_ipi_ms.setValue(5)
-    dialog.spin_pulse_repetitions.setValue(3)
-    dialog.spin_repeats.setValue(2)
-    dialog.btn_apply.click()
-
-    expected = generate_fuer_elise(
-        13,
-        10,
-        5,
-        1.0,
-        repeats=2,
-        dt_seconds=0.001,
-        pulse_repetitions=3,
-    )
-    np.testing.assert_allclose(
-        project.stim_arrays["a"].values[: expected.shape[0], :], expected
-    )
-    assert dialog.spin_start_time_ms.value() == expected.shape[0]
-
-
 def test_dialog_context_updates_when_user_switches_stim_array(qtbot: QtBot) -> None:
     editor, project, static_input = _make_editor(qtbot, include_second_stim=True)
     dialog = _open_dialog(static_input)
@@ -581,7 +531,7 @@ def test_destroying_editor_discards_designer_safely(qtbot: QtBot) -> None:
 
 def test_dialog_uses_the_same_pattern_names_in_both_scopes(qtbot: QtBot) -> None:
     """Issue #613: the same patterns have the same names whichever scope is
-    chosen; only Für Elise, on fixed neurons, is for all neurons alone."""
+    chosen; the fixed-pitch pattern is for all neurons alone."""
     editor, _, static_input = _make_editor(qtbot)
     dialog = _open_dialog(static_input)
 
@@ -589,17 +539,18 @@ def test_dialog_uses_the_same_pattern_names_in_both_scopes(qtbot: QtBot) -> None
         return [b.text() for b in dialog._pattern_buttons if b.isVisibleTo(dialog)]
 
     dialog.radio_scope_all.setChecked(True)
-    assert shown() == [
+    assert shown()[:-1] == [
         "Sequential",
         "Simultaneous",
         "Linear gradient",
         "Ramp",
-        "Für Elise",
     ]
-    dialog.radio_fuer_elise.setChecked(True)
+    dialog._pattern_buttons[-1].setChecked(True)
     dialog.radio_scope_specific.setChecked(True)
     assert shown() == ["Sequential", "Simultaneous", "Linear gradient", "Ramp"]
-    assert dialog.radio_simultaneous.isChecked()  # Für Elise is not offered
+    assert (
+        dialog.radio_simultaneous.isChecked()
+    )  # The all-neurons-only pattern is hidden
 
 
 def test_dialog_labels_say_what_each_value_means(qtbot: QtBot) -> None:
@@ -625,12 +576,12 @@ def test_dialog_labels_say_what_each_value_means(qtbot: QtBot) -> None:
     assert dialog.lbl_value1.text() == "Start magnitude:"
     assert dialog.lbl_repeats.text() == "Number of ramps:"
 
-    dialog.radio_fuer_elise.setChecked(True)
+    dialog._pattern_buttons[-1].setChecked(True)
     assert dialog.lbl_pulse_repetitions.text() == "Pulses per note:"
 
 
 def test_dialog_sequential_repeats_each_neurons_pulse(qtbot: QtBot) -> None:
-    """Issue #613 (comment): pulses per neuron, as for Für Elise's notes."""
+    """Issue #613 (comment): repeat pulses within each sequence event."""
     editor, project, static_input = _make_editor(qtbot, length_samples=3000)
     dialog = _open_dialog(static_input)
     dialog.radio_scope_specific.setChecked(True)
@@ -799,11 +750,10 @@ def test_one_neuron_network_offers_constant_for_all_neurons(qtbot: QtBot) -> Non
     editor, project, static_input = _make_editor(qtbot, n_neurons=1)
     dialog = _open_dialog(static_input)
     dialog.radio_scope_all.setChecked(True)
-    assert _shown_patterns(dialog) == [
+    assert _shown_patterns(dialog)[:-1] == [
         "Constant",
         "Linear gradient",
         "Ramp",
-        "Für Elise",
     ]
     assert dialog.radio_simultaneous.isChecked()
 

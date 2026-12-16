@@ -3,7 +3,7 @@ stim_pattern_designer — "Design stimulation pattern" guided generator dialog [
 
 A new non-modal dialog (launched from a toolbar button in `stim_editor`) that
 guides the user through building common stimulus patterns: sequential and
-simultaneous trains across all neurons, the Für Elise musical phrase across
+simultaneous trains across all neurons, the musical phrase musical phrase across
 the first 13 neurons, and per-neuron pulse trains with the Constant /
 Linear / Logarithmic / Random intensity profiles that already exist
 elsewhere. Each Apply places one pattern on the currently selected stim
@@ -34,7 +34,7 @@ inputs (where they apply):
     magnitude         : float = 1.0
     units             : str   = (preserved from current stim array — read-only display)
     inter_pulse_ms    : float = 18.0   # gap between pulses / events
-    repeats           : int   = 1      # only Simultaneous, Für Elise, and per-neuron use this
+    repeats           : int   = 1      # only Simultaneous, musical phrase, and per-neuron use this
 
 `units` is shown as a label, not editable: stim array units are owned by the
 stim array itself and changing them is an `Edit stim array` operation. The
@@ -66,9 +66,9 @@ take a `dt_seconds` argument used to convert ms → samples via
     by `ipi_n` zero samples. Stacked `repeats` times.
     Returns shape `(repeats * (pulse_n + ipi_n), n_neurons)`.
 
-3.  `generate_fuer_elise(n_neurons, pulse_ms, ipi_ms, magnitude, repeats, dt_seconds) -> ndarray`
+3.  `generate_musical_phrase(n_neurons, pulse_ms, ipi_ms, magnitude, repeats, dt_seconds) -> ndarray`
 
-    Uses the existing `_FUER_ELISE_INTRO` event list (24 events with 13
+    Uses the existing `_musical_phrase_INTRO` event list (24 events with 13
     pitches). Reuse the constant from `example_projects.py` by lifting it
     into `stim_patterns.py` (and importing the existing one from
     `example_projects` for back-compat). Each event lasts `pulse_n`
@@ -345,7 +345,7 @@ or a single column — single column is simplest. Layout from top:
         when scope = all neurons:
             (•) Sequential
             ( ) Simultaneous
-            ( ) Für Elise
+            ( ) musical phrase
         when scope = specific neuron:
             (•) Constant
             ( ) Linear gradient
@@ -355,12 +355,12 @@ or a single column — single column is simplest. Layout from top:
     [Parameters — fields shown / hidden based on scope + pattern]
         Pulse duration (ms):  [ 100.0 ]
         Inter-pulse interval (ms): [ 18.0 ]
-        Magnitude:            [ 1.0 ]                  (Constant / Sequential / Simultaneous / Für Elise)
+        Magnitude:            [ 1.0 ]                  (Constant / Sequential / Simultaneous / musical phrase)
         Initial magnitude:    [ 1.0 ]                  (Linear / Log)
         Final magnitude:      [ 2.0 ]                  (Linear / Log)
         Minimum magnitude:    [ 0.0 ]                  (Random)
         Maximum magnitude:    [ 1.0 ]                  (Random)
-        Repeats:              [ 1 ]                    (Simultaneous, Für Elise, per-neuron)
+        Repeats:              [ 1 ]                    (Simultaneous, musical phrase, per-neuron)
         Start time (ms):      [ 0.0 ]                  (auto-advances on Apply)
 
     [Buttons]
@@ -469,12 +469,12 @@ TESTS — tests/test_stim_patterns.py (new, pure math, no Qt)
             assert (result[t0:t0+50, :] == 0.7).all()
             assert (result[t0+50:t0+60, :] == 0.0).all()
 
-    test_fuer_elise_uses_first_13_neurons
-        result = generate_fuer_elise(13, 100, 18, 1.0, repeats=1,
+    test_musical_phrase_uses_first_13_neurons
+        result = generate_musical_phrase(13, 100, 18, 1.0, repeats=1,
             dt_seconds=0.001)
         # Length = 24 events * (100 + 18)
         assert result.shape == (24 * 118, 13)
-        # Event 0 in _FUER_ELISE_INTRO is pitch 0, so column 0 fires in
+        # Event 0 in _musical_phrase_INTRO is pitch 0, so column 0 fires in
         # the first 100 samples; columns 1..12 are zero in those samples.
         assert (result[:100, 0] == 1.0).all()
         assert (result[:100, 1:] == 0.0).all()
@@ -486,10 +486,10 @@ TESTS — tests/test_stim_patterns.py (new, pure math, no Qt)
         for col in [0,1,2,3,4,6,7,8,9,10,12]:
             assert (result[t0:t0+100, col] == 0.0).all()
 
-    test_fuer_elise_clips_to_available_neurons
+    test_musical_phrase_clips_to_available_neurons
         # With 6 neurons, pitches >= 6 are dropped. Event 8 is (5, 11);
         # only pitch 5 should fire.
-        result = generate_fuer_elise(6, 100, 18, 1.0, repeats=1,
+        result = generate_musical_phrase(6, 100, 18, 1.0, repeats=1,
             dt_seconds=0.001)
         assert result.shape == (24 * 118, 6)
         t0 = 8 * 118
@@ -499,8 +499,8 @@ TESTS — tests/test_stim_patterns.py (new, pure math, no Qt)
         for col in range(5):
             assert (result[t0:t0+100, col] == 0.0).all()
 
-    test_fuer_elise_repeats_with_trailing_ipi_between
-        result = generate_fuer_elise(13, 10, 5, 1.0, repeats=2,
+    test_musical_phrase_repeats_with_trailing_ipi_between
+        result = generate_musical_phrase(13, 10, 5, 1.0, repeats=2,
             dt_seconds=0.001)
         # Each phrase has 24 events of (10+5) = 24*15 samples.
         # 2 repeats means 2 * 24 * 15 = 720 samples (the trailing IPI
@@ -595,10 +595,10 @@ Pattern these on the existing dialog tests in
         # Apply. Assert columns 0, 1, 3, ..., 9 stay zero; column 2 has
         # the expected pulse train.
 
-    test_dialog_fuer_elise_clipped_to_six_neurons
-        # Stim array has 6 neurons. Choose Für Elise, Apply. Chord events
+    test_dialog_musical_phrase_clipped_to_six_neurons
+        # Stim array has 6 neurons. Choose musical phrase, Apply. Chord events
         # that would use pitches 6-12 only fire their lower pitch (if
-        # any) — matching generate_fuer_elise(6, ...).
+        # any) — matching generate_musical_phrase(6, ...).
 
     test_dialog_context_updates_when_user_switches_stim_array
         # Open dialog, switch combo to a different stim array, assert the
@@ -617,7 +617,7 @@ NOTES
 - The dialog reuses the existing `DrawStimType` enum (`stim.py:35`) for
   the per-neuron profile selection — don't introduce a parallel enum.
 
-- Reuse `_FUER_ELISE_INTRO` from `example_projects.py` by importing it
+- Reuse `_musical_phrase_INTRO` from `example_projects.py` by importing it
   into `stim_patterns.py`. Don't copy the constant. Keep the example
   project's import unchanged.
 
@@ -649,7 +649,7 @@ NON-GOALS
 - ADDING values to existing stim contents. Each Apply overwrites the
   target region (slice). The user wanted overwrite.
 
-- WRITING into more than one stim array per Apply. Für Elise stays a
+- WRITING into more than one stim array per Apply. musical phrase stays a
   single-array generator — no opsin exc/inh pair generation, no second
   stim array.
 
@@ -667,7 +667,7 @@ NON-GOALS
   must hit Apply each time.
 
 - A "PROGRESS" indicator for very long patterns. Pattern generation is
-  pure numpy and bounded — even Für Elise × 100 is sub-millisecond.
+  pure numpy and bounded — even musical phrase × 100 is sub-millisecond.
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────

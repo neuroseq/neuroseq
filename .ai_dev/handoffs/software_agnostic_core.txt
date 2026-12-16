@@ -145,7 +145,7 @@ Architecture
 Rule R6 (tests/test_import_layering.py)
 ---------------------------------------
 Shared modules (everything outside substrates/, devices/, processing/,
-example_projects/, example_models/, elise_support/, resources/) must not
+example_projects/, example_models/, substrate_support/, resources/) must not
   - import neuroseq.devices.* or neuroseq.processing.* (or substrates.*,
     R5),
   - write a plugin key as a string ("syscon2", "scanimage", "cellpose",

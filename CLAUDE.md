@@ -109,7 +109,6 @@ Packages under `src/neuroseq/`:
 - `stimulation/` — `StimArray`, stim editor and dialogs; `static_input/` (drawn patterns) and `dynamic_input/` (closed-loop routines: STDP, rheobase)
 - `visualization/`, `visualization_support/` — plot widgets and their shared helpers (see below)
 - `llm/` — chat assistant backends, settings, and plugin-write dialog
-- `elise_support/` — ELiSe protocol dialog, workflows, replay metrics
 - `example_projects/` — example project factories (see table below)
 
 ### How files are grouped (follow this when adding or moving code)
@@ -127,8 +126,8 @@ dialog and its helpers sit together in one package rather than in global
   import each other, and shared concepts belong in `core/`.
   Designing stimuli → `stimulation/`: drawn/static patterns in
   `stimulation/static_input/`, closed-loop routines (rheobase, STDP) in
-  `stimulation/dynamic_input/`. Plotting → `visualization/`. Model-specific support
-  (ELiSe) → its own package (`elise_support/`), not core modules.
+  `stimulation/dynamic_input/`. Plotting → `visualization/`. Model-specific
+  support belongs in the substrate repository.
 - **Separate logic from widgets.** Keep Qt-free logic in its own module so it can
   be tested without a GUI. Coordination between widgets/dialogs and the project goes
   in a controller (`static_input_controller.py`, `dynamic_input_controller.py`,
@@ -148,8 +147,7 @@ dialog and its helpers sit together in one package rather than in global
 - **Plugin folder is not a code location.** `resources/analysis_plugins/` holds
   only thin, auto-discovered analysis plugins; core code must never import from it
   (`tests/test_import_layering.py` enforces this). Logic shared by a plugin and core
-  lives in core and the plugin imports it (e.g. `epsp_detection.py`,
-  `elise_support/plugin_keys.py`).
+  lives in core and the plugin imports it (e.g. `epsp_detection.py`).
   LLM-authored plugins are written (after user confirmation) to the per-user folder
   from `analysis_plugins.user_plugins_directory()`.
 - **Example projects** are one factory per file under `example_projects/neurons/`
@@ -259,27 +257,3 @@ Schema 3 (current): `project_metadata.json` lists `networks` (`id`, `name`, `kin
 - GPU monitoring uses `nvidia-ml-py` (optional, gracefully absent on non-NVIDIA systems)
 - The `external_simulation_example/` directory is excluded from ruff and mypy
 - Example models in `src/neuroseq/example_models/` are excluded from pre-commit hooks
-- The **ELISE** example model (`src/neuroseq/example_models/elise.py`) imports a separate
-  private `elise` package (`elise.model`/`optimizer`/`rate_buffer`/`weights`). It is not a
-  declared dependency, so running the ELISE example raises a clear `ImportError` until it is
-  installed into the active venv. The source lives at
-  `/mnt/live1/svintila/sequence-learning` (package `elise` v0.3.x, `src/` layout). Install it
-  editable without deps — the imported modules need only `numba`+`numpy`, both already present:
-
-  ```bash
-  VIRTUAL_ENV=$PWD/.venv uv pip install --no-deps -e /mnt/live1/svintila/sequence-learning
-  ```
-
-  The `VIRTUAL_ENV` prefix is required: a bare `uv pip` resolves to the conda env at
-  `~/conda-ws/envs/neuroseq`, not the project `.venv` that `uv run` uses, so it reports a
-  successful install while `uv run python -c "import elise"` keeps failing. `uv run` does
-  not prune the editable install once it is in the right venv. If you later hit
-  `ModuleNotFoundError` for `mlflow`/`networkx`/`tomli_w`/`coolname`/`tqdm` (pulled in by
-  `elise.simulator`/`main`/`data`), do a full `uv pip install -e` of that path instead (same
-  `VIRTUAL_ENV` prefix).
-
-- When `elise` is missing, ~27 ELISE tests skip rather than fail, so `uv run pytest` still
-  reports a green suite. On Linux about 18 tests skip anyway (Windows-only launcher and
-  named-pipe tests, opt-in screenshot tests, pyNN not installed, two `.pxp` sample files that
-  only exist on some hosts). If a full-suite run shows ~45 skipped instead of ~18, the `elise`
-  install has gone missing — reinstall it before comparing pass counts against a baseline.

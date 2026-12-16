@@ -315,21 +315,22 @@ def test_plugins_do_not_import_each_other() -> None:
 
 #: Remaining legacy shim; new private substrates use repository entry points.
 PRIVATE_SUBSTRATES = {"bss2": "neuroseq_bss2"}
-#: Private packages public code must never import (``elise``: the ELiSe
-#: model package the private ELiSe substrate builds on).
-PRIVATE_PACKAGES = (
-    *PRIVATE_SUBSTRATES.values(),
-    "neuroseq_elise",
-    "elise_neuroseq_plugin",
-    "elise",
-)
+
+
+def _private_packages() -> set[str]:
+    """Private package names from checkout layouts, including dependencies."""
+    private = SRC / "substrates" / "private"
+    packages = set(PRIVATE_SUBSTRATES.values())
+    for layout in ("*/*/__init__.py", "*/src/*/__init__.py"):
+        packages.update(path.parent.name for path in private.glob(layout))
+    return packages
 
 
 def test_private_substrates_have_only_their_adapter_in_public() -> None:
     """Rule R8: private code stays in separate repositories. Only the legacy
     BrainScaleS-2 shim remains; no public module imports a private package."""
     violations: list[str] = []
-    assert not list((SRC / "substrates" / "elise").glob("*.py"))
+    private_packages = _private_packages()
     for kind, package in PRIVATE_SUBSTRATES.items():
         folder = SRC / "substrates" / kind
         files = sorted(
@@ -347,6 +348,6 @@ def test_private_substrates_have_only_their_adapter_in_public() -> None:
     for root in (SRC, SRC.parents[1] / "tests"):
         for path in sorted(public_python_files(root)):
             for line, module in module_runtime_imports(path):
-                if module.split(".")[0] in PRIVATE_PACKAGES:
+                if module.split(".")[0] in private_packages:
                     violations.append(f"{path.as_posix()}:{line} imports {module}")
     assert not violations, "\n".join(violations)

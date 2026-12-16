@@ -4,7 +4,7 @@
 
 When the user clicks **Run simulation**, the simulation-time prompt
 pre-fills with the **full duration** of the project's longest stim
-array — for the default ELISE example with its 1.92 s Für Elise stim,
+array — for the default private_model example with its 1.92 s musical phrase stim,
 that's 1.92 s rather than the historical hard-coded "1.0". The same
 single-field `getSimulationTime` dialog is used for both Brian2 and
 external-simulation paths; there is no separate "ring-out" field. To
@@ -80,7 +80,7 @@ Behaviour:
   positive, else `1.0` (matches the historical default).
 
 The suggestion is **independent of cumulative simulated time** —
-clicking Run a third time on a Für Elise project still suggests the
+clicking Run a third time on a musical phrase project still suggests the
 full stim duration, not "remaining time." Easier mental model than
 "remaining"; the dispatch-side tile handles whatever absolute-time
 window the user actually requests.
@@ -165,16 +165,16 @@ which internally uses `pad_stim_arrays`).
 
 `tests/test_project_suggested_sim_time.py` — 7 tests:
 
-| Test                                                                       | Asserts                                                                                |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `test_suggested_time_for_fully_filled_stim`                                | `arange(300).reshape(100, 3)` → 0.1 s (full length)                                    |
-| `test_suggested_time_includes_constant_trailing_tail`                      | Distinct rows 0-49, uniform-zero rows 50-99 → 0.1 s (no trimming; Pad+Run equivalence) |
-| `test_suggested_time_full_length_when_all_rows_identical`                  | All zeros → 0.1 s                                                                      |
-| `test_suggested_time_takes_max_across_arrays`                              | Two stims, lengths 80 and 120 → 0.12 s (longest wins)                                  |
-| `test_suggested_time_no_stim_arrays_defaults_to_one_second`                | Empty project → 1.0 s                                                                  |
-| `test_suggested_time_no_stim_arrays_uses_positive_max_time_secs`           | Empty project with `max_time_secs = 2.5` → 2.5 s                                       |
-| `test_suggested_time_for_fuer_elise_default_is_one_point_nine_two_seconds` | Default Für Elise opsin stims (1920 samples each) → 1.92 s                             |
-| `test_suggested_time_includes_single_channel_uniform_tail`                 | `[1.0]*30 + [0.0]*70` (single channel, uniform tail) → 0.1 s (no trimming)             |
+| Test                                                                           | Asserts                                                                                |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `test_suggested_time_for_fully_filled_stim`                                    | `arange(300).reshape(100, 3)` → 0.1 s (full length)                                    |
+| `test_suggested_time_includes_constant_trailing_tail`                          | Distinct rows 0-49, uniform-zero rows 50-99 → 0.1 s (no trimming; Pad+Run equivalence) |
+| `test_suggested_time_full_length_when_all_rows_identical`                      | All zeros → 0.1 s                                                                      |
+| `test_suggested_time_takes_max_across_arrays`                                  | Two stims, lengths 80 and 120 → 0.12 s (longest wins)                                  |
+| `test_suggested_time_no_stim_arrays_defaults_to_one_second`                    | Empty project → 1.0 s                                                                  |
+| `test_suggested_time_no_stim_arrays_uses_positive_max_time_secs`               | Empty project with `max_time_secs = 2.5` → 2.5 s                                       |
+| `test_suggested_time_for_musical_phrase_default_is_one_point_nine_two_seconds` | Default musical phrase opsin stims (1920 samples each) → 1.92 s                        |
+| `test_suggested_time_includes_single_channel_uniform_tail`                     | `[1.0]*30 + [0.0]*70` (single channel, uniform tail) → 0.1 s (no trimming)             |
 
 `tests/test_project_tile_to_length.py` — 6 tests:
 
@@ -207,7 +207,7 @@ which internally uses `pad_stim_arrays`).
   them call the toolbar Trim action. The earlier heuristic
   (`_meaningful_row_count`) was deleted along with the ring-out dialog.
 - **In-wrapper stim modulo.** The clamp-to-last behaviour in
-  `Elise.simulate` is left as-is; tiling-before-dispatch makes it
+  `private_model.simulate` is left as-is; tiling-before-dispatch makes it
   irrelevant in practice (the simulator never reads past `stim_T - 1`).
   A modulo fallback inside the wrapper would be redundant.
 - **Changing `pad_stim_arrays`.** Its signature, callers in the Brian2

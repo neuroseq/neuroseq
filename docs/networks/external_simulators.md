@@ -15,9 +15,7 @@ project's input arrays, runs its own network and returns an `Experiment`.
    duration.
 4. Add the result as a new data group or append it to an existing one.
 
-The connection is saved with the project. The bundled **ELISE Sequence Learning
-Network** example project comes connected to
-[`example_models/elise.py`](https://github.com/neuroseq/neuroseq/blob/main/src/neuroseq/example_models/elise.py).
+The connection is saved with the project.
 
 ## Data passed to the simulator
 

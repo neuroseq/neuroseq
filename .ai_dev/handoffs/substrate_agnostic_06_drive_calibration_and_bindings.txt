@@ -139,7 +139,7 @@ IMPLEMENTATION NOTES (2026-12-01)
     Brian2 and Python-model networks (saved as manifest "ports"). Brian2
     needs a calibration for drive arrays (compile ERROR
     "uncalibrated_input"); Python models pass uncalibrated drive through.
-  • Migration runs once on load, after network migrations (ELiSe kinetics
+  • Migration runs once on load, after network migrations (private_model kinetics
     must see the old values), marked by metadata "drive_migration": 1.
     Arrays > 1 that no model reads stay native.
   • Routine dialogs convert simulation amplitudes with

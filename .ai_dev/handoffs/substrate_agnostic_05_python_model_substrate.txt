@@ -1,4 +1,4 @@
-substrate_agnostic_05_python_model_substrate — external simulate functions, ELiSe and PyNN as networks
+substrate_agnostic_05_python_model_substrate — external simulate functions, private_model and PyNN as networks
 =======================================================================================================
 
 Read substrate_agnostic_00_overview.txt first. Depends on: 04 (a+b).
@@ -15,14 +15,14 @@ CONTEXT (as of 2026-12-01; verify)
     (object from module.get_simulator() / module.NN()), and
     external_simulate_function (ExternalSimulateFn: (stims_dict,
     simulation_time, params) → Experiment). load_NN resolves them;
-    loading calls simulator.migrate_project(project) if present (ELiSe).
+    loading calls simulator.migrate_project(project) if present (private_model).
   • Workspace: _do_external_simulation + ExternalSimWorker thread,
     connect_external_simulation_function(_with_brian2),
     _load_external_simulation_function; results are appended with
     _append_experimental_data.
-  • Users: model_editor.py (external params tree), elise_support/
-    workflows.py (checks path == "neuroseq:elise", reads params),
-    llm/read_access.py, example projects sinus_offset / pynn_demo / elise,
+  • Users: model_editor.py (external params tree), substrate_support/
+    workflows.py (checks path == "neuroseq:private_model", reads params),
+    llm/read_access.py, example projects sinus_offset / pynn_demo / private_model,
     ~17 test files (see `grep -rl external_simulat tests`).
   • pynn_demo can run on PyNN's brian2 backend or on BrainScaleS-2 —
     it is still ONE python_model network; its backend is a parameter.
@@ -41,7 +41,7 @@ TARGET
                       split out (model_editor.py stays Brian2-only)
 
   Network config (persisted in the network manifest, NOT on Project):
-      {"source": "neuroseq:elise" | "/abs/path.py", "params": {...}}
+      {"source": "neuroseq:private_model" | "/abs/path.py", "params": {...}}
   The network re-resolves the source on load; failure → the network is
   FAULTED with the reason (not Unavailable: the adapter exists), and
   save keeps the config.
@@ -72,10 +72,10 @@ TARGET
   Cancellation: keep today's SimulationCancelledError mechanism, routed
   through the handle's canceller.
 
-  ELiSe: elise_support/ checks `network.substrate == "python_model" and
-  network.config["source"] == "neuroseq:elise"` through a helper
-  `elise_support.workflows.elise_network(project) -> PythonModelNetwork | None`
-  (only place that knows the source string). example_models/elise.py
+  private_model: substrate_support/ checks `network.substrate == "python_model" and
+  network.config["source"] == "neuroseq:private_model"` through a helper
+  `substrate_support.workflows.private_model_network(project) -> PythonModelNetwork | None`
+  (only place that knows the source string). example_models/private_model.py
   migrate_project → migrate_network.
 
   Workspace/menus: "Connect external simulation function…" becomes "Add
@@ -100,16 +100,16 @@ INTENDED BEHAVIOUR CHANGES
      group the simulate function named; keep the function's own group
      name as the dataset-name prefix if it differs, so analyses that look
      for dataset names still find them. Decide after reading
-     _append_experimental_data and the ELiSe analysis plugins; document.
+     _append_experimental_data and the private_model analysis plugins; document.
 
 
 ACCEPTANCE
 ────────────────────────────────────────────────────────────────────────────────
 
-  • sinus_offset, pynn_demo (brian2 backend) and ELiSe (when installed)
+  • sinus_offset, pynn_demo (brian2 backend) and private_model (when installed)
     example projects run and produce the same arrays as before (numerical
     equality test written before the change).
-  • ELiSe protocol dialog, workflows and kinetics-migration tests pass.
+  • private_model protocol dialog, workflows and kinetics-migration tests pass.
   • Project has no external_simulate_* attributes; grep is empty outside
     substrates/python_model and the v2 loader.
 
@@ -118,7 +118,7 @@ DO NOT
 ────────────────────────────────────────────────────────────────────────────────
 
   • Do not change the simulate() signature that third-party scripts use.
-  • Do not import elise or pyNN at module import time (keep lazy imports).
+  • Do not import private_model or pyNN at module import time (keep lazy imports).
   • Do not move example_models/ (still the built-in sources).
 
 
@@ -127,7 +127,7 @@ IMPLEMENTATION NOTES (2026-12-01)
 
   • Behaviour change 2 resolved: results always go to the network's session
     group (no add-data dialog); the model's own group name is kept as a
-    readout note in the run provenance. ELiSe plugins look datasets up by
+    readout note in the run provenance. private_model plugins look datasets up by
     name, so they are unaffected.
   • Models without simulated_time_seconds use the total time run as their
     clock, so consecutive runs are stored one after another.

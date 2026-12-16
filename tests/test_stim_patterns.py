@@ -3,7 +3,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from neuroseq.stimulation.static_input.stim_patterns import generate_fuer_elise
 from neuroseq.stimulation.static_input.stim_patterns import generate_per_neuron
 from neuroseq.stimulation.static_input.stim_patterns import generate_ramp
 from neuroseq.stimulation.static_input.stim_patterns import generate_sequential
@@ -92,66 +91,6 @@ def test_simultaneous_all_columns_fire_together() -> None:
         t0 = repeat_index * 60
         assert np.all(result[t0 : t0 + 50, :] == 0.7)
         assert np.all(result[t0 + 50 : t0 + 60, :] == 0.0)
-
-
-def test_fuer_elise_uses_first_13_neurons() -> None:
-    result = generate_fuer_elise(13, 100, 18, 1.0, repeats=1, dt_seconds=0.001)
-    assert result.shape == (24 * 118, 13)
-    assert np.all(result[:100, 0] == 1.0)
-    assert np.all(result[:100, 1:] == 0.0)
-    t0 = 8 * 118
-    assert np.all(result[t0 : t0 + 100, 5] == 1.0)
-    assert np.all(result[t0 : t0 + 100, 11] == 1.0)
-    for col in [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 12]:
-        assert np.all(result[t0 : t0 + 100, col] == 0.0)
-
-
-def test_fuer_elise_clips_to_available_neurons() -> None:
-    result = generate_fuer_elise(6, 100, 18, 1.0, repeats=1, dt_seconds=0.001)
-    assert result.shape == (24 * 118, 6)
-    t0 = 8 * 118
-    assert np.all(result[t0 : t0 + 100, 5] == 1.0)
-    for col in range(5):
-        assert np.all(result[t0 : t0 + 100, col] == 0.0)
-
-
-def test_fuer_elise_repeats_with_trailing_ipi_between() -> None:
-    result = generate_fuer_elise(13, 10, 5, 1.0, repeats=2, dt_seconds=0.001)
-    assert result.shape == (720, 13)
-    assert np.all(result[24 * 15 - 5 : 24 * 15, :] == 0.0)
-
-
-def test_fuer_elise_pulse_repetitions_repeat_each_event() -> None:
-    result = generate_fuer_elise(
-        13,
-        10,
-        5,
-        1.0,
-        repeats=2,
-        dt_seconds=0.001,
-        pulse_repetitions=3,
-    )
-
-    assert result.shape == (2 * 24 * 3 * 15, 13)
-    for pulse_index in range(3):
-        t0 = pulse_index * 15
-        assert np.all(result[t0 : t0 + 10, 0] == 1.0)
-        assert np.all(result[t0 + 10 : t0 + 15, :] == 0.0)
-    # The second musical event starts only after all repetitions of the first.
-    assert np.all(result[45:55, 1] == 1.0)
-
-
-def test_fuer_elise_rejects_invalid_pulse_repetitions() -> None:
-    with pytest.raises(ValueError, match="pulse_repetitions"):
-        generate_fuer_elise(
-            13,
-            10,
-            5,
-            1.0,
-            repeats=1,
-            dt_seconds=0.001,
-            pulse_repetitions=0,
-        )
 
 
 def test_per_neuron_constant() -> None:

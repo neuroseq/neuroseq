@@ -68,7 +68,7 @@ Today (verify line numbers, they drift):
   • Projects that run WITHOUT stim arrays: non_linear and
     single_lif_neuron_without_stim have stim_arrays == {} and no ports;
     B2Model.run_simulation runs them today.
-  • External-model projects (sinus_offset, elise, pynn_demo) have an EMPTY
+  • External-model projects (sinus_offset, private_model, pynn_demo) have an EMPTY
     B2Model; btn_continue_simulation_clicked (project_workspace ≈1794)
     dispatches _do_external_simulation when external_simulate_path is set,
     before any Brian2 code. Phase 05 moves this; 04 must not break it.

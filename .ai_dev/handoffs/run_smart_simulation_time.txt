@@ -38,21 +38,21 @@ Tests to extend:
 BACKGROUND — why this is needed
 ────────────────────────────────────────────────────────────────────────────────────────────
 
-`Elise.simulate` samples the stim by ABSOLUTE simulated time:
+`private_model.simulate` samples the stim by ABSOLUTE simulated time:
 
         t_abs_s = self._simulated_time_s + step * dt_ms / 1000.0
         if clamp_visible:
             stim_idx = min(int(t_abs_s / stim_dt_s), stim_T - 1)
             u_inp_step = u_inp_full[stim_idx]
 
-(See `src/neuroseq/example_models/elise.py:480-487`.) Two issues compound
+(See `src/neuroseq/example_models/private_model.py:480-487`.) Two issues compound
 with the current dispatch flow:
 
 1.  `_do_external_simulation` already calls
     `self.project.pad_stim_arrays(total_time_seconds=simulation_time)`
     before launching the simulation. `pad_stim_arrays`
     (`project.py:673-689`) uses `np.pad(...)` with default mode
-    `"constant"`, which fills the padded region with ZEROS. For ELISE
+    `"constant"`, which fills the padded region with ZEROS. For private_model
     that means u_inp = 0 mV past the prepared pattern — a strong nudge
     toward zero. Not what the user wants.
 
@@ -61,7 +61,7 @@ with the current dispatch flow:
     1.92 s and the prepared stim is also 1.92 s, the SECOND Run reads
     `t_abs_s ∈ [1.92, 3.84]` from a stim that's still 1.92 s long. The
     `min(..., stim_T - 1)` clamp pins every sample of the second Run to
-    `u_inp_full[1919]`, which for the Für Elise default is "pitch 5
+    `u_inp_full[1919]`, which for the musical phrase default is "pitch 5
     nudged" — not silence.
 
 Both issues are fixed by:
@@ -307,7 +307,7 @@ TESTS — tests/test_project_suggested_sim_time.py (new)
 
 Pure-function tests of `suggested_simulation_time_seconds`. Build small
 in-memory `Project` objects with hand-rolled `StimArray`s. Don't import
-elise.
+private_model.
 
     test_suggested_time_for_fully_filled_stim
         Stim of shape (100, 3) with all rows distinct (e.g. arange) at
@@ -363,7 +363,7 @@ external simulate function.
 
     test_run_dialog_default_is_suggested_simulation_time
         Build a project where `suggested_simulation_time_seconds()`
-        returns 1.92 (a Für-Elise-shaped stim, or just a hand-rolled
+        returns 1.92 (a musical phrase-shaped stim, or just a hand-rolled
         stim with the right shape). Monkey-patch
         `QtWidgets.QInputDialog.getText` to capture the `text` (default)
         argument it was called with, return ("1.92", True). Click the
@@ -418,7 +418,7 @@ NOTES
 NON-GOALS
 ────────────────────────────────────────────────────────────────────────────────────────────
 
-- IN-WRAPPER MODULO. The clamp-to-last behaviour in `Elise.simulate`
+- IN-WRAPPER MODULO. The clamp-to-last behaviour in `private_model.simulate`
   stays as-is; tiling the stim before dispatch makes it irrelevant in
   practice (the simulator never reads past `stim_T - 1`). A modulo
   fallback inside the wrapper is redundant once tiling is in place and

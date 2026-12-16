@@ -29,7 +29,6 @@ segmentation (**File → Cell segmentation**) first.
 | Network       | Network of Hodgkin-Huxley Neurons with STDP                | two neurons (exc → inh) with a plastic synapse potentiated by pre-before-post pairing                                         |
 | Network       | Two Hodgkin-Huxley Neurons with STDP                       | two excitatory neurons with an STDP pairing protocol                                                                          |
 | Network       | Locally Connected Network                                  | 60-neuron 1-D network with Gaussian local excitation and surround inhibition                                                  |
-| Network       | ELISE Sequence Learning Network                            | ELiSe sequence learning; needs the separate `elise` package                                                                   |
 | Network       | Sinus Offset External Simulator                            | five sine-wave units through the external simulator interface                                                                 |
 | Network       | PyNN AdEx Neuromorphic Network                             | AdEx network via PyNN (needs `pip install pyNN`); can target BrainScaleS-2                                                    |
 | Optogenetics  | ChR2 in HEK293                                             | 10 cells with the PyRho 6-state ChR2 model                                                                                    |

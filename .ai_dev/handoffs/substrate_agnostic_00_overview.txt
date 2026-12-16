@@ -239,7 +239,7 @@ D7  Brian2 is just another substrate. After phase 04 nothing outside
       unavailable.py       UnavailableNetwork placeholder
   substrates/
       brian2/              B2Model, units, model editor, adapter, settings
-      python_model/        external simulate fn, ELiSe, PyNN demo
+      python_model/        external simulate fn, private_model, PyNN demo
       bss2/                adapter on top of device_control bss2_* code
       slice/               SysCon2 actuator + ScanImage sensor +
                            extraction + Cellpose registry
@@ -251,7 +251,7 @@ D7  Brian2 is just another substrate. After phase 04 nothing outside
   stimulation/             StimArray, editor, static and dynamic designers
                            (talk to core only)
   importers/, export/, visualization/, visualization_support/,
-  llm/, elise_support/     unchanged roles; never import a substrate's
+  llm/, substrate_support/     unchanged roles; never import a substrate's
                            internals, only core + the registry
 
   Core grows in later phases only where a handoff says so:
@@ -313,7 +313,7 @@ D7  Brian2 is just another substrate. After phase 04 nothing outside
                                     through compile/submit; simulated data
                                     materialised per run into the run log;
                                     archive schema 3 with v2 migration.
-  05 python model substrate       — external simulate function, ELiSe,
+  05 python model substrate       — external simulate function, private_model,
                                     PyNN demo as one adapter.
   06 drive calibration & binding  — portable [0,1] drive, per-network
                                     calibration, bindings, migration of
@@ -370,7 +370,7 @@ D7  Brian2 is just another substrate. After phase 04 nothing outside
   • Hardware hosts are QObjects. Core is Qt-free; adapters may be
     Qt-backed. Contract: RunHandle callbacks fire on the thread that owns
     the network (the GUI thread in the app, the test thread in tests).
-  • External models (ELiSe, PyNN demo, sinus offset) already append their
+  • External models (private_model, PyNN demo, sinus offset) already append their
     results as normal data groups through the "add experiment data"
     dialog (their `"group": "Simulation"` entries are only parameter-tree
     labels). Phase 05 routes them through compile/submit so they gain

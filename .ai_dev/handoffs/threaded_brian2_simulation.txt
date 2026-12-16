@@ -46,7 +46,7 @@ pump before Brian2 takes over the main thread. Once Brian2 starts:
     with the GIL released — a worker thread *would* get cycles and the
     GUI *would* repaint, but right now there's no worker.
   • With numpy codegen: pure Python + numpy, GIL released only during
-    numpy C calls (same profile as ELiSe).
+    numpy C calls (same profile as private_model).
 
 In either codegen, threading helps: the main thread stays in its event
 loop, the worker either truly runs in parallel (cython, multi-core) or
@@ -320,7 +320,7 @@ F.  **Brian2 codegen thread-safety.** Brian2 with cython codegen
 G.  **Progress reporting frequency.** Brian2's report fires roughly
     every `report_period` seconds (default 10 s for the
     `b2.network.run` "text" reporter). That's a LOT less frequent
-    than ELiSe's `n_steps // 1000`. The user will see the bar move
+    than private_model's `n_steps // 1000`. The user will see the bar move
     every ~10 s during integration. This is acceptable for v1 —
     Brian2 itself controls report cadence. If users want smoother
     updates, follow up with `project.run_simulation(..., report_period=...)`

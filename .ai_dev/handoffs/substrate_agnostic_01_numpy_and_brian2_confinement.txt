@@ -116,7 +116,7 @@ LIST A — switch to plain numpy (46 files, relative to src/neuroseq/)
 
   data.py  epsp_detection.py  spike_detection.py
   workspace_acquisition_controller.py
-  elise_support/workflows.py
+  substrate_support/workflows.py
   export/exporter_igor2.py  export/exporter_syscon2.py
   export/igor2_single_wave_export_dialog.py
   export/stimulation_generator_dialog.py  export/syscon2_export_service.py
@@ -127,8 +127,8 @@ LIST A — switch to plain numpy (46 files, relative to src/neuroseq/)
   importers/patch_clamp_data_output_import_dialog.py
   importers/suite2p_import_dialog.py
   resources/analysis_plugins/advanced_mean_activity.py
-  resources/analysis_plugins/elise_learning_curves.py
-  resources/analysis_plugins/elise_target_mse.py
+  resources/analysis_plugins/private_model_learning_curves.py
+  resources/analysis_plugins/private_model_target_mse.py
   resources/analysis_plugins/epsp_amplitudes.py
   resources/analysis_plugins/mean_activity.py
   resources/analysis_plugins/membrane_parameters.py
@@ -202,7 +202,7 @@ ACCEPTANCE
 ────────────────────────────────────────────────────────────────────────────────
 
   • `uv run pytest` green with the same pass/skip counts as before
-    (≈18 skips without elise problems — see CLAUDE.md note).
+    (≈18 skips without private_model problems — see CLAUDE.md note).
   • tests/test_brian2_confinement.py passes: the AST scan finds runtime
     brian2 imports only in allowlisted files, b2_model.py, b2_units.py,
     example_projects/ and example_models/. (Use the AST test, not a text

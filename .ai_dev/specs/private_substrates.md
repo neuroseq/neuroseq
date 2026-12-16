@@ -2,7 +2,7 @@
 
 Two substrates are available only to people given access. Public NeuroSeq
 contains a thin adapter per substrate (`substrates/bss2/adapter.py`,
-`substrates/elise/adapter.py`); the implementations live in a separate private
+`substrates/private_model/adapter.py`); the implementations live in a separate private
 package.
 
 Handoff: `.ai_dev/handoffs/private_substrates.txt`. Review: `.ai_dev/reviews/software_agnostic_core.txt` (with the plugin hooks).
