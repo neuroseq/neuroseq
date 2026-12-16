@@ -3,7 +3,8 @@
 Built-in adapters are the ``adapter`` modules of the subpackages that
 ``neuroseq.substrates.BUILTIN`` lists, imported lazily (core never names a
 substrate); third-party adapters register through the
-``neuroseq.substrates`` entry-point group. An adapter that fails to import
+``neuroseq.substrates`` entry-point group (installed packages or local
+repositories in ``substrates/private``). An adapter that fails to import
 is recorded in :func:`unavailable_substrates` instead of raising.
 """
 
@@ -12,6 +13,8 @@ from __future__ import annotations
 import functools
 import importlib
 import logging
+import sys
+import tomllib
 from abc import ABC
 from abc import abstractmethod
 from collections.abc import Callable
@@ -19,6 +22,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from dataclasses import field
 from importlib import metadata
+from pathlib import Path
 from typing import Any
 
 from neuroseq.core.extensions import KeepsProjectState
@@ -40,6 +44,51 @@ def _builtin_names() -> tuple[str, ...]:
 def builtin_substrate_modules() -> tuple[str, ...]:
     """The adapter modules of the bundled substrates."""
     return tuple(f"{BUILTIN_PACKAGE}.{name}.adapter" for name in _builtin_names())
+
+
+def private_substrate_directory() -> Path:
+    """Ignored local repositories next to the bundled substrates."""
+    package = importlib.import_module(BUILTIN_PACKAGE)
+    assert package.__file__ is not None
+    return Path(package.__file__).parent / "private"
+
+
+def _private_entry_points() -> tuple[metadata.EntryPoint, ...]:
+    """Read the same entry-point contract from local source checkouts.
+
+    Add all checkout source roots before importing adapters: a substrate
+    may depend on another library checked out in this directory. Keep them
+    importable for lazy GUI and simulation imports throughout the process.
+    """
+    root = private_substrate_directory()
+    if not root.is_dir():
+        return ()
+    entries = []
+    for project_file in sorted(root.glob("*/pyproject.toml")):
+        try:
+            with project_file.open("rb") as stream:
+                config = tomllib.load(stream)
+            declared = (
+                config.get("project", {})
+                .get("entry-points", {})
+                .get(ENTRY_POINT_GROUP, {})
+            )
+            project_entries = [
+                metadata.EntryPoint(name=name, value=value, group=ENTRY_POINT_GROUP)
+                for name, value in declared.items()
+            ]
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            _unavailable[project_file.parent.name] = f"{type(exc).__name__}: {exc}"
+            logger.warning("Could not read private substrate %s: %s", project_file, exc)
+            continue
+        # Some repositories keep their integration package at the root and
+        # the underlying model library under src/.
+        for source in (project_file.parent, project_file.parent / "src"):
+            if source.is_dir() and str(source) not in sys.path:
+                sys.path.insert(0, str(source))
+        entries.extend(project_entries)
+    importlib.invalidate_caches()
+    return tuple(entries)
 
 
 @dataclass
@@ -226,6 +275,7 @@ def _discover() -> None:
     if _discovered:
         return
     _discovered = True
+    local_entries = _private_entry_points()
     for module in builtin_substrate_modules():
         prefix = BUILTIN_PACKAGE + "."
         # Failures are listed by kind (the subpackage name).
@@ -245,11 +295,13 @@ def _discover() -> None:
             _unavailable[name] = f"{type(exc).__name__}: {exc}"
             logger.warning("Substrate module %s unavailable: %s", module, exc)
     try:
-        entry_points = metadata.entry_points(group=ENTRY_POINT_GROUP)
+        entry_points = tuple(metadata.entry_points(group=ENTRY_POINT_GROUP))
     except Exception as exc:  # pragma: no cover - broken metadata
         logger.warning("Could not read substrate entry points: %s", exc)
-        return
-    for entry_point in entry_points:
+        entry_points = ()
+    local_names = {entry.name for entry in local_entries}
+    entries = (*local_entries, *(e for e in entry_points if e.name not in local_names))
+    for entry_point in entries:
         try:
             loaded = entry_point.load()
             adapter = loaded() if isinstance(loaded, type) else loaded

@@ -21,6 +21,7 @@ from neuroseq.core.extensions import CONTRACT
 from neuroseq.core.network import BaseNetwork
 from neuroseq.core.network import NeuralNetwork
 from neuroseq.core.substrates import BaseAdapter
+from tests.import_scan import public_python_files
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "neuroseq"
 
@@ -38,7 +39,7 @@ NETWORK_OR_ADAPTER = re.compile(
 def _probes() -> list[tuple[str, int, str]]:
     names = {entry.name for entry in CONTRACT}
     found = []
-    for path in sorted(SRC.rglob("*.py")):
+    for path in sorted(public_python_files(SRC)):
         relative = path.relative_to(SRC).as_posix()
         if relative in KITS:
             continue
@@ -139,7 +140,7 @@ def test_no_code_probes_a_plugin_member_by_name() -> None:
     kit (plugin_testing) inspects plugins that may be broken."""
     names = _plugin_members()
     violations = []
-    for path in sorted(SRC.rglob("*.py")):
+    for path in sorted(public_python_files(SRC)):
         relative = path.relative_to(SRC).as_posix()
         if relative in KITS:
             continue

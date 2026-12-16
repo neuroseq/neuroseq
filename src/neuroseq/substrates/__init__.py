@@ -4,13 +4,14 @@ biological networks, recordings). Each implements the interface in
 
 Adding a substrate means adding a package here (``adapter.py`` with an
 ``ADAPTER``, optionally ``gui/`` with a ``SUBSTRATE_GUI``) and listing it in
-``BUILTIN``; nothing outside this package names a substrate."""
+``BUILTIN``. External repositories declare adapters in the
+``neuroseq.substrates`` entry-point group. Local checkouts under ``private/``
+use that same contract without needing an editable install."""
 
 #: Bundled substrates (subpackage names), in menu order.
 BUILTIN: tuple[str, ...] = (
     "brian2",
     "python_model",
-    "elise",
     "bss2",
     "biological_network",
     "recorded",

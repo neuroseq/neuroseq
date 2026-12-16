@@ -11,6 +11,7 @@ import pytest
 
 from tests.import_scan import SRC
 from tests.import_scan import module_runtime_imports
+from tests.import_scan import public_python_files
 
 FORBIDDEN = "neuroseq.visualization"
 # Widgets that compose a visualization widget themselves.
@@ -43,7 +44,7 @@ def test_core_does_not_import_analysis_plugins() -> None:
     """Plugins are thin, auto-discovered add-ons; core code never imports them."""
     plugins = SRC / "resources" / "analysis_plugins"
     violations: list[str] = []
-    for path in sorted(SRC.rglob("*.py")):
+    for path in sorted(public_python_files(SRC)):
         if path.is_relative_to(plugins):
             continue
         violations.extend(
@@ -82,7 +83,7 @@ def test_substrate_packages_do_not_import_each_other() -> None:
         p for p in root.iterdir() if p.is_dir() and p.name != "__pycache__"
     ):
         own = f"neuroseq.substrates.{package.name}"
-        for path in sorted(package.rglob("*.py")):
+        for path in sorted(public_python_files(package)):
             for line, module in module_runtime_imports(path):
                 if module.startswith("neuroseq.substrates.") and not (
                     module == own or module.startswith(own + ".")
@@ -190,7 +191,7 @@ def test_shared_modules_name_no_substrate() -> None:
     them through the registries and asks networks what they can do."""
     violations: list[str] = []
     stale: list[str] = []
-    for path in sorted(SRC.rglob("*.py")):
+    for path in sorted(public_python_files(SRC)):
         relative = path.relative_to(SRC).as_posix()
         if relative.startswith(SUBSTRATE_SPECIFIC):
             continue
@@ -266,7 +267,7 @@ def test_shared_modules_name_no_lab_software() -> None:
     adapters and registries."""
     violations: list[str] = []
     stale: list[str] = []
-    for path in sorted(SRC.rglob("*.py")):
+    for path in sorted(public_python_files(SRC)):
         relative = path.relative_to(SRC).as_posix()
         # The biological network substrate is generic too: it points at device adapters.
         if relative.startswith(PLUGIN_SPECIFIC) and not relative.startswith(
@@ -297,7 +298,7 @@ def test_plugins_do_not_import_each_other() -> None:
             if p.is_dir() and p.name != "__pycache__"
         ):
             own = f"neuroseq.{family}.{package.name}"
-            for path in sorted(package.rglob("*.py")):
+            for path in sorted(public_python_files(package)):
                 for line, module in module_runtime_imports(path):
                     parts = module.split(".")
                     if (
@@ -312,19 +313,23 @@ def test_plugins_do_not_import_each_other() -> None:
     assert not violations, "\n".join(violations)
 
 
-#: Substrates whose implementation is private (given on request): public
-#: NeuroSeq holds only their adapter, which loads the package by name.
-PRIVATE_SUBSTRATES = {"bss2": "neuroseq_bss2", "elise": "neuroseq_elise"}
+#: Remaining legacy shim; new private substrates use repository entry points.
+PRIVATE_SUBSTRATES = {"bss2": "neuroseq_bss2"}
 #: Private packages public code must never import (``elise``: the ELiSe
 #: model package the private ELiSe substrate builds on).
-PRIVATE_PACKAGES = (*PRIVATE_SUBSTRATES.values(), "elise")
+PRIVATE_PACKAGES = (
+    *PRIVATE_SUBSTRATES.values(),
+    "neuroseq_elise",
+    "elise_neuroseq_plugin",
+    "elise",
+)
 
 
 def test_private_substrates_have_only_their_adapter_in_public() -> None:
-    """Rule R8: ELiSe and BrainScaleS-2 code is private. Their public
-    packages hold just ``adapter.py`` (a private_adapter call), and no public
-    module imports a private package (a missing one would break NeuroSeq)."""
+    """Rule R8: private code stays in separate repositories. Only the legacy
+    BrainScaleS-2 shim remains; no public module imports a private package."""
     violations: list[str] = []
+    assert not list((SRC / "substrates" / "elise").glob("*.py"))
     for kind, package in PRIVATE_SUBSTRATES.items():
         folder = SRC / "substrates" / kind
         files = sorted(
@@ -340,7 +345,7 @@ def test_private_substrates_have_only_their_adapter_in_public() -> None:
         if f'"{package}.adapter"' not in source or len(source.splitlines()) > 20:
             violations.append(f"substrates/{kind}/adapter.py is not a thin adapter")
     for root in (SRC, SRC.parents[1] / "tests"):
-        for path in sorted(root.rglob("*.py")):
+        for path in sorted(public_python_files(root)):
             for line, module in module_runtime_imports(path):
                 if module.split(".")[0] in PRIVATE_PACKAGES:
                     violations.append(f"{path.as_posix()}:{line} imports {module}")

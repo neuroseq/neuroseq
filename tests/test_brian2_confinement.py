@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from tests.import_scan import SRC
 from tests.import_scan import module_runtime_imports
+from tests.import_scan import public_python_files
 
 EXEMPT_PREFIXES = ("substrates/brian2/", "example_projects/", "python_models/")
 
@@ -28,7 +29,9 @@ def _brian2_imports(relative: str) -> list[str]:
 
 
 def _modules() -> list[str]:
-    return [path.relative_to(SRC).as_posix() for path in sorted(SRC.rglob("*.py"))]
+    return [
+        path.relative_to(SRC).as_posix() for path in sorted(public_python_files(SRC))
+    ]
 
 
 def test_only_brian2_code_imports_brian2() -> None:

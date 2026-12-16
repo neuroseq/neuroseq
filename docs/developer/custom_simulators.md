@@ -5,6 +5,35 @@ NeuroSeq backend: it receives the input arrays and returns an `Experiment`.
 Write it as a standalone Python file so it needs no core changes. Using one from
 the GUI is described in [Run external simulators](../networks/external_simulators.md).
 
+## Substrates from separate repositories
+
+For a complete substrate (networks, project persistence, GUI contributions and
+examples), expose a `BaseAdapter` instance or subclass through a standard entry
+point in the repository's `pyproject.toml`:
+
+```toml
+[project.entry-points."neuroseq.substrates"]
+my_substrate = "my_package.adapter:ADAPTER"
+```
+
+Place local repositories directly under `src/neuroseq/substrates/private/`.
+NeuroSeq reads each checkout's entry points at startup and makes its `src/`
+directory and repository root importable. Library
+checkouts without substrate entry points can live alongside the adapters as
+dependencies. Install any other dependencies in the `neuroseq` environment.
+Restart NeuroSeq after adding or changing checkouts.
+
+ELiSe's `sequence-learning` repository contains both the `elise_neuroseq_plugin`
+adapter package and the `elise` model library. It declares
+`elise = "elise_neuroseq_plugin.adapter:ADAPTER"` in the entry-point
+table above. No `substrates/elise/` shim is needed in public NeuroSeq.
+
+The private directory is ignored by Git and excluded from NeuroSeq's wheel,
+source distribution, public architecture checks and coverage. Installed substrate
+packages use the same entry-point group; a local entry takes precedence over an
+installed entry with the same name. An adapter that cannot load is reported as
+unavailable, and its saved networks remain preserved when opening projects.
+
 ## The `simulate` contract
 
 ```python

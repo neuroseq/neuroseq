@@ -7,9 +7,16 @@ skipped; imports nested in functions or classes are included.
 from __future__ import annotations
 
 import ast
+from collections.abc import Iterator
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "neuroseq"
+
+
+def public_python_files(root: Path) -> Iterator[Path]:
+    """Python files owned by NeuroSeq, excluding ignored private repositories."""
+    private = SRC / "substrates" / "private"
+    return (path for path in root.rglob("*.py") if not path.is_relative_to(private))
 
 
 def is_type_checking(node: ast.If) -> bool:

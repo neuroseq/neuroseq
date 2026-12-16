@@ -117,12 +117,14 @@ path = "src/neuroseq/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/neuroseq"]
+exclude = ["/src/neuroseq/substrates/private"]
 
 [tool.hatch.build.targets.wheel.force-include]
 # the chat assistant answers from the docs (neuroseq.llm.system_prompt)
 "docs" = "neuroseq/docs"
 
 [tool.hatch.build.targets.sdist]
+exclude = ["/src/neuroseq/substrates/private"]
 include = [
     "src/neuroseq",
     "tests",
@@ -182,7 +184,7 @@ namespace_packages = false
 [tool.coverage.run]
 branch = true
 source = ["./src/neuroseq"]
-omit = ["src/neuroseq/resources/analysis_plugins/*"]
+omit = ["src/neuroseq/resources/analysis_plugins/*", "src/neuroseq/substrates/private/*"]
 
 [tool.coverage.report]
 # Regexes for lines to exclude from consideration

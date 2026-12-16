@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 import types
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -16,11 +17,81 @@ from tests.fake_network import FakeAdapter
 
 
 @pytest.fixture(autouse=True)
-def clean_registry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def clean_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     substrates._reset_registry_for_tests()
     monkeypatch.setattr(substrates.metadata, "entry_points", lambda group: [])
+    monkeypatch.setattr(substrates, "private_substrate_directory", lambda: tmp_path)
+    monkeypatch.setattr(sys, "path", list(sys.path))
     yield
+    sys.modules.pop("neuroseq_test_local_backend", None)
+    sys.modules.pop("neuroseq_test_local_dependency", None)
     substrates._reset_registry_for_tests()
+
+
+@pytest.mark.parametrize("layout", ["src", ".", "mixed"])
+def test_private_checkout_uses_entry_points_and_local_dependencies(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, layout: str
+) -> None:
+    backend = tmp_path / "backend"
+    source = backend if layout == "mixed" else backend / layout
+    source.mkdir(parents=True)
+    (backend / "pyproject.toml").write_text(
+        '[project.entry-points."neuroseq.substrates"]\n'
+        'fake = "neuroseq_test_local_backend:ADAPTER"\n'
+    )
+    (source / "neuroseq_test_local_backend.py").write_text(
+        "from tests.fake_network import FakeAdapter\n"
+        "from neuroseq_test_local_dependency import VALUE\n"
+        "ADAPTER = FakeAdapter()\n"
+        "ADAPTER.display_name = VALUE\n"
+    )
+    dependency = backend / "src" if layout == "mixed" else tmp_path / "dependency"
+    dependency.mkdir()
+    if layout != "mixed":
+        (dependency / "pyproject.toml").write_text('[project]\nname = "dependency"\n')
+    (dependency / "neuroseq_test_local_dependency.py").write_text('VALUE = "Local"\n')
+    for name in ("neuroseq_test_local_backend", "neuroseq_test_local_dependency"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.setattr(
+        substrates.metadata,
+        "entry_points",
+        lambda group: [
+            substrates.metadata.EntryPoint(
+                name="fake", value="missing_installed_backend:ADAPTER", group=group
+            )
+        ],
+    )
+    adapter = substrate("fake")
+    assert adapter is not None and adapter.display_name == "Local"
+    assert "fake" not in substrates.unavailable_substrates()
+    assert sum(a.kind == "fake" for a in substrates.substrates()) == 1
+    # Sources stay available for later GUI/simulation imports.
+    assert str(source) in sys.path and str(dependency) in sys.path
+
+
+def test_broken_private_checkouts_do_not_block_other_substrates(tmp_path: Path) -> None:
+    for name, content in {
+        "invalid": "[invalid",
+        "missing": '[project.entry-points."neuroseq.substrates"]\nbroken = "no_such_private_adapter:ADAPTER"\n',
+        "wrong_type": '[project.entry-points]\n"neuroseq.substrates" = 1\n',
+    }.items():
+        checkout = tmp_path / name
+        checkout.mkdir()
+        (checkout / "pyproject.toml").write_text(content)
+    assert substrate("recorded") is not None
+    unavailable = substrates.unavailable_substrates()
+    assert "TOMLDecodeError" in unavailable["invalid"]
+    assert "ModuleNotFoundError" in unavailable["broken"]
+    assert "AttributeError" in unavailable["wrong_type"]
+
+
+def test_private_directory_is_optional(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(
+        substrates, "private_substrate_directory", lambda: tmp_path / "absent"
+    )
+    assert substrate("recorded") is not None
 
 
 def test_register_and_find() -> None:
