@@ -232,7 +232,9 @@ def test_noop_or_invalid_data_changes_do_not_create_history_entries() -> None:
     project = Project()
     project.remove_experiments(["missing"])
     with pytest.raises(KeyError):
-        project.add_data_to_experiment("missing", _experiment().data[0])
+        datum = _experiment().data[0]
+        assert isinstance(datum, TraceData)
+        project.add_data_to_experiment("missing", datum)
     with pytest.raises(ValueError):
         project.append_experimental_data("missing", 1, [], 0)
     with pytest.raises(ValueError):
