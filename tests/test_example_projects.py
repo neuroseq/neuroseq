@@ -124,7 +124,7 @@ def test_default_project_uses_10_neurons_and_sequential_stimulus() -> None:
     assert require_brian2_network(project).model.neurongroups["P"]["neuronnumber"] == 10
     assert require_brian2_network(project).model.parameters[
         "g_exc"
-    ] / b2.nS == pytest.approx(400)
+    ] / b2.nS == pytest.approx(1)
     assert require_brian2_network(project).model.initials["Cee"]["wee"] == "1*nS"
     assert (
         "g_exc * stimulus(t, i)"
@@ -139,7 +139,7 @@ def test_default_project_uses_10_neurons_and_sequential_stimulus() -> None:
     gap_n = int(round(0.018 / stimulus.dt))
     for i in range(stimulus.values.shape[1]):
         t0 = i * (pulse_n + gap_n)
-        assert np.all(stimulus.values[t0 : t0 + pulse_n, i] == 1.0)
+        assert np.all(stimulus.values[t0 : t0 + pulse_n, i] == 20.0)
         if t0 > 0:
             assert np.all(stimulus.values[t0 - gap_n : t0, i] == 0.0)
         for j in range(stimulus.values.shape[1]):
@@ -173,6 +173,17 @@ def test_default_project_stimulus_pulses_evoke_spikes() -> None:
             & (spike_times < window_end)
         )
         assert during_own_pulse.any(), f"neuron {i} never spiked during its own pulse"
+
+
+def test_default_project_rests_without_input() -> None:
+    """Every spike of the default network is evoked by its input (El is below
+    the HH neuron's firing threshold), so routines such as the rheobase
+    search measure the input, not spontaneous firing."""
+    project = default_project()
+    project.stim_arrays["stimulus"].values[:] = 0.0
+    project.run_network(0.5)
+    spike_monitor = require_brian2_network(project).model.network["spike"]
+    assert len(spike_monitor.i[:]) == 0
 
 
 def test_getting_started_project_bundles_a_cell_segmentation() -> None:

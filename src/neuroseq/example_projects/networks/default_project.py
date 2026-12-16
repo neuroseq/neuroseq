@@ -28,7 +28,9 @@ def default_project() -> Project:
     b2_model.define_parameter("gl", 10.0 * b2.nsiemens)
     b2_model.define_parameter("gmax", 2.0 * b2.nsiemens)
 
-    b2_model.define_parameter("El", -60 * b2.mV)
+    # At -60 mV this HH neuron fires by itself (~11 Hz); at -65 mV it rests,
+    # so every spike is evoked by the input.
+    b2_model.define_parameter("El", -65 * b2.mV)
     b2_model.define_parameter("EK", -90 * b2.mV)
     b2_model.define_parameter("ENa", 50 * b2.mV)
     b2_model.define_parameter("g_na", 20.0 * b2.usiemens)
@@ -45,9 +47,9 @@ def default_project() -> Project:
 
     ### optogenetics parameters
     b2_model.define_parameter("Eeopto", 0 * b2.mV)
-    b2_model.define_parameter(
-        "g_exc", (2e-3 * b2.siemens * b2.cm**-2) * b2_model.parameters["area"]
-    )
+    # Opsin conductance per unit of input: an input of 1 opens 1 nS (rheobase
+    # ~0.3 for long pulses, ~18 for a 1 ms pulse).
+    b2_model.define_parameter("g_exc", 1 * b2.nsiemens)
 
     # b2_model.define_parameter("wee", 6 * b2.nS)
     # b2_model.define_parameter("wii", 67 * b2.nS)
@@ -156,7 +158,7 @@ wee= clip(wee + Apre, 0.0*nS, gmax)
     pulse_n = int(round(0.100 / stim_dt))
     gap_n = int(round(0.018 / stim_dt))
     total_n = nneurons * (pulse_n + gap_n)
-    amp = 1.0
+    amp = 20.0  # 20 nS: ~15 spikes per 100 ms pulse
     new_len = max(stim.shape[0], total_n)
     stim = np.zeros((new_len, nneurons), dtype=stim.dtype)
     for i in range(nneurons):
