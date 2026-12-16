@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "neuroseq"
-description = "Qt-based desktop GUI application for computational neuroscience, combining Brian2 spiking neural network simulation with interactive stimulus design, multi-source experimental data import, and hardware export for holographic stimulation (HOLO4D .seq files)."
+description = "A unified framework for biological, neuromorphic, and computational neural networks."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
