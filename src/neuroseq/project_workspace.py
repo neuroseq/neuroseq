@@ -1085,6 +1085,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         group, data = self._shown_delivered_input()
         self.delivered_input_widget.set_input(group, data)
+        if hasattr(self, "data_views"):
+            self.data_views.show_delivered_badge()
         self._refresh_stim_overlays(self._delivered_overlay(), force=True)
 
     def _delivered_overlay(self) -> StimArray | None:
@@ -1100,7 +1102,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         return StimArray(data.name, stim_type, data.by_neuron(), data.units, data.dt)
 
     def _on_block_submitted(
-        self, _network_id: str, _group: str, block: Any, handle: Any
+        self, network_id: str, _group: str, block: Any, handle: Any
     ) -> None:
         """A block went out: show its input at once (dimmed) where its data
         will land, and follow it, until its data are stored."""
@@ -1122,6 +1124,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.delivered_input_widget.set_pending(
             by_neuron, t0, delivered.dt, delivered.units, delivered.stim_type
         )
+        self.data_views.show_delivered_badge(pending_network_id=network_id)
         if not self.action_overlay_stim_on_traces.isChecked():
             self._auto_show_widget(self.delivered_input_widget)
         view = self.data_controller.current_time_range()
@@ -2374,6 +2377,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def toggle_grid(self, is_visible: bool) -> None:
         for widget in [
             self.stim_editor.stim_widget,
+            self.delivered_input_widget.stim_widget,
             self.trace_widget,
             self.spike_widget,
             self.data_widget.trace_widget,
@@ -2383,6 +2387,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
     def toggle_minimum_stimulus_size(self, is_visible: bool) -> None:
         self.stim_editor.stim_widget.set_keep_short_stimuli_visible(is_visible)
+        self.delivered_input_widget.stim_widget.set_keep_short_stimuli_visible(
+            is_visible
+        )
 
     def _select_experiment_data(self, experiment_name: str) -> None:
         """Select the experiment within the GUI, for example after an import."""

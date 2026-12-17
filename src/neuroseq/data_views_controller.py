@@ -17,6 +17,7 @@ from neuroseq.data_badges import badge
 from neuroseq.data_badges import broadcast_traces
 from neuroseq.data_badges import stim_header
 from neuroseq.data_names import NAME_SEPARATOR
+from neuroseq.network_colors import network_color
 from neuroseq.qt_helpers import FloatingBadge
 from neuroseq.visualization.trace_comparison_window import TraceComparisonWindow
 from neuroseq.visualization_support.trace_comparison import build_trace_comparison
@@ -36,6 +37,8 @@ class DataViewsController(QtCore.QObject):
             "any_data": FloatingBadge(workspace.data_widget),
         }
         self.input_header = FloatingBadge(workspace.stim_editor)
+        #: Where the input shown in the Delivered input lane went.
+        self.delivered_badge = FloatingBadge(workspace.delivered_input_widget)
 
     def show_badges(self) -> None:
         """Badge each data view with where its data came from (UI phase 06)."""
@@ -54,9 +57,32 @@ class DataViewsController(QtCore.QObject):
 
     def apply_theme(self, theme: str) -> None:
         """Recolour the badges for ``theme`` (and their network swatches)."""
-        for label in (*self.badges.values(), self.input_header):
+        for label in (*self.badges.values(), self.input_header, self.delivered_badge):
             label.set_theme(theme)
         self.show_badges()
+        self.show_delivered_badge()
+
+    def show_delivered_badge(self, pending_network_id: str | None = None) -> None:
+        """Say where the input in the Delivered input lane was delivered (or,
+        for a block that is running, where it is going)."""
+        lane = self.ws.delivered_input_widget
+        on_dark = theme_module.plots_are_dark(self.ws.settings.theme)
+        theme = "dark" if on_dark else "light"
+        project = self.ws.project
+        if lane.pending and pending_network_id in project.networks:
+            network = project.networks[pending_network_id]
+            text = f"delivering to {network.name} · {network.substrate}"
+            color = network_color(project, network.id, theme)
+            self.delivered_badge.set_badge(text, color, text)
+            return
+        group = lane.group
+        if lane.input is None or group not in project.experiments:
+            self.delivered_badge.set_badge("")
+            return
+        found = badge(project, group, None, theme)
+        text = f"{found.text} · input '{lane.input.name}'"
+        tooltip = "\n".join((*found.lines, f"data group '{group}'", lane.description))
+        self.delivered_badge.set_badge(text, found.color, tooltip)
 
     def show_input_header(self) -> None:
         """Say what the shown input array drives and on which networks."""

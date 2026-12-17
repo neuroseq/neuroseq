@@ -18,6 +18,7 @@ from qtpy import QtWidgets
 
 from neuroseq.core.structure import NetworkStructure
 from neuroseq.data import SynapseData
+from neuroseq.qt_helpers import TabCornerLabel
 
 if TYPE_CHECKING:
     from neuroseq.core.network import NeuralNetwork
@@ -60,9 +61,7 @@ class NetworkStructureView(QtWidgets.QWidget):
         layout.setSpacing(0)
         self.tabs = QtWidgets.QTabWidget(self)
         self.tabs.setDocumentMode(True)
-        self.title = QtWidgets.QLabel(self.tabs)
-        self.title.setContentsMargins(6, 0, 6, 0)
-        self.tabs.setCornerWidget(self.title, QtCore.Qt.Corner.TopRightCorner)
+        self.title = TabCornerLabel(self.tabs)
         layout.addWidget(self.tabs)
 
         self.neuron_table = QtWidgets.QTableWidget(0, len(NEURON_COLUMNS), self)
