@@ -274,38 +274,20 @@ def test_plugins_do_not_import_each_other() -> None:
     assert not violations, "\n".join(violations)
 
 
-#: Remaining legacy shim; new private substrates use repository entry points.
-PRIVATE_SUBSTRATES = {"bss2": "neuroseq_bss2"}
-
-
 def _private_packages() -> set[str]:
     """Private package names from checkout layouts, including dependencies."""
     private = SRC / "substrates" / "private"
-    packages = set(PRIVATE_SUBSTRATES.values())
+    packages: set[str] = set()
     for layout in ("*/*/__init__.py", "*/src/*/__init__.py"):
         packages.update(path.parent.name for path in private.glob(layout))
     return packages
 
 
-def test_private_substrates_have_only_their_adapter_in_public() -> None:
-    """Rule R8: private code stays in separate repositories. Only the legacy
-    BrainScaleS-2 shim remains; no public module imports a private package."""
+def test_public_code_does_not_import_private_packages() -> None:
+    """Rule R8: private code stays in separate repositories; no public module
+    imports a private package."""
     violations: list[str] = []
     private_packages = _private_packages()
-    for kind, package in PRIVATE_SUBSTRATES.items():
-        folder = SRC / "substrates" / kind
-        files = sorted(
-            p.relative_to(folder).as_posix()
-            for p in folder.rglob("*")
-            if p.is_file() and "__pycache__" not in p.parts
-        )
-        if files != ["__init__.py", "adapter.py"]:
-            violations.append(
-                f"substrates/{kind}/ holds more than its adapter: {files}"
-            )
-        source = (folder / "adapter.py").read_text()
-        if f'"{package}.adapter"' not in source or len(source.splitlines()) > 20:
-            violations.append(f"substrates/{kind}/adapter.py is not a thin adapter")
     for root in (SRC, SRC.parents[1] / "tests"):
         for path in sorted(public_python_files(root)):
             for line, module in module_runtime_imports(path):
