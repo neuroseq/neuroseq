@@ -1,4 +1,4 @@
-"""AST helpers shared by the import-rule tests (layering, Brian2 confinement).
+"""AST helpers shared by the import-rule tests (layering, simulator confinement).
 
 Imports inside ``if TYPE_CHECKING:`` blocks are not runtime imports and are
 skipped; imports nested in functions or classes are included.

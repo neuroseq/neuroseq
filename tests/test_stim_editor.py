@@ -4,9 +4,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
-from brian2.tests.utils import assert_allclose
+from numpy.testing import assert_allclose
 from pytest import MonkeyPatch
 from pytest import approx
 from pytestqt.qtbot import QtBot
@@ -681,58 +681,6 @@ def _make_editor_for_project(qtbot: QtBot, project: Project) -> StimEditor:
     qtbot.addWidget(stim_editor)
     stim_editor.set_project(project)
     return stim_editor
-
-
-def test_clear_stim_array_confirmation_parents_to_active_window(
-    qtbot: QtBot, monkeypatch: MonkeyPatch
-):
-    """The confirmation must be parented to whichever window is actually
-    active, not to the StimEditor itself: it is also shown from a routine
-    dialog's "Clear input array" button, and those dialogs are deliberately
-    created without a Qt parent (see DynamicInputController._show_routine_dialog's
-    docstring) - a box parented to self would hand focus back to the main
-    window once closed, leaving the parentless routine dialog behind it."""
-    from neuroseq.example_projects import default_project
-
-    project = default_project()
-    stim_editor = _make_editor_for_project(qtbot, project)
-    fake_active_window = QtWidgets.QWidget()
-    qtbot.addWidget(fake_active_window)
-    monkeypatch.setattr(
-        QtWidgets.QApplication, "activeWindow", lambda: fake_active_window
-    )
-    captured_parents = []
-
-    def fake_question(parent, *args, **kwargs):
-        captured_parents.append(parent)
-        return QtWidgets.QMessageBox.StandardButton.Yes
-
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", fake_question)
-
-    stim_editor.clear_stim_array()
-
-    assert captured_parents == [fake_active_window]
-
-
-def test_clear_stim_array_confirmation_falls_back_to_self(
-    qtbot: QtBot, monkeypatch: MonkeyPatch
-):
-    from neuroseq.example_projects import default_project
-
-    project = default_project()
-    stim_editor = _make_editor_for_project(qtbot, project)
-    monkeypatch.setattr(QtWidgets.QApplication, "activeWindow", lambda: None)
-    captured_parents = []
-
-    def fake_question(parent, *args, **kwargs):
-        captured_parents.append(parent)
-        return QtWidgets.QMessageBox.StandardButton.Yes
-
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", fake_question)
-
-    stim_editor.clear_stim_array()
-
-    assert captured_parents == [stim_editor]
 
 
 def test_stim_editor_pad_is_undoable(monkeypatch: MonkeyPatch, qtbot: QtBot):

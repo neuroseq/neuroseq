@@ -7,7 +7,7 @@ turns its readout into the next block for the other with a transducer
 is delivered from its network's clock (shaped like that side's input
 array, which is not changed) and compiled and checked on its network like
 any other block; the input delivered is stored with its data. With a biological network and
-its Brian2 twin this is "model in the loop" — experimental.
+its simulator twin this is "model in the loop" — experimental.
 """
 
 from __future__ import annotations

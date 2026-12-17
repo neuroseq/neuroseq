@@ -9,6 +9,6 @@ provides ``get_simulator()`` returning a
 is only renamed or removed with a migration.
 
 They are examples to read and copy, used by the example projects (Sinus
-offset, PyNN demo, Brian2 as a Python model); like those, they may use a
-substrate's own library (e.g. brian2).
+offset, PyNN demo, simulator as a Python model); like those, they may use a
+substrate's own library (e.g. simulator).
 """

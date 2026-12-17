@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import pytest
-from brian2 import numpy_ as np
 
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData

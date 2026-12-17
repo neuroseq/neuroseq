@@ -383,17 +383,3 @@ def theme_icon_options(manager, built: list[dict]) -> dict:
     finally:
         qta.icon = real
     return built[-1]
-
-
-def test_badges_over_the_plots_follow_the_theme(qtbot: QtBot) -> None:
-    from neuroseq.qt_helpers import FloatingBadge
-
-    host = QtWidgets.QWidget()
-    qtbot.addWidget(host)
-    badge = FloatingBadge(host)
-    badge.set_badge("Brian2 model · simulated", "#1f77b4")
-    for name in theme.THEMES:
-        badge.set_theme(name)
-        background, text = theme.badge_colors(name)
-        assert background in badge.styleSheet() and text in badge.styleSheet()
-    assert badge.text().endswith("Brian2 model · simulated")

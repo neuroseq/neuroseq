@@ -240,7 +240,7 @@ class SysCon2Panel(QtWidgets.QWidget):
         self._wire_manager_signals()
         self._update_connection_ui()
 
-        #: Hardware counterpart of the Brian2 simulation host for dynamic input routines.
+        #: Hardware counterpart of the simulator simulation host for dynamic input routines.
         self.stimulation_host = SysCon2StimulationHost(
             self._manager.submit,
             settings_provider=self.effective_export_settings,

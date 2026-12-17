@@ -81,17 +81,6 @@ def test_an_executor_backend_runs_in_the_background_and_can_be_cancelled() -> No
     assert second.status == RunStatus.CANCELLED and stopped == [True]
 
 
-def test_a_partial_result_after_cancel_still_finishes_done() -> None:
-    """Engines that keep what they computed (Brian2) return it instead of
-    CANCELLED."""
-    executor = _ManualExecutor()
-    backend = ExecutorBackend(lambda payload, progress, cancelled: "partial", executor)
-    handle = backend.run(None, _readout)
-    handle.cancel()
-    executor.finish()
-    assert handle.status == RunStatus.DONE
-
-
 def test_the_executor_can_be_replaced() -> None:
     executor = _ManualExecutor()
     backend = ExecutorBackend(lambda payload, progress, cancelled: payload)

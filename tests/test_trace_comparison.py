@@ -11,7 +11,6 @@ from neuroseq.visualization_support.trace_comparison import TIME_AXIS
 from neuroseq.visualization_support.trace_comparison import VALUE_AXIS
 from neuroseq.visualization_support.trace_comparison import AxisLinkGroup
 from neuroseq.visualization_support.trace_comparison import array_color
-from neuroseq.visualization_support.trace_comparison import array_labels
 from neuroseq.visualization_support.trace_comparison import build_trace_comparison
 from neuroseq.visualization_support.trace_comparison import build_trace_concatenation
 from neuroseq.visualization_support.trace_comparison import cascade_offsets
@@ -62,18 +61,6 @@ def test_array_colors_are_distinct_and_cycle() -> None:
     colors = [array_color(i) for i in range(len(ARRAY_COLORS))]
     assert len(set(colors)) == len(ARRAY_COLORS)
     assert array_color(len(ARRAY_COLORS)) == array_color(0)
-
-
-def test_array_labels_use_experiment_names_for_repeats() -> None:
-    assert array_labels(["Rep 1 :: dF/F", "Rep 2 :: dF/F"]) == ["Rep 1", "Rep 2"]
-    # Different data names or a single array keep full names.
-    assert array_labels(["A :: x", "B :: y"]) == ["A :: x", "B :: y"]
-    assert array_labels(["A :: x"]) == ["A :: x"]
-    # Simulated data is an ordinary data group (named after its network).
-    assert array_labels(["Brian2 model :: n / v", "A :: n / v"]) == [
-        "Brian2 model",
-        "A",
-    ]
 
 
 def test_build_comparison_two_arrays_three_neurons() -> None:

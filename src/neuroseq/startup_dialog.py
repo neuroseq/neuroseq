@@ -50,7 +50,7 @@ def new_blank_project(with_default_networks: bool = True) -> Project:
     there is something to draw on right away instead of an empty plot that
     first needs "Design static/dynamic input" followed by "Clear" (#584).
     It starts with the networks of substrates that ask for it
-    (``in_new_projects``: an empty Brian2 model); without
+    (``in_new_projects``: an empty simulator model); without
     ``with_default_networks`` it has none (one of another kind is added
     next)."""
     import numpy as np
@@ -137,7 +137,7 @@ class StartupDialog(QtWidgets.QDialog):
             action = self.new_with_menu.addAction(label)
             assert action is not None
             action.triggered.connect(lambda _c=False, k=kind: self._choose_new_with(k))
-        self.btn_new.setToolTip("A new project with an empty Brian2 model")
+        self.btn_new.setToolTip("A new project with an empty simulator model")
         self.btn_new_with = QtWidgets.QPushButton("New project with…")
         self.btn_new_with.setToolTip(
             "A new project starting with another kind of network"

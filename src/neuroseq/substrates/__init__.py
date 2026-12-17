@@ -1,4 +1,4 @@
-"""One package per network substrate (Brian2, Python models, BrainScaleS-2,
+"""One package per network substrate (simulator, Python models, external devices,
 biological networks, recordings). Each implements the interface in
 ``neuroseq.core``. Substrate packages never import each other.
 
@@ -10,7 +10,6 @@ use that same contract without needing an editable install."""
 
 #: Bundled substrates (subpackage names), in menu order.
 BUILTIN: tuple[str, ...] = (
-    "brian2",
     "python_model",
     "bss2",
     "biological_network",

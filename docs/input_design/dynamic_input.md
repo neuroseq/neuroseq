@@ -2,7 +2,7 @@
 
 A dynamic input routine runs an experiment step by step: append one input
 block to the selected input array, deliver it, read the response, choose the
-next block. Test a routine on a Brian2 simulation, then switch its
+next block. Test a routine on a simulator simulation, then switch its
 **Stimulation target** to run the same protocol on hardware.
 
 ## Starting a routine
@@ -21,20 +21,19 @@ One routine runs at a time: **Start** in another routine is refused until the
 running one stops. While it runs, its array stays selected and cannot be drawn
 on, cleared or given a pattern, and undo/redo are off.
 
-**Pause** and **Stop** act before the next block (a running Brian2 run is not
+**Pause** and **Stop** act before the next block (a running simulator run is not
 cancelled). **Clear input array** zeroes the array; **Reset input array**
 trims it back to the simulated time. The log records every probe and decision;
 live plots open in a separate window.
 
-On a fresh model the routine first runs a short simulation to create trace
-monitors. If no `/ v` trace appears, add a `StateMonitor` for `v` in
-**File → Edit Model**.
+Choose a network that declares the trace or spike readout required by the
+routine. Configure that readout in the substrate's model editor.
 
 ## Stimulation targets
 
 | Target                       | Routines              | Amplitude means                            |
 | ---------------------------- | --------------------- | ------------------------------------------ |
-| Brian2 simulation            | all                   | Input array units                          |
+| simulator simulation         | all                   | Input array units                          |
 | SysCon2 (calcium imaging)    | rheobase, STDP window | Fraction (0-1) of the export target power  |
 | BrainScaleS-2 (neuromorphic) | rheobase              | Fraction (0-1) of the tab's `i_offset` max |
 
@@ -65,7 +64,7 @@ iterations** (25) is reached.
 - **Fixed duration, varying amplitude**: threshold at one duration.
 - **Fixed amplitude, varying duration**: shortest spiking duration.
 
-| Parameter                        | Brian2          | SysCon2            |
+| Parameter                        | simulator       | SysCon2            |
 | -------------------------------- | --------------- | ------------------ |
 | Amplitude range / tolerance      | 1-100 / 0.05    | 0.1-1.0 / 0.05     |
 | Fixed pulse amplitude            | 10              | 0.5                |
@@ -75,7 +74,7 @@ iterations** (25) is reached.
 | Repeats per probe                | 1               | 3                  |
 
 With several repeats a probe counts as a response when most trials respond.
-Brian2 counts crossings of **Spike threshold** (-20 mV). SysCon2 uses the
+simulator counts crossings of **Spike threshold** (-20 mV). SysCon2 uses the
 **Calcium readout**: a ΔF/F rise of at least **Response threshold** (20 %), or
 OASIS-deconvolved spikes above **Spike threshold** (0.1 ΔF/F). BrainScaleS-2
 starts with the hardware amplitudes and repeats and counts the chip neuron's
@@ -89,7 +88,7 @@ a suprathreshold amplitude (the rheobase routine can find one).
 - **Readout**: **EPSP amplitude change (%)** (five presynaptic probe pulses
   after each point) or **Synaptic weight change (%)** (reads the synapse
   weight directly; use it on recurrent networks).
-- **Sweep mode**: **Reset to baseline each Δt** restores a Brian2 checkpoint
+- **Sweep mode**: **Reset to baseline each Δt** restores a simulator checkpoint
   before every point. **Continuous sweep** keeps one synapse and visits Δt by
   increasing magnitude, alternating sign. SysCon2 is always continuous, with a
   calcium readout.
@@ -100,10 +99,9 @@ window 50 ms.
 
 ## STDP synaptic tuning
 
-Drives one synapse's EPSP to a target relative to its initial size (Brian2
-only). Try it in **File → Open example project → Network → Two Hodgkin-Huxley
-Neurons with STDP** with array `Exc_stimulation`, trace `Brian2 model :: P / v`,
-presynaptic 0, postsynaptic 1.
+Drives one synapse's EPSP to a target relative to its initial size. Choose a
+substrate that exposes voltage traces and synaptic plasticity, then select its
+input array, trace, and presynaptic/postsynaptic neurons.
 
 1. Five presynaptic probe pulses, 100 ms apart; their mean EPSP is the 100 %
    baseline.

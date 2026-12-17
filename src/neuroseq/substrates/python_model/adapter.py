@@ -49,7 +49,7 @@ class PythonModelAdapter(BaseAdapter):
         **_options: Any,
     ) -> list[LegacyNetwork]:
         """A version-2 archive's external simulate function as a network
-        (before the refactor it took precedence over the Brian2 model)."""
+        (before the refactor it took precedence over the simulator model)."""
         source = metadata.get("external_simulate_path")
         if not source:
             return []

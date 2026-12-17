@@ -177,7 +177,7 @@ def broadcast_traces(project: Project, broadcast_id: str) -> list[tuple[str, Any
 
 def stim_header(project: Project, stim: StimArray) -> str:
     """What the input means where it runs, the active network first:
-    "stimulus · a.u. = 1 nS on Brian2 model (active) · also read by: Slice A
+    "stimulus · a.u. = 1 nS on simulator model (active) · also read by: Slice A
     (1 a.u. = 23 mW)"."""
     from neuroseq.core.calibration import ARBITRARY_UNIT
     from neuroseq.core.capabilities import modality_for_stim_type

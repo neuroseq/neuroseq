@@ -18,7 +18,7 @@ NeuronId = NewType("NeuronId", int)
 class NeuronLocator:
     """Where a neuron lives on its substrate.
 
-    ``kind`` is adapter-defined ("brian2", "bss2", "cellpose_roi",
+    ``kind`` is adapter-defined ("simulator", "device", "cellpose_roi",
     "recorded"); ``data`` is JSON-safe, e.g. ``{"index": 3}`` or
     ``{"roi": 17, "x": 210.5, "y": 88.0}``.
     """

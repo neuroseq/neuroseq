@@ -9,10 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 from pytestqt.qtbot import QtBot
-from qtpy import QtWidgets
 
-import neuroseq.biological_network_views_controller
-import neuroseq.project_workspace
 from neuroseq.importers.biological_network_target import NEW_BIOLOGICAL_NETWORK
 from neuroseq.importers.biological_network_target import BiologicalNetworkTargetCombo
 from neuroseq.project import Project
@@ -20,7 +17,6 @@ from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.segmentation import Segmentation
 from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
-from neuroseq.substrates.brian2.adapter import add_brian2_network
 
 
 def _cellpose(n_cells: int) -> Segmentation:
@@ -89,50 +85,6 @@ def test_the_biological_network_views_follow_the_selected_biological_network(
     ] == ["rec A"]
 
 
-def test_the_imaging_views_show_only_for_a_network_with_a_field_of_view(
-    gui: ProjectWorkspace,
-) -> None:
-    first, _second = _two_slices(gui)
-    brian2 = add_brian2_network(gui.project)
-    gui.update_project(gui.project)
-    panel = gui.spatial_footprint_widget
-    action = gui._view_actions[panel]
-    gui.selection.set_network_id(first.id)
-    assert not panel.isHidden() and action.isEnabled()
-    gui.selection.set_network_id(brian2.id)
-    assert panel.isHidden() and not action.isEnabled()
-    # The user's choice is kept for the next network with a field of view.
-    assert action.isChecked()
-    gui.selection.set_network_id(None)
-    assert panel.isHidden()
-    gui.selection.set_network_id(first.id)
-    assert not panel.isHidden()
-    assert panel.source_label.text() == "Network A"
-    action.trigger()
-    assert panel.isHidden()
-    gui.selection.set_network_id(brian2.id)
-    gui.selection.set_network_id(first.id)
-    assert panel.isHidden() and not action.isChecked()
-
-
-def test_imported_imaging_selects_its_network_to_show_it(
-    gui: ProjectWorkspace,
-) -> None:
-    brian2 = next(iter(gui.project.networks.values()), None) or add_brian2_network(
-        gui.project
-    )
-    assert not isinstance(brian2, BiologicalNetwork)
-    gui.update_project(gui.project)
-    gui.selection.set_network_id(brian2.id)
-    # As the segmentation and TIFF import handlers do.
-    gui._apply_segmentation_import(_cellpose(3))
-    gui._auto_show_widget(gui.spatial_footprint_widget)
-    network = biological_network_ops.current_network(gui.project)
-    assert network is not None and network is not brian2
-    assert gui.selection.network_id == network.id
-    assert not gui.spatial_footprint_widget.isHidden()
-
-
 def test_a_segmentation_goes_to_the_selected_biological_network_only(
     gui: ProjectWorkspace,
 ) -> None:
@@ -144,77 +96,6 @@ def test_a_segmentation_goes_to_the_selected_biological_network_only(
     first_cells = first.biological_network_state.cell_segmentation
     assert first_cells is not None
     assert len(np.unique(first_cells.label_image)) == 3  # 2 cells + 0
-
-
-def test_an_ambiguous_biological_network_import_asks_which_biological_network(
-    gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    first, second = _two_slices(gui)
-    brian2 = add_brian2_network(gui.project)
-    gui.update_project(gui.project)
-    gui.selection.set_network_id(brian2.id)
-    asked: list[Any] = []
-
-    def ask(_parent, choices, current, what):
-        asked.append((choices, what))
-        return second.id
-
-    monkeypatch.setattr(
-        neuroseq.biological_network_views_controller,
-        "ask_biological_network_target",
-        ask,
-    )
-    assert gui.biological_network_views.choose_biological_network_for_import(
-        "this segmentation"
-    )
-    assert asked[0][0] == [(first.id, "Network A"), (second.id, "Network B")]
-    assert biological_network_ops.focused_network_id(gui.project) == second.id
-    assert gui.selection.network_id == second.id
-
-    gui.selection.set_network_id(brian2.id)
-    monkeypatch.setattr(
-        neuroseq.biological_network_views_controller,
-        "ask_biological_network_target",
-        lambda *a: NEW_BIOLOGICAL_NETWORK,
-    )
-    parents: list[Any] = []
-
-    def get_text(parent, *a, **k):
-        # The real dialog needs a widget as parent (or None).
-        assert parent is None or isinstance(parent, QtWidgets.QWidget)
-        parents.append(parent)
-        return ("Network C", True)
-
-    monkeypatch.setattr(
-        "neuroseq.network_gui_registry.QtWidgets.QInputDialog.getText", get_text
-    )
-    assert gui.biological_network_views.choose_biological_network_for_import(
-        "this recording"
-    )
-    new = gui.project.networks[
-        biological_network_ops.focused_network_id(gui.project) or ""
-    ]
-    assert new.name == "Network C"
-    assert parents == [gui]
-    monkeypatch.setattr(
-        neuroseq.biological_network_views_controller,
-        "ask_biological_network_target",
-        lambda *a: None,
-    )
-    gui.selection.set_network_id(brian2.id)
-    assert not gui.biological_network_views.choose_biological_network_for_import(
-        "this recording"
-    )
-
-
-def test_one_biological_network_needs_no_question(gui: ProjectWorkspace) -> None:
-    project = Project()
-    project.add_network(BiologicalNetwork(name="Only"))
-    add_brian2_network(project)
-    gui.update_project(project)
-    assert gui.biological_network_views.choose_biological_network_for_import(
-        "this segmentation"
-    )
 
 
 def test_biological_network_target_combo_offers_a_new_biological_network(

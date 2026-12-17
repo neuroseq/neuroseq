@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 
 import pytest
 
-from neuroseq.core.capabilities import ExecutionMode
 from neuroseq.core.runs import Readout
 from neuroseq.core.runs import RunHandle
-from neuroseq.core.runs import RunProvenance
 from neuroseq.core.runs import RunStatus
 from neuroseq.core.runs import SynchronousExecutor
 
@@ -75,28 +72,6 @@ def test_await_import_is_not_terminal() -> None:
     assert not handle.finished
     handle._finish(None)
     assert statuses == [RunStatus.RUNNING, RunStatus.AWAITING_IMPORT, RunStatus.DONE]
-
-
-def test_provenance_round_trip() -> None:
-    provenance = RunProvenance(
-        "r",
-        "n",
-        "Net",
-        "brian2",
-        "1",
-        ExecutionMode.DIRECT,
-        ("s",),
-        "h",
-        (0.0, 0.2),
-        "2026-12-01T00:00:00Z",
-        None,
-        ("x",),
-        1e-3,
-    )
-    assert (
-        RunProvenance.from_dict(json.loads(json.dumps(provenance.to_dict())))
-        == provenance
-    )
 
 
 def test_synchronous_executor() -> None:

@@ -78,7 +78,6 @@ exp.data                             # list of TraceData / SpikeData objects
 
 # ── Utilities ─────────────────────────────────────────────────
 np                                   # numpy (already imported)
-b2, model                            # brian2 and the Brian2 model (if the project has one)
 plt                                  # matplotlib.pyplot (already imported)
 """
 
@@ -152,7 +151,7 @@ class ConsoleWidget(ReplWidget):
             style="command",
         )
         self.output.insertPlainText(
-            "\n\nNumpy is available as np (and, with a Brian2 model, brian2 as b2 and the model as model), and indentation can be done with a single space.\n\n\n"
+            "\n\nNumPy is available as np; each substrate may expose additional console objects, and indentation can be done with a single space.\n\n\n"
         )
         self.output.insertPlainText(
             "\n\nClick 'Sample Python Code' for more information and examples.\n\n\n"
@@ -287,16 +286,27 @@ class ConsoleWidget(ReplWidget):
         dlg.show()
 
     def set_project(self, project: Project) -> None:
+        # Remove every contribution from the previous project's substrates.
+        for key, (present, value) in getattr(
+            self, "_substrate_console_previous", {}
+        ).items():
+            if present:
+                self.namespace_dict[key] = value
+            else:
+                self.namespace_dict.pop(key, None)
+        self._substrate_console_previous: dict[str, tuple[bool, Any]] = {}
         self.namespace_dict["project"] = project
-        # Each network may offer console names (Brian2: b2 and model).
-        for key in ("b2", "model"):
-            self.namespace_dict.pop(key, None)
         from neuroseq.network_gui_registry import substrate_gui_of
 
         for network in project.networks.values():
             gui = substrate_gui_of(network)
             if gui is not None and gui.console_namespace is not None:
-                self.namespace_dict.update(gui.console_namespace(network))
+                contribution = gui.console_namespace(network)
+                for key in contribution:
+                    self._substrate_console_previous.setdefault(
+                        key, (key in self.namespace_dict, self.namespace_dict.get(key))
+                    )
+                self.namespace_dict.update(contribution)
 
     def namespace(self) -> dict[str, Any]:
         return self.namespace_dict

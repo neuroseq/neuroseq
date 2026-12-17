@@ -649,7 +649,7 @@ class RheobaseDialog(SelfRaisingDialog):
         self.spn_neuron.setMinimum(0)
         self.spn_neuron.setValue(0)
         # Starting values span the strength-duration curve of the default
-        # Brian2 network (rheobase ~0.3, ~18 at 1 ms, chronaxie ~40 ms).
+        # simulator network (rheobase ~0.3, ~18 at 1 ms, chronaxie ~40 ms).
         self.spn_min_amplitude = QtWidgets.QDoubleSpinBox(self)
         self.spn_min_amplitude.setDecimals(3)
         self.spn_min_amplitude.setRange(-1e12, 1e12)

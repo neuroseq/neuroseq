@@ -13,6 +13,7 @@ from __future__ import annotations
 import functools
 import importlib
 import logging
+import os
 import sys
 import tomllib
 from abc import ABC
@@ -60,6 +61,8 @@ def _private_entry_points() -> tuple[metadata.EntryPoint, ...]:
     may depend on another library checked out in this directory. Keep them
     importable for lazy GUI and simulation imports throughout the process.
     """
+    if os.environ.get("NEUROSEQ_PRIVATE_SUBSTRATES", "1") == "0":
+        return ()
     root = private_substrate_directory()
     if not root.is_dir():
         return ()
@@ -172,7 +175,7 @@ class BaseAdapter(ABC):
     def to_archive(
         self, network: NeuralNetwork, *, include_state: bool = True
     ) -> ArchivePayload:
-        """``include_state``: also save run state (e.g. Brian2 checkpoints)."""
+        """``include_state``: also save run state (e.g. simulator checkpoints)."""
 
     @abstractmethod
     def from_archive(
@@ -334,7 +337,10 @@ def _distribution_version(package: str) -> str:
             return metadata.version(name)
         except metadata.PackageNotFoundError:
             continue
-    return ""
+    try:
+        return str(getattr(importlib.import_module(package), "__version__", ""))
+    except ModuleNotFoundError:
+        return ""
 
 
 def code_version(network: NeuralNetwork) -> str:

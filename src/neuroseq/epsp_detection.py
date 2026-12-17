@@ -19,7 +19,7 @@ class EPSPDetection:
 def to_mv(values: np.ndarray, units: str) -> np.ndarray:
     values = np.asarray(values, dtype=float)
     unit = str(units).strip().lower().replace("µ", "u").replace("μ", "u")
-    # Unit labels can originate in Brian2, Igor, or user-authored imports. Strip
+    # Unit labels can originate in simulator, Igor, or user-authored imports. Strip
     # harmless display punctuation and accept both symbols and full names.
     unit = re.sub(r"[\[\](){}\s._-]", "", unit)
     factors = {

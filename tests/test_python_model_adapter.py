@@ -50,6 +50,39 @@ def test_builtin_source_resolves_to_its_simulator() -> None:
     assert callable(simulate)
 
 
+def test_external_module_source_resolves_without_a_file_path(monkeypatch) -> None:
+    requested = []
+
+    def simulate(*args, **kwargs):
+        return "external result"
+
+    def load(name):
+        requested.append(name)
+        return SimpleNamespace(simulate=simulate)
+
+    monkeypatch.setattr(LOADER, SimpleNamespace(import_module=load))
+    simulator, resolved = loading.resolve("module:external_package.engine")
+    assert simulator is None and resolved is simulate
+    assert requested == ["external_package.engine"]
+
+
+def test_package_can_register_a_legacy_source_alias(monkeypatch) -> None:
+    monkeypatch.setattr(loading, "_source_aliases", {})
+    requested = []
+
+    def load(name):
+        requested.append(name)
+        return SimpleNamespace(simulate=lambda *args: "legacy result")
+
+    monkeypatch.setattr(LOADER, SimpleNamespace(import_module=load))
+    loading.register_source_alias(
+        "neuroseq:previous_example", "module:external_package.engine"
+    )
+    _, simulate = loading.resolve("neuroseq:previous_example")
+    assert simulate() == "legacy result"
+    assert requested == ["external_package.engine"]
+
+
 def test_file_source_resolves_to_its_simulate(tmp_path) -> None:
     path = tmp_path / "fake_simulate.py"
     path.write_text(

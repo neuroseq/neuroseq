@@ -33,7 +33,7 @@ def normalized_unit(units: Any) -> Any:
 
 #: (modality, port). Port None means "any input of this modality". Ports
 #: matter because one network can have several inputs of one modality with
-#: different native units (Brian2: one port per TimedArray name).
+#: different native units (simulator: one port per TimedArray name).
 InputKey = tuple[InputModality, str | None]
 
 
@@ -161,7 +161,7 @@ class Calibration:
 
 class PortCalibrations:
     """Mixin for networks whose inputs are named ports (one per stim array
-    name: Brian2 TimedArrays, Python-model stims_dict keys).
+    name: simulator TimedArrays, Python-model stims_dict keys).
 
     ``port_calibration`` maps a port to its ChannelCalibration (saved with
     the network). An a.u. (portable) array on an uncalibrated port uses

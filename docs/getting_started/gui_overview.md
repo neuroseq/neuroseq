@@ -23,7 +23,7 @@ at a time across all tabs.
 | **Simulate**   | Run Simulation (`Ctrl+R`), Store / Restore Simulation Checkpoint (`Ctrl+Shift+S` / `Ctrl+Shift+R`)                                                                                                                                                 |
 | **Playback**   | Set Playback Speed, Skip to Start, Stop (pause and rewind), Play / Pause (`Space`), Skip to End                                                                                                                                                    |
 | **View**       | Show panels, Toggle Selection Text, Toggle Grid, Keep Short Inputs Visible (4 px), Show all input arrays                                                                                                                                           |
-| **Experiment** | Connect (Brian2) External Input Function, Run External Input Function ([external simulators](../networks/external_simulators.md))                                                                                                                  |
+| **Experiment** | Connect (simulator) External Input Function, Run External Input Function ([external simulators](../networks/external_simulators.md))                                                                                                               |
 | **Settings**   | See [below](#settings)                                                                                                                                                                                                                             |
 | **Tools**      | Open Fiji, Open Cellpose, Change Fiji Path…                                                                                                                                                                                                        |
 | **Help**       | Documentation (`F1`), Source Code, About                                                                                                                                                                                                           |
@@ -212,14 +212,13 @@ window** is checked. See [analysis and plugins](../data_analysis/analysis.md).
 
 ## Settings
 
-| Setting                   | Effect                                                                        |
-| ------------------------- | ----------------------------------------------------------------------------- |
-| Brian2 Simulation Backend | `numpy` (default) or `cython` ([simulations](../networks/simulations.md))     |
-| Input Automatic Padding   | seconds of empty input added after each run (default 0)                       |
-| LLM Assistant             | provider, model, key and [data scope](chat_assistant.md#data-scope)           |
-| Synapse Matrix RAM Limit  | MB before the synapse heatmap downsamples (default 256, 0 = no limit)         |
-| Trace Plot RAM Limit      | same for trace plots (default 256)                                            |
-| Theme                     | Light, Dark or Retro light theme (beta) (default); remembered across launches |
+| Setting                  | Effect                                                                        |
+| ------------------------ | ----------------------------------------------------------------------------- |
+| Input Automatic Padding  | seconds of empty input added after each run (default 0)                       |
+| LLM Assistant            | provider, model, key and [data scope](chat_assistant.md#data-scope)           |
+| Synapse Matrix RAM Limit | MB before the synapse heatmap downsamples (default 256, 0 = no limit)         |
+| Trace Plot RAM Limit     | same for trace plots (default 256)                                            |
+| Theme                    | Light, Dark or Retro light theme (beta) (default); remembered across launches |
 
 ## Console
 
@@ -232,13 +231,9 @@ lists it and **Sample Python Code** shows copyable snippets.
 >>> project.stim_arrays['stimulus'].values[::10, ::2] = 1
 >>> for i in range(10):
 ...     project.stim_arrays['stimulus'].values[i*10:(i+1)*10, i] = 1
->>> project.networks                 # the project's networks (Brian2 model, ...)
->>> model.monitors.keys()             # `model`: the Brian2 model, if there is one
->>> monitor = model.get_monitor('trace')['object']
+>>> project.networks                 # the project's networks (simulator model, ...)
 ```
 
 Direct writes to `values` are not undoable; use
-`project.replace_stim_values(name, values)` for an undoable edit. Read Brian2
-objects but do not modify them, or the GUI gets out of sync. See
-`help(model)`. Simulated data is stored in a data group named after the
-network (for example `Brian2 model :: P / v`).
+`project.replace_stim_values(name, values)` for an undoable edit. Use the network API rather than mutating simulator objects directly. Simulated data is stored in a data group named after the
+network (for example `simulator model :: P / v`).

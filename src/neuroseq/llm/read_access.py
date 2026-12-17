@@ -45,7 +45,7 @@ or {"neuroseq_read": {"kind": "source", "path": "", "offset": 0, "limit": 100}}
 Project path is a list of dictionary keys, dataclass field names, or list indices.
 An empty path lists available project sections. Containers return keys/fields;
 follow those paths to read values. Arrays return shape, dtype and a page of
-flattened values in C order; offset/limit select elements. Brian2 quantities also
+flattened values in C order; offset/limit select elements. simulator quantities also
 include units (numeric values are SI). TimedArrays expose values and dt.
 Source path is relative to src/neuroseq, e.g. example_projects/networks/foo.py.
 An empty source path lists available Python files. Source offset/limit select
@@ -279,7 +279,7 @@ class ReadAccess:
         }
         if self.private_data:
             root.update(dict.fromkeys(PRIVATE_PROJECT_SECTIONS, PRIVATE_DATA_NOTICE))
-        # The project's model network (Brian2) supplies the browsable model.
+        # The project's model network (simulator) supplies the browsable model.
         network: Any = next(
             (n for n in project.networks.values() if isinstance(n, Inspectable)),
             None,
@@ -302,7 +302,7 @@ class ReadAccess:
                 network.runtime_state() if network is not None else {}
             )
         else:
-            root["runtime_state"] = "Read this path for current Brian2 network state"
+            root["runtime_state"] = "Read this path for current simulator network state"
         value: Any = root
         for key in path:
             value = plain(value)

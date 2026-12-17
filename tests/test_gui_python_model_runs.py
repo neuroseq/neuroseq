@@ -1,7 +1,7 @@
 """Running Python-model networks (external simulate functions) from the GUI.
 
 Before the substrate refactor these ran through a dedicated worker and the
-"add experiment data" dialog; now they use the same run path as Brian2
+"add experiment data" dialog; now they use the same run path as simulator
 (ProjectWorkspace._run_on_network) and store results in the network's data
 group.
 """
@@ -21,7 +21,6 @@ from qtpy import QtWidgets
 import neuroseq
 import neuroseq.network_gui_registry
 import neuroseq.run_controller
-import neuroseq.substrates.brian2.gui.editing
 import neuroseq.substrates.python_model.gui.params_editor
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
@@ -29,7 +28,6 @@ from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.substrates.brian2.adapter import require_brian2_network
 from neuroseq.substrates.python_model.adapter import add_python_model_network
 from neuroseq.substrates.python_model.adapter import python_model_network
 from neuroseq.substrates.python_model.network import PythonModelNetwork
@@ -80,6 +78,7 @@ def _wait_idle(qtbot: QtBot, gui: ProjectWorkspace) -> None:
 @pytest.fixture
 def gui(qtbot: QtBot):
     widget = ProjectWorkspace()
+    widget.update_project(Project())
     qtbot.addWidget(widget)
     yield widget
     try:
@@ -117,25 +116,6 @@ def test_run_button_runs_the_python_model_on_a_worker_thread(
     assert seen == {"seconds": pytest.approx(0.5), "params": {"amp": 2.0}}
     group = gui.project.experiments[gui.project.session_group_name(network.id)]
     assert group.network_id == network.id
-
-
-def test_run_on_runs_the_python_model_even_if_not_active(
-    qtbot: QtBot, gui: ProjectWorkspace, monkeypatch: MonkeyPatch, test_project: Project
-) -> None:
-    gui.update_project(test_project)
-    calls: list[float] = []
-
-    def simulate(stims_dict, seconds, params=None):
-        calls.append(seconds)
-        return _experiment("x", seconds)
-
-    network = _wire(gui, simulate)
-    gui.project.set_active_network(require_brian2_network(gui.project).id)
-    _set_simulation_time(monkeypatch, 0.2)
-    gui.run_controller.run_for(network.id)  # Run ▸ Run on ▸ <model>
-    _wait_idle(qtbot, gui)
-    assert calls == [pytest.approx(0.2)]
-    assert gui.project.session_group_name(network.id) in gui.project.experiments
 
 
 def test_run_without_a_network_says_so(
@@ -399,29 +379,3 @@ def test_cancel_button_shows_only_while_running(
     _wait_idle(qtbot, gui)
     button = gui.progress_dialog.findChild(QtWidgets.QPushButton)
     assert button is None or not button.isVisible()
-
-
-def test_brian2_edit_button_adds_or_replaces_the_model(
-    gui: ProjectWorkspace, monkeypatch: MonkeyPatch
-) -> None:
-    class _Replacement:
-        # Stand-in for the edited B2Model; btn_edit_clicked asks its size.
-        def get_defined_neuron_count(self) -> int:
-            return 0
-
-    replacement = _Replacement()
-
-    class _Dialog:
-        def __init__(self, *args, **kwargs):
-            self.b2model = replacement
-
-        def exec(self) -> bool:
-            return True
-
-    monkeypatch.setattr(
-        neuroseq.substrates.brian2.gui.editing, "ModelEditorDialog", _Dialog
-    )
-    monkeypatch.setattr(gui, "update_project", lambda project: None)
-    monkeypatch.setattr(gui.project, "update_limits", lambda: None)
-    gui.btn_edit_clicked()
-    assert require_brian2_network(gui.project).model is replacement

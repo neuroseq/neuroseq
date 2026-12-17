@@ -18,6 +18,7 @@ from tests.fake_network import FakeAdapter
 
 @pytest.fixture(autouse=True)
 def clean_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
+    monkeypatch.setenv("NEUROSEQ_PRIVATE_SUBSTRATES", "1")
     substrates._reset_registry_for_tests()
     monkeypatch.setattr(substrates.metadata, "entry_points", lambda group: [])
     monkeypatch.setattr(substrates, "private_substrate_directory", lambda: tmp_path)
@@ -102,6 +103,15 @@ def test_register_and_find() -> None:
     assert adapter in substrates.substrates()
     with pytest.raises(ValueError):
         register_substrate(FakeAdapter())
+
+
+def test_local_source_packages_can_report_their_version(monkeypatch) -> None:
+    package = types.ModuleType("neuroseq_test_source_plugin")
+    package.__dict__["__version__"] = "0.2.0"
+    monkeypatch.setitem(sys.modules, package.__name__, package)
+    substrates._distribution_version.cache_clear()
+    assert substrates._distribution_version(package.__name__) == "0.2.0"
+    substrates._distribution_version.cache_clear()
 
 
 def test_failing_builtin_is_recorded_not_raised(

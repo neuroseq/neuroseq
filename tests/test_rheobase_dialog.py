@@ -207,7 +207,7 @@ def test_rheobase_sweeping_strategy_controls(qtbot) -> None:
     assert dialog.cmb_sweeping_strategy.currentText() == (
         dialog.AMPLITUDE_AND_DURATION_STRATEGY
     )
-    # Starting values that span the default Brian2 network's
+    # Starting values that span the default simulator network's
     # strength-duration curve.
     assert dialog.spn_pulse_ms.value() == 1.0
     assert dialog.spn_max_pulse_ms.value() == 200.0

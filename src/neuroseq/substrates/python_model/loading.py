@@ -16,13 +16,24 @@ from collections.abc import Mapping
 from typing import Any
 
 BUILTIN_PREFIX = "neuroseq:"
+MODULE_PREFIX = "module:"
+_source_aliases: dict[str, str] = {}
+
+
+def register_source_alias(old: str, source: str) -> None:
+    """Let an optional package resolve sources saved before it moved out."""
+    _source_aliases[old] = source
 
 
 def resolve(source: str) -> tuple[Any, Callable[..., Any]]:
     """(simulator object or None, simulate function) for ``source``."""
-    if source.startswith(BUILTIN_PREFIX):
-        module_name = source[len(BUILTIN_PREFIX) :]
-        qualified = f"neuroseq.python_models.{module_name}"
+    source = _source_aliases.get(source, source)
+    if source.startswith((BUILTIN_PREFIX, MODULE_PREFIX)):
+        qualified = (
+            f"neuroseq.python_models.{source[len(BUILTIN_PREFIX) :]}"
+            if source.startswith(BUILTIN_PREFIX)
+            else source[len(MODULE_PREFIX) :]
+        )
         try:
             module = importlib.import_module(qualified)
         except ModuleNotFoundError as exc:
@@ -43,9 +54,7 @@ def resolve(source: str) -> tuple[Any, Callable[..., Any]]:
             return simulator, simulator.simulate
         if hasattr(module, "simulate"):
             return simulator, module.simulate
-        raise AttributeError(
-            f"Module neuroseq.python_models.{module_name} has no simulator entry point"
-        )
+        raise AttributeError(f"Module {qualified} has no simulator entry point")
     return None, runpy.run_path(source)["simulate"]
 
 

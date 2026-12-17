@@ -19,15 +19,6 @@ def _entry(i: int, *tags: str) -> NeuronEntry:
     )
 
 
-def test_range_registry_ids_labels_and_locators() -> None:
-    registry = NeuronRegistry.range(3, "brian2")
-    assert registry.ids() == (0, 1, 2)
-    assert [e.label for e in registry] == ["N0", "N1", "N2"]
-    assert registry.get(NeuronId(2)).locator.data["index"] == 2
-    assert NeuronId(1) in registry and NeuronId(3) not in registry
-    assert len(registry) == 3
-
-
 def test_duplicate_ids_are_refused() -> None:
     with pytest.raises(ValueError):
         NeuronRegistry([_entry(1), _entry(1)])

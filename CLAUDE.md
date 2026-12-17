@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-NeuroSeq is a Qt-based desktop GUI application for computational neuroscience. It combines Brian2 spiking neural network simulation with interactive stimulus design, multi-source experimental data import, and hardware export for holographic stimulation (HOLO4D `.seq` files).
+NeuroSeq is a Qt-based desktop GUI application for computational neuroscience. It combines simulator spiking neural network simulation with interactive stimulus design, multi-source experimental data import, and hardware export for holographic stimulation (HOLO4D `.seq` files).
 
 **Entry point**: `neuroseq` CLI → `src/neuroseq/__main__.py`
 
@@ -79,8 +79,6 @@ Pre-commit hooks use **ruff** (lint + format), **mypy**, **prettier**, and **nbs
 Project (project.py)          — top-level state container
 ├── networks                  — NeuralNetwork objects (core/network.py), any number, any
 │                               substrate; created by adapters in substrates/<kind>/
-│                               (today: Brian2Network in substrates/brian2/adapter.py,
-│                               at most one per project, wrapping B2Model)
 ├── StimArray (stimulation/stim.py) — stimulation sequences (the protocol library)
 ├── Experiment (data.py)      — data groups: imported data and the runs of networks
 │                               (network_id, run provenance, dataset kinds)
@@ -101,8 +99,8 @@ io.py                         — .nseq archive persistence (ZIP + JSON + .npy b
 
 Packages under `src/neuroseq/`:
 
-- `core/` — the substrate-agnostic network interface (neuron registry, capabilities, calibration, bindings, compile reports, run handles, provenance, links, adapter registry). Qt-free, Brian2-free, imports nothing else from neuroseq (`tests/test_import_layering.py`). Being wired in by the substrate-agnostic refactor (`.ai_dev/handoffs/substrate_agnostic_*.txt`)
-- `substrates/` — one package per network substrate; `substrates/brian2/` holds the Brian2 model (`model.py`), units, model editor, parameter descriptions and runtime helpers (logging, codegen target, monitors → data, stim arrays → TimedArrays). Only `substrates/brian2/`, `example_projects/` and `example_models/` may import brian2 (`tests/test_brian2_confinement.py`)
+- `core/` — the substrate-agnostic network interface (neuron registry, capabilities, calibration, bindings, compile reports, run handles, provenance, links, adapter registry). Qt-free, simulator-independent, imports nothing else from neuroseq (`tests/test_import_layering.py`). Being wired in by the substrate-agnostic refactor (`.ai_dev/handoffs/substrate_agnostic_*.txt`)
+- `substrates/` — public network interfaces and generic implementations; optional simulator packages live in ignored private checkouts and register through entry points.
 - `importers/` — importers and import dialogs (TIFF, Suite2p, Cellpose, patch clamp, SysCon2, ScanImage)
 - `export/` — Igor2 and SysCon2 exporters, export dialogs, power LUTs
 - `device_control/` — ScanImage, SysCon2 and BrainScaleS-2 connections plus the "Stimulation setup" pane (`stimulation_setup_widget.py`, one tab per target: the SysCon2/HOLO4D panel, the BrainScaleS-2 tab `bss2_panel.py`, and the ScanImage acquisition controls `scanimage_controls.py`, owned by `workspace_acquisition_controller.py`; Qt-free recording file names in `scanimage_files.py`). Closed-loop hardware delivery: `syscon2_stimulation_host.py` runs a dynamic input routine's blocks through SysCon2 and, via the `BlockAcquisition` protocol the acquisition controller implements, records each one with ScanImage and extracts ΔF/F (`importers/importer_scanimage_traces.py`). BSS-2: `bss2_protocol.py` (Qt-free stim → segments/spikes, request/readback, launch command), `bss2_stimulation_host.py` (runs rheobase blocks on the chip), `bss2_connection.py` (QProcess transport to `resources/bss2/neuroseq_bss2_helper.py`, which runs inside the EBRAINS container and must import only stdlib/numpy/the BSS-2 stack, never `neuroseq`)
@@ -121,7 +119,7 @@ dialog and its helpers sit together in one package rather than in global
   (`importer_<source>.py` holds the Qt-free parsing, `<source>_import_dialog.py`
   the GUI). Data leaving a project → `export/` (`exporter_<target>.py` + dialogs).
   Talking to lab hardware/software (ScanImage, SysCon2/HOLO4D, BrainScaleS-2) →
-  `device_control/`. Code specific to one network substrate (Brian2, BSS-2,
+  `device_control/`. Code specific to one network substrate (simulator, BSS-2,
   slice, Python models) → `substrates/<kind>/`; substrate packages never
   import each other, and shared concepts belong in `core/`.
   Designing stimuli → `stimulation/`: drawn/static patterns in
@@ -161,22 +159,19 @@ dialog and its helpers sit together in one package rather than in global
 
 ### Key source files
 
-| File                                     | Purpose                                                                              |
-| ---------------------------------------- | ------------------------------------------------------------------------------------ |
-| `substrates/brian2/model.py`             | Brian2 network construction, parameter management, state checkpointing (~2700 lines) |
-| `gui.py`                                 | Main window shell and project tabs (~350 lines)                                      |
-| `project_workspace.py`                   | Per-tab workspace, menus, all action wiring (~3900 lines)                            |
-| `stimulation/stim_editor.py`             | Interactive 2D stim editing, undo/redo (~1600 lines)                                 |
-| `export/exporter_syscon2.py`             | Hardware script generation for HOLO4D (~4000 lines)                                  |
-| `export/stimulation_generator_dialog.py` | Export config GUI and sanity checks (~1300 lines)                                    |
-| `substrates/brian2/model_editor.py`      | Parameter-tree GUI for model editing (~1200 lines)                                   |
-| `core/`                                  | Substrate-agnostic network interface (Qt-free); see Packages above                   |
-| `substrates/brian2/adapter.py`           | Brian2Network: the Brian2 model as a network; v2/v3 archive payloads                 |
-| `data.py`                                | Core dataclasses: `TraceData`, `SpikeData`, `SynapseData`, `Experiment`              |
-| `stimulation/stim.py`                    | `StimArray`, `StimType` enum, draw profile types                                     |
-| `utils.py`                               | Cross-cutting helpers: Brian2 logging, decorators, synapse matrix construction       |
-| `example_projects/`                      | Individual project factories grouped into `neurons/` and `networks/`                 |
-| `conftest.py` (tests/)                   | Comprehensive pytest fixtures for Qt, Brian2, projects (~900 lines)                  |
+| File                                     | Purpose                                                                 |
+| ---------------------------------------- | ----------------------------------------------------------------------- |
+| `gui.py`                                 | Main window shell and project tabs (~350 lines)                         |
+| `project_workspace.py`                   | Per-tab workspace, menus, all action wiring (~3900 lines)               |
+| `stimulation/stim_editor.py`             | Interactive 2D stim editing, undo/redo (~1600 lines)                    |
+| `export/exporter_syscon2.py`             | Hardware script generation for HOLO4D (~4000 lines)                     |
+| `export/stimulation_generator_dialog.py` | Export config GUI and sanity checks (~1300 lines)                       |
+| `core/`                                  | Substrate-agnostic network interface (Qt-free); see Packages above      |
+| `data.py`                                | Core dataclasses: `TraceData`, `SpikeData`, `SynapseData`, `Experiment` |
+| `stimulation/stim.py`                    | `StimArray`, `StimType` enum, draw profile types                        |
+| `utils.py`                               | Cross-cutting helpers: decorators, array utilities, data handling       |
+| `example_projects/`                      | Individual project factories grouped into `neurons/` and `networks/`    |
+| `conftest.py` (tests/)                   | Comprehensive pytest fixtures for Qt, simulator, projects (~900 lines)  |
 
 ### Visualization widgets
 
@@ -215,7 +210,7 @@ All importers live in `src/neuroseq/importers/` (`cell_overlay_widget.py` is in 
 Tests are in `tests/`. The `conftest.py` provides fixtures for:
 
 - `qtbot` (pytest-qt)
-- Brian2 model instances at various configurations
+- simulator model instances at various configurations
 - Full project instances with sample data
 - Synthetic trace/spike/synapse data
 
@@ -240,15 +235,11 @@ Use the opt-in **`qmessagebox_calls`** fixture to capture dialog calls and asser
 
 Wait for the condition a test needs instead of `qtbot.wait(ms)`, and pass `timeout=WAIT_TIMEOUT_MS` (`from tests.wait_timeout import WAIT_TIMEOUT_MS`): 5 s by default, `--wait-timeout=30` in CI. Use `waitExposed`/`waitActive` as context managers (`with qtbot.waitExposed(w): w.show()`); called bare they don't wait.
 
-### Brian2 in tests
-
-`conftest.py` sets `b2.prefs.codegen.target = "numpy"` globally for all tests, disabling C++ code generation for speed and reproducibility.
-
 ## File Format
 
-Projects are saved as `.nseq` archives: ZIP files containing a JSON metadata file and `.npy` blobs for numerical arrays. See `io.py` for serialization logic (substrate packages register extra JSON codecs with `io.register_json_codec`, e.g. Brian2 Quantities).
+Projects are saved as `.nseq` archives: ZIP files containing a JSON metadata file and `.npy` blobs for numerical arrays. See `io.py` for serialization logic (substrate packages register extra JSON codecs with `io.register_json_codec`, e.g. simulator Quantities).
 
-Schema 3 (current): `project_metadata.json` lists `networks` (`id`, `name`, `kind`, `dir`), `active_network_id`, `network_sessions` and `links`; each network's adapter writes its own folder `networks/<id>/` (`manifest.json` with `kind`, `adapter_version`, `schema`, plus blobs). A network whose adapter is missing or fails to load becomes an `UnavailableNetwork` (core/unavailable.py) that saves its folder back byte for byte. For one release, schema-3 files also contain the version-2 `b2_model` / `b2_stored_state.pkl` entries so older NeuroSeq versions still find the model. Version-2 archives (and the pre-refactor live "Simulation" data, migrated into a data group on load) stay readable; `tests/test_archive_compat.py` checks this against archives frozen in `tests/data/archives/`.
+Schema 3 (current): `project_metadata.json` lists `networks` (`id`, `name`, `kind`, `dir`), `active_network_id`, `network_sessions` and `links`; each network's adapter writes its own folder `networks/<id>/` (`manifest.json` with `kind`, `adapter_version`, `schema`, plus blobs). A network whose adapter is missing or fails to load becomes an `UnavailableNetwork` (core/unavailable.py) that saves its folder back byte for byte. Version-2 archives (and the pre-refactor live "Simulation" data, migrated into a data group on load) stay readable; substrate-specific compatibility tests live with their adapters.
 
 ## Important Notes
 

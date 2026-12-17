@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -208,58 +205,6 @@ def test_main_closes_loading_splash_if_project_loading_fails(
     assert isinstance(result.exception, RuntimeError)
     assert loading_splash.closed
     assert loading_splash.finished_with is None
-
-
-def test_startup_paints_before_scientific_imports_and_defers_workspace() -> None:
-    # A fresh interpreter matters: conftest has already imported the full GUI.
-    script = """
-import sys
-from neuroseq import __main__ as entry
-
-assert 'numpy' not in sys.modules
-show_splash = entry._show_loading_splash
-apps = []
-
-def cancel_welcome(self):
-    assert 'neuroseq.gui' not in sys.modules
-    assert 'fastplotlib' not in sys.modules
-    return False
-
-def check_splash(app):
-    assert 'brian2' not in sys.modules
-    assert 'matplotlib' not in sys.modules
-    splash = show_splash(app)
-    assert splash.isVisible()
-    # Keep a reference so we can check cleanup after cancelling the welcome.
-    app.loading_splash = splash
-    apps.append(app)
-
-    # The welcome screen must not import project/model assembly or plots.
-    from neuroseq import startup_dialog
-    assert 'neuroseq.project' not in sys.modules
-    assert 'neuroseq.gui' not in sys.modules
-    assert 'fastplotlib' not in sys.modules
-    startup_dialog.StartupDialog.exec = cancel_welcome
-    return splash
-
-entry._show_loading_splash = check_splash
-entry.main.main(args=[], standalone_mode=False)
-
-assert not apps[0].loading_splash.isVisible()
-assert 'neuroseq.gui' not in sys.modules
-"""
-    result = subprocess.run(
-        [sys.executable, "-c", script],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        env={
-            **os.environ,
-            "QT_QPA_PLATFORM": "offscreen",
-            "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
-        },
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_main_sets_the_bundled_app_icon(

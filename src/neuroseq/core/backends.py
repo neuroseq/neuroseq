@@ -114,7 +114,7 @@ class ExecutorBackend(Backend):
     ``cancelled()`` turns True when the user cancels; ``execute`` then
     returns early, with CANCELLED (the run ends CANCELLED) or a partial
     result (it ends DONE with what was recorded). ``request_cancel`` is also
-    called on cancel, for engines that are stopped from outside (Brian2).
+    called on cancel, for engines that are stopped from outside (simulator).
     """
 
     def __init__(

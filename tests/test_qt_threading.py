@@ -52,15 +52,17 @@ def test_worker_returns_to_main_thread_even_when_run_raises(qtbot: QtBot) -> Non
     worker.moveToThread(thread)
     thread.started.connect(worker.run)
 
-    thread.start()
-    # The raising slot never calls quit(); the finally has already run by
-    # the time the worker is back on the main thread.
-    qtbot.waitUntil(
-        lambda: worker.thread() == QtCore.QCoreApplication.instance().thread(),
-        timeout=WAIT_TIMEOUT_MS,
-    )
+    with qtbot.captureExceptions() as exceptions:
+        thread.start()
+        # The raising slot never calls quit(); the finally has already run by
+        # the time the worker is back on the main thread.
+        qtbot.waitUntil(
+            lambda: worker.thread() == QtCore.QCoreApplication.instance().thread(),
+            timeout=WAIT_TIMEOUT_MS,
+        )
     thread.quit()
     assert thread.wait(WAIT_TIMEOUT_MS)
+    assert len(exceptions) == 1 and exceptions[0][0] is RuntimeError
 
 
 def test_gui_io_worker_ends_up_on_the_main_thread(qtbot: QtBot) -> None:

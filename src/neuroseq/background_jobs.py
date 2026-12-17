@@ -87,9 +87,9 @@ def returns_to_main_thread[F: Callable[..., Any]](run: F) -> F:
 
 
 class SimulationGuard:
-    """Process-wide owner token for simulations that touch Brian2 globals.
+    """Process-wide owner token for simulations that touch simulator globals.
 
-    Brian2 keeps its random seed, code-generation preferences and device in
+    simulator keeps its random seed, code-generation preferences and device in
     process-global state, so two workspaces simulating on worker threads at
     once would corrupt each other's runs. A workspace acquires the guard
     before dispatching such a simulation and releases it when the job ends or

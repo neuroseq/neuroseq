@@ -2,12 +2,9 @@ import json
 import zipfile
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
-from brian2 import get_dimensions
-from brian2 import metre
-from brian2 import second
-from brian2.tests.utils import assert_allclose
+from numpy.testing import assert_allclose
 
 from neuroseq import io
 from neuroseq.data import Data
@@ -31,6 +28,7 @@ def assert_equal(original: Data, loaded: Data) -> None:
         if original.raw_roi_ids is None:
             assert loaded.raw_roi_ids is None
         else:
+            assert loaded.raw_roi_ids is not None
             assert np.allclose(original.raw_roi_ids, loaded.raw_roi_ids)
     elif isinstance(original, SpikeData):
         assert isinstance(loaded, SpikeData)
@@ -40,6 +38,7 @@ def assert_equal(original: Data, loaded: Data) -> None:
         if original.raw_roi_ids is None:
             assert loaded.raw_roi_ids is None
         else:
+            assert loaded.raw_roi_ids is not None
             assert np.allclose(original.raw_roi_ids, loaded.raw_roi_ids)
     elif isinstance(original, SynapseData):
         assert isinstance(loaded, SynapseData)
@@ -57,23 +56,6 @@ def _save_and_reload_json(data: dict, tmp_path: Path) -> dict:
         io.append_to_zip(data, data_key, zf)
     with zipfile.ZipFile(tmp_file, "r", zipfile.ZIP_DEFLATED) as zf:
         return io.load_from_zip(data_key, zf)
-
-
-def test_quantity_json(tmp_path: Path) -> None:
-    q = np.array([[1, 2, 3], [4, 5, 6]]) * (metre / second)
-
-    d = {"a": q, "b": 3.13 * 1 / second}
-
-    read = _save_and_reload_json(d, tmp_path)
-
-    assert list(d.keys()) == list(read.keys())
-    assert d["b"] == read["b"]
-    assert d["a"].shape == read["a"].shape
-    assert (
-        get_dimensions(d["a"])._str_representation()
-        == get_dimensions(read["a"])._str_representation()
-    )
-    assert_allclose(np.array(d["a"]), np.array(read["a"]))
 
 
 def test_numpy_json(tmp_path: Path) -> None:
@@ -101,23 +83,6 @@ def test_stim_array_json(tmp_path: Path) -> None:
     assert np.allclose(d["s"].values, read["s"].values)
     assert d["s"].units == read["s"].units
     assert d["s"].dt == read["s"].dt
-
-
-def test_stim_array_json_normalizes_quantity_dt_to_float(tmp_path: Path) -> None:
-    d = {
-        "s": StimArray(
-            "name",
-            StimType.External,
-            np.random.random_sample((10, 5)),
-            "mV",
-            0.01 * second,
-        )
-    }
-
-    read = _save_and_reload_json(d, tmp_path)
-
-    assert isinstance(read["s"].dt, float)
-    assert read["s"].dt == pytest.approx(0.01)
 
 
 def test_stim_array_json_coerces_1d_values_to_2d_on_load(tmp_path: Path) -> None:
@@ -157,23 +122,6 @@ def test_trace_data_json(tmp_path: Path) -> None:
     assert d["s"].dt == read["s"].dt
 
 
-def test_trace_data_json_normalizes_quantity_dt_to_float(tmp_path: Path) -> None:
-    d = {
-        "s": TraceData(
-            "name",
-            np.random.random_sample((10, 5)),
-            np.arange(4, 14, dtype=np.uint32),
-            "mV",
-            0.02 * second,
-        )
-    }
-
-    read = _save_and_reload_json(d, tmp_path)
-
-    assert isinstance(read["s"].dt, float)
-    assert read["s"].dt == pytest.approx(0.02)
-
-
 def test_spike_data_json(tmp_path: Path) -> None:
     d = {
         "s": SpikeData(
@@ -204,6 +152,7 @@ def test_trace_data_json_round_trips_raw_cellpose_ids(tmp_path: Path) -> None:
 
     read = _save_and_reload_json(d, tmp_path)
 
+    assert d["s"].raw_roi_ids is not None
     assert read["s"].raw_roi_ids is not None
     assert np.allclose(d["s"].raw_roi_ids, read["s"].raw_roi_ids)
 
@@ -248,6 +197,7 @@ def test_spike_data_json_round_trips_raw_cellpose_ids(tmp_path: Path) -> None:
 
     read = _save_and_reload_json(d, tmp_path)
 
+    assert d["s"].raw_roi_ids is not None
     assert read["s"].raw_roi_ids is not None
     assert np.allclose(d["s"].raw_roi_ids, read["s"].raw_roi_ids)
 
@@ -256,8 +206,8 @@ def test_synapse_data_json(tmp_path: Path) -> None:
     d = {
         "s": SynapseData(
             "name",
-            np.random.random_sample((6, 4, 7)),
-            np.random.random_sample((7,)),
+            np.random.random_sample((6, 4, 7)).astype(np.float32),
+            np.random.random_sample((7,)).astype(np.float32),
         )
     }
 
@@ -277,8 +227,8 @@ def test_experiment_json(tmp_path: Path) -> None:
             [
                 SynapseData(
                     "syn",
-                    np.random.random_sample((6, 4, 7)),
-                    np.random.random_sample((7,)),
+                    np.random.random_sample((6, 4, 7)).astype(np.float32),
+                    np.random.random_sample((7,)).astype(np.float32),
                 ),
                 SpikeData(
                     "spike",
@@ -311,24 +261,6 @@ def test_experiment_json(tmp_path: Path) -> None:
     assert len(d["e"].data) == len(read["e"].data)
     for original, loaded in zip(d["e"].data, read["e"].data, strict=True):
         assert_equal(original, loaded)
-
-
-def test_experiment_json_normalizes_quantity_times_to_float(tmp_path: Path) -> None:
-    d = {
-        "e": Experiment(
-            "name",
-            10.0 * second,
-            [0.0 * second, 2.5 * second, 5.0 * second],
-            [],
-        )
-    }
-
-    read = _save_and_reload_json(d, tmp_path)
-
-    assert isinstance(read["e"].duration, float)
-    assert read["e"].duration == pytest.approx(10.0)
-    assert all(isinstance(t, float) for t in read["e"].timepoints)
-    assert np.allclose(read["e"].timepoints, [0.0, 2.5, 5.0])
 
 
 def _cellpose_result_for_io(display_range: tuple[int, int] | None):

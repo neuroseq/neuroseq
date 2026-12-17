@@ -2332,7 +2332,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         QtWidgets.QMessageBox.information(
             self,
             "Simulation in progress",
-            f"Project '{busy}' is already simulating. Brian2's random seed and "
+            f"Project '{busy}' is already simulating. simulator's random seed and "
             "code generation settings are shared by all open projects, so only "
             "one simulation can run at a time. Wait for it to finish or cancel it.",
         )
@@ -3603,7 +3603,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
 def _networks_title(project: Project) -> str:
     """What the networks suggest as a window and tab title (their
-    substrate GUI's ``title_hint``, e.g. a Brian2 model's name), or ""."""
+    substrate GUI's ``title_hint``, e.g. a simulator model's name), or ""."""
     for network in project.networks.values():
         gui = substrate_gui_of(network)
         hint = str(gui.title_hint(network) or "") if gui and gui.title_hint else ""

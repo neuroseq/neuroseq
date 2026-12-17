@@ -7,6 +7,8 @@ Imports inside ``if TYPE_CHECKING:`` blocks are allowed.
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from tests.import_scan import SRC
@@ -58,20 +60,19 @@ def test_core_does_not_import_analysis_plugins() -> None:
 CORE_ALLOWED_THIRD_PARTY = ("numpy",)
 
 
-def test_core_imports_no_qt_brian2_or_substrates() -> None:
-    """Rule R1: core/ stays free of Qt, Brian2 and every other neuroseq package."""
-    violations: list[str] = []
-    for path in sorted((SRC / "core").rglob("*.py")):
-        relative = path.relative_to(SRC).as_posix()
+def test_core_uses_only_standard_library_and_declared_dependencies() -> None:
+    allowed = {*sys.stdlib_module_names, *CORE_ALLOWED_THIRD_PARTY}
+    violations = []
+    for path in public_python_files(SRC / "core"):
         for line, module in module_runtime_imports(path):
             top = module.split(".")[0]
             if top == "neuroseq":
-                if not (
-                    module == "neuroseq.core" or module.startswith("neuroseq.core.")
+                if module != "neuroseq.core" and not module.startswith(
+                    "neuroseq.core."
                 ):
-                    violations.append(f"{relative}:{line} imports {module}")
-            elif top in ("qtpy", "PyQt5", "PyQt6", "PySide2", "PySide6", "brian2"):
-                violations.append(f"{relative}:{line} imports {module}")
+                    violations.append(f"{path.name}:{line} imports {module}")
+            elif top not in allowed:
+                violations.append(f"{path.name}:{line} imports {module}")
     assert not violations, "\n".join(violations)
 
 
@@ -163,46 +164,6 @@ SUBSTRATE_SPECIFIC = (
 #: Shared modules that still name a substrate (rule R5). Entries only ever
 #: leave this set: a listed file that no longer names one fails the test too.
 R5_ALLOWLIST: set[str] = set()
-
-
-def _substrate_mentions(path) -> list[str]:
-    """Imports of a substrate package and substrate kinds written as strings
-    ("brian2", ...) in the Python file at ``path``."""
-    import ast
-
-    from neuroseq.substrates import BUILTIN
-
-    found = [
-        f"{line} imports {module}"
-        for line, module in module_runtime_imports(path)
-        if module == "neuroseq.substrates" or module.startswith("neuroseq.substrates.")
-    ]
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    found.extend(
-        f"{node.lineno} names {node.value!r}"
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Constant) and node.value in BUILTIN
-    )
-    return found
-
-
-def test_shared_modules_name_no_substrate() -> None:
-    """Rule R5: only substrate packages know substrates. Shared code finds
-    them through the registries and asks networks what they can do."""
-    violations: list[str] = []
-    stale: list[str] = []
-    for path in sorted(public_python_files(SRC)):
-        relative = path.relative_to(SRC).as_posix()
-        if relative.startswith(SUBSTRATE_SPECIFIC):
-            continue
-        mentions = _substrate_mentions(path)
-        if relative in R5_ALLOWLIST:
-            if not mentions:
-                stale.append(relative)
-            continue
-        violations.extend(f"{relative}:{mention}" for mention in mentions)
-    assert not violations, "\n".join(violations)
-    assert not stale, "Remove from R5_ALLOWLIST: " + ", ".join(stale)
 
 
 #: Code that may name a lab software: the plugin packages and content

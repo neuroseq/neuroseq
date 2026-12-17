@@ -619,7 +619,7 @@ def _examples_by_kind(ws: ProjectWorkspace, examples: QtWidgets.QMenu) -> None:
     groups: dict[str, list] = {}
     for section_projects in example_projects.values():
         for name, generator in section_projects.items():
-            kind = example_kinds.get(name, "Brian2 models")
+            kind = example_kinds.get(name, "simulator models")
             groups.setdefault(kind, []).append((name, generator))
     for kind, entries in groups.items():
         sub = by_kind.addMenu(kind)

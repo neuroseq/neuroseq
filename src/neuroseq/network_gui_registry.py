@@ -281,7 +281,7 @@ class SubstrateGui:
     add: Callable[[Project, QtWidgets.QWidget], NeuralNetwork | None] | None
     #: Opens the network's configuration editor (None: nothing to edit);
     #: True when it changed something. It may accept None (no network of the
-    #: kind yet), e.g. Brian2's editor then creates the model.
+    #: kind yet), e.g. simulator's editor then creates the model.
     edit: Callable[[Any, Project, QtWidgets.QWidget], bool] | None = None
     #: qtawesome icon name of the substrate's networks.
     icon: str = DEFAULT_NETWORK_ICON

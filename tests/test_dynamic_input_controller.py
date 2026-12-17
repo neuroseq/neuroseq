@@ -4,9 +4,7 @@ from typing import cast
 import numpy as np
 from qtpy import QtWidgets
 
-from neuroseq.example_projects import default_project
 from neuroseq.project import Project
-from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.stimulation.dynamic_input.dynamic_input_controller import (
     DynamicInputController,
 )
@@ -118,41 +116,6 @@ def test_controller_discards_routines_only_for_another_project(qtbot) -> None:
     assert controller._rheobase_dialog is None
     assert not dialog._running
     assert editor.selection.lock_reason("input") is None
-
-
-def test_workspace_refresh_keeps_running_routine_and_spares_new_project(
-    qtbot,
-) -> None:
-    """Data Manager deletes, imports and model edits refresh the same project
-    and must not end a running routine; replacing the project ends it before
-    the editor switches, so its trim never reaches the new project's array."""
-    gui = ProjectWorkspace()
-    qtbot.addWidget(gui)
-    gui.update_project(default_project())
-    controller = gui.dynamic_input_controller
-    controller._show_routine_dialog("_rheobase_dialog", RheobaseDialog)
-    dialog = controller._rheobase_dialog
-    assert dialog is not None
-    dialog._running = True
-
-    gui.update_project(gui.project)
-
-    assert controller._rheobase_dialog is dialog
-    assert dialog._running
-
-    new_project = default_project()
-    lengths = {
-        name: stim.values.shape[0] for name, stim in new_project.stim_arrays.items()
-    }
-    gui.update_project(new_project)
-
-    assert controller._rheobase_dialog is None
-    assert {
-        name: stim.values.shape[0] for name, stim in new_project.stim_arrays.items()
-    } == lengths
-    assert gui.stim_editor.selection.lock_reason("input") is None
-    gui._close_confirmed = True
-    gui.close()
 
 
 def test_second_routine_refuses_to_start_while_one_runs(

@@ -236,7 +236,7 @@ class Project:
 
         self.logger = logging.getLogger(__name__)
         if filepath:
-            # Substrate adapters register their archive codecs (e.g. Brian2
+            # Substrate adapters register their archive codecs (e.g. simulator
             # Quantities) when discovered; do that before decoding anything.
             substrates()
             self.filepath = pathlib.Path(filepath)
@@ -2708,7 +2708,7 @@ class Project:
             )
 
     def _migrate_v2_simulation(self, network: NeuralNetwork) -> None:
-        """Pre-refactor archives showed Brian2's monitors as a live
+        """Pre-refactor archives showed simulator's monitors as a live
         "Simulation" view; store that data once, as a normal data group."""
         readout = (
             network.history_readout() if isinstance(network, KeepsHistory) else None
@@ -2738,7 +2738,6 @@ class Project:
         """
         Saves the project to a zipfile which contains
             - and optional stim_arrays.json file representing the StimArrays
-            - an optional b2_model.json file representing the Brian2 network's model
             - an optional pickle file with that network's stored state (checkpoints)
             - an optional experimental_data.json file representing the experimental data
             - npy files for each numpy array in any TimedArray, StimArray or TraceData/SpikeData/SynapseData objects

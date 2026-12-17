@@ -10,7 +10,6 @@ from qtpy import QtWidgets
 
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
-from neuroseq.network_gui_registry import add_unavailable_reason
 from neuroseq.project import Project
 from neuroseq.project_tree import ProjectTree
 from neuroseq.project_workspace import ProjectWorkspace
@@ -315,47 +314,6 @@ def gui(qtbot: QtBot):
     qtbot.addWidget(widget)
     yield widget
     widget.close()
-
-
-def test_networks_are_added_renamed_activated_and_removed(
-    gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    gui.update_project(Project())
-    tree = gui.project_tree
-    gui.show_networks()
-    assert tree.require_node("section:networks").children == []
-    brian2 = tree.add_network("brian2")
-    assert brian2 is not None
-    assert gui.selection.network_id == brian2.id
-    # One Brian2 network per project (D6): the menu entry is greyed out.
-    assert add_unavailable_reason(gui.project, "brian2") is not None
-    menu = tree.context_menu(tree.require_node("section:networks"))
-    add_menu = menu.actions()[0].menu()
-    labels = {a.text(): a.isEnabled() for a in add_menu.actions()}
-    assert labels["Brian2 model"] is False and labels["Biological network…"] is True
-    assert tree.add_network("brian2") is None
-
-    _answer_text(monkeypatch, "Network A")
-    biological_network = tree.add_network("biological_network")
-    assert (
-        isinstance(biological_network, BiologicalNetwork)
-        and biological_network.name == "Network A"
-    )
-
-    node = tree.require_node(f"network:{biological_network.id}")
-    _answer_text(monkeypatch, "Network B")
-    tree.rename(node)
-    assert biological_network.name == "Network B"
-    tree.make_active(tree.require_node(f"network:{biological_network.id}"))
-    assert gui.project.active_network_id == biological_network.id
-    assert tree.require_node(f"network:{biological_network.id}").bold
-    index = tree.index_of(f"network:{biological_network.id}")
-    assert tree.model.itemFromIndex(index).font().bold()
-
-    _answer_question(monkeypatch, True)
-    tree.remove_network(tree.require_node(f"network:{brian2.id}"))
-    assert brian2.id not in gui.project.networks
-    assert len(tree.require_node("section:networks").children) == 1
 
 
 def test_double_click_makes_a_network_active(

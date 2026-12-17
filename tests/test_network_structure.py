@@ -15,13 +15,11 @@ from neuroseq.core.neurons import NeuronRegistry
 from neuroseq.core.structure import NetworkStructure
 from neuroseq.core.structure import groups_from_tags
 from neuroseq.core.structure import positions_from_locators
-from neuroseq.data import SynapseData
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.segmentation import Segmentation
 from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 from tests.fake_network import FakeNetwork
-from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
 def _registry() -> NeuronRegistry:
@@ -63,32 +61,6 @@ def test_a_network_without_its_own_structure_reports_its_neurons() -> None:
     structure = fake.structure()
     assert len(structure.neurons) == 3
     assert structure.connectivity is None and structure.positions is None
-
-
-def test_brian2_structure_has_groups_and_connectivity_after_a_run(qtbot: QtBot) -> None:
-    from neuroseq.core.runs import RunStatus
-    from neuroseq.example_projects import default_project
-
-    project = default_project()
-    network = project.network_of_kind("brian2")
-    assert network is not None
-    structure = network.structure()
-    assert {k: len(v) for k, v in structure.groups.items()} == {
-        "P": 10,
-        "Pe": 8,
-        "Pi": 2,
-    }
-    assert structure.connectivity is not None
-    assert structure.connectivity.static() is None  # not built yet: nothing invented
-    assert structure.connectivity.over_time == "Cee / wee"
-    handle = project.submit_block(project.compile_run(network.id, 0.02))
-    qtbot.waitUntil(
-        lambda: handle.status not in (RunStatus.PENDING, RunStatus.RUNNING),
-        timeout=WAIT_TIMEOUT_MS * 4,
-    )
-    matrix = network.structure().connectivity.static()  # type: ignore[union-attr]
-    assert matrix is not None and matrix.shape == (10, 10)
-    assert np.count_nonzero(matrix) > 0
 
 
 def _cellpose() -> Segmentation:
@@ -144,33 +116,6 @@ def test_a_network_with_neurons_only_shows_the_neurons_tab(
     assert gui.network_structure_view.tab_titles() == ["Neurons"]
     gui.selection.set_network_id(None)
     assert gui.network_structure_view.title.text() == "No network selected"
-
-
-def test_brian2_connectivity_is_the_runs_synapse_data(
-    gui: ProjectWorkspace, qtbot: QtBot
-) -> None:
-    from neuroseq.example_projects import default_project
-
-    gui.update_project(default_project())
-    network = gui.project.network_of_kind("brian2")
-    assert network is not None
-    gui.run_controller.run_on_network(0.02, network.id)
-    qtbot.waitUntil(lambda: not gui._background_job.busy, timeout=WAIT_TIMEOUT_MS * 4)
-    gui.selection.set_network_id(network.id)
-    view = gui.network_structure_view
-    assert "Connectivity" in view.tab_titles()
-    selected = gui.selection.data(gui.project, "synapse")
-    assert isinstance(selected, SynapseData)
-    # Same data as the heatmap showed before this view existed.
-    np.testing.assert_array_equal(gui.heatmap_widget.data, selected.values.T)
-    # Without a selected data set: the network's own weights over time.
-    gui.selection.set_synapse(None)
-    gui.data_views.show_network_structure()
-    assert view.connectivity_source == "over_time"
-    # The Heatmap view action still shows it (now in the structure view).
-    gui._auto_show_widget(gui.heatmap_widget)
-    assert view.tabs.currentWidget() is gui.heatmap_widget
-    assert not view.isHidden()
 
 
 def test_clicking_a_neuron_in_the_layout_reports_it(qtbot: QtBot) -> None:

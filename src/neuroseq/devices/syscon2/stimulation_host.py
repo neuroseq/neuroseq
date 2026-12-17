@@ -1,7 +1,7 @@
 """Deliver stim-array blocks to cells in a dish through SysCon2 (SCI), optionally recording
 each block with ScanImage.
 
-This is the hardware counterpart of the Brian2 simulation host that the closed-loop routines
+This is the hardware counterpart of the simulator simulation host that the closed-loop routines
 (rheobase, STDP...) drive: a routine appends a block to the stim array, then asks the host to
 "run" it. Two modes:
 

@@ -1,6 +1,6 @@
 import copy
 
-import brian2.numpy_ as np
+import numpy as np
 
 from neuroseq.example_projects._registry import register_example_project
 from neuroseq.project import Project

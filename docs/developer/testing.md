@@ -17,8 +17,8 @@ with `python -m pytest` in the activated environment.
 | Update reference screenshots     | `uv run pytest --update-screenshot`                |
 
 `-n auto` (pytest-xdist) is the default. Tests marked `@pytest.mark.screenshot`
-are skipped unless `--update-screenshot` is given, which runs only them. Brian2
-uses the `numpy` code generation target in tests. Tests for private substrates
+are skipped unless `--update-screenshot` is given, which runs only them. Public
+tests disable local private substrates; each plugin runs its own simulator tests. Tests for private substrates
 belong in their respective repositories.
 
 ## Writing GUI tests

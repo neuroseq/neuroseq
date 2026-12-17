@@ -40,9 +40,9 @@ def _from_flipped_storage(result: Segmentation) -> Segmentation:
     return result
 
 
-#: Extra JSON codecs registered by substrate packages (Brian2: "!Quantity"),
+#: Extra JSON codecs registered by substrate packages (simulator: "!Quantity"),
 #: so this module needs no substrate imports. Encoders run before the generic
-#: cases, since e.g. a Brian2 Quantity is also an ndarray.
+#: cases, since e.g. a simulator Quantity is also an ndarray.
 ArraySaver = Callable[[str, np.ndarray], str]
 ArrayLoader = Callable[[str], np.ndarray]
 _EXTRA_ENCODERS: list[tuple[str, type, Callable[[Any, ArraySaver], dict]]] = []
@@ -148,7 +148,7 @@ def _aoi_from_json(config: dict | None) -> AreasOfInterestConfig | None:
 
 def _json_encoder_factory(zf: zipfile.ZipFile):
     """
-    Factory function that creates a JSON encoder class that can handle neuroseq and Brian2 objects.
+    Factory function that creates a JSON encoder class that can handle neuroseq and simulator objects.
 
     The encoder saves any numpy it encounters as .npy files in the provided zipfile.
     """
@@ -313,7 +313,7 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
 
 def _object_hook_factory(zf: zipfile.ZipFile):
     """
-    Factory function that creates an object_hook that can reconstruct neuroseq and Brian2 objects.
+    Factory function that creates an object_hook that can reconstruct neuroseq and simulator objects.
 
     Any numpy arrays are loaded from the corresponding .npy file in the provided zipfile.
     """

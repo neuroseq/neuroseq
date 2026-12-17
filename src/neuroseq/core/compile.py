@@ -270,7 +270,7 @@ def generic_checks(
                     )
                 )
     if arrays and ignored == len(arrays):
-        # A warning, not an error: a model may run free (Brian2 always could).
+        # A warning, not an error: a model may run free (simulator always could).
         issues.append(
             CompileIssue(
                 Severity.WARNING,
