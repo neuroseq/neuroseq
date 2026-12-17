@@ -1026,20 +1026,23 @@ def test_switching_project_tabs_restores_each_tabs_own_time_slider_position(
 ) -> None:
     gui = Gui()
     qtbot.addWidget(gui)
-    tab1_project = _make_timed_project(500, dt=0.01)  # 5.0s
-
-    gui._add_workspace(tab1_project)
+    # Two tabs of known length (5.0 s each); the default tab's length depends
+    # on which substrates are installed, and the slider clamps to it.
+    gui._add_workspace(_make_timed_project(500, dt=0.01))
+    first = gui.project_tabs.currentIndex()
+    gui.time_slider.set_current_time_ms(200)
+    gui._add_workspace(_make_timed_project(500, dt=0.01))
+    second = gui.project_tabs.currentIndex()
     assert gui.time_slider.t_ms == 0  # a freshly opened tab has no history
 
     gui.time_slider.set_current_time_ms(3000)
-    gui.project_tabs.setCurrentIndex(0)
-    assert gui.time_slider.t_ms == 0  # tab0 was never scrubbed
+    gui.project_tabs.setCurrentIndex(first)
+    assert gui.time_slider.t_ms == 200
 
-    gui.time_slider.set_current_time_ms(200)
-    gui.project_tabs.setCurrentIndex(1)
+    gui.project_tabs.setCurrentIndex(second)
     assert gui.time_slider.t_ms == 3000
 
-    gui.project_tabs.setCurrentIndex(0)
+    gui.project_tabs.setCurrentIndex(first)
     assert gui.time_slider.t_ms == 200
 
 
