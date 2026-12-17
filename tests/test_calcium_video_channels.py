@@ -9,7 +9,6 @@ import pytest
 import tifffile
 from pytestqt.qtbot import QtBot
 
-from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from neuroseq.visualization.calcium_video_widget import CalciumVideoWidget
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
@@ -78,33 +77,6 @@ def test_channel_controls_emit_the_choice(
     assert blocker.args == [2, 2]
     widget.set_time_ms(0)
     assert _shown_page(widget) == 1
-
-
-def test_gui_keeps_the_channel_choice_per_video(
-    qtbot: QtBot, two_channel_movie: Path, tmp_path: Path
-) -> None:
-    from neuroseq.project import Project
-    from neuroseq.project_workspace import ProjectWorkspace
-    from neuroseq.save_load_options import SaveLoadOptions
-
-    gui = ProjectWorkspace()
-    qtbot.addWidget(gui)
-    # A TIFF import with two channels shows its functional channel.
-    biological_network_ops.add_calcium_video(
-        gui.project, [two_channel_movie], 10.0, channels=2, shown_channel=2
-    )
-    gui.biological_network_views.refresh_videos()
-    video = gui.calcium_video_widget
-    assert (video._channels, video._shown_channel) == (2, 2)
-
-    video.channel_combo.setCurrentIndex(video.channel_combo.findData(1))
-    video.channel_combo.activated.emit(video.channel_combo.currentIndex())
-    assert biological_network_ops.calcium_video_channels(gui.project) == (2, 1)
-
-    archive = tmp_path / "channels.nseq"
-    gui.project.save(archive, SaveLoadOptions(True, True, False, False))
-    assert biological_network_ops.calcium_video_channels(Project(archive)) == (2, 1)
-    gui._close_confirmed = True
 
 
 def test_video_labels_cells_with_their_neuron_ids(qtbot: QtBot, tmp_path: Path) -> None:

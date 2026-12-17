@@ -13,6 +13,8 @@ import logging
 from importlib import metadata
 from typing import Any
 
+from neuroseq.core.plugin_discovery import private_entry_points
+
 logger = logging.getLogger(__name__)
 
 
@@ -51,6 +53,9 @@ class PluginRegistry[T]:
         if self._discovered:
             return
         self._discovered = True
+        local_entries = private_entry_points(
+            self.entry_point_group, unavailable=self._unavailable
+        )
         for module in self.builtin_modules():
             try:
                 plugin = getattr(importlib.import_module(module), "ADAPTER", None)
@@ -60,11 +65,15 @@ class PluginRegistry[T]:
                 self._unavailable[module] = f"{type(exc).__name__}: {exc}"
                 logger.warning("Plugin module %s unavailable: %s", module, exc)
         try:
-            entry_points = metadata.entry_points(group=self.entry_point_group)
+            entry_points = tuple(metadata.entry_points(group=self.entry_point_group))
         except Exception as exc:  # pragma: no cover - broken metadata
             logger.warning("Could not read plugin entry points: %s", exc)
-            return
-        for entry_point in entry_points:
+            entry_points = ()
+        local_names = {entry.name for entry in local_entries}
+        for entry_point in (
+            *local_entries,
+            *(e for e in entry_points if e.name not in local_names),
+        ):
             try:
                 loaded = entry_point.load()
                 self.register(loaded() if isinstance(loaded, type) else loaded)

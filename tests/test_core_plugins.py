@@ -78,31 +78,6 @@ def test_device_lookup_handles_unknown_keys() -> None:
     assert core_devices.device("no such device") is None
 
 
-def test_the_bundled_imager_is_registered() -> None:
-    imager = core_devices.default_device(DeviceRole.IMAGER)
-    assert imager is not None and imager.kind == "scanimage"
-
-
-def test_biological_networks_reach_their_devices_through_the_registry(tmp_path) -> None:
-    from neuroseq.project import Project
-    from neuroseq.substrates.biological_network.actuator import imager_of
-    from neuroseq.substrates.biological_network.actuator import stimulator_of
-
-    project = Project()
-    network = project.new_network("biological_network")
-    state = network.biological_network_state  # type: ignore[attr-defined]
-    assert (
-        stimulator_of(state).kind == "syscon2" and imager_of(state).kind == "scanimage"
-    )
-    # A plugin that is not installed leaves its role unavailable, saying why.
-    state.stimulator = "no such device"
-    assert stimulator_of(state) is None
-    assert "not installed" in network.why_unavailable("stimulator")  # type: ignore[attr-defined]
-    state.stimulator = "syscon2"
-    note = " ".join(network.capabilities().notes)
-    assert "SysCon2" in note and "ScanImage" in note
-
-
 def test_the_bundled_processing_tools_are_registered() -> None:
     from neuroseq.core.processing import ProcessingRole
     from neuroseq.core.processing import default_tool

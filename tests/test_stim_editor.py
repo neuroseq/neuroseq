@@ -19,8 +19,6 @@ import neuroseq.stimulation.stim_editor
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
 from neuroseq.project import Project
-from neuroseq.project_history import ProjectCommand
-from neuroseq.project_history import ProjectHistory
 from neuroseq.stimulation.dynamic_input.dynamic_input_controller import (
     DynamicInputController,
 )
@@ -940,100 +938,6 @@ def test_selecting_smaller_stim_refocuses_y_view() -> None:
     assert focused_ranges == [(0, 1)]
 
 
-def test_reselecting_same_stim_after_in_place_resample_refreshes_widget() -> None:
-    """Regression: a fix that resamples a stim array to a new dt (SysCon2's
-    "Check Input Sanity" dialog) replaces stim_array.values with a
-    differently-shaped array while the *same* modifier stays selected, then
-    calls select_stim() to refresh. Since current_stim_modifier was already
-    that modifier, the refresh used to be skipped entirely, leaving
-    stim_widget showing a stale (now wrong-shaped) texture - the next write
-    into it crashed with a numpy broadcast error."""
-    modifier = SimpleNamespace(
-        stim_array=StimArray(
-            "a",
-            neuroseq.stimulation.stim.StimType.Excitation,
-            np.zeros((2266, 10), dtype=np.float32),
-            "mV",
-            0.001,
-        ),
-        history=ProjectHistory(),
-    )
-    set_data_calls: list[np.ndarray] = []
-    fake_stim_widget = SimpleNamespace(
-        set_data=lambda stim_array: set_data_calls.append(stim_array.values),
-        set_background_data=lambda stim_array: None,
-        # Still showing the old, pre-resample shape.
-        data_values=np.zeros((1180, 10), dtype=np.float32),
-    )
-    fake_editor = SimpleNamespace(
-        logger=SimpleNamespace(debug=lambda *args, **kwargs: None),
-        stims_dict={"a": modifier},
-        current_stim_modifier=modifier,
-        draw_stim_length=4,
-        draw_stim=DrawStim(DrawStimType.Constant, 1.0, 1.0),
-        stim_type=neuroseq.stimulation.stim.StimType.Excitation,
-        stim_widget=fake_stim_widget,
-        controller=SimpleNamespace(focus_neuron_range=lambda start, stop: None),
-        set_mode=lambda mode: None,
-        set_draw_mode=lambda mode: None,
-        _stim_values_updated=lambda: None,
-        _current_stim_dt_seconds=lambda: 0.001,
-        current_stim_changed=SimpleNamespace(emit=lambda stim_array: None),
-    )
-
-    StimEditor.select_stim(fake_editor, "a")  # type: ignore[arg-type]
-
-    assert len(set_data_calls) == 1
-    assert set_data_calls[0].shape == (2266, 10)
-
-
-def test_reselecting_same_stim_after_buffer_replacement_refreshes_and_keeps_history() -> (
-    None
-):
-    """Project.replace_stim_values records grid changes as undoable edits, and
-    ReversibleAction refuses stale grids itself, so select_stim() only has to
-    refresh the widget for a replaced buffer - not drop the shared history."""
-    modifier = SimpleNamespace(
-        stim_array=StimArray(
-            "a",
-            neuroseq.stimulation.stim.StimType.Excitation,
-            np.zeros((2266, 10), dtype=np.float32),
-            "mV",
-            0.001,
-        ),
-        history=ProjectHistory(),
-    )
-    modifier.history.record_applied(ProjectCommand("edit", lambda: None, lambda: None))
-    set_data_calls: list[np.ndarray] = []
-    fake_stim_widget = SimpleNamespace(
-        set_data=lambda stim_array: set_data_calls.append(stim_array.values),
-        set_background_data=lambda stim_array: None,
-        # Same shape, different buffer (e.g. the SysCon2 "clear" fix).
-        data_values=np.zeros((2266, 10), dtype=np.float32),
-    )
-    fake_editor = SimpleNamespace(
-        logger=SimpleNamespace(debug=lambda *args, **kwargs: None),
-        stims_dict={"a": modifier},
-        current_stim_modifier=modifier,
-        draw_stim_length=4,
-        draw_stim=DrawStim(DrawStimType.Constant, 1.0, 1.0),
-        stim_type=neuroseq.stimulation.stim.StimType.Excitation,
-        stim_widget=fake_stim_widget,
-        controller=SimpleNamespace(focus_neuron_range=lambda start, stop: None),
-        set_mode=lambda mode: None,
-        set_draw_mode=lambda mode: None,
-        _stim_values_updated=lambda: None,
-        _current_stim_dt_seconds=lambda: 0.001,
-        current_stim_changed=SimpleNamespace(emit=lambda stim_array: None),
-    )
-
-    StimEditor.select_stim(fake_editor, "a")  # type: ignore[arg-type]
-
-    assert modifier.history.can_undo()
-    assert len(set_data_calls) == 1
-    assert set_data_calls[0] is modifier.stim_array.values
-
-
 def test_switching_to_a_different_stim_keeps_its_own_undo_history() -> None:
     """An ordinary switch to a genuinely different (and differently
     shaped) stim must leave that stim's own undo history untouched."""
@@ -1680,54 +1584,6 @@ def test_discard_dynamic_input_dialogs_clears_cached_dialog(qtbot: QtBot) -> Non
     assert dynamic_input._stdp_synaptic_tuning_dialog is None
     assert dynamic_input._rheobase_dialog is None
     assert dynamic_input._stdp_window_dialog is None
-
-
-def test_syscon_dt_fix_requires_confirmation_and_refreshes_editor(qtbot, mocker):
-    project = Project()
-    values = np.zeros((100, 2), dtype=np.float32)
-    values[10:15, 0] = 1
-    project.add_stim_array(
-        StimArray(
-            "target", neuroseq.stimulation.stim.StimType.Excitation, values, "1", 0.001
-        )
-    )
-    other_stim = StimArray(
-        "other",
-        neuroseq.stimulation.stim.StimType.External,
-        np.ones((10, 2)),
-        "1",
-        0.002,
-    )
-    project.add_stim_array(other_stim)
-    other_values = other_stim.values
-    trace = TraceData("calcium", np.array([[1, 2, 3]]), np.array([0]), "units", 1 / 30)
-    project.add_experiment(Experiment("exp", 0.1, [], [trace]))
-    original_traces = trace.traces
-    toolbar = QtWidgets.QToolBar()
-    editor = StimEditor(ConstrainedPanZoomController(), None, toolbar)
-    qtbot.addWidget(editor)
-    editor.set_project(project, stim_to_select="target")
-    question = mocker.patch.object(
-        QtWidgets.QMessageBox,
-        "question",
-        return_value=QtWidgets.QMessageBox.StandardButton.No,
-    )
-    assert not editor.prepare_stimulator_timestep()
-    assert project.stim_arrays["target"].values is values
-    question.return_value = QtWidgets.QMessageBox.StandardButton.Yes
-    assert editor.prepare_stimulator_timestep()
-    stim = project.stim_arrays["target"]
-    assert stim.dt == 0.0005208125
-    assert other_stim.dt == 0.002
-    assert other_stim.values is other_values
-    assert trace.dt == 1 / 30
-    assert trace.traces is original_traces
-    assert editor.stim_widget.data_values.shape == stim.values.shape
-    assert editor.current_stim_modifier.stim_array is stim
-    assert project.dirty
-    question.reset_mock()
-    assert editor.prepare_stimulator_timestep()
-    question.assert_not_called()
 
 
 @pytest.mark.parametrize(

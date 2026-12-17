@@ -16,7 +16,6 @@ from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 from neuroseq.workspace_selection import WorkspaceSelection
 
 
@@ -242,42 +241,6 @@ def test_context_menus_offer_the_node_actions(
     assert texts("section:networks") == ["Add network"]
 
 
-def test_clicking_selects_inputs_data_and_networks(
-    qtbot: QtBot, test_experiments: list[Experiment]
-) -> None:
-    project = _project(test_experiments)
-    project.add_stim_array(
-        StimArray("a", StimType.Excitation, np.ones((10, 3)), "mW", 0.01)
-    )
-    project.add_stim_array(
-        StimArray("b", StimType.Excitation, np.ones((10, 3)), "mW", 0.01)
-    )
-    project.add_network(BiologicalNetwork(name="Network A"))
-    network = BiologicalNetwork(name="Network B")
-    project.add_network(network)
-    tree = _tree(qtbot, project)
-    selection = tree.selection
-    tree.select_node("input:b")
-    assert selection.input == "b"
-    trace_id = _dataset_id(project, "first", 0)
-    tree.select_node(trace_id)
-    name = tree.require_node(trace_id).payload["name"]
-    assert selection.trace == name and selection.any_data == f"{name} [trace]"
-    spike_id = _dataset_id(project, "first", 1)
-    tree.select_node(spike_id)
-    assert selection.trace == name  # the trace view keeps its data
-    assert selection.spike == tree.require_node(spike_id).payload["name"]
-    tree.select_node(f"network:{network.id}")
-    assert selection.network_id == network.id
-    assert project.active_network_id != network.id  # selecting is not activating
-
-    selection.set_lock("input", "busy")
-    messages: list[str] = []
-    tree.message.connect(messages.append)
-    tree.select_node("input:a")
-    assert selection.input == "b" and messages == ["busy"]
-
-
 def test_selection_and_expansion_survive_a_rebuild(
     qtbot: QtBot, test_experiments: list[Experiment]
 ) -> None:
@@ -314,70 +277,6 @@ def gui(qtbot: QtBot):
     qtbot.addWidget(widget)
     yield widget
     widget.close()
-
-
-def test_double_click_makes_a_network_active(
-    gui: ProjectWorkspace, test_experiments: list[Experiment]
-) -> None:
-    gui.update_project(Project())
-    first = BiologicalNetwork(name="Network A")
-    second = BiologicalNetwork(name="Network B")
-    gui.project.add_network(first)
-    gui.project.add_network(second)
-    gui.update_project(gui.project)
-    tree = gui.project_tree
-    tree._on_double_clicked(tree.index_of(f"network:{second.id}"))
-    assert gui.project.active_network_id == second.id
-
-
-def test_biological_network_preparation_is_edited_from_the_tree(
-    gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from neuroseq.substrates.biological_network.gui.preparation_dialog import (
-        PreparationDialog,
-    )
-
-    gui.update_project(Project())
-    network = BiologicalNetwork()
-    gui.project.add_network(network)
-    gui.project_tree.refresh()
-    node = gui.project_tree.require_node(f"network:{network.id}")
-    edit = next(
-        a for a in gui.project_tree.context_menu(node).actions() if a.text() == "Edit…"
-    )
-    assert edit.isEnabled()
-
-    def accept(dialog: PreparationDialog) -> int:
-        dialog.edits["div"].setText("17")
-        dialog.edits["opsins"].setText("ChrimsonR, somBiPOLES")
-        return 1
-
-    monkeypatch.setattr(PreparationDialog, "exec", accept)
-    edit.trigger()
-    assert network.biological_network_state.preparation == {
-        "div": 17,
-        "opsins": ["ChrimsonR", "somBiPOLES"],
-    }
-
-
-def test_attaching_an_unattached_group_moves_it_under_the_network(
-    gui: ProjectWorkspace, test_experiments: list[Experiment]
-) -> None:
-    project = _project(test_experiments)
-    network = BiologicalNetwork(name="Network A")
-    project.add_network(network)
-    gui.update_project(project)
-    tree = gui.project_tree
-    assert (
-        tree.require_node("group:first")
-        in tree.require_node("data_folder:unattached").children
-    )
-    tree.attach(tree.require_node("group:first"), network.id)
-    assert project.experiments["first"].network_id == network.id
-    folder = tree.require_node(f"data_folder:{network.id}")
-    assert [g.label for g in folder.children] == ["first"]
-    project.history.undo()
-    assert project.experiments["first"].network_id is None
 
 
 def test_manage_data_shows_the_data_branch(gui: ProjectWorkspace) -> None:
@@ -417,46 +316,3 @@ def test_tree_width_and_visibility_are_remembered(qtbot: QtBot) -> None:
     splitter.setSizes([400, 600])
     splitter.splitterMoved.emit(400, 1)
     assert settings.project_tree_width == splitter.sizes()[0]
-
-
-def test_a_routines_network_cannot_be_removed_or_replaced_while_it_runs(
-    gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from tests.fake_network import FakeNetwork
-
-    project = Project()
-    model = FakeNetwork(n_neurons=2, name="Model")
-    project.add_network(model, activate=True)
-    gui.update_project(project)
-    tree = gui.project_tree
-    messages: list[str] = []
-    tree.message.connect(messages.append)
-    tree.active_lock = lambda: "A routine runs on the active network."
-
-    _answer_question(monkeypatch, True)
-    tree.remove_network(tree.require_node(f"network:{model.id}"))
-    assert model.id in project.networks
-    assert messages == ["A routine runs on the active network."]
-
-    # Adding a network whose add step activates it keeps the active one.
-    _answer_text(monkeypatch, "Network A")
-    added = tree.add_network("biological_network")
-    assert added is not None and project.active_network_id == model.id
-
-
-def test_removing_the_active_network_activates_a_runnable_one() -> None:
-    from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
-    from tests.fake_network import FakeNetwork
-
-    project = Project()
-    recorded = BiologicalNetwork(name="Imported")
-    recorded.set_plugin("stimulator", "")  # cannot run blocks
-    project.add_network(recorded)
-    model = FakeNetwork(n_neurons=2, name="Model")
-    other = FakeNetwork(n_neurons=2, name="Other")
-    project.add_network(model, activate=True)
-    project.add_network(other)
-    project.remove_network(model.id)
-    assert project.active_network_id == other.id
-    project.remove_network(other.id)
-    assert project.active_network_id is None

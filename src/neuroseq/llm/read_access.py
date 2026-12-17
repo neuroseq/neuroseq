@@ -266,13 +266,14 @@ class ReadAccess:
             )
         }
         # The current biological network's state, as before networks existed.
-        state = imaging_ops().biological_network_state(project)
+        ops = imaging_ops()
+        state = ops.biological_network_state(project) if ops is not None else None
         for key in (
             "cell_segmentation",
             "calcium_videos",
             "imaging_acquisitions",
         ):
-            root[key] = getattr(state, key)
+            root[key] = getattr(state, key, None if key == "cell_segmentation" else [])
         # Every network of the project, described in its own terms.
         root["networks"] = {
             network.id: network.describe() for network in project.networks.values()

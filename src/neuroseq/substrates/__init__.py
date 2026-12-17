@@ -11,7 +11,6 @@ use that same contract without needing an editable install."""
 #: Bundled substrates (subpackage names), in menu order.
 BUILTIN: tuple[str, ...] = (
     "python_model",
-    "biological_network",
     "recorded",
     "template",
 )

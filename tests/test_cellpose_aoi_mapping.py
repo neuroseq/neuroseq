@@ -12,8 +12,6 @@ from neuroseq import io
 from neuroseq.processing.cellpose.gui.import_dialog import AOI_PERCENT_MODE
 from neuroseq.processing.cellpose.gui.import_dialog import CUSTOM_AOI_STRATEGY
 from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
-from neuroseq.project import Project
-from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.segmentation import AOIRole
 from neuroseq.segmentation import AreasOfInterestConfig
 from neuroseq.segmentation import CircleAOI
@@ -23,7 +21,6 @@ from neuroseq.segmentation import default_aoi_config
 from neuroseq.segmentation import generate_aoi_stimulus_mapping
 from neuroseq.segmentation import point_in_circle
 from neuroseq.segmentation import point_in_square
-from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 
 
 def _save_and_reload_json(data: dict, tmp_path: Path) -> dict:
@@ -409,77 +406,3 @@ def test_dialog_aoi_persists_through_reopen(tmp_path: Path, qtbot: QtBot) -> Non
     assert reopened.square_x_spin.value() == 1.5
     assert reopened.circle_diameter_spin.value() == 6.5
     assert not reopened.show_shapes_checkbox.isChecked()
-
-
-def test_aoi_drag_import_persists_through_project_save_reload(
-    tmp_path: Path,
-    qtbot: QtBot,
-    qmessagebox_calls: list[dict[str, str]],
-) -> None:
-    """Reproduces the real user flow behind issue #518: drag an AOI shape,
-    click Import, apply the result to a project (as gui.py does), save the
-    project to a .nseq archive and reload it - the dragged mapping/config
-    must come back unchanged."""
-    dialog = _make_dialog(tmp_path, qtbot)
-    _select_aoi_strategy(dialog)
-
-    baseline_mapping = dialog._generate_stimulus_mapping(CUSTOM_AOI_STRATEGY)
-
-    # Simulate the geometry-changed signal that OverlayView emits after a
-    # real mouse drag (cell_overlay_widget.py: _aoi_pointer_up/_apply_drag).
-    dragged_config = dialog._current_aoi_config()
-    assert dragged_config is not None
-    dragged_config.square.x = 0.0
-    dragged_config.square.y = 0.0
-    dragged_config.square.role = AOIRole.EXCLUSION
-    dialog._on_overlay_aoi_geometry_changed(dragged_config)
-
-    dragged_mapping = dialog._generate_stimulus_mapping(CUSTOM_AOI_STRATEGY)
-    assert dragged_mapping != baseline_mapping
-
-    dialog._import_data()
-    imported = dialog.get_imported_data()
-    assert imported is not None
-    assert imported.aoi_config is not None
-    assert imported.aoi_config.square.role == AOIRole.EXCLUSION
-    assert imported.stimulus_to_roi == dragged_mapping
-
-    # Mirrors gui.py's _apply_cellpose_import_result, which unconditionally
-    # assigns the dialog's result onto the project.
-    project = Project()
-    biological_network_ops.set_biological_network_field(
-        project, "cell_segmentation", imported
-    )
-
-    tmp_file = tmp_path / "project_with_dragged_aoi.nseq"
-    project.save(tmp_file, SaveLoadOptions(True, True, False, True))
-
-    reloaded = Project(tmp_file)
-    assert (
-        biological_network_ops.biological_network_state(reloaded).cell_segmentation
-        is not None
-    )
-    assert (
-        biological_network_ops.biological_network_state(
-            reloaded
-        ).cell_segmentation.mapping_strategy
-        == CUSTOM_AOI_STRATEGY
-    )
-    assert (
-        biological_network_ops.biological_network_state(
-            reloaded
-        ).cell_segmentation.stimulus_to_roi
-        == dragged_mapping
-    )
-    assert (
-        biological_network_ops.biological_network_state(
-            reloaded
-        ).cell_segmentation.aoi_config
-        == dragged_config
-    )
-    assert (
-        biological_network_ops.biological_network_state(
-            reloaded
-        ).cell_segmentation.segmentation_path
-        == imported.segmentation_path
-    )

@@ -1456,6 +1456,18 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if action is not None and not action.isChecked():
             action.trigger()
 
+    def _copy_project_segmentation(self, project: Project) -> None:
+        ops = imaging_ops()
+        self.last_segmentation_import = clone_segmentation(
+            ops.biological_network_state(project).cell_segmentation
+            if ops is not None
+            else None
+        )
+        if ops is not None:
+            ops.set_biological_network_field(
+                project, "cell_segmentation", self.last_segmentation_import
+            )
+
     def load_project(
         self, project: str | pathlib.Path | Project, new_tab: bool = True
     ) -> None:
@@ -1476,12 +1488,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
         if isinstance(project, Project):
             self.logger.info("Project loaded from Project object")
-            self.last_segmentation_import = clone_segmentation(
-                imaging_ops().biological_network_state(project).cell_segmentation
-            )
-            imaging_ops().set_biological_network_field(
-                project, "cell_segmentation", self.last_segmentation_import
-            )
+            self._copy_project_segmentation(project)
             _place(project)
             return
 
@@ -1502,12 +1509,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 return
             self.logger.info(f"Project loaded from {filename}")
             self.settings.add_recent_project(str(filename))
-            self.last_segmentation_import = clone_segmentation(
-                imaging_ops().biological_network_state(result).cell_segmentation
-            )
-            imaging_ops().set_biological_network_field(
-                result, "cell_segmentation", self.last_segmentation_import
-            )
+            self._copy_project_segmentation(result)
             _place(result)
             self._warn_about_unavailable_networks(result)
 
@@ -1584,12 +1586,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.custom_analysis_widget.clear_data()
         self._last_custom_analysis = None
         if self.project is not None:
-            self.last_segmentation_import = clone_segmentation(
-                imaging_ops().biological_network_state(self.project).cell_segmentation
-            )
-            imaging_ops().set_biological_network_field(
-                self.project, "cell_segmentation", self.last_segmentation_import
-            )
+            self._copy_project_segmentation(self.project)
 
         # A replaced project must not inherit the previous run's Design dynamic
         # input state (plots, log, EPSP history) or static pattern designer;
@@ -1660,6 +1657,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         e.g. holographic stimulation export)."""
         if (
             self.project is None
+            or imaging_ops() is None
             or imaging_ops().biological_network_state(self.project).cell_segmentation
             is None
         ):
@@ -2767,7 +2765,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def _delete_segmentation(self) -> None:
         """Remove stored cellpose data from both GUI and project."""
         self.last_segmentation_import = None
-        if self.project is not None:
+        if self.project is not None and imaging_ops() is not None:
             imaging_ops().set_segmentation(self.project, None)
             self.update_limits()
         if hasattr(self, "spatial_footprint_widget"):
@@ -2790,6 +2788,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         silently overwriting the currently-open one)."""
         if (
             self.project is None
+            or imaging_ops() is None
             or imaging_ops().biological_network_state(self.project).cell_segmentation
             is None
         ):
@@ -3055,6 +3054,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 self.calcium_video_widget,
             )
             and not self._selected_network_has_fov()
+            and imaging_ops() is not None
         ):
             # Imaging data just arrived: select the network holding it, whose
             # field of view the imaging views show.

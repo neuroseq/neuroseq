@@ -7,56 +7,6 @@ from neuroseq.export import stimulus_export_dialog
 from neuroseq.project import Project
 
 
-@pytest.mark.parametrize(
-    ("mode", "selection", "expected"),
-    [
-        ("patch-clamp", "Igor2 - single array (.ibw / .csv)", "single"),
-        ("patch-clamp", "Igor2 - all arrays (.pxp)", "pxp"),
-        ("light", "SysCon2", "syscon"),
-        ("light", "Igor2 - all arrays (.pxp)", "pxp"),
-        ("light", "Igor2 - single neuron (.ibw / .csv)", "single"),
-    ],
-)
-def test_format_selection_routes_to_export(monkeypatch, mode, selection, expected):
-    chooser = Mock(return_value=(selection, True))
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getItem", chooser)
-    single = Mock()
-    pxp = Mock()
-    syscon = Mock()
-    monkeypatch.setattr(stimulus_export_dialog, "_export_single_wave", single)
-    monkeypatch.setattr(stimulus_export_dialog, "_export_pxp", pxp)
-    project = Project()
-
-    stimulus_export_dialog.show_stimulus_export_dialog(
-        project, mode, current_stim_name="selected", open_stimulator_export=syscon
-    )
-
-    args = chooser.call_args.args
-    assert args[1] == (
-        "Export patch clamp input" if mode == "patch-clamp" else "Export light input"
-    )
-    assert args[3] == (
-        ["Igor2 - single array (.ibw / .csv)", "Igor2 - all arrays (.pxp)"]
-        if mode == "patch-clamp"
-        else [
-            "SysCon2",
-            "Igor2 - all arrays (.pxp)",
-            "Igor2 - single neuron (.ibw / .csv)",
-        ]
-    )
-    assert [single.called, pxp.called, syscon.called] == [
-        expected == "single",
-        expected == "pxp",
-        expected == "syscon",
-    ]
-    if expected == "single":
-        single.assert_called_once_with(project, "selected", None)
-    elif expected == "pxp":
-        pxp.assert_called_once_with(project, None)
-    else:
-        syscon.assert_called_once_with()
-
-
 @pytest.mark.parametrize("mode", ["patch-clamp", "light"])
 def test_cancelled_format_selection_does_not_start_export(monkeypatch, mode):
     monkeypatch.setattr(

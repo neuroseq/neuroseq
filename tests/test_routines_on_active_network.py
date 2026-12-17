@@ -4,38 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from neuroseq.core.capabilities import StateContinuity
 from neuroseq.project import Project
-from neuroseq.stimulation.dynamic_input.active_network import rheobase_requires
-from neuroseq.stimulation.dynamic_input.active_network import routine_target
-from neuroseq.stimulation.dynamic_input.active_network import stdp_requires
-from neuroseq.stimulation.dynamic_input.active_network import tuning_requires
-from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 from tests.fake_network import FakeNetwork
 from tests.fake_network import spiking_capabilities
-
-
-def test_requirements_say_why_a_network_does_not_qualify() -> None:
-    episodic = FakeNetwork(name="Chip", capabilities=spiking_capabilities())
-    continuous = FakeNetwork(
-        name="Model", capabilities=spiking_capabilities(StateContinuity.CONTINUOUS)
-    )
-    assert rheobase_requires(episodic) is None
-    reason = stdp_requires(episodic)
-    assert reason is not None and "episodic" in reason
-    assert "membrane voltage" in (stdp_requires(continuous) or "")
-    biological_network = BiologicalNetwork(name="Network")
-    assert stdp_requires(biological_network) is None
-    assert rheobase_requires(biological_network) is None
-    assert tuning_requires(biological_network) is not None
-    project = Project()
-    target = routine_target(project, rheobase_requires)
-    assert target.network is None and target.why_not is not None
-    project.add_network(biological_network)
-    assert (
-        routine_target(project, rheobase_requires).text
-        == "Network (biological_network, hand-off)"
-    )
 
 
 def test_an_episodic_network_gets_each_routine_block_after_the_last() -> None:

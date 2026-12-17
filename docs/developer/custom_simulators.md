@@ -23,6 +23,24 @@ checkouts without substrate entry points can live alongside the adapters as
 dependencies. Install any other dependencies in the `neuroseq` environment.
 Restart NeuroSeq after adding or changing checkouts.
 
+One repository can also supply devices and processing tools alongside its
+substrate. Declare each contribution in its own entry-point group:
+
+```toml
+[project.entry-points."neuroseq.devices"]
+my_device = "my_package.devices.instrument.adapter:ADAPTER"
+
+[project.entry-points."neuroseq.processing"]
+my_processor = "my_package.processing.adapter:ADAPTER"
+```
+
+Discovery reads all three groups from local checkouts and installed packages.
+Devices declare their roles through `BaseDeviceAdapter` and provide optional
+connection controls through `DEVICE_GUI`. The application owns shared
+connections; substrate networks refer to devices by registry key. Device
+discovery works before any substrate is loaded. A local entry takes precedence
+over an installed entry with the same name within its own group.
+
 The private directory is ignored by Git and excluded from NeuroSeq's wheel,
 source distribution, public architecture checks and coverage. Installed substrate
 packages use the same entry-point group; a local entry takes precedence over an
