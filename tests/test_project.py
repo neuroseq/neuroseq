@@ -4,23 +4,25 @@ import json
 import zipfile
 from pathlib import Path
 
-import brian2 as b2
-import brian2.numpy_ as np
+import numpy as np
 import pytest
-from brian2.tests.utils import assert_allclose
 
 from neuroseq.data import Experiment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
-from neuroseq.example_projects import default_project
-from neuroseq.export.power_lut import PowerLut
-from neuroseq.export.syscon2_export_service import SysconExportSettings
-from neuroseq.importers.importer_cellpose import CellposeImportResult
+from neuroseq.devices.syscon2 import biological_network_settings as syscon2_settings
+from neuroseq.devices.syscon2.biological_network_settings import settings_of
+from neuroseq.devices.syscon2.export_service import SysconExportSettings
+from neuroseq.devices.syscon2.power_lut import PowerLut
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.segmentation import Segmentation
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
+from neuroseq.substrates.python_model.adapter import add_python_model_network
+from neuroseq.substrates.python_model.adapter import python_model_network
 
 
 def _make_experiment(
@@ -66,23 +68,6 @@ def test_add_experimental_data_overwrite_raises_error() -> None:
     assert project.experiments["test_experiment"].data[1].spike_indices.shape == (3,)
     assert project.experiments["test_experiment"].data[1].spike_times.shape == (3,)
     assert project.max_time_secs == pytest.approx(3.7, abs=0.01)
-
-
-def test_update_limits_normalizes_quantity_values_to_float() -> None:
-    project = Project()
-    project.experiments["legacy"] = Experiment("legacy", 2.0 * b2.second, [], [])
-    project.stim_arrays["legacy_stim"] = StimArray(
-        "legacy_stim",
-        StimType.Excitation,
-        np.zeros((8, 3), dtype=np.float32),
-        "nS",
-        0.5 * b2.second,
-    )
-    project.update_limits()
-
-    assert isinstance(project.max_time_secs, float)
-    assert project.max_time_secs == pytest.approx(4.0)
-    assert project.max_neurons == 3
 
 
 def test_append_experimental_data() -> None:
@@ -311,331 +296,6 @@ def test_append_experimental_data_disjoint_neurons_with_offset_raises() -> None:
     )
 
 
-def test_save_load(
-    project_nmda: Project, tmp_path: Path, test_experiment: Experiment
-) -> None:
-    tmp_file = tmp_path / "project.nseq"
-    assert project_nmda.filepath is None
-
-    # simulate for 1 second, save checkpoint, then simulate for another second
-    project_nmda.run_simulation(0.1)
-    project_nmda.b2_model.store("after_0.1s")
-    project_nmda.run_simulation(0.1)
-
-    # add some experimental data
-    project_nmda.add_experiment(test_experiment)
-
-    # save project including everything
-    save_options = SaveLoadOptions(True, True, True, True)
-    project_nmda.save(tmp_file, save_options)
-    assert project_nmda.filepath == tmp_file
-
-    reconstructed_project = Project(tmp_file)
-    assert reconstructed_project.filepath == tmp_file
-
-    assert reconstructed_project.b2_model.seed == project_nmda.b2_model.seed
-    assert (
-        reconstructed_project.b2_model.network["neurons"].dt
-        == project_nmda.b2_model.network["neurons"].dt
-    )
-
-    # synapses
-    for neurongroupname in ["neuron_input", "neurons"]:
-        for var in project_nmda.b2_model.network.get_states()[neurongroupname]:
-            assert_allclose(
-                getattr(reconstructed_project.b2_model.network[neurongroupname], var),
-                getattr(project_nmda.b2_model.network[neurongroupname], var),
-                verbose=True,
-            )
-
-    assert_allclose(
-        reconstructed_project.b2_model.network["neurons"].g,
-        project_nmda.b2_model.network["neurons"].g,
-        verbose=True,
-    )
-    assert_allclose(
-        project_nmda.b2_model.network["S"].g,
-        reconstructed_project.b2_model.network["S"].g,
-    )
-
-    # test synapses
-    for var in project_nmda.b2_model.network.get_states()["S"]:
-        assert_allclose(
-            getattr(reconstructed_project.b2_model.network["S"], var),
-            getattr(project_nmda.b2_model.network["S"], var),
-            verbose=True,
-        )
-
-    for name in ["M", "Mn"]:
-        for var in project_nmda.b2_model.network.get_states()[name]:
-            assert_allclose(
-                getattr(reconstructed_project.b2_model.network[name], var),
-                getattr(project_nmda.b2_model.network[name], var),
-                verbose=True,
-            )
-
-    assert reconstructed_project.b2_model.parameters == project_nmda.b2_model.parameters
-
-    # simulation data at save time is restored
-    assert len(reconstructed_project.b2_model.network["M"].t) == 2000
-    assert reconstructed_project.b2_model.network["M"].t[-1] == pytest.approx(
-        0.2, abs=0.001
-    )
-    assert_allclose(
-        project_nmda.b2_model.network["M"].g,
-        reconstructed_project.b2_model.network["M"].g,
-    )
-    assert_allclose(
-        project_nmda.b2_model.network["Mn"].g,
-        reconstructed_project.b2_model.network["Mn"].g,
-    )
-
-    # as are checkpoints
-    assert len(reconstructed_project.b2_model.checkpoints) == 2
-    assert "after_0.1s" in reconstructed_project.b2_model.checkpoints
-    reconstructed_project.b2_model.restore("after_0.1s")
-    assert len(reconstructed_project.b2_model.network["M"].t) == 1000
-    assert reconstructed_project.b2_model.network["M"].t[-1] == pytest.approx(
-        0.1, abs=0.001
-    )
-
-    # as well as experimental data
-    assert len(reconstructed_project.experiments) == 1
-    assert "test_exp" in reconstructed_project.experiments
-    exp = reconstructed_project.experiments["test_exp"]
-    assert exp.duration == pytest.approx(test_experiment.duration)
-    assert len(exp.timepoints) == 3
-    assert len(exp.data) == 2
-    loaded_trace_data = exp.data[0]
-    test_trace_data = test_experiment.data[0]
-    assert isinstance(loaded_trace_data, TraceData)
-    assert isinstance(test_trace_data, TraceData)
-    assert loaded_trace_data.name == test_trace_data.name
-    assert loaded_trace_data.units == test_trace_data.units
-    assert loaded_trace_data.dt == pytest.approx(test_trace_data.dt)
-    assert np.allclose(loaded_trace_data.traces, test_trace_data.traces)
-    loaded_spike_data = exp.data[1]
-    test_spike_data = test_experiment.data[1]
-    assert isinstance(loaded_spike_data, SpikeData)
-    assert isinstance(test_spike_data, SpikeData)
-    assert loaded_spike_data.name == test_spike_data.name
-    assert np.allclose(loaded_spike_data.spike_indices, test_spike_data.spike_indices)
-    assert np.allclose(loaded_spike_data.spike_times, test_spike_data.spike_times)
-
-    # and simulations can be continued: run for 1s so that both models have run for 0.2s from the same initial conditions
-    reconstructed_project.run_simulation(0.1)
-    assert_allclose(
-        project_nmda.b2_model.network["M"].g,
-        reconstructed_project.b2_model.network["M"].g,
-    )
-    assert_allclose(
-        project_nmda.b2_model.network["Mn"].g,
-        reconstructed_project.b2_model.network["Mn"].g,
-    )
-
-
-def test_save_load_without_simulation(tmp_path: Path) -> None:
-    project = default_project()
-    assert project.b2_model.must_be_rebuilt is True
-    assert [obj.name for obj in project.b2_model.network.objects] == []
-
-    tmp_file = tmp_path / "nosim.nseq"
-    project.save(tmp_file, SaveLoadOptions(True, True, True, True))
-
-    with zipfile.ZipFile(tmp_file) as zf:
-        assert "b2_stored_state.pkl" not in zf.namelist()
-
-    reconstructed_project = Project(tmp_file)
-    assert reconstructed_project.b2_model.checkpoints == []
-    assert reconstructed_project.filepath == tmp_file
-    reconstructed_project.run_simulation(0.01)
-
-
-def test_stim_array_simulation_padding() -> None:
-    sim_time = 0.010
-    stim_padding_seconds = 3
-    arr = np.random.rand(100, 30)
-    project = default_project()
-    project.stim_arrays["stim"] = StimArray(
-        "stim", StimType.Excitation, arr.copy(), "mS", dt=0.001
-    )
-    assert project.stim_arrays["stim"].values.shape == (100, 30)
-    project.run_simulation(sim_time, stim_array_padding_seconds=stim_padding_seconds)
-    new_stim_array = project.stim_arrays["stim"]
-    # timed array length is simulation length + padding
-    assert new_stim_array.values.shape[0] == pytest.approx(
-        sim_time / 0.001 + stim_padding_seconds / 0.001
-    )
-    # timed array is padded with zeros - original values are preserved
-    assert np.allclose(new_stim_array.values[0:100, :], arr)
-    assert np.max(new_stim_array.values[100:, :]) == pytest.approx(0)
-
-
-def test_trim_windows_simulated_trace_and_restores_on_regrow() -> None:
-    """Trimming a stim windows its simulated trace; regrowing restores it.
-
-    The stim array is the authoritative timeline, so ``get_data`` clips
-    simulated traces to the longest stim. Because this is non-destructive, the
-    full trace comes back when the stim length is restored (as undo does).
-    """
-    project = default_project()
-    project.run_simulation(0.05)
-    trace_name = project.get_data_names(TraceData)[0]
-
-    full = project.get_data(trace_name, TraceData)
-    assert full is not None
-    full_samples = full.traces.shape[1]
-
-    # Trim to 0.02 s: the trace is windowed to that many of its own samples.
-    for name, stim_array in project.stim_arrays.items():
-        n_rows = round(0.02 / stim_array.dt)
-        project.replace_stim_values(name, stim_array.values[:n_rows])
-    clipped = project.get_data(trace_name, TraceData)
-    assert clipped is not None
-    expected_samples = round(0.02 / full.dt)
-    assert clipped.traces.shape[1] == expected_samples
-    assert clipped.traces.shape[1] < full_samples
-
-    # Regrowing the stim (what undo does) restores the full recording.
-    project.pad_stim_arrays(0.05)
-    restored = project.get_data(trace_name, TraceData)
-    assert restored is not None
-    assert restored.traces.shape[1] == full_samples
-
-
-def test_trace_read_budget_downsamples_time_to_fit_ram() -> None:
-    """Simulated traces are decimated in time to fit max_ram_trace_plot_matrix.
-
-    Mirrors the synapse-plot RAM budget: the neuron axis is preserved and only
-    the time axis is strided, with dt scaled up to match. Non-destructive --
-    a larger budget yields the full-resolution trace again.
-    """
-    project = default_project()
-    # 100 neurons for 0.3 s at 0.1 ms recording => ~1.1 MB trace, enough to
-    # exceed a 1 MB budget and trigger downsampling (the simulation cost is per
-    # time step, so many neurons for a short time keeps it quick).
-    project.b2_model.define_neuronnumber("P", 100)
-    project.run_simulation(0.3)
-    trace_name = project.get_data_names(TraceData)[0]
-
-    project.max_ram_trace_plot_matrix = 0  # no limit
-    full = project.get_data(trace_name, TraceData)
-    assert full is not None
-    n_neurons, n_time = full.traces.shape
-    assert full.traces.nbytes > 1024 * 1024  # exceeds the 1 MB budget below
-
-    project.max_ram_trace_plot_matrix = 1
-    budgeted = project.get_data(trace_name, TraceData)
-    assert budgeted is not None
-    # Neuron axis untouched; time strided down; result fits the budget.
-    assert budgeted.traces.shape[0] == n_neurons
-    assert budgeted.traces.shape[1] < n_time
-    assert budgeted.traces.nbytes <= 1024 * 1024
-    # dt scales with the stride, and the array is a contiguous copy (so the
-    # full-resolution monitor buffer is not pinned by a strided view).
-    assert budgeted.dt > full.dt
-    assert budgeted.traces.flags["C_CONTIGUOUS"]
-
-    # Raising the budget again returns the full-resolution trace.
-    project.max_ram_trace_plot_matrix = 0
-    restored = project.get_data(trace_name, TraceData)
-    assert restored is not None
-    assert restored.traces.shape[1] == n_time
-
-
-def test_pad_stim_arrays_to_neuron_count() -> None:
-    arr = np.random.rand(100, 30)
-    project = default_project()
-    project.stim_arrays["stim"] = StimArray(
-        "stim", StimType.Excitation, arr.copy(), "mS", dt=0.001
-    )
-    # widen the neuron axis: new columns are zero, existing data preserved
-    project.pad_stim_arrays_to_neuron_count(50)
-    widened = project.stim_arrays["stim"]
-    assert widened.values.shape == (100, 50)
-    assert np.allclose(widened.values[:, :30], arr)
-    assert np.max(widened.values[:, 30:]) == pytest.approx(0)
-    # never shrinks: a smaller target is a no-op
-    project.pad_stim_arrays_to_neuron_count(10)
-    assert project.stim_arrays["stim"].values.shape == (100, 50)
-
-
-def test_resize_stim_arrays_to_neuron_count_grows_and_trims() -> None:
-    arr = np.random.rand(100, 30)
-    project = default_project()
-    project.stim_arrays["stim"] = StimArray(
-        "stim", StimType.Excitation, arr.copy(), "mS", dt=0.001
-    )
-    # grow to 50 (trailing zeros, existing data preserved)
-    project.resize_stim_arrays_to_neuron_count(50)
-    assert project.stim_arrays["stim"].values.shape == (100, 50)
-    assert np.allclose(project.stim_arrays["stim"].values[:, :30], arr)
-    # trim back to 10 (the reported case: neuron count reduced -> array cut)
-    project.resize_stim_arrays_to_neuron_count(10)
-    assert project.stim_arrays["stim"].values.shape == (100, 10)
-    assert np.allclose(project.stim_arrays["stim"].values, arr[:, :10])
-
-
-def test_run_simulation_widens_stim_arrays_to_neuron_count() -> None:
-    # Reproduces the "neuron count locked" bug: editing the neuron count up
-    # used to crash the run with an out-of-bounds stim index. The run must now
-    # auto-widen the stim arrays to the model's neuron count.
-    project = default_project()
-    model = project.b2_model
-    stim_names = list(project.stim_arrays.keys())
-    assert stim_names, "default project is expected to define stim arrays"
-    original_width = project.stim_arrays[stim_names[0]].values.shape[1]
-
-    new_count = original_width + 17
-    model.functions["neurongroups"]["P"]["neuronnumber"]["modify"](new_count)
-    assert model.get_defined_neuron_count() == new_count
-
-    project.run_simulation(0.01)
-
-    for name in stim_names:
-        assert project.stim_arrays[name].values.shape[1] >= new_count
-    assert new_count == model.network["P"].N
-
-
-def test_stim_array_padding() -> None:
-    arr = np.random.rand(1000, 30)
-    project = default_project()
-    project.stim_arrays["stim"] = StimArray(
-        "stim", StimType.Excitation, arr, "mS", dt=0.001
-    )
-    assert project.stim_arrays["stim"].values.shape == (1000, 30)
-    # pad to 1.2s
-    project.pad_stim_arrays(1.2)
-    new_stim_array = project.stim_arrays["stim"]
-    assert new_stim_array.values.shape[0] == pytest.approx(1200, abs=1)
-    assert np.allclose(new_stim_array.values[0 : arr.shape[0], :], arr)
-    assert np.max(new_stim_array.values[1000:, :]) == pytest.approx(0)
-    # pad to 2s
-    project.pad_stim_arrays(2)
-    new_stim_array = project.stim_arrays["stim"]
-    assert new_stim_array.values.shape[0] == pytest.approx(2000, abs=1)
-    assert np.allclose(new_stim_array.values[0 : arr.shape[0], :], arr)
-    assert np.max(new_stim_array.values[1000:, :]) == pytest.approx(0)
-
-
-def test_stim_array_trimming(project_ornstein: Project) -> None:
-    arr = np.random.rand(1000, 30)
-    # make that last 100 values (0.1s) zero
-    arr[900:, :] = 0
-    project_ornstein.stim_arrays["stim"] = StimArray(
-        "stim", StimType.Excitation, arr, "mS", dt=0.001
-    )
-    assert project_ornstein.stim_arrays["stim"].values.shape == (1000, 30)
-    assert np.sum(project_ornstein.stim_arrays["stim"].values[900:, :]) == 0
-    # last 0.1 seconds have no non-zero stimuli
-    assert project_ornstein.trim_stim_array_would_delete_data(1.0) is False
-    assert project_ornstein.trim_stim_array_would_delete_data(0.901) is False
-    assert project_ornstein.trim_stim_array_would_delete_data(0.899) is True
-    assert project_ornstein.trim_stim_array_would_delete_data(0.95) is False
-    assert project_ornstein.trim_stim_array_would_delete_data(0.5) is True
-    assert project_ornstein.trim_stim_array_would_delete_data(0) is True
-
-
 def test_trim_would_delete_negative_or_cancelling_values() -> None:
     project = Project()
     values = np.zeros((10, 2))
@@ -649,69 +309,17 @@ def test_trim_would_delete_negative_or_cancelling_values() -> None:
     assert project.trim_stim_array_would_delete_data(0.008) is True
 
 
-def test_simulation_timeline_seconds_uses_longest_stim() -> None:
+def test_protocol_duration_seconds_uses_longest_stim() -> None:
     project = Project()
-    assert project.simulation_timeline_seconds() == pytest.approx(0.0)
+    assert project.protocol_duration_seconds() == pytest.approx(0.0)
     project.add_stim_array(
         StimArray("a", StimType.Excitation, np.zeros((1000, 2)), "mV", dt=0.001)
     )
     project.add_stim_array(
         StimArray("b", StimType.Excitation, np.zeros((3000, 2)), "mV", dt=0.001)
     )
-    assert project.simulation_timeline_seconds() == pytest.approx(3.0)
-
-
-def test_clip_simulated_data_windows_to_stim_timeline() -> None:
-    project = Project()
-    project.add_stim_array(
-        StimArray("stim", StimType.Excitation, np.zeros((4000, 2)), "mV", dt=0.001)
-    )
-    # 10 s of simulated data at 1 ms; the 4 s stim timeline windows it to 4000.
-    trace = TraceData(
-        "Simulation :: G / v",
-        np.arange(20000).reshape(2, 10000).astype(np.float32),
-        np.array([0, 1]),
-        "mV",
-        0.001,
-    )
-    clipped = project._clip_trace_to_timeline(trace)
-    assert clipped is not None
-    assert clipped.traces.shape == (2, 4000)
-
-    spikes = SpikeData(
-        "Simulation :: G",
-        np.array([0, 1, 0, 1]),
-        np.array([1.0, 3.0, 5.0, 7.0]),
-    )
-    clipped_spikes = project._clip_spike_to_timeline(spikes)
-    assert clipped_spikes is not None
-    assert clipped_spikes.spike_times.tolist() == [1.0, 3.0]
-    assert clipped_spikes.spike_indices.tolist() == [0, 1]
-
-    synapse = SynapseData(
-        "Simulation :: S / w",
-        np.zeros((2, 2, 5), dtype=np.float32),
-        np.array([0.0, 2.0, 4.0, 6.0, 8.0]),
-    )
-    clipped_synapse = project._clip_synapse_to_timeline(synapse)
-    assert clipped_synapse is not None
-    assert clipped_synapse.timestamps.tolist() == [0.0, 2.0, 4.0]
-    assert clipped_synapse.values.shape == (2, 2, 3)
-
-
-def test_clip_simulated_data_no_op_without_stim_arrays() -> None:
-    project = Project()
-    trace = TraceData(
-        "Simulation :: G / v",
-        np.zeros((2, 100), dtype=np.float32),
-        np.array([0, 1]),
-        "mV",
-        0.001,
-    )
-    # No stim array means no authoritative timeline; data is returned unclipped.
-    clipped = project._clip_trace_to_timeline(trace)
-    assert clipped is not None
-    assert clipped.traces.shape == (2, 100)
+    assert project.protocol_duration_seconds() == pytest.approx(3.0)
+    assert project.protocol_duration_seconds(["a"]) == pytest.approx(1.0)
 
 
 def test_stim_array_properties() -> None:
@@ -764,7 +372,11 @@ def test_update_stim_array_properties_decrease_trims_whole_project_consistently(
     neurons that no longer existed anywhere else. It must trim the whole
     project consistently - the same behavior as Trim to Mapped Neurons."""
     project = Project()
-    project.cellpose_data = _cellpose_result_with_mapping({0: 10, 1: 11, 2: 12, 3: 13})
+    biological_network_ops.set_biological_network_field(
+        project,
+        "cell_segmentation",
+        _cellpose_result_with_mapping({0: 10, 1: 11, 2: 12, 3: 13}),
+    )
     project.add_stim_array(
         StimArray(
             "edited",
@@ -818,8 +430,16 @@ def test_update_stim_array_properties_decrease_trims_whole_project_consistently(
     assert isinstance(reloaded_spikes, SpikeData)
     assert np.array_equal(reloaded_spikes.spike_indices, [0, 1])
     # the cellpose mapping drops entries for the now-removed neurons (2, 3)
-    assert project.cellpose_data is not None
-    assert project.cellpose_data.stimulus_to_cellpose_mapping == {0: 10, 1: 11}
+    assert (
+        biological_network_ops.biological_network_state(project).cell_segmentation
+        is not None
+    )
+    assert biological_network_ops.biological_network_state(
+        project
+    ).cell_segmentation.stimulus_to_roi == {
+        0: 10,
+        1: 11,
+    }
 
 
 def test_add_stim_array_coerces_1d_values_to_2d() -> None:
@@ -903,14 +523,18 @@ def test_update_limits_include_cellpose_neuron_count() -> None:
             0.001,
         )
     )
-    project.cellpose_data = CellposeImportResult(
-        image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
-        overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
-        trace_data=None,
-        spike_data=None,
-        original_cellpose_ids=np.arange(100, dtype=np.int32),
-        stimulus_to_cellpose_mapping=None,
+    biological_network_ops.set_biological_network_field(
+        project,
+        "cell_segmentation",
+        Segmentation(
+            image_path=Path("dummy.png"),
+            label_image=np.zeros((2, 2), dtype=np.int32),
+            overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
+            trace_data=None,
+            spike_data=None,
+            roi_ids=np.arange(100, dtype=np.int32),
+            stimulus_to_roi=None,
+        ),
     )
 
     project.update_limits()
@@ -935,14 +559,18 @@ def test_update_limits_uses_mapping_size_once_cellpose_ids_are_mapped() -> None:
             0.001,
         )
     )
-    project.cellpose_data = CellposeImportResult(
-        image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
-        overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
-        trace_data=None,
-        spike_data=None,
-        original_cellpose_ids=np.arange(100, dtype=np.int32),
-        stimulus_to_cellpose_mapping={0: 5, 1: 7, 2: 9},
+    biological_network_ops.set_biological_network_field(
+        project,
+        "cell_segmentation",
+        Segmentation(
+            image_path=Path("dummy.png"),
+            label_image=np.zeros((2, 2), dtype=np.int32),
+            overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
+            trace_data=None,
+            spike_data=None,
+            roi_ids=np.arange(100, dtype=np.int32),
+            stimulus_to_roi={0: 5, 1: 7, 2: 9},
+        ),
     )
 
     project.update_limits()
@@ -952,20 +580,22 @@ def test_update_limits_uses_mapping_size_once_cellpose_ids_are_mapped() -> None:
 
 def _cellpose_data_with_mapping(
     mapping: dict[int, int] | None,
-) -> CellposeImportResult:
-    return CellposeImportResult(
+) -> Segmentation:
+    return Segmentation(
         image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
+        label_image=np.zeros((2, 2), dtype=np.int32),
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        stimulus_to_cellpose_mapping=mapping,
+        stimulus_to_roi=mapping,
     )
 
 
 def test_remap_cellpose_indices_updates_trace_and_spike_data() -> None:
     project = Project()
-    project.cellpose_data = _cellpose_data_with_mapping({4: 0, 7: 1})
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_data_with_mapping({4: 0, 7: 1})
+    )
     experiment = Experiment(
         "exp",
         1.0,
@@ -989,8 +619,10 @@ def test_remap_cellpose_indices_updates_trace_and_spike_data() -> None:
     )
     project.add_experiment(experiment)
 
-    project.cellpose_data = _cellpose_data_with_mapping({9: 0, 2: 1})
-    failed = project.remap_cellpose_indices()
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_data_with_mapping({9: 0, 2: 1})
+    )
+    failed = biological_network_ops.remap_segmentation_indices(project)
 
     assert failed == []
     remapped_trace, remapped_spike = project.experiments["exp"].data
@@ -1006,7 +638,9 @@ def test_remap_cellpose_indices_updates_trace_and_spike_data() -> None:
 
 def test_remap_cellpose_indices_leaves_data_without_raw_ids_untouched() -> None:
     project = Project()
-    project.cellpose_data = _cellpose_data_with_mapping({4: 0})
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_data_with_mapping({4: 0})
+    )
     patch_clamp_trace = TraceData(
         "patch_clamp",
         np.zeros((1, 10), dtype=np.float32),
@@ -1016,7 +650,7 @@ def test_remap_cellpose_indices_leaves_data_without_raw_ids_untouched() -> None:
     )
     project.add_experiment(Experiment("exp", 1.0, [0.0, 1.0], [patch_clamp_trace]))
 
-    failed = project.remap_cellpose_indices()
+    failed = biological_network_ops.remap_segmentation_indices(project)
 
     assert failed == []
     assert patch_clamp_trace.indices.tolist() == [12]
@@ -1024,7 +658,9 @@ def test_remap_cellpose_indices_leaves_data_without_raw_ids_untouched() -> None:
 
 def test_remap_cellpose_indices_reports_experiments_with_invalid_mapping() -> None:
     project = Project()
-    project.cellpose_data = _cellpose_data_with_mapping({4: 0, 7: 1})
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_data_with_mapping({4: 0, 7: 1})
+    )
     trace_data = TraceData(
         "traces",
         np.zeros((2, 10), dtype=np.float32),
@@ -1037,8 +673,10 @@ def test_remap_cellpose_indices_reports_experiments_with_invalid_mapping() -> No
 
     # Two stimulus IDs target Cellpose id 0 - a duplicate that
     # _resolve_suite2p_indices rejects.
-    project.cellpose_data = _cellpose_data_with_mapping({0: 0, 1: 0})
-    failed = project.remap_cellpose_indices()
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_data_with_mapping({0: 0, 1: 0})
+    )
+    failed = biological_network_ops.remap_segmentation_indices(project)
 
     assert failed == ["exp"]
     # left unchanged rather than corrupted
@@ -1052,16 +690,20 @@ def test_remap_cellpose_indices_applies_linear_offset() -> None:
     bare None there and silently treat it as no mapping (pure identity),
     dropping the offset entirely."""
     project = Project()
-    project.cellpose_data = CellposeImportResult(
-        image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
-        overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
-        trace_data=None,
-        spike_data=None,
-        original_cellpose_ids=np.array([0, 1, 2, 3], dtype=np.int32),
-        stimulus_to_cellpose_mapping=None,
-        mapping_strategy="Linear",
-        linear_offset=2,
+    biological_network_ops.set_biological_network_field(
+        project,
+        "cell_segmentation",
+        Segmentation(
+            image_path=Path("dummy.png"),
+            label_image=np.zeros((2, 2), dtype=np.int32),
+            overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
+            trace_data=None,
+            spike_data=None,
+            roi_ids=np.array([0, 1, 2, 3], dtype=np.int32),
+            stimulus_to_roi=None,
+            mapping_strategy="Linear",
+            linear_offset=2,
+        ),
     )
     trace_data = TraceData(
         "traces",
@@ -1073,7 +715,7 @@ def test_remap_cellpose_indices_applies_linear_offset() -> None:
     )
     project.add_experiment(Experiment("exp", 1.0, [0.0, 1.0], [trace_data]))
 
-    failed = project.remap_cellpose_indices()
+    failed = biological_network_ops.remap_segmentation_indices(project)
 
     assert failed == []
     # Linear offset 2 over ids [0,1,2,3] -> [2,3,0,1] (see
@@ -1102,82 +744,6 @@ def test_stim_array_rename() -> None:
     assert len(project.stim_arrays) == 0
 
 
-def test_issues_with_appending_experimental_data_valid(
-    project_nmda: Project, make_trace_data, make_spike_data
-) -> None:
-    experiment = Experiment(
-        "exp",
-        1.0,
-        [0.0, 0.5, 1.0],
-        [
-            make_trace_data(n_neurons=5, n_timestamps=1000, dt=0.001),
-            make_spike_data(n_neurons=5, max_time_secs=1.0),
-        ],
-    )
-    project_nmda.add_experiment(experiment)
-    # number of neurons and dt match, so no issues appending this data
-    assert (
-        project_nmda.issues_with_appending_experimental_data(
-            "exp",
-            [
-                make_trace_data(n_neurons=5, n_timestamps=100, dt=0.001),
-                make_spike_data(n_neurons=5, max_time_secs=0.10),
-            ],
-        )
-        == ""
-    )
-
-
-def test_issues_with_appending_experimental_data_invalid(
-    project_nmda: Project, make_trace_data, make_spike_data
-) -> None:
-    experiment = Experiment(
-        "exp",
-        1.0,
-        [0.0, 0.5, 1.0],
-        [
-            make_trace_data(n_neurons=5, n_timestamps=1000, dt=0.001),
-            make_spike_data(n_neurons=5, max_time_secs=1.0),
-        ],
-    )
-    project_nmda.add_experiment(experiment)
-
-    # experiment doesn't exist
-    assert "exist" in project_nmda.issues_with_appending_experimental_data(
-        "nonexistent_exp",
-        [],
-    )
-
-    # data names match but types do not
-    assert "data" in project_nmda.issues_with_appending_experimental_data(
-        "exp",
-        [
-            make_spike_data(name="test_traces", n_neurons=5, max_time_secs=0.20),
-            make_spike_data(n_neurons=5, max_time_secs=0.20),
-        ],
-    )
-
-    # data names don't match
-    assert "name" in project_nmda.issues_with_appending_experimental_data(
-        "exp",
-        [
-            make_trace_data(n_neurons=5, n_timestamps=100, dt=0.001, name="wrong_name"),
-            make_spike_data(n_neurons=5, max_time_secs=0.10),
-        ],
-    )
-
-    # number of neurons is now allowed to mismatch with current data with replacing
-
-    # dt doesn't match
-    assert "dt" in project_nmda.issues_with_appending_experimental_data(
-        "exp",
-        [
-            make_trace_data(n_neurons=5, n_timestamps=100, dt=0.002),
-            make_spike_data(n_neurons=5, max_time_secs=0.10),
-        ],
-    )
-
-
 @pytest.mark.parametrize("legacy_metadata", [False, True])
 def test_save_load_preserves_independent_dataset_timing(
     tmp_path: Path, legacy_metadata: bool
@@ -1185,7 +751,13 @@ def test_save_load_preserves_independent_dataset_timing(
     project = Project()
     for name, dt in (("fast", 0.0005), ("slow", 0.002)):
         project.add_stim_array(
-            StimArray(name, StimType.External, np.arange(8).reshape(8, 1), "pA", dt)
+            StimArray(
+                name,
+                StimType.External,
+                np.arange(8, dtype=np.float32).reshape(8, 1),
+                "pA",
+                dt,
+            )
         )
     trace = TraceData("calcium", np.array([[1, 2, 3]]), np.array([0]), "units", 1 / 30)
     project.add_experiment(Experiment("exp", 0.1, [], [trace]))
@@ -1218,7 +790,7 @@ def test_save_load_preserves_independent_dataset_timing(
 
 def test_project_power_luts_persist_through_save_load(tmp_path: Path) -> None:
     project = Project()
-    project.power_luts = {
+    settings_of(project).power_luts = {
         1100: PowerLut(
             description="synthetic",
             tuples=((0.0, 0.0), (100.0, 50.0)),
@@ -1229,9 +801,9 @@ def test_project_power_luts_persist_through_save_load(tmp_path: Path) -> None:
     project.save(filepath, SaveLoadOptions(True, True, True, True))
 
     loaded = Project(filepath)
-    assert 1100 in loaded.power_luts
-    assert loaded.power_luts[1100].description == "synthetic"
-    assert loaded.power_luts[1100].tuples == ((0.0, 0.0), (100.0, 50.0))
+    assert 1100 in settings_of(loaded).power_luts
+    assert settings_of(loaded).power_luts[1100].description == "synthetic"
+    assert settings_of(loaded).power_luts[1100].tuples == ((0.0, 0.0), (100.0, 50.0))
 
 
 def test_load_without_metadata_preserves_stim_dt(tmp_path: Path) -> None:
@@ -1260,64 +832,45 @@ def test_load_without_metadata_preserves_stim_dt(tmp_path: Path) -> None:
     assert not hasattr(loaded, "dt")
 
 
-def test_load_project_without_b2_model_json(tmp_path: Path) -> None:
-    """A stim-only .nseq (no serialized b2_model) must load, not KeyError 'seed'."""
-    import zipfile as _zf
-
-    project = Project()
-    project.add_stim_array(
-        StimArray(
-            "s", StimType.External, np.ones((8, 3), dtype=np.float32), "pA", 0.001
-        )
-    )
-    filepath = tmp_path / "stim_only.nseq"
-    project.save(filepath, SaveLoadOptions(True, True, True, True))
-
-    # Strip the serialized model to simulate a stim-array-only archive.
-    stripped = tmp_path / "stim_only_stripped.nseq"
-    with _zf.ZipFile(filepath, "r") as src, _zf.ZipFile(stripped, "w") as dst:
-        for item in src.infolist():
-            if item.filename not in {"b2_model.json", "b2_stored_state.pkl"}:
-                dst.writestr(item, src.read(item.filename))
-
-    loaded = Project(stripped)
-    assert "s" in loaded.stim_arrays
-    assert loaded.stim_arrays["s"].values.shape == (8, 3)
-    # A default model is created rather than crashing.
-    assert loaded.b2_model.seed == 123
-
-
 def _cellpose_result_with_mapping(
     mapping: dict[int, int] | None,
-) -> CellposeImportResult:
-    return CellposeImportResult(
+) -> Segmentation:
+    return Segmentation(
         image_path=Path("cellpose.png"),
-        segmentation_array=np.zeros((4, 4), dtype=np.int32),
+        label_image=np.zeros((4, 4), dtype=np.int32),
         overlay_image=np.zeros((4, 4, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        stimulus_to_cellpose_mapping=mapping,
+        stimulus_to_roi=mapping,
     )
 
 
 def test_trim_to_mapped_neurons_raises_without_a_mapping() -> None:
     project = Project()
     with pytest.raises(ValueError):
-        project.trim_to_mapped_neurons()
+        biological_network_ops.trim_to_mapped_neurons(project)
 
-    project.cellpose_data = _cellpose_result_with_mapping(None)
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_result_with_mapping(None)
+    )
     with pytest.raises(ValueError):
-        project.trim_to_mapped_neurons()
+        biological_network_ops.trim_to_mapped_neurons(project)
 
-    project.cellpose_data = _cellpose_result_with_mapping({})
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_result_with_mapping({})
+    )
     with pytest.raises(ValueError):
-        project.trim_to_mapped_neurons()
+        biological_network_ops.trim_to_mapped_neurons(project)
 
 
 def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
     # stim ids 0, 1, 3 are mapped (-> cellpose ids 10, 11, 13); 2, 4, 5 are not
     project = Project()
-    project.cellpose_data = _cellpose_result_with_mapping({0: 10, 1: 11, 3: 13})
+    biological_network_ops.set_biological_network_field(
+        project,
+        "cell_segmentation",
+        _cellpose_result_with_mapping({0: 10, 1: 11, 3: 13}),
+    )
     project.add_stim_array(
         StimArray(
             "stim",
@@ -1333,7 +886,7 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
         indices=np.array([0, 2, 3, 5], dtype=np.uint32),
         units="mV",
         dt=0.001,
-        raw_cellpose_ids=np.array([100, 102, 103, 105], dtype=np.uint32),
+        raw_roi_ids=np.array([100, 102, 103, 105], dtype=np.uint32),
     )
     spikes = SpikeData(
         name="spikes",
@@ -1360,7 +913,7 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
         )
     )
 
-    project.trim_to_mapped_neurons()
+    biological_network_ops.trim_to_mapped_neurons(project)
 
     # stim array: only columns 0, 1, 3 survive
     trimmed_stim = project.stim_arrays["stim"]
@@ -1372,7 +925,8 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
     assert isinstance(reloaded_trace, TraceData)
     assert np.allclose(reloaded_trace.traces, [[0], [2]])
     assert np.array_equal(reloaded_trace.indices, [0, 2])
-    assert np.array_equal(reloaded_trace.raw_cellpose_ids, [100, 103])
+    assert reloaded_trace.raw_roi_ids is not None
+    assert np.array_equal(reloaded_trace.raw_roi_ids, [100, 103])
 
     # spikes: events for indices 0, 3, 1 survive (renumbered 0 -> 0, 3 -> 2, 1 -> 1)
     reloaded_spikes = project.experiments["exp"].data[1]
@@ -1393,8 +947,13 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
     assert reloaded_non_square.values.shape == (6, 4, 2)
 
     # the cellpose mapping itself is renumbered to the new contiguous ids
-    assert project.cellpose_data is not None
-    assert project.cellpose_data.stimulus_to_cellpose_mapping == {
+    assert (
+        biological_network_ops.biological_network_state(project).cell_segmentation
+        is not None
+    )
+    assert biological_network_ops.biological_network_state(
+        project
+    ).cell_segmentation.stimulus_to_roi == {
         0: 10,
         1: 11,
         2: 13,
@@ -1403,130 +962,35 @@ def test_trim_to_mapped_neurons_trims_everything_consistently() -> None:
 
 def test_trim_to_mapped_neurons_is_a_noop_when_already_fully_mapped() -> None:
     project = Project()
-    project.cellpose_data = _cellpose_result_with_mapping({0: 10, 1: 11})
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_result_with_mapping({0: 10, 1: 11})
+    )
     original_values = np.array([[1, 2], [3, 4]], dtype=np.float32)
     project.add_stim_array(
         StimArray("stim", StimType.Excitation, original_values.copy(), "mV", dt=0.001)
     )
 
-    project.trim_to_mapped_neurons()
+    biological_network_ops.trim_to_mapped_neurons(project)
 
     assert np.allclose(project.stim_arrays["stim"].values, original_values)
 
 
-def test_fresh_and_loaded_projects_start_clean() -> None:
-    """No unsaved-changes prompt should fire for a project nobody has
-
-    touched yet (issue #535)."""
-    assert Project().dirty is False
-    assert default_project().dirty is False
-
-
-def test_mark_dirty_and_save_roundtrip(tmp_path: Path) -> None:
-    project = default_project()
-    assert project.dirty is False
-
-    project.mark_dirty()
-    assert project.dirty is True
-
-    project.save(tmp_path / "project.nseq", SaveLoadOptions(True, True, True, True))
-    assert project.dirty is False
-
-    reloaded = Project(tmp_path / "project.nseq")
-    assert reloaded.dirty is False
-
-
-@pytest.mark.parametrize(
-    "mutate",
-    [
-        lambda p: p.add_stim_array(
-            StimArray("s", StimType.Excitation, np.zeros((10, 2)), "mV", dt=0.001)
-        ),
-        lambda p: p.pad_stim_arrays(1.0),
-        lambda p: p.pad_stim_arrays_to_neuron_count(5),
-        lambda p: p.resize_stim_arrays_to_neuron_count(5),
-        lambda p: p.loop_stim_arrays(2),
-        lambda p: p.tile_stim_arrays_to_length(0.5),
-        lambda p: p.add_experiment(
-            Experiment(
-                "e",
-                1.0,
-                [],
-                [TraceData("e_trace", np.zeros((1, 10)), np.array([0]), "mV", 0.1)],
-            )
-        ),
-        lambda p: p.run_simulation(0.01),
-    ],
-)
-def test_mutating_methods_mark_the_project_dirty(mutate) -> None:
-    project = default_project()
-    project.stim_arrays["stim"] = StimArray(
-        "stim", StimType.Excitation, np.zeros((10, 2)), "mV", dt=0.001
-    )
-    assert project.dirty is False
-
-    mutate(project)
-
-    assert project.dirty is True
-
-
-def test_import_project_marks_dirty(tmp_path: Path) -> None:
-    saved = default_project()
-    saved.add_stim_array(
-        StimArray("s", StimType.Excitation, np.zeros((10, 2)), "mV", dt=0.001)
-    )
-    tmp_file = tmp_path / "source.nseq"
-    saved.save(tmp_file, SaveLoadOptions(True, True, True, True))
-
-    project = default_project()
-    assert project.dirty is False
-    project.import_project(tmp_file, SaveLoadOptions(True, True, True, True))
-    assert project.dirty is True
-
-
-def test_checkpoint_store_and_restore_mark_the_project_dirty() -> None:
-    project = default_project()
-    assert project.dirty is False
-    project.store_checkpoint("a")
-    assert project.dirty is True
-    project.dirty = False
-    project.restore_checkpoint("a")
-    assert project.dirty is True
-
-
 def test_syscon2_export_template_is_saved_with_the_project(tmp_path):
     project = Project()
-    project.set_syscon2_export_template_text("template text")
+    syscon2_settings.set_template_text(project, "template text")
     path = tmp_path / "template.nseq"
     project.save(path, SaveLoadOptions(True, True, False, False))
-    assert Project(path).syscon2_export_template_text == "template text"
-    project.set_syscon2_export_template_text(None)
+    assert settings_of(Project(path)).template_text == "template text"
+    syscon2_settings.set_template_text(project, None)
     project.save(path, SaveLoadOptions(True, True, False, False))
-    assert Project(path).syscon2_export_template_text is None
-
-
-def test_save_keeps_dirty_when_project_changes_during_the_write(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = default_project()
-    project.mark_dirty()
-    original_write = Project._write_project_zip
-
-    def _write_while_user_edits(self, filepath, options):
-        original_write(self, filepath, options)
-        self.mark_dirty()
-
-    monkeypatch.setattr(Project, "_write_project_zip", _write_while_user_edits)
-    project.save(tmp_path / "p.nseq", SaveLoadOptions(True, True, False, False))
-    assert project.dirty is True
-    monkeypatch.undo()
-    project.save(tmp_path / "p.nseq", SaveLoadOptions(True, True, False, False))
-    assert project.dirty is False
+    assert settings_of(Project(path)).template_text is None
 
 
 def test_import_experimental_data_brings_its_cellpose_data(tmp_path: Path) -> None:
     source = Project()
-    source.cellpose_data = _cellpose_data_with_mapping({4: 0, 7: 1})
+    biological_network_ops.set_biological_network_field(
+        source, "cell_segmentation", _cellpose_data_with_mapping({4: 0, 7: 1})
+    )
     source.add_experiment(
         Experiment(
             "exp",
@@ -1539,49 +1003,78 @@ def test_import_experimental_data_brings_its_cellpose_data(tmp_path: Path) -> No
     source.save(path, SaveLoadOptions(True, True, False, True))
 
     project = Project()
-    project.cellpose_data = _cellpose_data_with_mapping({1: 0})
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_data_with_mapping({1: 0})
+    )
     project.import_project(path, SaveLoadOptions(False, False, False, True))
     assert set(project.experiments) == {"exp"}
-    assert project.cellpose_data is not None
-    assert project.cellpose_data.stimulus_to_cellpose_mapping == {4: 0, 7: 1}
+    assert (
+        biological_network_ops.biological_network_state(project).cell_segmentation
+        is not None
+    )
+    assert biological_network_ops.biological_network_state(
+        project
+    ).cell_segmentation.stimulus_to_roi == {
+        4: 0,
+        7: 1,
+    }
 
     # Importing without experimental data keeps the project's Cellpose data.
-    project.cellpose_data = _cellpose_data_with_mapping({1: 0})
+    biological_network_ops.set_biological_network_field(
+        project, "cell_segmentation", _cellpose_data_with_mapping({1: 0})
+    )
     project.import_project(path, SaveLoadOptions(True, False, False, False))
-    assert project.cellpose_data.stimulus_to_cellpose_mapping == {1: 0}
+    assert biological_network_ops.biological_network_state(
+        project
+    ).cell_segmentation.stimulus_to_roi == {1: 0}
 
     # So does importing data saved without Cellpose data.
-    source.cellpose_data = None
+    biological_network_ops.set_biological_network_field(
+        source, "cell_segmentation", None
+    )
     source.save(path, SaveLoadOptions(True, True, False, True))
     project.import_project(path, SaveLoadOptions(False, False, False, True))
-    assert project.cellpose_data.stimulus_to_cellpose_mapping == {1: 0}
+    assert biological_network_ops.biological_network_state(
+        project
+    ).cell_segmentation.stimulus_to_roi == {1: 0}
 
 
 def test_device_settings_are_saved_with_the_project(tmp_path):
     project = Project()
-    project.syscon_export_settings = SysconExportSettings(
+    settings_of(project).export_settings = SysconExportSettings(
         config_text="cfg", target_power_mw=23.0, laser_wavelength_nm=1100
     )
-    project.device_folders = {"scanimage_recording": "D:/data", "syscon_export": "E:/"}
+    biological_network_ops.set_biological_network_field(
+        project,
+        "device_folders",
+        {"scanimage_recording": "D:/data", "syscon_export": "E:/"},
+    )
     path = tmp_path / "devices.nseq"
     project.save(path, SaveLoadOptions(True, True, False, False))
     loaded = Project(path)
-    assert loaded.syscon_export_settings == project.syscon_export_settings
-    assert loaded.device_folders == project.device_folders
+    assert settings_of(loaded).export_settings == settings_of(project).export_settings
+    assert (
+        biological_network_ops.biological_network_state(loaded).device_folders
+        == biological_network_ops.biological_network_state(project).device_folders
+    )
 
 
 def test_device_settings_setters_mark_the_project_dirty_only_on_change():
     project = Project()
     project.dirty = False
     settings = SysconExportSettings(config_text="cfg")
-    project.set_syscon_export_settings(settings)
-    project.set_device_folder("syscon_export", "E:/exports")
+    syscon2_settings.set_export_settings(project, settings)
+    biological_network_ops.set_device_folder(project, "syscon_export", "E:/exports")
     assert project.dirty
-    assert project.syscon_export_settings is settings
-    assert project.device_folders == {"syscon_export": "E:/exports"}
+    assert settings_of(project).export_settings is settings
+    assert biological_network_ops.biological_network_state(project).device_folders == {
+        "syscon_export": "E:/exports"
+    }
     project.dirty = False
-    project.set_syscon_export_settings(SysconExportSettings(config_text="cfg"))
-    project.set_device_folder("syscon_export", "E:/exports")
+    syscon2_settings.set_export_settings(
+        project, SysconExportSettings(config_text="cfg")
+    )
+    biological_network_ops.set_device_folder(project, "syscon_export", "E:/exports")
     assert not project.dirty
 
 
@@ -1645,11 +1138,11 @@ def test_placed_spikes_keep_their_cellpose_ids():
     spikes = project.experiments["Run"].data[0]
     np.testing.assert_allclose(spikes.spike_times, [0.1, 0.15, 0.3])
     np.testing.assert_array_equal(spikes.spike_indices, [1, 2, 0])
-    np.testing.assert_array_equal(spikes.raw_cellpose_ids, [6, 7, 5])
+    np.testing.assert_array_equal(spikes.raw_roi_ids, [6, 7, 5])
     project.place_block_data(
         "Run", [SpikeData("s", np.array([3]), np.array([0.0]))], 2.0, 1.0
     )
-    assert project.experiments["Run"].data[0].raw_cellpose_ids is None
+    assert project.experiments["Run"].data[0].raw_roi_ids is None
 
 
 def test_placed_block_can_replace_spikes_in_its_span():
@@ -1671,7 +1164,7 @@ def test_placed_block_can_replace_spikes_in_its_span():
     spikes = project.experiments["Run"].data[0]
     np.testing.assert_allclose(spikes.spike_times, [0.2, 1.1])
     np.testing.assert_array_equal(spikes.spike_indices, [0, 2])
-    np.testing.assert_array_equal(spikes.raw_cellpose_ids, [5, 7])
+    np.testing.assert_array_equal(spikes.raw_roi_ids, [5, 7])
 
 
 def test_empty_block_trace_is_skipped():
@@ -1682,50 +1175,42 @@ def test_empty_block_trace_is_skipped():
     assert [type(d) for d in project.experiments["Run"].data] == [SpikeData]
 
 
-def test_exported_simulated_traces_ignore_the_plotting_ram_budget() -> None:
-    project = default_project()
-    project.b2_model.define_neuronnumber("P", 100)
-    project.run_simulation(0.3)
-    trace_name = project.get_data_names(TraceData)[0]
-    project.max_ram_trace_plot_matrix = 1  # plots are downsampled
-    budgeted = project.get_data(trace_name, TraceData)
-    full = project.get_full_resolution_trace(trace_name)
-    assert budgeted is not None and full is not None
-    assert full.traces.shape[1] > budgeted.traces.shape[1]
-    assert project.data_duration_seconds(trace_name) == pytest.approx(0.3)
-    assert project.data_duration_seconds("Missing :: x") == 0.0
-
-
 def test_relocate_calcium_video_finds_the_other_files_by_name(tmp_path):
     project = Project()
     old = [Path("/old/part_0.tif"), Path("/old/part_1.tif")]
-    video = project.add_calcium_video(old, 30.0)
+    video = biological_network_ops.add_calcium_video(project, old, 30.0)
     video["index"] = {"paths": [str(p) for p in old], "frames": {}}
     new_folder = tmp_path / "new"
     new_folder.mkdir()
     (new_folder / "part_1.tif").write_bytes(b"")
     project.dirty = False
-    still_missing = project.relocate_calcium_video(None, new_folder / "part_1.tif")
-    assert project.calcium_video_paths == [
+    still_missing = biological_network_ops.relocate_calcium_video(
+        project, None, new_folder / "part_1.tif"
+    )
+    assert biological_network_ops.calcium_video_paths(project) == [
         new_folder / "part_0.tif",
         new_folder / "part_1.tif",
     ]
     assert still_missing == [new_folder / "part_0.tif"]
-    assert video["index"]["paths"] == [str(p) for p in project.calcium_video_paths]
+    assert video["index"]["paths"] == [
+        str(p) for p in biological_network_ops.calcium_video_paths(project)
+    ]
     assert project.dirty
 
 
 def test_relocate_calcium_video_accepts_a_renamed_single_file(tmp_path):
     project = Project()
-    project.add_calcium_video([Path("/old/movie.tif")], 30.0)
+    biological_network_ops.add_calcium_video(project, [Path("/old/movie.tif")], 30.0)
     renamed = tmp_path / "renamed.tif"
     renamed.write_bytes(b"")
-    assert project.relocate_calcium_video(None, renamed) == []
-    assert project.calcium_video_paths == [renamed]
+    assert biological_network_ops.relocate_calcium_video(project, None, renamed) == []
+    assert biological_network_ops.calcium_video_paths(project) == [renamed]
 
-    project.add_calcium_video([Path("/old/a.tif"), Path("/old/b.tif")], 30.0)
+    biological_network_ops.add_calcium_video(
+        project, [Path("/old/a.tif"), Path("/old/b.tif")], 30.0
+    )
     with pytest.raises(ValueError, match="not one of"):
-        project.relocate_calcium_video(None, renamed)
+        biological_network_ops.relocate_calcium_video(project, None, renamed)
 
 
 def test_failed_save_keeps_existing_project_file(tmp_path: Path) -> None:
@@ -1738,7 +1223,10 @@ def test_failed_save_keeps_existing_project_file(tmp_path: Path) -> None:
     project.save(path, options)
     good_bytes = path.read_bytes()
 
-    project.external_simulate_params = {"n": {"value": object()}}
+    # A parameter that cannot be serialised makes the save fail.
+    add_python_model_network(project, "neuroseq:sinus_offset").params = {
+        "n": {"value": object()}
+    }
     with pytest.raises(TypeError):
         project.save(path, options)
 
@@ -1750,159 +1238,91 @@ def test_failed_save_keeps_existing_project_file(tmp_path: Path) -> None:
 def test_save_accepts_numpy_values_in_metadata(tmp_path: Path) -> None:
     path = tmp_path / "p.nseq"
     project = Project()
-    project.external_simulate_params = {
+    add_python_model_network(project, "neuroseq:sinus_offset").params = {
         "n": {"value": np.int64(3)},
         "w": {"value": np.array([1.5, 2.5])},
     }
     project.save(path, SaveLoadOptions(True, True, True, True))
 
     loaded = Project(path)
-    assert loaded.external_simulate_params == {
+    network = python_model_network(loaded)
+    assert network is not None
+    assert network.params == {
         "n": {"value": 3},
         "w": {"value": [1.5, 2.5]},
     }
 
 
-def test_save_does_not_leave_save_checkpoint_in_live_network(tmp_path: Path) -> None:
-    from neuroseq.b2_model import B2Model
-    from neuroseq.example_projects.neurons.single_lif_neuron import single_lif_neuron
-    from neuroseq.utils import save_store_name
-
-    project = single_lif_neuron()
-    project.run_simulation(0.01)
-    project.save(tmp_path / "p.nseq", SaveLoadOptions(True, True, True, True))
-    project.run_simulation(0.01)
-    model = project.b2_model
-
-    assert save_store_name not in model.network._stored_state
-    # What the model editor does: the copy must not rewind to save time.
-    copy_model = B2Model.from_dict(model.to_dict(), dict(model.network._stored_state))
-    assert copy_model.get_sim_time_secs() != pytest.approx(0.01)
-
-
-def test_import_project_without_simulation_data_drops_checkpoints(
-    tmp_path: Path,
-) -> None:
-    from neuroseq.example_projects.neurons.single_lif_neuron import single_lif_neuron
-
-    path = tmp_path / "sim.nseq"
-    source = single_lif_neuron()
-    source.run_simulation(0.01)
-    assert source.b2_model.checkpoints
-    source.save(path, SaveLoadOptions(True, True, True, True))
-
-    project = Project()
-    project.import_project(path, SaveLoadOptions(True, True, False, True))
-    model = project.b2_model
-
-    assert model.checkpoints == []
-    assert not model.has_simulation_data()
-    project.run_simulation(0.01)
-    assert model.checkpoints == ["Initial state"]
-    model.restore("Initial state")
-
-
-def _trimmed_project_with_history() -> tuple[Project, StimArray]:
-    from neuroseq.project_history import ProjectCommand
-    from neuroseq.stimulation.stim_array_modifier import TrimReversibleAction
-
-    project = Project()
-    values = np.zeros((100, 2))
-    values[50:, 0] = 1.0
-    project.add_stim_array(StimArray("s", StimType.Excitation, values, "nA", 0.01))
-    stim = project.stim_arrays["s"]
-    action = TrimReversibleAction(project, 0.5, None, "s")
-    action(stim, None)
-    project.history.record_applied(
-        ProjectCommand(
-            "trim", lambda: action(stim, None), lambda: action.undo(stim, None)
-        )
-    )
-    assert project.history.can_undo()
-    return project, stim
-
-
-def test_run_simulation_padding_clears_stale_history() -> None:
-    project, stim = _trimmed_project_with_history()
-
-    project.run_simulation(0.8)  # longer than the trimmed 0.5 s array
-
-    assert stim.values.shape[0] >= 80
-    assert not project.history.can_undo()
-
-
-def test_run_simulation_without_padding_keeps_history() -> None:
-    project, stim = _trimmed_project_with_history()
-    project.b2_model.get_defined_neuron_count = lambda: 0  # type: ignore[method-assign]
-    project.b2_model.run_simulation = lambda *a, **k: None  # type: ignore[method-assign]
-
-    project.run_simulation(0.1)
-
-    assert stim.values.shape[0] == 50
-    assert project.history.can_undo()
-
-
-def test_tile_stim_arrays_to_length_clears_stale_history() -> None:
-    project, stim = _trimmed_project_with_history()
-
-    project.tile_stim_arrays_to_length(0.4)
-    assert project.history.can_undo()  # nothing changed
-
-    project.tile_stim_arrays_to_length(2.0)
-    assert stim.values.shape[0] == 200
-    assert not project.history.can_undo()
-
-
 def test_set_cellpose_data_updates_limits_and_marks_dirty() -> None:
     project = Project()
     project.dirty = False
-    cellpose = CellposeImportResult(
+    cellpose = Segmentation(
         image_path=Path("dummy.png"),
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
+        label_image=np.zeros((2, 2), dtype=np.int32),
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
-        original_cellpose_ids=np.arange(30, dtype=np.int32),
-        stimulus_to_cellpose_mapping={i: i for i in range(12)},
+        roi_ids=np.arange(30, dtype=np.int32),
+        stimulus_to_roi={i: i for i in range(12)},
     )
 
-    project.set_cellpose_data(cellpose)
+    biological_network_ops.set_segmentation(project, cellpose)
     assert project.dirty
-    assert project.cellpose_neuron_count() == 12
+    assert biological_network_ops.segmentation_cell_count(project) == 12
     assert project.max_neurons >= 12
 
     project.dirty = False
-    project.set_cellpose_data(None)
+    biological_network_ops.set_segmentation(project, None)
     assert project.dirty
-    assert project.cellpose_neuron_count() == 0
+    assert biological_network_ops.segmentation_cell_count(project) == 0
     assert project.max_neurons < 12
 
 
 def test_imaging_acquisition_records_go_through_project_methods() -> None:
     project = Project()
     project.dirty = False
-    project.add_imaging_acquisition({"run_id": "r1", "status": "armed"})
+    biological_network_ops.add_imaging_acquisition(
+        project, {"run_id": "r1", "status": "armed"}
+    )
     assert project.dirty
     project.dirty = False
 
-    assert project.update_imaging_acquisition("r1", {"status": "armed"}) is True
+    assert (
+        biological_network_ops.update_imaging_acquisition(
+            project, "r1", {"status": "armed"}
+        )
+        is True
+    )
     assert not project.dirty  # nothing changed
-    assert project.update_imaging_acquisition(
-        "r1", {"status": "failed", "error": "no trigger"}
+    assert biological_network_ops.update_imaging_acquisition(
+        project, "r1", {"status": "failed", "error": "no trigger"}
     )
     assert project.dirty
     project.dirty = False
-    assert project.update_imaging_acquisition(
-        "r1", {"status": "completed"}, remove=("error",)
+    assert biological_network_ops.update_imaging_acquisition(
+        project, "r1", {"status": "completed"}, remove=("error",)
     )
-    assert project.imaging_acquisition("r1") == {"run_id": "r1", "status": "completed"}
+    assert biological_network_ops.imaging_acquisition(project, "r1") == {
+        "run_id": "r1",
+        "status": "completed",
+    }
     # A copy: editing it leaves the project's record alone.
-    copy = project.imaging_acquisition("r1")
+    copy = biological_network_ops.imaging_acquisition(project, "r1")
     assert copy is not None
     copy["status"] = "edited"
-    assert project.imaging_acquisitions[0]["status"] == "completed"
-    assert project.update_imaging_acquisition("missing", {"status": "x"}) is False
-    assert project.imaging_acquisition("missing") is None
+    assert (
+        biological_network_ops.biological_network_state(project).imaging_acquisitions[
+            0
+        ]["status"]
+        == "completed"
+    )
+    assert (
+        biological_network_ops.update_imaging_acquisition(
+            project, "missing", {"status": "x"}
+        )
+        is False
+    )
+    assert biological_network_ops.imaging_acquisition(project, "missing") is None
 
 
 def test_unique_experiment_name_never_returns_an_invalid_group_name() -> None:
@@ -1930,13 +1350,16 @@ def test_rename_experiment_uses_the_shared_group_name_rules() -> None:
 
 
 def test_add_experiments_with_videos_is_one_undo_step(tmp_path: Path) -> None:
-    from neuroseq.project import CalciumVideoSpec
+    from neuroseq.substrates.biological_network.project_ops import CalciumVideoSpec
 
     project = Project()
-    project.add_calcium_video([tmp_path / "old.tif"], 30.0)
-    old_id = project.selected_calcium_video_id
+    biological_network_ops.add_calcium_video(project, [tmp_path / "old.tif"], 30.0)
+    old_id = biological_network_ops.biological_network_state(
+        project
+    ).selected_calcium_video_id
 
-    project.add_experiments(
+    biological_network_ops.add_experiments_with_videos(
+        project,
         [_make_experiment("a"), _make_experiment("b")],
         [
             CalciumVideoSpec([tmp_path / "a.tif"], 30.0, name="a"),
@@ -1945,33 +1368,86 @@ def test_add_experiments_with_videos_is_one_undo_step(tmp_path: Path) -> None:
         label="Import files",
     )
     assert project.history.undo_label == "Import files"
-    assert [v["name"] for v in project.calcium_videos] == ["old", "a", "b"]
-    added_ids = [v["id"] for v in project.calcium_videos[1:]]
+    assert [
+        v["name"]
+        for v in biological_network_ops.biological_network_state(project).calcium_videos
+    ] == [
+        "old",
+        "a",
+        "b",
+    ]
+    added_ids = [
+        v["id"]
+        for v in biological_network_ops.biological_network_state(
+            project
+        ).calcium_videos[1:]
+    ]
     # A movie added outside the history in between is left alone by undo.
-    project.add_calcium_video([tmp_path / "later.tif"], 30.0)
-    later_id = project.selected_calcium_video_id
+    biological_network_ops.add_calcium_video(project, [tmp_path / "later.tif"], 30.0)
+    later_id = biological_network_ops.biological_network_state(
+        project
+    ).selected_calcium_video_id
 
     project.history.undo()
     assert set(project.experiments) == set()
-    assert [v["name"] for v in project.calcium_videos] == ["old", "later"]
-    assert project.selected_calcium_video_id == later_id
+    assert [
+        v["name"]
+        for v in biological_network_ops.biological_network_state(project).calcium_videos
+    ] == [
+        "old",
+        "later",
+    ]
+    assert (
+        biological_network_ops.biological_network_state(
+            project
+        ).selected_calcium_video_id
+        == later_id
+    )
 
     project.history.redo()
     assert set(project.experiments) == {"a", "b"}
-    assert [v["id"] for v in project.calcium_videos][2:] == added_ids
-    assert project.selected_calcium_video_id == added_ids[-1]
-    assert project.calcium_videos[-1]["channels"] == 2
+    assert [
+        v["id"]
+        for v in biological_network_ops.biological_network_state(project).calcium_videos
+    ][2:] == added_ids
+    assert (
+        biological_network_ops.biological_network_state(
+            project
+        ).selected_calcium_video_id
+        == added_ids[-1]
+    )
+    assert (
+        biological_network_ops.biological_network_state(project).calcium_videos[-1][
+            "channels"
+        ]
+        == 2
+    )
 
     # Undo restores the earlier selection when the selected movie goes away.
-    project.calcium_videos = [v for v in project.calcium_videos if v["id"] != later_id]
+    biological_network_ops.set_biological_network_field(
+        project,
+        "calcium_videos",
+        [
+            v
+            for v in biological_network_ops.biological_network_state(
+                project
+            ).calcium_videos
+            if v["id"] != later_id
+        ],
+    )
     project.history.undo()
-    assert project.selected_calcium_video_id == old_id
+    assert (
+        biological_network_ops.biological_network_state(
+            project
+        ).selected_calcium_video_id
+        == old_id
+    )
 
 
 def test_add_experiments_rejects_duplicate_names_and_adds_nothing(
     tmp_path: Path,
 ) -> None:
-    from neuroseq.project import CalciumVideoSpec
+    from neuroseq.substrates.biological_network.project_ops import CalciumVideoSpec
 
     project = Project()
     project.add_experiment(_make_experiment("a"))
@@ -1981,13 +1457,15 @@ def test_add_experiments_rejects_duplicate_names_and_adds_nothing(
         [_make_experiment("b"), _make_experiment("b")],
     ):
         with pytest.raises(ValueError, match="already exists"):
-            project.add_experiments(experiments, [video])
+            biological_network_ops.add_experiments_with_videos(
+                project, experiments, [video]
+            )
     assert set(project.experiments) == {"a"}
-    assert project.calcium_videos == []
+    assert biological_network_ops.biological_network_state(project).calcium_videos == []
 
 
 def test_failed_append_rolls_back_its_movie(tmp_path: Path, monkeypatch) -> None:
-    from neuroseq.project import CalciumVideoSpec
+    from neuroseq.substrates.biological_network.project_ops import CalciumVideoSpec
 
     project = Project()
     project.add_experiment(_make_experiment("a"))
@@ -1998,31 +1476,41 @@ def test_failed_append_rolls_back_its_movie(tmp_path: Path, monkeypatch) -> None
 
     monkeypatch.setattr("neuroseq.project.append_data", _fail)
     with pytest.raises(RuntimeError):
-        project.append_experimental_data(
+        biological_network_ops.append_experimental_data_with_videos(
+            project,
             "a",
             1.0,
             [_make_experiment("a").data[0]],
             0.0,
-            calcium_videos=[CalciumVideoSpec([tmp_path / "x.tif"], 30.0)],
+            [CalciumVideoSpec([tmp_path / "x.tif"], 30.0)],
         )
-    assert project.calcium_videos == []
-    assert project.selected_calcium_video_id is None
+    assert biological_network_ops.biological_network_state(project).calcium_videos == []
+    assert (
+        biological_network_ops.biological_network_state(
+            project
+        ).selected_calcium_video_id
+        is None
+    )
     assert len(project.history) == undo_steps
 
 
 def test_append_with_a_movie_is_one_undo_step(tmp_path: Path) -> None:
-    from neuroseq.project import CalciumVideoSpec
+    from neuroseq.substrates.biological_network.project_ops import CalciumVideoSpec
 
     project = Project()
     project.add_experiment(_make_experiment("a"))
-    project.append_experimental_data(
+    biological_network_ops.append_experimental_data_with_videos(
+        project,
         "a",
         1.0,
         [_make_experiment("a").data[0]],
         None,  # type: ignore[arg-type]
-        calcium_videos=[CalciumVideoSpec([tmp_path / "x.tif"], 30.0, name="x")],
+        [CalciumVideoSpec([tmp_path / "x.tif"], 30.0, name="x")],
     )
-    assert [v["name"] for v in project.calcium_videos] == ["x"]
+    assert [
+        v["name"]
+        for v in biological_network_ops.biological_network_state(project).calcium_videos
+    ] == ["x"]
     project.history.undo()
-    assert project.calcium_videos == []
+    assert biological_network_ops.biological_network_state(project).calcium_videos == []
     assert project.experiments["a"].duration == pytest.approx(3.7)

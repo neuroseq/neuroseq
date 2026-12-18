@@ -57,4 +57,4 @@ repos:
     hooks:
       - id: actionlint
 
-exclude: '(.*/neuroseq/example_models/.*$|^notebooks/ts_00-single_neuron\.ipynb$)'
+exclude: '(.*/neuroseq/python_models/.*$|^notebooks/ts_00-single_neuron\.ipynb$)'

@@ -8,7 +8,7 @@ from pathlib import Path
 from types import MethodType
 from typing import TYPE_CHECKING
 
-import brian2.numpy_ as np
+import numpy as np
 from pyqtgraph.widgets.MatplotlibWidget import MatplotlibWidget
 from qtpy import QtCore
 from qtpy import QtGui

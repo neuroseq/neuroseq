@@ -147,3 +147,6 @@ uv.lock
 
 # Stray pytest --basetemp directories
 .pytest-*/
+
+# Private substrate repositories
+/src/neuroseq/substrates/private/

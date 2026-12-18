@@ -17,9 +17,9 @@ with `python -m pytest` in the activated environment.
 | Update reference screenshots     | `uv run pytest --update-screenshot`                |
 
 `-n auto` (pytest-xdist) is the default. Tests marked `@pytest.mark.screenshot`
-are skipped unless `--update-screenshot` is given, which runs only them. Brian2
-uses the `numpy` code generation target in tests. About 27 ELISE tests skip when
-the private `elise` package is not installed (see `CLAUDE.md`).
+are skipped unless `--update-screenshot` is given, which runs only them. Public
+tests disable local private substrates; each plugin runs its own simulator tests. Tests for private substrates
+belong in their respective repositories.
 
 ## Writing GUI tests
 
@@ -39,8 +39,6 @@ the scientific outcome with an independent reference: an analytic solution, a
 published value, or a trusted dataset. State the reference and tolerance in the
 test. Examples:
 
-- `tests/test_elise_opsin_kinetics.py`: integrated opsin state matches the
-  analytic formula.
 - `tests/test_membrane_parameters_analysis.py`: the fit recovers the parameters
   of a synthetic membrane.
 

@@ -3,25 +3,27 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 from pytestqt.qtbot import QtBot
 from qtpy import QtCore
 from qtpy import QtGui
 from qtpy import QtWidgets
 
-import neuroseq.device_control.syscon2_connection_manager as connection_manager_module
-import neuroseq.device_control.syscon2_panel as syscon2_panel_module
-from neuroseq.device_control.syscon2_connection_manager import SysCon2ConnectionManager
-from neuroseq.device_control.syscon2_panel import SysCon2Panel
-from neuroseq.device_control.syscon2_protocol import encode_string
-from neuroseq.export.syscon2_export_service import SysconExportError
-from neuroseq.export.syscon2_export_service import SysconExportResult
-from neuroseq.export.syscon2_export_service import SysconExportSettings
-from neuroseq.export.syscon2_export_service import default_export_directory
+import neuroseq.devices.syscon2.connection_manager as connection_manager_module
+import neuroseq.devices.syscon2.gui.panel as syscon2_panel_module
+from neuroseq.devices.syscon2.biological_network_settings import settings_of
+from neuroseq.devices.syscon2.connection_manager import SysCon2ConnectionManager
+from neuroseq.devices.syscon2.export_service import SysconExportError
+from neuroseq.devices.syscon2.export_service import SysconExportResult
+from neuroseq.devices.syscon2.export_service import SysconExportSettings
+from neuroseq.devices.syscon2.export_service import default_export_directory
+from neuroseq.devices.syscon2.gui.panel import SysCon2Panel
+from neuroseq.devices.syscon2.protocol import encode_string
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
+from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -158,7 +160,7 @@ def test_delete_sequence_requires_confirmation(
     panel.sequence_list.setCurrentRow(0)
 
     question = mocker.patch(
-        "neuroseq.device_control.syscon2_panel.QtWidgets.QMessageBox.question",
+        "neuroseq.devices.syscon2.gui.panel.QtWidgets.QMessageBox.question",
         return_value=QtWidgets.QMessageBox.StandardButton.No,
     )
     qtbot.mouseClick(panel.btn_delete_sequence, QtCore.Qt.MouseButton.LeftButton)
@@ -180,14 +182,14 @@ def test_holo4d_run_requires_confirmation(
     _connect(panel, qtbot, monkeypatch, fake)
 
     mocker.patch(
-        "neuroseq.device_control.syscon2_panel.QtWidgets.QMessageBox.question",
+        "neuroseq.devices.syscon2.gui.panel.QtWidgets.QMessageBox.question",
         return_value=QtWidgets.QMessageBox.StandardButton.No,
     )
     qtbot.mouseClick(panel.btn_holo4d_run, QtCore.Qt.MouseButton.LeftButton)
     assert fake.sent == []
 
     mocker.patch(
-        "neuroseq.device_control.syscon2_panel.QtWidgets.QMessageBox.question",
+        "neuroseq.devices.syscon2.gui.panel.QtWidgets.QMessageBox.question",
         return_value=QtWidgets.QMessageBox.StandardButton.Yes,
     )
     with qtbot.waitSignal(panel._manager.command_finished, timeout=WAIT_TIMEOUT_MS):
@@ -213,7 +215,7 @@ def test_laser_emission_uses_selected_device_after_confirmation(
     assert panel.description_combo.currentText() == "Chameleon"
 
     mocker.patch(
-        "neuroseq.device_control.syscon2_panel.QtWidgets.QMessageBox.question",
+        "neuroseq.devices.syscon2.gui.panel.QtWidgets.QMessageBox.question",
         return_value=QtWidgets.QMessageBox.StandardButton.Yes,
     )
     with qtbot.waitSignal(panel._manager.command_finished, timeout=WAIT_TIMEOUT_MS):
@@ -232,7 +234,7 @@ def test_command_failure_shows_warning(
     _connect(panel, qtbot, monkeypatch, fake)
 
     warning = mocker.patch(
-        "neuroseq.device_control.syscon2_panel.QtWidgets.QMessageBox.warning"
+        "neuroseq.devices.syscon2.gui.panel.QtWidgets.QMessageBox.warning"
     )
     with qtbot.waitSignal(panel._manager.command_failed, timeout=WAIT_TIMEOUT_MS):
         qtbot.mouseClick(panel.btn_refresh_sequences, QtCore.Qt.MouseButton.LeftButton)
@@ -246,7 +248,7 @@ def test_send_to_syscon2_without_project_shows_warning(
 ) -> None:
     dialog_cls = mocker.patch.object(syscon2_panel_module, "StimulationGeneratorDialog")
     warning = mocker.patch(
-        "neuroseq.device_control.syscon2_panel.QtWidgets.QMessageBox.warning"
+        "neuroseq.devices.syscon2.gui.panel.QtWidgets.QMessageBox.warning"
     )
 
     qtbot.mouseClick(panel.btn_send_to_syscon2, QtCore.Qt.MouseButton.LeftButton)
@@ -492,7 +494,7 @@ def test_export_current_failure_warns_and_does_not_import(
     stim = StimArray("a", StimType.External, np.zeros((4, 2)), "", 0.001)
     panel.set_current_stim_provider(lambda: stim)
     warning = mocker.patch(
-        "neuroseq.device_control.syscon2_panel.QtWidgets.QMessageBox.warning"
+        "neuroseq.devices.syscon2.gui.panel.QtWidgets.QMessageBox.warning"
     )
     handler = mocker.patch.object(panel, "_on_dialog_sequence_generated")
 
@@ -563,7 +565,7 @@ def test_refreshing_same_project_preserves_export_settings(panel):
 
 def test_routines_get_default_settings_with_the_panel_power(panel):
     project = Project()
-    project.syscon2_export_template_text = "template"
+    settings_of(project).template_text = "template"
     panel.set_project(project)
     panel.target_power_spin.setValue(7.5)
     settings = panel.stimulation_host.export_settings()
@@ -576,7 +578,7 @@ def test_routines_get_default_settings_with_the_panel_power(panel):
     panel.stimulation_host.set_export_settings(
         SysconExportSettings(config_text="x", target_power_mw=12.0)
     )
-    assert project.syscon_export_settings.target_power_mw == 12.0
+    assert settings_of(project).export_settings.target_power_mw == 12.0
     assert panel.target_power_spin.value() == 12.0
     assert project.dirty
     assert changed
@@ -584,7 +586,9 @@ def test_routines_get_default_settings_with_the_panel_power(panel):
 
 def test_export_folder_is_remembered_per_project(panel, mocker, tmp_path):
     first, second = Project(), Project()
-    first.device_folders["syscon_export"] = str(tmp_path / "first")
+    biological_network_ops.biological_network_state(first).device_folders[
+        "syscon_export"
+    ] = str(tmp_path / "first")
     panel.set_project(first)
     assert panel._export_directory() == tmp_path / "first"
     panel.set_project(second)
@@ -592,8 +596,12 @@ def test_export_folder_is_remembered_per_project(panel, mocker, tmp_path):
     dialog_cls = mocker.patch.object(syscon2_panel_module, "StimulationGeneratorDialog")
     dialog_cls.return_value.output_folder = tmp_path / "second"
     panel.open_generator_dialog()
-    assert second.device_folders["syscon_export"] == str(tmp_path / "second")
-    assert first.device_folders["syscon_export"] == str(tmp_path / "first")
+    assert biological_network_ops.biological_network_state(second).device_folders[
+        "syscon_export"
+    ] == str(tmp_path / "second")
+    assert biological_network_ops.biological_network_state(first).device_folders[
+        "syscon_export"
+    ] == str(tmp_path / "first")
 
 
 def test_import_ack_tracks_latest_preview_and_snapshots_file(panel, mocker, tmp_path):
@@ -815,7 +823,7 @@ def test_stop_failure_with_nothing_running_returns_to_idle(panel, mocker):
     panel._on_state_changed({"Holo4D": "Busy"})
     assert "[hardware state: busy]" in panel.execution_label.text()
     warning = mocker.patch(
-        "neuroseq.device_control.syscon2_panel.QtWidgets.QMessageBox.warning"
+        "neuroseq.devices.syscon2.gui.panel.QtWidgets.QMessageBox.warning"
     )
     panel._on_holo4d_stop_clicked()
     stop = submit.call_args.args[0]
@@ -1034,7 +1042,7 @@ def test_scripts_go_to_a_dated_folder_on_the_syscon_pc(panel: SysCon2Panel) -> N
     """Issue #614: one folder per experiment day instead of all in "neuroseq"."""
     import datetime
 
-    from neuroseq.export.syscon2_export_service import default_target_directory
+    from neuroseq.devices.syscon2.export_service import default_target_directory
 
     assert default_target_directory(datetime.date(2026, 10, 15)) == (
         "neuroseq\\2026-10-15"
@@ -1048,7 +1056,11 @@ def test_export_dialog_starts_in_the_folder_used_last(
     """Issue #614: no need to pick the output folder for every export."""
     from types import SimpleNamespace
 
-    settings = SimpleNamespace(syscon_export_directory="")
+    stored: dict = {}
+    settings = SimpleNamespace(
+        plugin_setting=lambda _key, name, default=None: stored.get(name, default),
+        set_plugin_setting=lambda _key, name, value: stored.__setitem__(name, value),
+    )
     widget = SysCon2Panel(
         manager=SysCon2ConnectionManager(poll_interval_ms=3_600_000),
         settings=settings,  # type: ignore[arg-type]
@@ -1060,7 +1072,7 @@ def test_export_dialog_starts_in_the_folder_used_last(
 
     widget.open_generator_dialog()
     assert dialog_cls.call_args.kwargs["output_folder"] == default_export_directory()
-    assert settings.syscon_export_directory == str(tmp_path / "chosen")
+    assert stored["export_directory"] == str(tmp_path / "chosen")
 
     widget.open_generator_dialog()
     assert dialog_cls.call_args.kwargs["output_folder"] == tmp_path / "chosen"
@@ -1084,7 +1096,7 @@ def test_target_power_beside_the_export_button(
     export = mocker.patch.object(
         syscon2_panel_module, "export_stim_array", side_effect=SysconExportError("x")
     )
-    mocker.patch("neuroseq.device_control.syscon2_panel.QtWidgets.QMessageBox.warning")
+    mocker.patch("neuroseq.devices.syscon2.gui.panel.QtWidgets.QMessageBox.warning")
     panel._on_export_current_clicked()
 
     used = export.call_args.args[2]
@@ -1095,7 +1107,7 @@ def test_target_power_beside_the_export_button(
 def test_project_without_settings_starts_from_the_default_power(panel):
     """Review finding 5: the previous project's power must not carry over."""
     first = Project()
-    first.syscon_export_settings = SysconExportSettings(
+    settings_of(first).export_settings = SysconExportSettings(
         config_text="x", target_power_mw=60.0
     )
     panel.set_project(first)
@@ -1105,7 +1117,7 @@ def test_project_without_settings_starts_from_the_default_power(panel):
     panel.set_project(second)
     assert panel.target_power_spin.value() == SysconExportSettings("").target_power_mw
     assert panel.stimulation_host.export_settings().target_power_mw == 1.0
-    assert second.syscon_export_settings is None
+    assert settings_of(second).export_settings is None
     assert not second.dirty
 
 
@@ -1144,7 +1156,7 @@ def test_routine_block_failures_do_not_pop_up(panel, mocker):
     """Rig test: a routine's failed run also showed "stim_host.1.run: Sequence not
     uploaded" and "stim_host.1.stop: ..." dialogs; the routine's log reports them."""
     warning = mocker.patch(
-        "neuroseq.device_control.syscon2_panel.QtWidgets.QMessageBox.warning"
+        "neuroseq.devices.syscon2.gui.panel.QtWidgets.QMessageBox.warning"
     )
     panel._on_command_failed("stim_host.1.run", "Sequence not uploaded")
     panel._on_command_failed("stim_host.1.stop", "Could not stop current sequence")

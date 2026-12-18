@@ -1,6 +1,6 @@
 # Simulations vs. experiments
 
-A project holds input arrays, one Brian2 model, and data groups (experiments)
+A project holds input arrays, one simulator model, and data groups (experiments)
 from simulation runs and recordings, plus an optional Cellpose segmentation.
 The same input array drives a simulation and documents what was delivered to a
 sample, so simulated and recorded responses can be compared directly.

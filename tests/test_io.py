@@ -2,13 +2,9 @@ import json
 import zipfile
 from pathlib import Path
 
-import brian2 as b2
-import brian2.numpy_ as np
+import numpy as np
 import pytest
-from brian2 import get_dimensions
-from brian2 import metre
-from brian2 import second
-from brian2.tests.utils import assert_allclose
+from numpy.testing import assert_allclose
 
 from neuroseq import io
 from neuroseq.data import Data
@@ -29,19 +25,21 @@ def assert_equal(original: Data, loaded: Data) -> None:
         assert np.allclose(original.indices, loaded.indices)
         assert original.units == loaded.units
         assert original.dt == loaded.dt
-        if original.raw_cellpose_ids is None:
-            assert loaded.raw_cellpose_ids is None
+        if original.raw_roi_ids is None:
+            assert loaded.raw_roi_ids is None
         else:
-            assert np.allclose(original.raw_cellpose_ids, loaded.raw_cellpose_ids)
+            assert loaded.raw_roi_ids is not None
+            assert np.allclose(original.raw_roi_ids, loaded.raw_roi_ids)
     elif isinstance(original, SpikeData):
         assert isinstance(loaded, SpikeData)
         assert original.name == loaded.name
         assert np.allclose(original.spike_indices, loaded.spike_indices)
         assert np.allclose(original.spike_times, loaded.spike_times)
-        if original.raw_cellpose_ids is None:
-            assert loaded.raw_cellpose_ids is None
+        if original.raw_roi_ids is None:
+            assert loaded.raw_roi_ids is None
         else:
-            assert np.allclose(original.raw_cellpose_ids, loaded.raw_cellpose_ids)
+            assert loaded.raw_roi_ids is not None
+            assert np.allclose(original.raw_roi_ids, loaded.raw_roi_ids)
     elif isinstance(original, SynapseData):
         assert isinstance(loaded, SynapseData)
         assert original.name == loaded.name
@@ -58,23 +56,6 @@ def _save_and_reload_json(data: dict, tmp_path: Path) -> dict:
         io.append_to_zip(data, data_key, zf)
     with zipfile.ZipFile(tmp_file, "r", zipfile.ZIP_DEFLATED) as zf:
         return io.load_from_zip(data_key, zf)
-
-
-def test_quantity_json(tmp_path: Path) -> None:
-    q = np.array([[1, 2, 3], [4, 5, 6]]) * (metre / second)
-
-    d = {"a": q, "b": 3.13 * 1 / second}
-
-    read = _save_and_reload_json(d, tmp_path)
-
-    assert list(d.keys()) == list(read.keys())
-    assert d["b"] == read["b"]
-    assert d["a"].shape == read["a"].shape
-    assert (
-        get_dimensions(d["a"])._str_representation()
-        == get_dimensions(read["a"])._str_representation()
-    )
-    assert_allclose(np.array(d["a"]), np.array(read["a"]))
 
 
 def test_numpy_json(tmp_path: Path) -> None:
@@ -102,40 +83,6 @@ def test_stim_array_json(tmp_path: Path) -> None:
     assert np.allclose(d["s"].values, read["s"].values)
     assert d["s"].units == read["s"].units
     assert d["s"].dt == read["s"].dt
-
-
-def test_stim_array_json_normalizes_quantity_dt_to_float(tmp_path: Path) -> None:
-    d = {
-        "s": StimArray(
-            "name",
-            StimType.External,
-            np.random.random_sample((10, 5)),
-            "mV",
-            0.01 * second,
-        )
-    }
-
-    read = _save_and_reload_json(d, tmp_path)
-
-    assert isinstance(read["s"].dt, float)
-    assert read["s"].dt == pytest.approx(0.01)
-
-
-def test_as_timed_array_accepts_symbol_unit_aliases() -> None:
-    stim_array = StimArray(
-        "stim",
-        StimType.External,
-        np.array([[1.0], [2.0]], dtype=np.float32),
-        "V",
-        0.001,
-    )
-
-    timed_array = io.as_timed_array(stim_array)
-
-    assert timed_array.values.shape == (2, 1)
-    assert np.allclose(timed_array.values, np.array([[1.0], [2.0]], dtype=np.float32))
-    assert timed_array(0 * second, 0) == 1 * b2.volt
-    assert timed_array(1 * b2.ms, 0) == 2 * b2.volt
 
 
 def test_stim_array_json_coerces_1d_values_to_2d_on_load(tmp_path: Path) -> None:
@@ -175,23 +122,6 @@ def test_trace_data_json(tmp_path: Path) -> None:
     assert d["s"].dt == read["s"].dt
 
 
-def test_trace_data_json_normalizes_quantity_dt_to_float(tmp_path: Path) -> None:
-    d = {
-        "s": TraceData(
-            "name",
-            np.random.random_sample((10, 5)),
-            np.arange(4, 14, dtype=np.uint32),
-            "mV",
-            0.02 * second,
-        )
-    }
-
-    read = _save_and_reload_json(d, tmp_path)
-
-    assert isinstance(read["s"].dt, float)
-    assert read["s"].dt == pytest.approx(0.02)
-
-
 def test_spike_data_json(tmp_path: Path) -> None:
     d = {
         "s": SpikeData(
@@ -222,8 +152,9 @@ def test_trace_data_json_round_trips_raw_cellpose_ids(tmp_path: Path) -> None:
 
     read = _save_and_reload_json(d, tmp_path)
 
-    assert read["s"].raw_cellpose_ids is not None
-    assert np.allclose(d["s"].raw_cellpose_ids, read["s"].raw_cellpose_ids)
+    assert d["s"].raw_roi_ids is not None
+    assert read["s"].raw_roi_ids is not None
+    assert np.allclose(d["s"].raw_roi_ids, read["s"].raw_roi_ids)
 
 
 def test_trace_data_json_missing_raw_cellpose_ids_key_defaults_to_none(
@@ -251,7 +182,7 @@ def test_trace_data_json_missing_raw_cellpose_ids_key_defaults_to_none(
     with zipfile.ZipFile(tmp_file, "r", zipfile.ZIP_DEFLATED) as zf:
         loaded = io.load_from_zip("data", zf)
 
-    assert loaded["data"].raw_cellpose_ids is None
+    assert loaded["data"].raw_roi_ids is None
 
 
 def test_spike_data_json_round_trips_raw_cellpose_ids(tmp_path: Path) -> None:
@@ -266,16 +197,17 @@ def test_spike_data_json_round_trips_raw_cellpose_ids(tmp_path: Path) -> None:
 
     read = _save_and_reload_json(d, tmp_path)
 
-    assert read["s"].raw_cellpose_ids is not None
-    assert np.allclose(d["s"].raw_cellpose_ids, read["s"].raw_cellpose_ids)
+    assert d["s"].raw_roi_ids is not None
+    assert read["s"].raw_roi_ids is not None
+    assert np.allclose(d["s"].raw_roi_ids, read["s"].raw_roi_ids)
 
 
 def test_synapse_data_json(tmp_path: Path) -> None:
     d = {
         "s": SynapseData(
             "name",
-            np.random.random_sample((6, 4, 7)),
-            np.random.random_sample((7,)),
+            np.random.random_sample((6, 4, 7)).astype(np.float32),
+            np.random.random_sample((7,)).astype(np.float32),
         )
     }
 
@@ -295,8 +227,8 @@ def test_experiment_json(tmp_path: Path) -> None:
             [
                 SynapseData(
                     "syn",
-                    np.random.random_sample((6, 4, 7)),
-                    np.random.random_sample((7,)),
+                    np.random.random_sample((6, 4, 7)).astype(np.float32),
+                    np.random.random_sample((7,)).astype(np.float32),
                 ),
                 SpikeData(
                     "spike",
@@ -331,30 +263,12 @@ def test_experiment_json(tmp_path: Path) -> None:
         assert_equal(original, loaded)
 
 
-def test_experiment_json_normalizes_quantity_times_to_float(tmp_path: Path) -> None:
-    d = {
-        "e": Experiment(
-            "name",
-            10.0 * second,
-            [0.0 * second, 2.5 * second, 5.0 * second],
-            [],
-        )
-    }
-
-    read = _save_and_reload_json(d, tmp_path)
-
-    assert isinstance(read["e"].duration, float)
-    assert read["e"].duration == pytest.approx(10.0)
-    assert all(isinstance(t, float) for t in read["e"].timepoints)
-    assert np.allclose(read["e"].timepoints, [0.0, 2.5, 5.0])
-
-
 def _cellpose_result_for_io(display_range: tuple[int, int] | None):
-    from neuroseq.importers.importer_cellpose import CellposeImportResult
+    from neuroseq.segmentation import Segmentation
 
-    return CellposeImportResult(
+    return Segmentation(
         image_path=Path("fov.png"),
-        segmentation_array=np.zeros((4, 4), dtype=np.int32),
+        label_image=np.zeros((4, 4), dtype=np.int32),
         overlay_image=np.zeros((4, 4, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,

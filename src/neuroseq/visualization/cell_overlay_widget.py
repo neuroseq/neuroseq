@@ -10,7 +10,7 @@ from typing import Any
 from typing import Protocol
 from typing import TypedDict
 
-import brian2.numpy_ as np
+import numpy as np
 import pygfx
 from matplotlib.path import Path as MplPath
 from qtpy import QtCore
@@ -21,11 +21,11 @@ from neuroseq.aoi_shapes import circle_polyline
 from neuroseq.aoi_shapes import square_corner_points
 from neuroseq.aoi_shapes import square_corners
 from neuroseq.aoi_shapes import square_polyline
-from neuroseq.importers.importer_cellpose import AOIRole
-from neuroseq.importers.importer_cellpose import AreasOfInterestConfig
-from neuroseq.importers.importer_cellpose import CircleAOI
-from neuroseq.importers.importer_cellpose import SquareAOI
-from neuroseq.importers.importer_cellpose import clone_aoi_config
+from neuroseq.segmentation import AOIRole
+from neuroseq.segmentation import AreasOfInterestConfig
+from neuroseq.segmentation import CircleAOI
+from neuroseq.segmentation import SquareAOI
+from neuroseq.segmentation import clone_aoi_config
 from neuroseq.utils import neuron_indices_to_colors
 from neuroseq.visualization.fpl_widget import FullScreenFPLWidget
 from neuroseq.visualization_support.footprint_colors import footprint_legend
@@ -84,7 +84,7 @@ class ScatterGraphic(Protocol):
 class LabelGraphics(TypedDict):
     stim: TextGraphic
     stim_dash: TextGraphic
-    cellpose: TextGraphic
+    cells: TextGraphic
     all: list[VisibleGraphic]
 
 
@@ -117,8 +117,8 @@ class OverlayView(FullScreenFPLWidget):
         self.overlay_image: np.ndarray | None = None
         self.segmentation: np.ndarray | None = None
         self.text = None
-        self.stim_to_cellpose: dict[int, int] = {}
-        self.show_cellpose_ids = True
+        self.stim_to_cell: dict[int, int] = {}
+        self.show_cell_ids = True
         self.show_stimulus_ids = False
         self.highlight_mappings = True
         self.striped_cell_ids: set[int] = set()
@@ -128,7 +128,7 @@ class OverlayView(FullScreenFPLWidget):
         self._label_centers: dict[int, tuple[float, float]] = {}
         self._label_graphics: dict[int, LabelGraphics] = {}
         self._label_segmentation_id: int | None = None
-        self._target_cellpose_ids: frozenset[int] = frozenset()
+        self._target_cell_ids: frozenset[int] = frozenset()
         self._show_targets = False
         self._target_cross_graphic: ScatterGraphic | None = None
         self._segmentation_shape: tuple[int, int] | None = None
@@ -214,9 +214,9 @@ class OverlayView(FullScreenFPLWidget):
         overlay_image: np.ndarray | None,
         segmentation: np.ndarray | None,
         legend_data: Iterable[tuple[int, tuple[int, int, int]]] | None = None,
-        stim_to_cellpose: dict[int, int] | None = None,
+        stim_to_cell: dict[int, int] | None = None,
         show_segmentation: bool = True,
-        show_cellpose_ids: bool = True,
+        show_cell_ids: bool = True,
         show_stimulus_ids: bool = False,
         highlight_mappings: bool = True,
         label_segmentation: np.ndarray | None = None,
@@ -234,8 +234,8 @@ class OverlayView(FullScreenFPLWidget):
         self.segmentation = (
             label_segmentation if label_segmentation is not None else segmentation
         )
-        self.stim_to_cellpose = stim_to_cellpose or {}
-        self.show_cellpose_ids = show_cellpose_ids
+        self.stim_to_cell = stim_to_cell or {}
+        self.show_cell_ids = show_cell_ids
         self.show_stimulus_ids = show_stimulus_ids
         self.highlight_mappings = highlight_mappings
         self.striped_cell_ids = {int(cell_id) for cell_id in (striped_cell_ids or [])}
@@ -287,7 +287,7 @@ class OverlayView(FullScreenFPLWidget):
 
             self._ensure_label_graphics()
             self._update_label_graphics(
-                self.stim_to_cellpose, show_cellpose_ids, show_stimulus_ids
+                self.stim_to_cell, show_cell_ids, show_stimulus_ids
             )
             if self.text is None:
                 self.text = self._create_hover_label()
@@ -345,18 +345,18 @@ class OverlayView(FullScreenFPLWidget):
 
     def set_target_overlay(
         self,
-        cellpose_ids: Iterable[int] | None,
+        cell_ids: Iterable[int] | None,
         *,
         show: bool,
     ) -> None:
         """Mark each given cellpose id with a red "x" cross at its label
         center, the same visual idiom CalciumVideoWidget already uses for
         currently-stimulated cells - see its _set_crosses()."""
-        self._target_cellpose_ids = frozenset(cellpose_ids or ())
+        self._target_cell_ids = frozenset(cell_ids or ())
         self._show_targets = show
         positions = [
             self._label_centers[cell_id]
-            for cell_id in self._target_cellpose_ids
+            for cell_id in self._target_cell_ids
             if cell_id in self._label_centers
         ]
         if not show or not positions:
@@ -529,7 +529,7 @@ class OverlayView(FullScreenFPLWidget):
 
         for cell_id, (center_x, center_y) in self._label_centers.items():
             base_offset = (center_x, center_y, 200.0)
-            cellpose = self.subplot.add_text(
+            cells_graphic = self.subplot.add_text(
                 "",
                 font_size=1,
                 offset=base_offset,
@@ -560,13 +560,13 @@ class OverlayView(FullScreenFPLWidget):
                 screen_space=False,
             )
             all_graphics: list[VisibleGraphic] = [
-                cellpose,
+                cells_graphic,
                 stim,
                 stim_dash,
             ]
             for graphic in all_graphics:
                 graphic.visible = False
-            for text in (cellpose, stim, stim_dash):
+            for text in (cells_graphic, stim, stim_dash):
                 # World-space text is mirrored by the top-down camera
                 # (show_images_top_down); mirror it back so glyphs stay upright.
                 text.world_object.local.scale_y = -1
@@ -574,7 +574,7 @@ class OverlayView(FullScreenFPLWidget):
             self._label_graphics[cell_id] = {
                 "stim": stim,
                 "stim_dash": stim_dash,
-                "cellpose": cellpose,
+                "cells": cells_graphic,
                 "all": all_graphics,
             }
 
@@ -637,26 +637,24 @@ class OverlayView(FullScreenFPLWidget):
     def _add_cell_labels(
         self,
         segmentation: np.ndarray,
-        stim_to_cellpose: dict[int, int],
-        show_cellpose_ids: bool,
+        stim_to_cell: dict[int, int],
+        show_cell_ids: bool,
         show_stimulus_ids: bool,
     ) -> None:
         self._ensure_label_graphics()
-        self._update_label_graphics(
-            stim_to_cellpose, show_cellpose_ids, show_stimulus_ids
-        )
+        self._update_label_graphics(stim_to_cell, show_cell_ids, show_stimulus_ids)
 
     def _update_label_graphics(
         self,
-        stim_to_cellpose: dict[int, int],
-        show_cellpose_ids: bool,
+        stim_to_cell: dict[int, int],
+        show_cell_ids: bool,
         show_stimulus_ids: bool,
     ) -> None:
-        if not show_cellpose_ids and not show_stimulus_ids:
+        if not show_cell_ids and not show_stimulus_ids:
             self._hide_label_graphics()
             return
 
-        reverse_mapping = {v: k for k, v in stim_to_cellpose.items()}
+        reverse_mapping = {v: k for k, v in stim_to_cell.items()}
 
         for cell_id, graphics in self._label_graphics.items():
             center = self._label_centers.get(cell_id)
@@ -664,41 +662,36 @@ class OverlayView(FullScreenFPLWidget):
                 continue
             center_x, center_y = center
             stim_id = reverse_mapping.get(cell_id)
-            cellpose_id = cell_id
-            stim_display_id = stim_id if stim_id is not None else cellpose_id
+            cell_id = cell_id
+            stim_display_id = stim_id if stim_id is not None else cell_id
             mapped_elsewhere = (
-                cellpose_id in stim_to_cellpose
-                and stim_to_cellpose.get(cellpose_id) != cellpose_id
+                cell_id in stim_to_cell and stim_to_cell.get(cell_id) != cell_id
             )
-            default_mapping = stim_id is None and stim_display_id == cellpose_id
+            default_mapping = stim_id is None and stim_display_id == cell_id
             cross_out_default = default_mapping and mapped_elsewhere
             highlight = (
-                self.highlight_mappings
-                and stim_id is not None
-                and bool(stim_to_cellpose)
+                self.highlight_mappings and stim_id is not None and bool(stim_to_cell)
             )
-            outdated_cellpose = False
-            if self.highlight_mappings and bool(stim_to_cellpose):
-                mapped_cellpose = stim_to_cellpose.get(cellpose_id)
-                outdated_cellpose = (
-                    mapped_cellpose is not None and mapped_cellpose != cellpose_id
-                )
-            mismatch = stim_id is not None and stim_id != cellpose_id
-            cellpose_visible = show_cellpose_ids
+            outdated_cells = False
+            if self.highlight_mappings and bool(stim_to_cell):
+                mapped_cells = stim_to_cell.get(cell_id)
+                outdated_cells = mapped_cells is not None and mapped_cells != cell_id
+            mismatch = stim_id is not None and stim_id != cell_id
+            segmentation_visible = show_cell_ids
             stim_visible = show_stimulus_ids
-            if stim_visible and cellpose_visible and stim_id == cellpose_id:
-                cellpose_visible = False
+            if stim_visible and segmentation_visible and stim_id == cell_id:
+                segmentation_visible = False
 
             striped_label = cell_id in self.striped_label_ids
             base_offset = (center_x, center_y, 200.0)
             secondary_offset = (center_x + 7.25, center_y, 200.0)
             stim_offset = base_offset
-            cellpose_offset = secondary_offset if stim_visible else base_offset
-            stim_font_size = 5.0 if cellpose_visible else 6.0
-            cellpose_font_size = 3.0 if stim_visible else 5.0
+            cell_label_offset = secondary_offset if stim_visible else base_offset
+            stim_font_size = 5.0 if segmentation_visible else 6.0
+            cell_font_size = 3.0 if stim_visible else 5.0
             size_scale = 1.35 if highlight else 1.0
             stim_font_size *= size_scale
-            cellpose_font_size *= size_scale
+            cell_font_size *= size_scale
             if mismatch:
                 stim_offset = (
                     center_x - (stim_font_size * 0.3),
@@ -706,34 +699,32 @@ class OverlayView(FullScreenFPLWidget):
                     200.0,
                 )
 
-            if cellpose_visible:
-                cellpose_text = f"{cellpose_id}"
-                cellpose_face: Color
-                cellpose_outline: Color
+            if segmentation_visible:
+                cell_label_text = f"{cell_id}"
+                cell_face: Color
+                cell_outline: Color
                 if striped_label:
-                    cellpose_face = (0.0, 0.0, 0.0, 1.0)
-                    cellpose_outline = (1.0, 1.0, 1.0, 1.0)
-                    cellpose_outline_thickness = 1.0
-                elif outdated_cellpose:
-                    cellpose_face = (0.31, 0.31, 0.31, 0.6)
-                    cellpose_outline = (0.8, 0.8, 0.8, 0.6)
-                    cellpose_outline_thickness = 2.0
+                    cell_face = (0.0, 0.0, 0.0, 1.0)
+                    cell_outline = (1.0, 1.0, 1.0, 1.0)
+                    cell_outline_thickness = 1.0
+                elif outdated_cells:
+                    cell_face = (0.31, 0.31, 0.31, 0.6)
+                    cell_outline = (0.8, 0.8, 0.8, 0.6)
+                    cell_outline_thickness = 2.0
                 else:
-                    cellpose_face = (
-                        (0.3, 0.6, 0.95) if highlight else (0.25, 0.25, 0.25)
-                    )
-                    cellpose_outline = (0.9, 0.9, 0.9)
-                    cellpose_outline_thickness = 5.0 if mismatch else 3.0
-                cellpose_graphic = graphics["cellpose"]
-                cellpose_graphic.text = cellpose_text
-                cellpose_graphic.font_size = cellpose_font_size
-                cellpose_graphic.offset = cellpose_offset
-                cellpose_graphic.face_color = cellpose_face
-                cellpose_graphic.outline_color = cellpose_outline
-                cellpose_graphic.outline_thickness = cellpose_outline_thickness
-                cellpose_graphic.visible = True
+                    cell_face = (0.3, 0.6, 0.95) if highlight else (0.25, 0.25, 0.25)
+                    cell_outline = (0.9, 0.9, 0.9)
+                    cell_outline_thickness = 5.0 if mismatch else 3.0
+                segmentation_graphic = graphics["cells"]
+                segmentation_graphic.text = cell_label_text
+                segmentation_graphic.font_size = cell_font_size
+                segmentation_graphic.offset = cell_label_offset
+                segmentation_graphic.face_color = cell_face
+                segmentation_graphic.outline_color = cell_outline
+                segmentation_graphic.outline_thickness = cell_outline_thickness
+                segmentation_graphic.visible = True
             else:
-                graphics["cellpose"].visible = False
+                graphics["cells"].visible = False
 
             if stim_visible:
                 stim_text = f"{stim_display_id}"
@@ -956,9 +947,9 @@ class OverlayView(FullScreenFPLWidget):
             self._clear_lasso_line()
             self.subplot.controller.enabled = True
             if len(points) >= 3:
-                cellpose_ids = self._cells_inside_polygon(points)
-                if cellpose_ids:
-                    self.neuron_lasso_selected.emit(cellpose_ids)
+                cell_ids = self._cells_inside_polygon(points)
+                if cell_ids:
+                    self.neuron_lasso_selected.emit(cell_ids)
             return
         if self._cell_click_down_world is None:
             return
@@ -977,15 +968,15 @@ class OverlayView(FullScreenFPLWidget):
             > self._world_tolerance()
         ):
             return
-        cellpose_id = self._segmentation_id_at(float(mouse_pos[0]), float(mouse_pos[1]))
+        cell_id = self._segmentation_id_at(float(mouse_pos[0]), float(mouse_pos[1]))
         if right_click:
-            if cellpose_id is not None:
-                self.neuron_right_clicked.emit(cellpose_id)
+            if cell_id is not None:
+                self.neuron_right_clicked.emit(cell_id)
             return
-        if cellpose_id is not None:
+        if cell_id is not None:
             self._last_background_click_time = None
             self._last_background_click_world = None
-            self.neuron_clicked.emit(cellpose_id)
+            self.neuron_clicked.emit(cell_id)
         else:
             self._handle_background_click(
                 ev.time_stamp, float(mouse_pos[0]), float(mouse_pos[1])
@@ -1301,35 +1292,34 @@ class OverlayView(FullScreenFPLWidget):
         """The ids of the cell under the cursor, or None if none are shown."""
         if neuron_index < 0:
             return None
-        if not self.show_cellpose_ids and not self.show_stimulus_ids:
+        if not self.show_cell_ids and not self.show_stimulus_ids:
             return None
 
-        reverse_mapping = {v: k for k, v in self.stim_to_cellpose.items()}
+        reverse_mapping = {v: k for k, v in self.stim_to_cell.items()}
         stim_id = reverse_mapping.get(neuron_index)
-        cellpose_id = int(neuron_index)
-        cellpose_visible = self.show_cellpose_ids
+        cell_id = int(neuron_index)
+        segmentation_visible = self.show_cell_ids
         stim_visible = self.show_stimulus_ids and stim_id is not None
 
         mapped_elsewhere = (  # this is correct: if this current cellpose ID (The original ID) has a stim ID in
             # stim_to_cellpose, and it's not this one, a remapping has happened.
-            cellpose_id in self.stim_to_cellpose
-            and self.stim_to_cellpose.get(cellpose_id) != cellpose_id
+            cell_id in self.stim_to_cell and self.stim_to_cell.get(cell_id) != cell_id
         )
         overwritten = (
             self.show_stimulus_ids
-            and cellpose_visible
+            and segmentation_visible
             and stim_id is None
             and mapped_elsewhere
         )
 
         if overwritten:
-            return f"Overwritten | ({cellpose_id})"
-        if cellpose_visible and stim_visible:
-            return f"{stim_id}:{cellpose_id}"
+            return f"Overwritten | ({cell_id})"
+        if segmentation_visible and stim_visible:
+            return f"{stim_id}:{cell_id}"
         if stim_visible:
             return f"{stim_id}"
-        if cellpose_visible:
-            return f"{cellpose_id}"
+        if segmentation_visible:
+            return f"{cell_id}"
         return None
 
 
@@ -1347,9 +1337,9 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
         self.base_image: np.ndarray | None = None
         self.segmentation: np.ndarray | None = None
         self.legend_data: list[tuple[int, tuple[int, int, int]]] = []
-        self.original_cellpose_ids: np.ndarray | None = None
-        self.stimulus_to_cellpose_mapping: dict[int, int] | None = None
-        self.show_cellpose_ids = True
+        self.roi_ids: np.ndarray | None = None
+        self.stimulus_to_roi: dict[int, int] | None = None
+        self.show_cell_ids = True
         self.show_stimulus_ids = False
         self.show_segmentation = True
         self.highlight_mappings = True
@@ -1420,9 +1410,9 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
             image_to_show,
             display_segmentation,
             display_legend,
-            self.stimulus_to_cellpose_mapping,
+            self.stimulus_to_roi,
             show_segmentation=self.show_segmentation,
-            show_cellpose_ids=self.show_cellpose_ids,
+            show_cell_ids=self.show_cell_ids,
             show_stimulus_ids=self.show_stimulus_ids,
             highlight_mappings=self.highlight_mappings,
             label_segmentation=self.segmentation,
@@ -1435,15 +1425,13 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
         if self.segmentation is None:
             return None
 
-        if not self.show_stimulus_ids or self.stimulus_to_cellpose_mapping is None:
+        if not self.show_stimulus_ids or self.stimulus_to_roi is None:
             return self.segmentation.copy()
 
         display_seg = np.full_like(self.segmentation, -1)
-        cellpose_to_stimulus = {
-            v: k for k, v in self.stimulus_to_cellpose_mapping.items()
-        }
-        for cellpose_id, stimulus_id in cellpose_to_stimulus.items():
-            mask = self.segmentation == cellpose_id
+        cell_to_stimulus = {v: k for k, v in self.stimulus_to_roi.items()}
+        for cell_id, stimulus_id in cell_to_stimulus.items():
+            mask = self.segmentation == cell_id
             display_seg[mask] = stimulus_id
 
         return display_seg
@@ -1457,13 +1445,11 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
         if not self.legend_data:
             return self._compute_segementation_colors(display_segmentation)
 
-        if self.show_stimulus_ids and self.stimulus_to_cellpose_mapping:
-            cellpose_to_stimulus = {
-                v: k for k, v in self.stimulus_to_cellpose_mapping.items()
-            }
+        if self.show_stimulus_ids and self.stimulus_to_roi:
+            cell_to_stimulus = {v: k for k, v in self.stimulus_to_roi.items()}
             remapped: list[tuple[int, tuple[int, int, int]]] = []
-            for cellpose_id, rgb in self.legend_data:
-                stim_id = cellpose_to_stimulus.get(cellpose_id)
+            for cell_id, rgb in self.legend_data:
+                stim_id = cell_to_stimulus.get(cell_id)
                 if stim_id is None:
                     continue
                 remapped.append((int(stim_id), rgb))
@@ -1477,24 +1463,22 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
         if not self.striped_cell_ids:
             return set()
 
-        if not self.show_stimulus_ids or self.stimulus_to_cellpose_mapping is None:
+        if not self.show_stimulus_ids or self.stimulus_to_roi is None:
             return set(self.striped_cell_ids)
 
-        cellpose_to_stimulus = {
-            v: k for k, v in self.stimulus_to_cellpose_mapping.items()
-        }
+        cell_to_stimulus = {v: k for k, v in self.stimulus_to_roi.items()}
         return {
             int(stimulus_id)
-            for cellpose_id in self.striped_cell_ids
-            if (stimulus_id := cellpose_to_stimulus.get(cellpose_id)) is not None
+            for cell_id in self.striped_cell_ids
+            if (stimulus_id := cell_to_stimulus.get(cell_id)) is not None
         }
 
     def set_overlay(
         self,
         overlay_image: np.ndarray | None,
         segmentation: np.ndarray | None,
-        original_cellpose_ids: np.ndarray | None = None,
-        stimulus_to_cellpose_mapping: dict[int, int] | None = None,
+        roi_ids: np.ndarray | None = None,
+        stimulus_to_roi: dict[int, int] | None = None,
         legend_data: Iterable[tuple[int, tuple[int, int, int]]] | None = None,
         base_image: np.ndarray | None = None,
         highlight_mappings: bool | None = None,
@@ -1507,14 +1491,14 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
             self.width(),
             self.height(),
             self.show_segmentation,
-            self.show_cellpose_ids,
+            self.show_cell_ids,
             self.show_stimulus_ids,
         )
         self.overlay_image = overlay_image
         self.segmentation = segmentation
         self.legend_data = list(legend_data or [])
-        self.original_cellpose_ids = original_cellpose_ids
-        self.stimulus_to_cellpose_mapping = stimulus_to_cellpose_mapping
+        self.roi_ids = roi_ids
+        self.stimulus_to_roi = stimulus_to_roi
         self.base_image = base_image
         self.striped_cell_ids = {int(cell_id) for cell_id in (striped_cell_ids or [])}
         if highlight_mappings is not None:
@@ -1551,19 +1535,19 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
 
     def set_target_overlay(
         self,
-        cellpose_ids: Iterable[int] | None,
+        cell_ids: Iterable[int] | None,
         *,
         show: bool,
     ) -> None:
-        self.overlay_view.set_target_overlay(cellpose_ids, show=show)
+        self.overlay_view.set_target_overlay(cell_ids, show=show)
 
     def set_empty_message(self, message: str) -> None:
         self.overlay_image = None
         self.base_image = None
         self.segmentation = None
         self.legend_data = []
-        self.original_cellpose_ids = None
-        self.stimulus_to_cellpose_mapping = None
+        self.roi_ids = None
+        self.stimulus_to_roi = None
         self.highlight_mappings = True
         self.striped_cell_ids = set()
         self._aoi_config = None
@@ -1572,7 +1556,7 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
             None,
             None,
             show_segmentation=self.show_segmentation,
-            show_cellpose_ids=self.show_cellpose_ids,
+            show_cell_ids=self.show_cell_ids,
             show_stimulus_ids=self.show_stimulus_ids,
             highlight_mappings=self.highlight_mappings,
         )
@@ -1587,12 +1571,12 @@ class CellOverlayWidget(QtWidgets.QGroupBox):
     def set_display_options(
         self,
         *,
-        show_cellpose_ids: bool | None = None,
+        show_cell_ids: bool | None = None,
         show_stimulus_ids: bool | None = None,
         show_segmentation: bool | None = None,
     ) -> None:
-        if show_cellpose_ids is not None:
-            self.show_cellpose_ids = show_cellpose_ids
+        if show_cell_ids is not None:
+            self.show_cell_ids = show_cell_ids
         if show_stimulus_ids is not None:
             self.show_stimulus_ids = show_stimulus_ids
         if show_segmentation is not None:

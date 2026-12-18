@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 from fractions import Fraction
 
-import brian2 as b2
 import numpy as np
 from qtpy import QtCore
 from qtpy import QtWidgets
@@ -712,9 +711,10 @@ class SyntheticDataDialog(QtWidgets.QDialog):
             )
 
         # Add measurement noise at the output rate, preserving its requested SD.
-        noise_amplitude_with_units = noise_amplitude * b2.mV
+        # Noise amplitude is given in mV; the traces are in volts.
+        noise_amplitude_volts = noise_amplitude * 1e-3
         traces_to_export = traces_to_export + np.random.normal(
-            0, noise_amplitude_with_units, traces_to_export.shape
+            0, noise_amplitude_volts, traces_to_export.shape
         )
 
         return traces_to_export, output_dt

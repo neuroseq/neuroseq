@@ -1,7 +1,8 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
+from dataclasses import field
 
-import brian2.numpy_ as np
+import numpy as np
 from numpy.typing import NDArray
 
 
@@ -23,17 +24,18 @@ class TraceData:
     """
 
     name: str
-    traces: NDArray[np.float32]
-    indices: NDArray[np.uint32]
+    # Any float/integer arrays are accepted; __post_init__ stores float32/uint32.
+    traces: NDArray[np.floating]
+    indices: NDArray[np.integer]
     units: str
     dt: float
-    raw_cellpose_ids: NDArray[np.uint32] | None = None
+    raw_roi_ids: NDArray[np.integer] | None = None
 
     def __post_init__(self) -> None:
         self.traces = np.asarray(self.traces, dtype=np.float32)
         self.indices = np.asarray(self.indices, dtype=np.uint32)
-        if self.raw_cellpose_ids is not None:
-            self.raw_cellpose_ids = np.asarray(self.raw_cellpose_ids, dtype=np.uint32)
+        if self.raw_roi_ids is not None:
+            self.raw_roi_ids = np.asarray(self.raw_roi_ids, dtype=np.uint32)
 
     def rows_for_neurons(
         self, neurons: slice | Iterable[int] | None
@@ -78,15 +80,16 @@ class SpikeData:
     """
 
     name: str
-    spike_indices: NDArray[np.uint32]
-    spike_times: NDArray[np.float32]
-    raw_cellpose_ids: NDArray[np.uint32] | None = None
+    # Any integer/float arrays are accepted; __post_init__ stores uint32/float32.
+    spike_indices: NDArray[np.integer]
+    spike_times: NDArray[np.floating]
+    raw_roi_ids: NDArray[np.integer] | None = None
 
     def __post_init__(self) -> None:
         self.spike_indices = np.asarray(self.spike_indices, dtype=np.uint32)
         self.spike_times = np.asarray(self.spike_times, dtype=np.float32)
-        if self.raw_cellpose_ids is not None:
-            self.raw_cellpose_ids = np.asarray(self.raw_cellpose_ids, dtype=np.uint32)
+        if self.raw_roi_ids is not None:
+            self.raw_roi_ids = np.asarray(self.raw_roi_ids, dtype=np.uint32)
 
 
 @dataclass
@@ -108,7 +111,121 @@ class SynapseData:
         self.timestamps = np.asarray(self.timestamps, dtype=np.float32)
 
 
-Data = TraceData | SpikeData | SynapseData
+@dataclass
+class CurveData:
+    """A measured relation y(x), e.g. a strength-duration curve (the
+    threshold at each pulse duration of a rheobase routine). Not a time
+    series: ``x`` need not be evenly spaced, and it has no neuron axis.
+
+    Attributes:
+        name (str): The name of the data set.
+        x (np.ndarray): 1D values of the independent variable, ascending.
+        y (np.ndarray): 1D values measured at ``x`` (same length).
+        x_label, x_units, y_label, y_units: What the axes are, for plots.
+    """
+
+    name: str
+    x: NDArray[np.float64]
+    y: NDArray[np.float64]
+    x_label: str = "x"
+    x_units: str = ""
+    y_label: str = "y"
+    y_units: str = ""
+
+    def __post_init__(self) -> None:
+        self.x = np.asarray(self.x, dtype=np.float64).reshape(-1)
+        self.y = np.asarray(self.y, dtype=np.float64).reshape(-1)
+        if self.x.shape != self.y.shape:
+            raise ValueError("A curve's x and y must have the same length.")
+
+
+@dataclass
+class InputSegment:
+    """What one run delivered on one input: block-local values (rows x
+    channels) starting at ``t0_s`` on the data group's time axis."""
+
+    t0_s: float
+    values: NDArray[np.float32]
+    run_id: str = ""
+    #: The design (protocol) it came from, and a hash of ``values``.
+    protocol: str = ""
+    protocol_hash: str = ""
+    #: Native units per design unit.
+    gain: float = 1.0
+
+    def __post_init__(self) -> None:
+        values = np.asarray(self.values, dtype=np.float32)
+        self.values = values[:, None] if values.ndim == 1 else values
+
+    @property
+    def rows(self) -> int:
+        return int(self.values.shape[0])
+
+
+@dataclass
+class InputData:
+    """The input a network received in a data group, in its own units: one
+    per input (port), the runs' blocks appended along time like traces.
+
+    Attributes:
+        name: The input (port) name.
+        units: Native units of the values (e.g. "nS", "mW").
+        dt: Time step of the values in seconds.
+        channel_neurons: The neuron each channel drove (None: unbound).
+        segments: One per run, in time order.
+        stim_type: How it is drawn (the design's stimulus type).
+    """
+
+    name: str
+    units: str
+    dt: float
+    channel_neurons: tuple[int | None, ...] = ()
+    segments: list[InputSegment] = field(default_factory=list)
+    #: Stimulus type of the design (1 excitation, 2 inhibition, 3 external).
+    stim_type: int = 1
+
+    @property
+    def n_channels(self) -> int:
+        return max(
+            [len(self.channel_neurons)] + [s.values.shape[1] for s in self.segments]
+        )
+
+    @property
+    def end_s(self) -> float:
+        if not self.segments:
+            return 0.0
+        last = self.segments[-1]
+        return float(last.t0_s) + last.rows * float(self.dt)
+
+    def dense(self, t_stop: float | None = None) -> NDArray[np.float32]:
+        """All segments as one (rows x channels) array from time 0, zeros
+        where nothing was delivered."""
+        stop = self.end_s if t_stop is None else float(t_stop)
+        dt = float(self.dt)
+        rows = max(0, int(round(stop / dt)))
+        values = np.zeros((rows, self.n_channels), dtype=np.float32)
+        for segment in self.segments:
+            start = int(round(float(segment.t0_s) / dt))
+            if start >= rows:
+                continue
+            block = segment.values[: rows - start]
+            values[start : start + block.shape[0], : block.shape[1]] = block
+        return values
+
+    def by_neuron(self, t_stop: float | None = None) -> NDArray[np.float32]:
+        """The dense values with column k for neuron k (channels summed onto
+        the neurons they drove; unbound channels dropped)."""
+        dense = self.dense(t_stop)
+        neurons = [n for n in self.channel_neurons if n is not None]
+        width = (max(neurons) + 1) if neurons else 0
+        out = np.zeros((dense.shape[0], width), dtype=np.float32)
+        for channel, neuron in enumerate(self.channel_neurons):
+            if neuron is not None and channel < dense.shape[1]:
+                out[:, neuron] += dense[:, channel]
+        return out
+
+
+Data = TraceData | SpikeData | SynapseData | CurveData | InputData
 
 
 @dataclass
@@ -129,3 +246,9 @@ class Experiment:
     timepoints: list[float]
     data: list[Data]
     description: str = ""
+    #: Network whose runs produced this group (None: imported/legacy data).
+    network_id: str | None = None
+    #: One RunProvenance.to_dict() per run stored here.
+    runs: list[dict] = field(default_factory=list)
+    #: Dataset name -> ObservableKind value (membrane_voltage, dff, ...).
+    kinds: dict[str, str] = field(default_factory=dict)

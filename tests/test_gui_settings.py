@@ -32,10 +32,8 @@ def test_gui_save_config_settings(tmp_config_dir) -> None:
     settings = GuiSettings()
 
     # change all settings
-    settings.brian2_backend = "cython"
     settings.max_ram_synapse_plot_matrix = 512
     settings.max_ram_trace_plot_matrix = 384
-    settings.stim_padding_secs = 6
 
     # check if settings file exists and contains the correct values
     config_dir = Path(tmp_config_dir)
@@ -47,10 +45,8 @@ def test_gui_save_config_settings(tmp_config_dir) -> None:
         config = json.load(f)
     settings.theme = "dark"
 
-    assert config["brian2_backend"] == settings.brian2_backend
     assert config["max_ram_synapse_plot_matrix"] == settings.max_ram_synapse_plot_matrix
     assert config["max_ram_trace_plot_matrix"] == settings.max_ram_trace_plot_matrix
-    assert config["stim_padding_secs"] == settings.stim_padding_secs
     with open(config_file) as f:
         config = json.load(f)
     assert config["theme"] == "dark"
@@ -60,54 +56,33 @@ def test_gui_load_config_settings(tmp_config_dir) -> None:
     settings = GuiSettings()
 
     # change all settings
-    settings.brian2_backend = "cython"
     settings.max_ram_synapse_plot_matrix = 512
     settings.max_ram_trace_plot_matrix = 384
-    settings.stim_padding_secs = 6
 
     # set settings to original to check if loading works
-    settings.__dict__["brian2_backend"] = "numpy"
     settings.__dict__["max_ram_synapse_plot_matrix"] = 256
     settings.__dict__["max_ram_trace_plot_matrix"] = 256
-    settings.__dict__["stim_padding_secs"] = 0
 
     # load settings from file
     settings.load_config_settings()
 
     # check if settings were loaded correctly
-    assert settings.brian2_backend == "cython"
     assert settings.max_ram_synapse_plot_matrix == 512
     assert settings.max_ram_trace_plot_matrix == 384
-    assert settings.stim_padding_secs == 6
 
     # try loading invalid values
-    settings.brian2_backend = "invalid backend"
     settings.max_ram_synapse_plot_matrix = -5
-    settings.stim_padding_secs = -3
 
     # try loading invalid values
-    # brian2 backend - should reset to default 'numpy'
     settings.load_config_settings()
-    assert settings.brian2_backend == "numpy"
     # max_ram_synapse_plot_matrix - should be set to 0
     assert settings.max_ram_synapse_plot_matrix == 0
-    # stim_padding_secs - should be set to 0
-    assert settings.stim_padding_secs == 0
 
     # try setting RAM to string
-    settings.brian2_backend = "numpy"  # valid again
     settings.max_ram_synapse_plot_matrix = "this is not even a number!"  # type: ignore[assignment]
-    settings.stim_padding_secs = 0  # valid again
     # should log a ValueError and default to 256
     settings.load_config_settings()
     assert settings.max_ram_synapse_plot_matrix == 256
-
-    # try setting stim_padding_secs to string
-    settings.max_ram_synapse_plot_matrix = 256  # valid again
-    settings.stim_padding_secs = "this is not even a number!"  # type: ignore[assignment]
-    # should log a ValueError and default to 0s
-    settings.load_config_settings()
-    assert settings.stim_padding_secs == 0
 
 
 def _resolved(path: str) -> str:
@@ -228,3 +203,74 @@ def test_long_lived_settings_do_not_overwrite_other_instances(tmp_config_dir) ->
     assert loaded.llm_project_data_private("ollama") is True
     assert loaded.llm_project_data_private("openai") is False
     assert loaded.recent_projects == [_resolved(str(tmp_config_dir / "x.nseq"))]
+
+
+def test_the_biological_network_mode_of_older_config_files_is_kept(
+    tmp_config_dir,
+) -> None:
+    config = Path(tmp_config_dir) / "config.json"
+    config.write_text(json.dumps({"slice_execution_mode": "direct"}))
+    assert GuiSettings().plugin_settings_of("biological_network") == {
+        "execution_mode": "direct"
+    }
+
+
+def test_device_settings_of_older_config_files_are_moved_per_plugin(
+    tmp_config_dir,
+) -> None:
+    config = Path(tmp_config_dir) / "config.json"
+    config.write_text(
+        json.dumps(
+            {
+                "scanimage_python_path": "C:/matlab/python.exe",
+                "scanimage_recording_directory": "D:/rec",
+                "syscon_export_directory": "D:/seq",
+            }
+        )
+    )
+    settings = GuiSettings()
+    assert settings.plugin_settings_of("scanimage") == {
+        "python_path": "C:/matlab/python.exe",
+        "recording_directory": "D:/rec",
+    }
+    assert settings.plugin_setting("syscon2", "export_directory") == "D:/seq"
+
+
+def test_settings_stored_under_the_former_kind_are_kept(tmp_config_dir) -> None:
+    config = Path(tmp_config_dir) / "config.json"
+    config.write_text(
+        json.dumps({"plugin_settings": {"slice": {"execution_mode": "direct"}}})
+    )
+    settings = GuiSettings()
+    assert settings.plugin_settings_of("biological_network") == {
+        "execution_mode": "direct"
+    }
+    assert "slice" not in settings.plugin_settings
+
+
+def test_default_plugins_of_biological_networks_come_from_the_settings(
+    tmp_config_dir,
+) -> None:
+    from neuroseq.substrates.biological_network import roles
+
+    config = Path(tmp_config_dir) / "config.json"
+    config.write_text(
+        json.dumps(
+            {
+                "plugin_settings": {
+                    "biological_network": {
+                        "roles": {"stimulator": "", "microscope": "x"}
+                    }
+                }
+            }
+        )
+    )
+    try:
+        settings = GuiSettings()
+        assert settings.plugin_settings_of("biological_network")["roles"] == {
+            "stimulator": ""
+        }
+        assert roles.default_plugin_key("stimulator") == ""
+        assert roles.default_plugin_key("imager") == "scanimage"
+    finally:
+        roles.set_default_plugins({})

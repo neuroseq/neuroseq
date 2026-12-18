@@ -131,7 +131,11 @@ def _experiment(name: str = "recording") -> Experiment:
         [
             TraceData("voltage", np.array([[1, 2, 3, 4]]), np.array([0]), "mV", 1.0),
             SpikeData("spikes", np.array([0, 0]), np.array([0.5, 2.5])),
-            SynapseData("weights", np.arange(4).reshape(1, 1, 4), np.arange(4)),
+            SynapseData(
+                "weights",
+                np.arange(4, dtype=np.float32).reshape(1, 1, 4),
+                np.arange(4, dtype=np.float32),
+            ),
         ],
     )
 
@@ -228,7 +232,9 @@ def test_noop_or_invalid_data_changes_do_not_create_history_entries() -> None:
     project = Project()
     project.remove_experiments(["missing"])
     with pytest.raises(KeyError):
-        project.add_data_to_experiment("missing", _experiment().data[0])
+        datum = _experiment().data[0]
+        assert isinstance(datum, TraceData)
+        project.add_data_to_experiment("missing", datum)
     with pytest.raises(ValueError):
         project.append_experimental_data("missing", 1, [], 0)
     with pytest.raises(ValueError):
@@ -408,12 +414,12 @@ def test_last_command_tracks_the_applied_command() -> None:
     history = ProjectHistory()
     first = ProjectCommand("first", lambda: None, lambda: None)
     second = ProjectCommand("second", lambda: None, lambda: None, affects_inputs=False)
+    assert not second.affects_inputs
     assert history.last_command is None
     history.record_applied(first)
     assert history.last_command is first
     history.record_applied(second)
     assert history.last_command is second
-    assert not history.last_command.affects_inputs
     history.undo()
     assert history.last_command is second
     history.undo()
@@ -422,3 +428,34 @@ def test_last_command_tracks_the_applied_command() -> None:
     assert history.last_command is first
     history.clear()
     assert history.last_command is None
+
+
+def test_renaming_a_networks_session_group_keeps_its_runs_there() -> None:
+    from tests.fake_network import FakeNetwork
+
+    project = Project()
+    network = FakeNetwork(n_neurons=2, name="Model")
+    project.add_network(network)
+    group = project.session_group_name(network.id)
+    project.add_experiment(
+        Experiment(group, 1.0, [0.0, 1.0], [], network_id=network.id)
+    )
+
+    project.rename_experiment(group, "Baseline")
+    assert project.session_group_name(network.id) == "Baseline"
+    project.history.undo()
+    assert project.session_group_name(network.id) == group
+    project.history.redo()
+    assert project.session_group_name(network.id) == "Baseline"
+
+
+def test_renaming_a_data_set_keeps_its_kind() -> None:
+    trace = TraceData("v", np.zeros((1, 4)), np.array([0]), "mV", 0.001)
+    project = Project()
+    project.add_experiment(
+        Experiment("run", 1.0, [0.0, 1.0], [trace], kinds={"v": "membrane_voltage"})
+    )
+    project.rename_experiment_data("run", trace, "v_soma")
+    assert project.experiments["run"].kinds == {"v_soma": "membrane_voltage"}
+    project.history.undo()
+    assert project.experiments["run"].kinds == {"v": "membrane_voltage"}

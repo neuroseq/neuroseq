@@ -28,7 +28,7 @@ def test_format_selection_routes_to_export(monkeypatch, mode, selection, expecte
     project = Project()
 
     stimulus_export_dialog.show_stimulus_export_dialog(
-        project, mode, current_stim_name="selected", open_syscon2_generator=syscon
+        project, mode, current_stim_name="selected", open_stimulator_export=syscon
     )
 
     args = chooser.call_args.args
@@ -69,16 +69,16 @@ def test_cancelled_format_selection_does_not_start_export(monkeypatch, mode):
         monkeypatch.setattr(stimulus_export_dialog, name, exporter)
 
     stimulus_export_dialog.show_stimulus_export_dialog(
-        Project(), mode, open_syscon2_generator=exporters[2]
+        Project(), mode, open_stimulator_export=exporters[2]
     )
 
     for exporter in exporters:
         exporter.assert_not_called()
 
 
-def test_syscon_export_requires_the_panel_generator():
-    with pytest.raises(ValueError, match="SysCon2"):
-        stimulus_export_dialog.show_stimulus_export_dialog(Project(), "syscon2")
+def test_stimulator_export_requires_the_stimulator_tool():
+    with pytest.raises(ValueError, match="stimulator"):
+        stimulus_export_dialog.show_stimulus_export_dialog(Project(), "stimulator")
 
 
 def test_cancelled_pxp_dialog_does_not_choose_file_or_export(monkeypatch):

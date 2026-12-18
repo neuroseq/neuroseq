@@ -4,9 +4,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
-from brian2.tests.utils import assert_allclose
+from numpy.testing import assert_allclose
 from pytest import MonkeyPatch
 from pytest import approx
 from pytestqt.qtbot import QtBot
@@ -35,6 +35,7 @@ from neuroseq.utils import InteractMode
 from neuroseq.visualization_support.constrained_pan_zoom_controller import (
     ConstrainedPanZoomController,
 )
+from neuroseq.workspace_selection import WorkspaceSelection
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -52,16 +53,14 @@ def test_project_history_interleaves_arrays_and_imports_across_refreshes(
                 0.001,
             )
         )
-    editor = StimEditor(
-        ConstrainedPanZoomController(), QtWidgets.QComboBox(), QtWidgets.QToolBar()
-    )
+    editor = StimEditor(ConstrainedPanZoomController(), None, QtWidgets.QToolBar())
     qtbot.addWidget(editor)
     editor.set_project(project, stim_to_select="a")
     assert editor.current_stim_modifier is not None
     modifier_a = editor.current_stim_modifier
     editor.current_stim_modifier.do(slice(0, 1), slice(0, 2), 1.0)
     project.add_experiment(Experiment("imported", 0.02, [], []))
-    editor.cmb_stim.setCurrentText("b")
+    editor.selection.set_input("b")
     assert editor.current_stim_modifier is not None
     editor.current_stim_modifier.do(slice(0, 1), slice(2, 4), 2.0)
     editor._apply_pad(0.03)
@@ -73,7 +72,7 @@ def test_project_history_interleaves_arrays_and_imports_across_refreshes(
     modifier_a.undo()  # undo b through a different array's modifier
     assert not project.stim_arrays["b"].values.any()
     assert project.stim_arrays["a"].values.any()
-    assert editor.cmb_stim.currentText() == "b"
+    assert editor.selection.input == "b"
     np.testing.assert_array_equal(
         editor.stim_widget.data_values, project.stim_arrays["b"].values
     )
@@ -88,7 +87,7 @@ def test_project_history_interleaves_arrays_and_imports_across_refreshes(
     assert "imported" in project.experiments
     assert project.stim_arrays["a"].values[0, 0] == 1.0
     assert project.stim_arrays["b"].values[2, 0] == 2.0
-    assert editor.cmb_stim.currentText() == "b"
+    assert editor.selection.input == "b"
     np.testing.assert_array_equal(
         editor.stim_widget.data_values, project.stim_arrays["b"].values
     )
@@ -102,9 +101,7 @@ def test_project_data_undo_without_an_input_and_after_editor_closes(
     qtbot: QtBot,
 ) -> None:
     project = Project()
-    editor = StimEditor(
-        ConstrainedPanZoomController(), QtWidgets.QComboBox(), QtWidgets.QToolBar()
-    )
+    editor = StimEditor(ConstrainedPanZoomController(), None, QtWidgets.QToolBar())
     qtbot.addWidget(editor)
     editor.set_project(project)
     project.add_experiment(Experiment("imported", 2.0, [], []))
@@ -134,9 +131,7 @@ def test_switching_projects_cannot_reuse_previous_project_history(qtbot: QtBot) 
                 0.001,
             )
         )
-    editor = StimEditor(
-        ConstrainedPanZoomController(), QtWidgets.QComboBox(), QtWidgets.QToolBar()
-    )
+    editor = StimEditor(ConstrainedPanZoomController(), None, QtWidgets.QToolBar())
     qtbot.addWidget(editor)
     editor.set_project(first)
     assert editor.current_stim_modifier is not None
@@ -176,10 +171,10 @@ class MockStimIntensityDialog:
 
 
 def test_stim_editor_no_data(qtbot: QtBot) -> None:
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.show()
     qtbot.waitUntil(lambda: stim_editor.isVisible(), timeout=WAIT_TIMEOUT_MS)
@@ -190,10 +185,10 @@ def test_switching_mode_shows_only_the_relevant_action_group(qtbot: QtBot) -> No
 
     own mode, rather than merely greying out (issue #535 space optimization).
     """
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
 
     # default mode is DRAW
@@ -210,10 +205,10 @@ def test_switching_mode_shows_only_the_relevant_action_group(qtbot: QtBot) -> No
 
 
 def test_left_toolbar_groups_history_modes_and_settings(qtbot: QtBot) -> None:
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
 
     for mode, settings in (
@@ -242,10 +237,10 @@ def test_stim_array_lifecycle_actions_are_not_in_the_left_toolbar(
     them there. They stay registered on the "Actions" context menu, in the
     same order, but no longer duplicate onto this left toolbar.
     """
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
 
     array_op_names = [
@@ -270,10 +265,10 @@ def test_pad_trim_loop_actions_are_not_in_the_left_toolbar(qtbot: QtBot) -> None
     actions. They stay registered on the "Actions" context menu, in the
     same order, but no longer duplicate onto this left toolbar.
     """
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
 
     time_op_names = [
@@ -299,10 +294,10 @@ def test_design_and_show_all_actions_are_not_in_the_left_toolbar(
     Show all remains on the editor's context menu.
     The main window supplies the static- and dynamic-input actions.
     """
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
 
     design_op_names = [
@@ -321,10 +316,10 @@ def test_design_and_show_all_actions_are_not_in_the_left_toolbar(
 
 
 def test_trim_to_mapped_neurons_action_emits_its_own_signal(qtbot: QtBot) -> None:
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.action_trim_to_mapped_neurons.setEnabled(True)
 
@@ -347,10 +342,10 @@ def _make_ramp_editor(qtbot: QtBot) -> tuple[StimEditor, Project]:
             0.001,
         )
     }
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.show()
     qtbot.waitUntil(lambda: stim_editor.isVisible(), timeout=WAIT_TIMEOUT_MS)
@@ -501,10 +496,10 @@ def test_stim_editor_zoom_pan(qtbot: QtBot) -> None:
             0.001,
         )
     }
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.show()
     qtbot.waitUntil(lambda: stim_editor.isVisible(), timeout=WAIT_TIMEOUT_MS)
@@ -560,10 +555,10 @@ def test_stim_editor_pad_and_trim(
             0.001,
         )
     }
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.show()
     qtbot.waitUntil(lambda: stim_editor.isVisible(), timeout=WAIT_TIMEOUT_MS)
@@ -647,10 +642,10 @@ def test_stim_editor_trim_is_undoable(monkeypatch: MonkeyPatch, qtbot: QtBot):
             "a", neuroseq.stimulation.stim.StimType.Excitation, values, "mV", 0.001
         )
     }
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.show()
     qtbot.waitUntil(lambda: stim_editor.isVisible(), timeout=WAIT_TIMEOUT_MS)
@@ -678,255 +673,14 @@ def test_stim_editor_trim_is_undoable(monkeypatch: MonkeyPatch, qtbot: QtBot):
     assert modifier.stim_array.values.shape[0] == 600
 
 
-def test_trim_warns_when_cutting_into_simulated_trace(
-    monkeypatch: MonkeyPatch, qtbot: QtBot
-):
-    from neuroseq.example_projects import default_project
-
-    project = default_project()
-    project.run_simulation(0.05)
-    sim_time = project.b2_model.get_sim_time_secs()
-    assert sim_time > 0
-
-    cmb_stim = QtWidgets.QComboBox()
-    toolbar = QtWidgets.QToolBar()
-    controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
-    qtbot.addWidget(stim_editor)
-    stim_editor.set_project(project)
-    modifier = stim_editor.current_stim_modifier
-    assert modifier is not None
-
-    stim = modifier.stim_array
-    current_secs = stim.dt * stim.values.shape[0]
-    new_length = sim_time / 2.0  # cut into the recorded simulation
-    trim = current_secs - new_length
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a: (str(trim), True))
-
-    captured: dict[str, str] = {}
-
-    def fake_question(parent, title, text, *a, **k):
-        captured["text"] = text
-        return QtWidgets.QMessageBox.StandardButton.No
-
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", fake_question)
-
-    before = stim.values.shape[0]
-    stim_editor.trim_stim_array()
-    # The simulated-trace caveat is surfaced, and declining leaves the stim as is.
-    assert "resumes from the full, untrimmed end" in captured["text"]
-    assert modifier.stim_array.values.shape[0] == before
-
-    # Accepting the warning proceeds with the trim.
-    monkeypatch.setattr(
-        QtWidgets.QMessageBox,
-        "question",
-        lambda *a, **k: QtWidgets.QMessageBox.StandardButton.Yes,
-    )
-    stim_editor.trim_stim_array()
-    assert modifier.stim_array.values.shape[0] < before
-
-
-def test_routine_dialogs_have_reset_stim_array_button(qtbot: QtBot) -> None:
-    stim_editor, _ = _make_ramp_editor(qtbot)
-    dynamic_input = DynamicInputController(stim_editor)
-    for routine, attr in (
-        (
-            DynamicInputController.STDP_SYNAPTIC_TUNING_ROUTINE,
-            "_stdp_synaptic_tuning_dialog",
-        ),
-        (DynamicInputController.RHEOBASE_ROUTINE, "_rheobase_dialog"),
-        (DynamicInputController.STDP_WINDOW_ROUTINE, "_stdp_window_dialog"),
-    ):
-        dynamic_input.open_dynamic_input_designer()
-        selector = dynamic_input._routine_selector_dialog
-        assert selector is not None
-        selector.cmb_routine.setCurrentText(routine)
-        selector._on_continue()
-        qtbot.waitUntil(lambda s=selector: not s.isVisible(), timeout=WAIT_TIMEOUT_MS)
-        dialog = getattr(dynamic_input, attr)
-        assert dialog is not None
-        assert dialog.btn_reset.text() == "Reset input array"
-        dialog.close()
-        qtbot.waitUntil(lambda d=dialog: not d.isVisible(), timeout=WAIT_TIMEOUT_MS)
-    stim_editor.close()
-    qtbot.waitUntil(lambda: not stim_editor.isVisible(), timeout=WAIT_TIMEOUT_MS)
-
-
-def test_routine_reset_button_trims_stim_to_simulation_head(qtbot: QtBot) -> None:
-    stim_editor, project = _make_ramp_editor(qtbot)
-    dynamic_input = DynamicInputController(stim_editor)
-    dynamic_input.open_dynamic_input_designer()
-    selector = dynamic_input._routine_selector_dialog
-    assert selector is not None
-    selector.cmb_routine.setCurrentText(
-        DynamicInputController.STDP_SYNAPTIC_TUNING_ROUTINE
-    )
-    selector._on_continue()
-    qtbot.waitUntil(lambda: not selector.isVisible(), timeout=WAIT_TIMEOUT_MS)
-    dialog = dynamic_input._stdp_synaptic_tuning_dialog
-    assert dialog is not None
-
-    # No simulation yet, so the reset button trims the array to a single
-    # baseline sample (never empty).
-    assert project.b2_model.get_sim_time_secs() == 0
-    modifier = stim_editor.current_stim_modifier
-    assert modifier is not None
-    assert modifier.stim_array.values.shape[0] == 200
-    dialog.btn_reset.click()
-    assert modifier.stim_array.values.shape[0] == 1
-    dialog.close()
-    qtbot.waitUntil(lambda: not dialog.isVisible(), timeout=WAIT_TIMEOUT_MS)
-    stim_editor.close()
-    qtbot.waitUntil(lambda: not stim_editor.isVisible(), timeout=WAIT_TIMEOUT_MS)
-
-
 def _make_editor_for_project(qtbot: QtBot, project: Project) -> StimEditor:
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.set_project(project)
     return stim_editor
-
-
-def test_reset_stim_array_trims_to_simulation_head(qtbot: QtBot):
-    from neuroseq.example_projects import default_project
-    from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
-
-    project = default_project()
-    project.run_simulation(0.05)
-    sim_time = project.b2_model.get_sim_time_secs()
-    # Leave a long empty tail past the simulated region.
-    project.pad_stim_arrays(2.0)
-
-    stim_editor = _make_editor_for_project(qtbot, project)
-    modifier = stim_editor.current_stim_modifier
-    assert modifier is not None
-    dt = modifier.stim_array.dt
-    before = modifier.stim_array.values.shape[0]
-    assert before == seconds_to_samples_nearest(2.0, dt)
-
-    stim_editor.reset_stim_array()
-    after = modifier.stim_array.values.shape[0]
-    assert after == seconds_to_samples_nearest(sim_time, dt)
-    assert after < before
-
-    # The reset is undoable (restores the trimmed tail).
-    stim_editor.undo()
-    assert modifier.stim_array.values.shape[0] == before
-
-
-def test_reset_stim_array_no_op_when_already_at_simulation_head(qtbot: QtBot):
-    from neuroseq.example_projects import default_project
-
-    project = default_project()
-    project.run_simulation(0.05)
-    stim_editor = _make_editor_for_project(qtbot, project)
-    modifier = stim_editor.current_stim_modifier
-    assert modifier is not None
-
-    stim_editor.reset_stim_array()  # trims the tail down to the sim head
-    length_at_head = modifier.stim_array.values.shape[0]
-    stack_len = len(modifier.action_stack)
-
-    # A second reset has nothing to trim: no change and no new undo entry.
-    stim_editor.reset_stim_array()
-    assert modifier.stim_array.values.shape[0] == length_at_head
-    assert len(modifier.action_stack) == stack_len
-
-
-def test_current_stim_array_has_unsimulated_tail_detects_content_past_sim_head(
-    qtbot: QtBot,
-):
-    from neuroseq.example_projects import default_project
-
-    project = default_project()
-    # The default project's own stim pattern runs to 1.161s, far past the
-    # 50ms actually simulated here - exactly the case reset_stim_array()
-    # would silently trim away.
-    project.run_simulation(0.05)
-    stim_editor = _make_editor_for_project(qtbot, project)
-    modifier = stim_editor.current_stim_modifier
-    assert modifier is not None
-
-    assert stim_editor.current_stim_array_has_unsimulated_tail()
-
-
-def test_current_stim_array_has_unsimulated_tail_ignores_already_simulated_history(
-    qtbot: QtBot,
-):
-    """Content at or before the simulation head is exactly what
-    reset_stim_array() never touches, so it must never trip this check -
-    this is what lets design routines stack back to back without a warning
-    interrupting every subsequent run."""
-    from neuroseq.example_projects import default_project
-
-    project = default_project()
-    project.run_simulation(0.05)
-    stim_editor = _make_editor_for_project(qtbot, project)
-    modifier = stim_editor.current_stim_modifier
-    assert modifier is not None
-    assert stim_editor.current_stim_array_has_unsimulated_tail()  # sanity check
-
-    # reset_stim_array() (as every routine calls right before it starts)
-    # trims exactly down to what has been simulated.
-    stim_editor.reset_stim_array()
-    assert np.any(modifier.stim_array.values)  # still real, simulated content
-    assert not stim_editor.current_stim_array_has_unsimulated_tail()
-
-
-def test_clear_stim_array_confirmation_parents_to_active_window(
-    qtbot: QtBot, monkeypatch: MonkeyPatch
-):
-    """The confirmation must be parented to whichever window is actually
-    active, not to the StimEditor itself: it is also shown from a routine
-    dialog's "Clear input array" button, and those dialogs are deliberately
-    created without a Qt parent (see DynamicInputController._show_routine_dialog's
-    docstring) - a box parented to self would hand focus back to the main
-    window once closed, leaving the parentless routine dialog behind it."""
-    from neuroseq.example_projects import default_project
-
-    project = default_project()
-    stim_editor = _make_editor_for_project(qtbot, project)
-    fake_active_window = QtWidgets.QWidget()
-    qtbot.addWidget(fake_active_window)
-    monkeypatch.setattr(
-        QtWidgets.QApplication, "activeWindow", lambda: fake_active_window
-    )
-    captured_parents = []
-
-    def fake_question(parent, *args, **kwargs):
-        captured_parents.append(parent)
-        return QtWidgets.QMessageBox.StandardButton.Yes
-
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", fake_question)
-
-    stim_editor.clear_stim_array()
-
-    assert captured_parents == [fake_active_window]
-
-
-def test_clear_stim_array_confirmation_falls_back_to_self(
-    qtbot: QtBot, monkeypatch: MonkeyPatch
-):
-    from neuroseq.example_projects import default_project
-
-    project = default_project()
-    stim_editor = _make_editor_for_project(qtbot, project)
-    monkeypatch.setattr(QtWidgets.QApplication, "activeWindow", lambda: None)
-    captured_parents = []
-
-    def fake_question(parent, *args, **kwargs):
-        captured_parents.append(parent)
-        return QtWidgets.QMessageBox.StandardButton.Yes
-
-    monkeypatch.setattr(QtWidgets.QMessageBox, "question", fake_question)
-
-    stim_editor.clear_stim_array()
-
-    assert captured_parents == [stim_editor]
 
 
 def test_stim_editor_pad_is_undoable(monkeypatch: MonkeyPatch, qtbot: QtBot):
@@ -938,10 +692,10 @@ def test_stim_editor_pad_is_undoable(monkeypatch: MonkeyPatch, qtbot: QtBot):
             "a", neuroseq.stimulation.stim.StimType.Excitation, values, "mV", 0.001
         )
     }
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.show()
     qtbot.waitUntil(lambda: stim_editor.isVisible(), timeout=WAIT_TIMEOUT_MS)
@@ -998,10 +752,10 @@ def test_edit_stim_array_dt_change_requires_confirmation(
     trace = TraceData("calcium", np.array([[1, 2, 3]]), np.array([0]), "units", 1 / 30)
     project.add_experiment(Experiment("exp", 0.1, [], [trace]))
     original_traces = trace.traces
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.show()
     qtbot.waitUntil(lambda: stim_editor.isVisible(), timeout=WAIT_TIMEOUT_MS)
@@ -1066,10 +820,10 @@ def test_choose_stim_intensity_passes_and_reads_back_draw_stim_length(
             0.0005208125,
         )
     )
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.show()
     qtbot.waitUntil(lambda: stim_editor.isVisible(), timeout=WAIT_TIMEOUT_MS)
@@ -1089,10 +843,10 @@ def test_choose_stim_intensity_passes_and_reads_back_draw_stim_length(
 def test_stim_editor_left_toolbar_has_one_design_stimulus_action(
     qtbot: QtBot,
 ) -> None:
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
 
     texts = [a.text() for a in toolbar.actions()]
@@ -1121,10 +875,10 @@ def test_selecting_stim_preserves_physical_draw_duration(qtbot: QtBot) -> None:
             0.002,
         )
     )
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.show()
     qtbot.waitUntil(lambda: stim_editor.isVisible(), timeout=WAIT_TIMEOUT_MS)
@@ -1361,10 +1115,10 @@ def test_create_stim_array_defaults_to_selected_stim_dt(
             0.002,
         )
     )
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.show()
     qtbot.waitUntil(lambda: stim_editor.isVisible(), timeout=WAIT_TIMEOUT_MS)
@@ -1514,10 +1268,10 @@ def test_create_stim_array_defaults_to_one_millisecond_without_selection(
         neuroseq.stimulation.stim_editor, "EditStimDialog", MockEditStimDialog
     )
     project = Project()
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.show()
     qtbot.waitUntil(lambda: stim_editor.isVisible(), timeout=WAIT_TIMEOUT_MS)
@@ -1535,7 +1289,9 @@ def test_stim_editor_actions(
     n_timestamps = 20
     project = Project()
     arr = np.ones((n_timestamps, n_neurons))
-    selection = np.random.randint(3, size=(5, 2))
+    # Fixed, and holding the maximum 2: "paste inverted" mirrors around the
+    # copied values' maximum (random values without a 2 made this flaky).
+    selection = np.array([[0, 2], [1, 0], [2, 1], [0, 0], [1, 2]])
     selection_inverted = 2 - selection
     arr[2:7, 1:3] = selection
     project.stim_arrays = {
@@ -1548,10 +1304,10 @@ def test_stim_editor_actions(
         "StimIntensityDialog",
         MockStimIntensityDialog,
     )
-    cmb_stim = QtWidgets.QComboBox()
+    workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()
     controller = ConstrainedPanZoomController()
-    stim_editor = StimEditor(controller, cmb_stim, toolbar)
+    stim_editor = StimEditor(controller, workspace_selection, toolbar)
     qtbot.addWidget(stim_editor)
     stim_editor.show()
     qtbot.waitUntil(lambda: stim_editor.isVisible(), timeout=WAIT_TIMEOUT_MS)
@@ -1947,9 +1703,8 @@ def test_syscon_dt_fix_requires_confirmation_and_refreshes_editor(qtbot, mocker)
     trace = TraceData("calcium", np.array([[1, 2, 3]]), np.array([0]), "units", 1 / 30)
     project.add_experiment(Experiment("exp", 0.1, [], [trace]))
     original_traces = trace.traces
-    combo = QtWidgets.QComboBox()
     toolbar = QtWidgets.QToolBar()
-    editor = StimEditor(ConstrainedPanZoomController(), combo, toolbar)
+    editor = StimEditor(ConstrainedPanZoomController(), None, toolbar)
     qtbot.addWidget(editor)
     editor.set_project(project, stim_to_select="target")
     question = mocker.patch.object(
@@ -1957,10 +1712,10 @@ def test_syscon_dt_fix_requires_confirmation_and_refreshes_editor(qtbot, mocker)
         "question",
         return_value=QtWidgets.QMessageBox.StandardButton.No,
     )
-    assert not editor.prepare_syscon_timestep()
+    assert not editor.prepare_stimulator_timestep()
     assert project.stim_arrays["target"].values is values
     question.return_value = QtWidgets.QMessageBox.StandardButton.Yes
-    assert editor.prepare_syscon_timestep()
+    assert editor.prepare_stimulator_timestep()
     stim = project.stim_arrays["target"]
     assert stim.dt == 0.0005208125
     assert other_stim.dt == 0.002
@@ -1971,7 +1726,7 @@ def test_syscon_dt_fix_requires_confirmation_and_refreshes_editor(qtbot, mocker)
     assert editor.current_stim_modifier.stim_array is stim
     assert project.dirty
     question.reset_mock()
-    assert editor.prepare_syscon_timestep()
+    assert editor.prepare_stimulator_timestep()
     question.assert_not_called()
 
 
@@ -1993,9 +1748,7 @@ def test_edit_stim_duration_requires_confirmation(
     other = StimArray("b", stim.stim_type, values.copy(), "mV", 0.001)
     project.add_stim_array(stim)
     project.add_stim_array(other)
-    editor = StimEditor(
-        ConstrainedPanZoomController(), QtWidgets.QComboBox(), QtWidgets.QToolBar()
-    )
+    editor = StimEditor(ConstrainedPanZoomController(), None, QtWidgets.QToolBar())
     qtbot.addWidget(editor)
     editor.set_project(project, stim_to_select="a")
     modifier = editor.current_stim_modifier
@@ -2072,9 +1825,7 @@ def test_trim_dialog_displays_current_duration_in_seconds_and_milliseconds(
             0.001,
         )
     )
-    editor = StimEditor(
-        ConstrainedPanZoomController(), QtWidgets.QComboBox(), QtWidgets.QToolBar()
-    )
+    editor = StimEditor(ConstrainedPanZoomController(), None, QtWidgets.QToolBar())
     qtbot.addWidget(editor)
     editor.set_project(project)
     labels = []
@@ -2100,9 +1851,7 @@ def _pad_test_editor(qtbot: QtBot) -> tuple[StimEditor, Project]:
                 0.001,
             )
         )
-    editor = StimEditor(
-        ConstrainedPanZoomController(), QtWidgets.QComboBox(), QtWidgets.QToolBar()
-    )
+    editor = StimEditor(ConstrainedPanZoomController(), None, QtWidgets.QToolBar())
     qtbot.addWidget(editor)
     editor.set_project(project, stim_to_select="a")
     return editor, project
@@ -2179,60 +1928,3 @@ def test_pad_to_end_time_is_one_undoable_step(qtbot, monkeypatch) -> None:
     editor.undo()
     assert project.stim_arrays["a"].values.shape[0] == 125
     assert project.stim_arrays["b"].values.shape[0] == 125
-
-
-def test_add_empty_stim_array_like_current_selects_a_fresh_copy(qtbot: QtBot) -> None:
-    stim_editor, project = _make_ramp_editor(qtbot)
-    project.stim_arrays["a"].values[3, 1] = 2.0
-    project.stim_arrays["a (run)"] = StimArray(
-        "a (run)",
-        neuroseq.stimulation.stim.StimType.Excitation,
-        np.zeros((1, 4)),
-        "mV",
-        0.001,
-    )
-
-    assert stim_editor.add_empty_stim_array_like_current("a (run)") == "a (run) (2)"
-
-    fresh = project.stim_arrays["a (run) (2)"]
-    modifier = stim_editor.current_stim_modifier
-    assert modifier is not None and modifier.stim_array is fresh
-    assert stim_editor.cmb_stim.currentText() == "a (run) (2)"
-    assert fresh.values.shape == (200, 4)
-    assert not np.any(fresh.values)
-    assert (fresh.units, fresh.dt) == ("mV", 0.001)
-    assert project.stim_arrays["a"].values[3, 1] == 2.0
-
-
-def test_routine_padding_is_fully_removed_by_the_end_of_run_trim(qtbot) -> None:
-    """#656: a dynamic routine pads the array ahead of its blocks and trims the
-    padding off when it ends. The pad used to grow every array but the trim
-    only the routine's own, so the other arrays kept the routine's padding:
-    the timeline stayed artificially long while the routine's array (the one
-    drawn in) ended early, so drawing only worked in its first part."""
-    stim_editor, project = _make_ramp_editor(qtbot)
-    project.add_stim_array(
-        StimArray(
-            "b",
-            neuroseq.stimulation.stim.StimType.Excitation,
-            np.zeros((200, 4)),
-            "mV",
-            0.001,
-        )
-    )
-    stim_editor.set_project(project, stim_to_select="a")
-    assert stim_editor.current_stim_modifier is not None
-    assert stim_editor.current_stim_modifier.stim_array.name == "a"
-
-    stim_editor.pad_stim_array_to(1.0)
-    assert project.stim_arrays["a"].values.shape[0] == 1000
-    assert project.stim_arrays["b"].values.shape[0] == 200
-
-    stim_editor.trim_stim_array_after(0.3)
-    assert project.stim_arrays["a"].values.shape[0] == 300
-    assert project.stim_arrays["b"].values.shape[0] == 200
-    assert project.max_time_secs == pytest.approx(0.3)
-    # The whole visible timeline can be drawn in.
-    assert stim_editor.stim_widget.n_timestamps == 300
-    stim_editor.draw_stim_region(slice(0, 1), slice(290, 294))
-    assert np.any(project.stim_arrays["a"].values[290:294, 0])

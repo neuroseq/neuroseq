@@ -7,9 +7,12 @@ from qtpy import QtCore
 from qtpy import QtGui
 from qtpy import QtWidgets
 
+from neuroseq.data import CurveData
+from neuroseq.data import Data
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
+from neuroseq.visualization.curve_widget import CurveWidget
 from neuroseq.visualization.heatmap_widget import HeatmapWidget
 from neuroseq.visualization.spike_widget import SpikeWidget
 from neuroseq.visualization.trace_widget import TraceWidget
@@ -42,9 +45,11 @@ class DataWidget(QtWidgets.QWidget):
         self.trace_widget = TraceWidget(controller=self.controller, parent=self)
         self.spike_widget = SpikeWidget(controller=self.controller, parent=self)
         self.heatmap_widget = HeatmapWidget(parent=self)
+        self.curve_widget = CurveWidget(parent=self)
         self.stacked_widget.addWidget(self.trace_widget)
         self.stacked_widget.addWidget(self.spike_widget)
         self.stacked_widget.addWidget(self.heatmap_widget)
+        self.stacked_widget.addWidget(self.curve_widget)
         self.stacked_widget.setCurrentWidget(self.trace_widget)
 
         # y-axis controls for the all-data widget
@@ -319,18 +324,24 @@ class DataWidget(QtWidgets.QWidget):
         self.trace_widget.clear_data()
         self.spike_widget.clear_data()
         self.heatmap_widget.clear_data()
+        self.curve_widget.clear_data()
 
     def apply_theme(self, theme: str) -> None:
         self.trace_widget.apply_theme(theme)
         self.spike_widget.apply_theme(theme)
         self.heatmap_widget.apply_theme(theme)
+        self.curve_widget.apply_theme(theme)
+        # The lock icons are painted in the palette's text colour.
+        for axis, button in (("X", self.lock_x_checkbox), ("Y", self.lock_y_checkbox)):
+            if button is not None:
+                self._update_lock_button(button, axis, button.isChecked())
 
     def set_time_ms(self, time_ms: int) -> None:
         self.trace_widget.set_time_ms(time_ms)
         self.spike_widget.set_time_ms(time_ms)
         self.heatmap_widget.set_time_ms(time_ms)
 
-    def set_data(self, data: TraceData | SpikeData | SynapseData | None) -> None:
+    def set_data(self, data: Data | None) -> None:
         self.clear_data()
         if isinstance(data, TraceData):
             self.stacked_widget.setCurrentWidget(self.trace_widget)
@@ -341,6 +352,9 @@ class DataWidget(QtWidgets.QWidget):
         elif isinstance(data, SynapseData):
             self.stacked_widget.setCurrentWidget(self.heatmap_widget)
             self.heatmap_widget.set_data(data)
+        elif isinstance(data, CurveData):
+            self.stacked_widget.setCurrentWidget(self.curve_widget)
+            self.curve_widget.set_data(data)
 
     def closeEvent(self, event):
         # Close child plot widgets explicitly so their renderers shut down before

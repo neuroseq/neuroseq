@@ -3,7 +3,7 @@
 In NeuroSeq, input is the central element. An input array streams information
 into a network, sets its dynamical state, and probes it (rheobase,
 connectivity, plasticity). The same array and the same analysis run on digital
-(Brian2), biological (holographic optogenetics with calcium imaging, patch
+(simulator), biological (holographic optogenetics with calcium imaging, patch
 clamp) and neuromorphic (BrainScaleS-2) networks. For running models and
 connecting devices, see [Neural Networks](../networks/overview.md).
 

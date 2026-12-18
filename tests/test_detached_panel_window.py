@@ -59,8 +59,8 @@ def test_detached_plot_panels_get_and_keep_the_project_limits(qtbot) -> None:
     project.add_experiment(Experiment("E", 0.04, [], [trace, spikes]))
     gui.update_project(project)
     gui._apply_trace_selection("E :: trace")
-    gui.cmb_spike.setCurrentText("E :: spikes")
-    gui.cmb_data.setCurrentText("E :: trace [trace]")
+    gui.selection.set_spike("E :: spikes")
+    gui.selection.set_any_data("E :: trace [trace]")
 
     def limits(widget):
         controller = widget.controller

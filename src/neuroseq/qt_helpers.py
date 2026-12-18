@@ -8,6 +8,8 @@ from collections.abc import Callable
 from qtpy import QtCore
 from qtpy import QtWidgets
 
+from neuroseq import theme as theme_module
+
 
 class SelfRaisingDialog(QtWidgets.QDialog):
     """A non-modal QDialog that raises itself above its siblings whenever it
@@ -140,3 +142,95 @@ class StableSizeTabWidget(QtWidgets.QTabWidget):
 
     def minimumSizeHint(self) -> QtCore.QSize:
         return self._combined_page_size(lambda w: w.minimumSizeHint())
+
+
+class TabCornerLabel(QtWidgets.QLabel):
+    """A line of text at the right end of a tab widget's tab row (what the
+    tabs show). It floats over the row, transparent, so the row's own
+    background and border run on under it (a corner widget would cut them),
+    is centred on the tabs' text, and is elided where the tabs leave too
+    little room."""
+
+    MARGIN = 6
+
+    def __init__(self, tabs: QtWidgets.QTabWidget) -> None:
+        super().__init__(tabs)
+        self._tabs = tabs
+        self._text = ""
+        self.setStyleSheet("QLabel { background: transparent; }")
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+        tabs.installEventFilter(self)
+        tabs.tabBar().installEventFilter(self)
+
+    def text(self) -> str:
+        return self._text
+
+    def setText(self, text: str | None) -> None:
+        self._text = text or ""
+        self._place()
+
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        if event.type() in (
+            QtCore.QEvent.Type.Resize,
+            QtCore.QEvent.Type.Show,
+            QtCore.QEvent.Type.LayoutRequest,
+        ):
+            self._place()
+        return False
+
+    def _place(self) -> None:
+        bar = self._tabs.tabBar()
+        geometry = bar.geometry()
+        left = geometry.left() + bar.sizeHint().width() + self.MARGIN
+        room = self._tabs.width() - left - self.MARGIN
+        shown = self.fontMetrics().elidedText(
+            self._text, QtCore.Qt.TextElideMode.ElideRight, max(room, 0)
+        )
+        super().setText(shown)
+        if not self._text or room <= self.fontMetrics().averageCharWidth() * 3:
+            self.hide()
+            return
+        self.adjustSize()
+        x = self._tabs.width() - self.width() - self.MARGIN
+        y = geometry.top() + (geometry.height() - self.height()) // 2
+        self.move(max(x, left), y)
+        self.show()
+        self.raise_()
+
+
+class FloatingBadge(QtWidgets.QLabel):
+    """A small label floating over a widget's top-left corner (outside any
+    layout, so aligned panels keep their geometry): where the shown data
+    came from, or what an input array drives."""
+
+    def __init__(self, host: QtWidgets.QWidget) -> None:
+        super().__init__(host)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+        self.setContentsMargins(4, 1, 4, 1)
+        self.move(6, 4)
+        self.hide()
+        self._theme = theme_module.LIGHT
+        self._apply_style()
+
+    def set_theme(self, theme: str) -> None:
+        """Colour the badge like the plots of ``theme`` (it floats on them)."""
+        self._theme = theme_module.normalize_theme(theme)
+        self._apply_style()
+
+    def _apply_style(self) -> None:
+        background, text = theme_module.badge_colors(self._theme)
+        self.setStyleSheet(
+            f"QLabel {{ background: {background}; color: {text};"
+            " border-radius: 3px; font-size: 11px; }"
+        )
+
+    def set_badge(self, text: str, color: str = "", tooltip: str = "") -> None:
+        if not text:
+            self.hide()
+            return
+        swatch = f"<span style='color:{color}'>●</span> " if color else ""
+        self.setText(swatch + text)
+        self.setToolTip(tooltip)
+        self.adjustSize()
+        self.show()
+        self.raise_()

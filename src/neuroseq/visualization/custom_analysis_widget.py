@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from enum import Enum
 from types import MethodType
 
-import brian2.numpy_ as np
+import numpy as np
 import numpy.typing as npt
 from matplotlib.ticker import FuncFormatter
 from matplotlib.ticker import MaxNLocator
@@ -280,6 +280,7 @@ class CustomAnalysisWidget(MatplotlibWidget):
             if isinstance(data, TraceData):
                 x = np.asarray(self.traces).flatten()
             elif isinstance(data, SpikeData):
+                assert self.spike_indices is not None
                 x = self.spike_indices
             self.subplot.hist(x, bins=30, density=True)
             self.subplot.set_xlabel("Value")
@@ -295,6 +296,8 @@ class CustomAnalysisWidget(MatplotlibWidget):
                 y = np.asarray(self.traces).flatten()
                 self.subplot.set_ylabel("Values")
             elif isinstance(data, SpikeData):
+                assert self.spike_times_ms is not None
+                assert self.spike_indices is not None
                 x = self.spike_times_ms
                 y = self.spike_indices
                 self.subplot.set_ylabel("Neurons")

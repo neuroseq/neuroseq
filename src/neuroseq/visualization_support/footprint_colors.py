@@ -11,16 +11,16 @@ resolved exactly as the trace importers resolve it (``remap_raw_cellpose_ids``).
 
 from __future__ import annotations
 
-import brian2.numpy_ as np
+import numpy as np
 
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_cellpose import resolve_stimulus_to_cellpose_mapping
-from neuroseq.importers.importer_suite2p import remap_raw_cellpose_ids
+from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import remap_raw_roi_ids
+from neuroseq.segmentation import resolve_stimulus_to_roi
 from neuroseq.utils import neuron_indices_to_colors
 
 
 def footprint_neuron_ids(
-    cellpose_ids: np.ndarray, cellpose_data: CellposeImportResult | None
+    cell_ids: np.ndarray, cell_segmentation: Segmentation | None
 ) -> np.ndarray:
     """Neuron id whose colour each (non-negative) Cellpose id takes.
 
@@ -28,28 +28,28 @@ def footprint_neuron_ids(
     the Cellpose ids themselves when there is no Cellpose data or the mapping
     cannot be resolved (it then cannot have been applied to traces either).
     """
-    ids = np.asarray(cellpose_ids, dtype=np.int64)
-    if ids.size == 0 or cellpose_data is None:
+    ids = np.asarray(cell_ids, dtype=np.int64)
+    if ids.size == 0 or cell_segmentation is None:
         return ids
-    mapping = resolve_stimulus_to_cellpose_mapping(cellpose_data)
+    mapping = resolve_stimulus_to_roi(cell_segmentation)
     try:
-        return remap_raw_cellpose_ids(ids, mapping).astype(np.int64)
+        return remap_raw_roi_ids(ids, mapping).astype(np.int64)
     except ValueError:
         return ids
 
 
 def footprint_legend(
-    segmentation: np.ndarray, cellpose_data: CellposeImportResult | None = None
+    segmentation: np.ndarray, cell_segmentation: Segmentation | None = None
 ) -> list[tuple[int, tuple[int, int, int]]]:
     """``(cellpose_id, rgb)`` per segmented cell, coloured like its traces."""
     unique_ids = np.unique(segmentation)
-    cellpose_ids = unique_ids[unique_ids >= 0]
-    if cellpose_ids.size == 0:
+    cell_ids = unique_ids[unique_ids >= 0]
+    if cell_ids.size == 0:
         return []
-    colors = neuron_indices_to_colors(footprint_neuron_ids(cellpose_ids, cellpose_data))
+    colors = neuron_indices_to_colors(footprint_neuron_ids(cell_ids, cell_segmentation))
     return [
         (int(cell_id), (int(c[0] * 255), int(c[1] * 255), int(c[2] * 255)))
-        for cell_id, c in zip(cellpose_ids, colors, strict=True)
+        for cell_id, c in zip(cell_ids, colors, strict=True)
     ]
 
 

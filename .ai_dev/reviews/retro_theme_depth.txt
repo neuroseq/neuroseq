@@ -89,9 +89,9 @@ Five things need attention. (1) and (2) are the ones that matter.
 
 SEPARATE ENVIRONMENT NOTE — not a defect in this work
    The suite went from "1450 passed, 2 skipped" before this work to
-   "1443 passed, 29 skipped" after. All 29 skips are ELISE tests skipping on
-   "requires the private 'elise' package", so 27 tests went from passing to
-   skipped: the editable `elise` install had disappeared from `.venv`. Nothing
+   "1443 passed, 29 skipped" after. All 29 skips are private_model tests skipping on
+   "requires the private 'private_model' package", so 27 tests went from passing to
+   skipped: the editable `private_model` install had disappeared from `.venv`. Nothing
    in this diff explains it — `uv run` was tested and does NOT prune the
    editable install, even after `pyproject.toml` changes. Cause unknown.
    Restored with:

@@ -2,36 +2,36 @@ from __future__ import annotations
 
 import pytest
 
-from neuroseq.device_control.syscon2_protocol import SysCon2Error
-from neuroseq.device_control.syscon2_protocol import SysCon2ProtocolError
-from neuroseq.device_control.syscon2_protocol import build_command_frame
-from neuroseq.device_control.syscon2_protocol import bytes_reader
-from neuroseq.device_control.syscon2_protocol import encode_bool
-from neuroseq.device_control.syscon2_protocol import encode_byte
-from neuroseq.device_control.syscon2_protocol import encode_command
-from neuroseq.device_control.syscon2_protocol import encode_double
-from neuroseq.device_control.syscon2_protocol import encode_dword
-from neuroseq.device_control.syscon2_protocol import encode_float
-from neuroseq.device_control.syscon2_protocol import encode_qword
-from neuroseq.device_control.syscon2_protocol import encode_raw
-from neuroseq.device_control.syscon2_protocol import encode_string
-from neuroseq.device_control.syscon2_protocol import encode_structures
-from neuroseq.device_control.syscon2_protocol import encode_word
-from neuroseq.device_control.syscon2_protocol import holo4d_ready_to_run
-from neuroseq.device_control.syscon2_protocol import normalized_holo4d_state
-from neuroseq.device_control.syscon2_protocol import parse_standard_response
-from neuroseq.device_control.syscon2_protocol import parse_string_response
-from neuroseq.device_control.syscon2_protocol import read_bool
-from neuroseq.device_control.syscon2_protocol import read_byte
-from neuroseq.device_control.syscon2_protocol import read_data_response_status
-from neuroseq.device_control.syscon2_protocol import read_double
-from neuroseq.device_control.syscon2_protocol import read_dword
-from neuroseq.device_control.syscon2_protocol import read_float
-from neuroseq.device_control.syscon2_protocol import read_qword
-from neuroseq.device_control.syscon2_protocol import read_raw
-from neuroseq.device_control.syscon2_protocol import read_string
-from neuroseq.device_control.syscon2_protocol import read_structures
-from neuroseq.device_control.syscon2_protocol import read_word
+from neuroseq.devices.syscon2.protocol import SysCon2Error
+from neuroseq.devices.syscon2.protocol import SysCon2ProtocolError
+from neuroseq.devices.syscon2.protocol import build_command_frame
+from neuroseq.devices.syscon2.protocol import bytes_reader
+from neuroseq.devices.syscon2.protocol import encode_bool
+from neuroseq.devices.syscon2.protocol import encode_byte
+from neuroseq.devices.syscon2.protocol import encode_command
+from neuroseq.devices.syscon2.protocol import encode_double
+from neuroseq.devices.syscon2.protocol import encode_dword
+from neuroseq.devices.syscon2.protocol import encode_float
+from neuroseq.devices.syscon2.protocol import encode_qword
+from neuroseq.devices.syscon2.protocol import encode_raw
+from neuroseq.devices.syscon2.protocol import encode_string
+from neuroseq.devices.syscon2.protocol import encode_structures
+from neuroseq.devices.syscon2.protocol import encode_word
+from neuroseq.devices.syscon2.protocol import holo4d_ready_to_run
+from neuroseq.devices.syscon2.protocol import normalized_holo4d_state
+from neuroseq.devices.syscon2.protocol import parse_standard_response
+from neuroseq.devices.syscon2.protocol import parse_string_response
+from neuroseq.devices.syscon2.protocol import read_bool
+from neuroseq.devices.syscon2.protocol import read_byte
+from neuroseq.devices.syscon2.protocol import read_data_response_status
+from neuroseq.devices.syscon2.protocol import read_double
+from neuroseq.devices.syscon2.protocol import read_dword
+from neuroseq.devices.syscon2.protocol import read_float
+from neuroseq.devices.syscon2.protocol import read_qword
+from neuroseq.devices.syscon2.protocol import read_raw
+from neuroseq.devices.syscon2.protocol import read_string
+from neuroseq.devices.syscon2.protocol import read_structures
+from neuroseq.devices.syscon2.protocol import read_word
 
 # Golden vectors transcribed verbatim from the manual's §1.1.1 "Examples".
 _BYTE_EXAMPLE = (bytes([0x74]), 116)

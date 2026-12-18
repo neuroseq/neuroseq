@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import brian2.numpy_ as np
+import numpy as np
 
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import RoutineBackend
 

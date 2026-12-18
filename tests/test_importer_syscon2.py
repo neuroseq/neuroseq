@@ -3,19 +3,20 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 from qtpy import QtWidgets
 
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
-from neuroseq.export.exporter_syscon2 import _SYSCON2_TTL_PULSE_QUANTUM_S
-from neuroseq.export.stimulation_generator_dialog import StimulationGeneratorDialog
-from neuroseq.importers.importer_syscon2 import import_sequence_into_stim_array
-from neuroseq.importers.importer_syscon2 import parse_syscon2_seq_file
-from neuroseq.importers.importer_syscon2 import parse_syscon2_seq_text
-from neuroseq.importers.importer_syscon2 import sequence_to_stim_values
-from neuroseq.importers.syscon2_import_dialog import Syscon2ImportDialog
+from neuroseq.devices.syscon2.biological_network_settings import settings_of
+from neuroseq.devices.syscon2.exporter import _SYSCON2_TTL_PULSE_QUANTUM_S
+from neuroseq.devices.syscon2.gui.export_dialog import StimulationGeneratorDialog
+from neuroseq.devices.syscon2.gui.import_dialog import Syscon2ImportDialog
+from neuroseq.devices.syscon2.importer import import_sequence_into_stim_array
+from neuroseq.devices.syscon2.importer import parse_syscon2_seq_file
+from neuroseq.devices.syscon2.importer import parse_syscon2_seq_text
+from neuroseq.devices.syscon2.importer import sequence_to_stim_values
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
@@ -1627,17 +1628,16 @@ def test_syscon2_import_dialog_updates_generator_template_only_after_import(
     qtbot.addWidget(import_dialog)
     import_dialog._load_file(str(seq_path))
 
-    assert project.syscon2_export_template_text is None
+    assert settings_of(project).template_text is None
     monkeypatch.setattr(
         QtWidgets.QMessageBox,
         "question",
         lambda *args, **kwargs: QtWidgets.QMessageBox.StandardButton.Yes,
     )
     import_dialog._import_file()
-    assert project.syscon2_export_template_text is not None
-    assert (
-        "SourceConnectorPort0=dummy_2_0 RMI In" in project.syscon2_export_template_text
-    )
+    template = settings_of(project).template_text
+    assert template is not None
+    assert "SourceConnectorPort0=dummy_2_0 RMI In" in template
 
     generator_dialog = StimulationGeneratorDialog(project)
     qtbot.addWidget(generator_dialog)
@@ -1802,7 +1802,7 @@ def _import_dialog_with_project(tmp_path, qtbot):
     project.add_stim_array(
         StimArray("target", StimType.Excitation, np.ones((100, 3)), "1", 0.001)
     )
-    project.syscon2_export_template_text = "previous template"
+    settings_of(project).template_text = "previous template"
     project.dirty = False
     dialog = Syscon2ImportDialog(project)
     qtbot.addWidget(dialog)
@@ -1813,7 +1813,7 @@ def _import_dialog_with_project(tmp_path, qtbot):
 def test_cancel_after_preview_does_not_mutate_project(tmp_path, qtbot):
     dialog, project = _import_dialog_with_project(tmp_path, qtbot)
     dialog.reject()
-    assert project.syscon2_export_template_text == "previous template"
+    assert settings_of(project).template_text == "previous template"
     assert not project.dirty
     assert np.all(project.stim_arrays["target"].values == 1)
 
@@ -1827,13 +1827,13 @@ def test_conversion_failure_does_not_remap_project(tmp_path, qtbot, mocker):
         return_value=QtWidgets.QMessageBox.StandardButton.Yes,
     )
     mocker.patch(
-        "neuroseq.importers.syscon2_import_dialog.import_sequence_into_stim_array",
+        "neuroseq.devices.syscon2.gui.import_dialog.import_sequence_into_stim_array",
         side_effect=ValueError("bad sequence"),
     )
     dialog._import_file()
     assert project.stim_arrays["target"].values is original
     assert project.stim_arrays["target"].dt == 0.001
-    assert project.syscon2_export_template_text == "previous template"
+    assert settings_of(project).template_text == "previous template"
     assert not project.dirty
 
 
@@ -1967,7 +1967,7 @@ def test_remap_failure_does_not_mutate_any_live_arrays(tmp_path, qtbot, mocker):
         return_value=QtWidgets.QMessageBox.StandardButton.Yes,
     )
     mocker.patch(
-        "neuroseq.importers.syscon2_import_dialog.remap_stim_values_to_dt",
+        "neuroseq.devices.syscon2.gui.import_dialog.remap_stim_values_to_dt",
         side_effect=ValueError("failed target remap"),
     )
     dialog._import_file()
@@ -1978,8 +1978,8 @@ def test_remap_failure_does_not_mutate_any_live_arrays(tmp_path, qtbot, mocker):
 
 
 def test_group_merges_simultaneous_multi_spot_shapes() -> None:
-    from neuroseq.importers.importer_syscon2 import SysconSequenceObject
-    from neuroseq.importers.importer_syscon2 import _group_entities_by_center_distance
+    from neuroseq.devices.syscon2.importer import SysconSequenceObject
+    from neuroseq.devices.syscon2.importer import _group_entities_by_center_distance
 
     def shape(idx: int, start_us: float, x: float, y: float) -> SysconSequenceObject:
         return SysconSequenceObject(
@@ -2009,8 +2009,8 @@ def test_group_merges_simultaneous_multi_spot_shapes() -> None:
 
 @pytest.mark.parametrize("suffix", ["", " power_mW=12.5 target_mW=25"])
 def test_group_uses_exported_neuron_tags(suffix: str) -> None:
-    from neuroseq.importers.importer_syscon2 import SysconSequenceObject
-    from neuroseq.importers.importer_syscon2 import _group_entities_by_center_distance
+    from neuroseq.devices.syscon2.importer import SysconSequenceObject
+    from neuroseq.devices.syscon2.importer import _group_entities_by_center_distance
 
     objs = [
         SysconSequenceObject(

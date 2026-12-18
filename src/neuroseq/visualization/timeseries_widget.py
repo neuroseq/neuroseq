@@ -4,8 +4,8 @@ import logging
 import math
 from collections.abc import Iterable
 
-import brian2.numpy_ as np
 import fastplotlib as fpl
+import numpy as np
 import pygfx
 from fastplotlib import Graphic
 from qtpy import QtCore
@@ -205,6 +205,10 @@ class TimeseriesWidget(FPLWidget):
         self.roi.set_colors(colors["roi_fill"], colors["roi_text"])
         if self.grid_lines is not None:
             self.grid_lines.set_colors(colors["grid"], colors["shading"])
+        # The lock icons are painted in the palette's text colour.
+        for axis, button in (("X", self.lock_x_checkbox), ("Y", self.lock_y_checkbox)):
+            if button is not None:
+                self._update_lock_button(button, axis, button.isChecked())
 
     def _setup_axis_link_controls(self) -> None:
         if not self._has_axis_link_controls:

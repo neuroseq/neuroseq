@@ -12,12 +12,17 @@ Verified on `hxcube7fpga0chip57_1` via `quiggeldy.bioai.eu:11750` (October
 ## How it works
 
 The BSS-2 software (`pynn_brainscales`) exists only in the EBRAINS container.
-**Connect** starts `resources/bss2/neuroseq_bss2_helper.py` inside it with
+**Connect** starts the plugin's `resources/neuroseq_bss2_helper.py` inside it with
 `singularity exec`, and NeuroSeq talks to it over JSON lines. The helper reaches
 the chip through _quiggeldy_ (the BSS-2 job server). One connection is shared by
 all project tabs; each tab receives only its own results.
 
 ## Setup
+
+The private `bss2_neuroseq_plugin` repository must be checked out under
+`src/neuroseq/substrates/private/` (or installed in NeuroSeq's environment).
+Restart NeuroSeq after adding it. The plugin registers the chip network,
+connection panel, and settings through its `neuroseq.substrates` entry point.
 
 1. **Container image.** Lab machines: `/containers/stable/latest` (default)
    with **Container app** `dls`. Elsewhere pull the EBRAINS image and pick the

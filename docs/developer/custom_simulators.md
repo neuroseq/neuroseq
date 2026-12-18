@@ -5,6 +5,30 @@ NeuroSeq backend: it receives the input arrays and returns an `Experiment`.
 Write it as a standalone Python file so it needs no core changes. Using one from
 the GUI is described in [Run external simulators](../networks/external_simulators.md).
 
+## Substrates from separate repositories
+
+For a complete substrate (networks, project persistence, GUI contributions and
+examples), expose a `BaseAdapter` instance or subclass through a standard entry
+point in the repository's `pyproject.toml`:
+
+```toml
+[project.entry-points."neuroseq.substrates"]
+my_substrate = "my_package.adapter:ADAPTER"
+```
+
+Place local repositories directly under `src/neuroseq/substrates/private/`.
+NeuroSeq reads each checkout's entry points at startup and makes its `src/`
+directory and repository root importable. Library
+checkouts without substrate entry points can live alongside the adapters as
+dependencies. Install any other dependencies in the `neuroseq` environment.
+Restart NeuroSeq after adding or changing checkouts.
+
+The private directory is ignored by Git and excluded from NeuroSeq's wheel,
+source distribution, public architecture checks and coverage. Installed substrate
+packages use the same entry-point group; a local entry takes precedence over an
+installed entry with the same name. An adapter that cannot load is reported as
+unavailable, and its saved networks remain preserved when opening projects.
+
 ## The `simulate` contract
 
 ```python
@@ -52,8 +76,7 @@ types simple: the parameter editor reads them. Stateful backends should continue
 from the previous state and use `_simulated_time_s` to align time.
 
 For `neuroseq:<module>`, NeuroSeq takes the simulator from `get_simulator()`,
-else `NN()`, else the module-level `simulate`. The reference implementation is
-`src/neuroseq/example_models/elise.py`.
+else `NN()`, else the module-level `simulate`.
 
 ```python
 from neuroseq.data import Experiment
@@ -93,5 +116,5 @@ def simulate(stims_dict, simulation_time, params=None, progress=None) -> Experim
 
 To ship a backend with an example project, add a factory under
 `src/neuroseq/example_projects/networks/` with `@register_example_project` and
-import it in `example_projects/__init__.py` (see `elise_project.py`). Bundling a
+import it in `example_projects/__init__.py`. Bundling a
 backend this way is a core change; discuss it first (see [Contributing](contributing.md)).

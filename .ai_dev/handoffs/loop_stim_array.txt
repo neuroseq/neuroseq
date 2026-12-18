@@ -258,7 +258,7 @@ Skeleton:
             )
             self._refresh_status_label()
 
-The `T % p != 0` filter means a (2000, 13) Für Elise stim with 8 internal
+The `T % p != 0` filter means a (2000, 13) musical phrase stim with 8 internal
 240-sample cycles is NOT detected as period 240 (since 2000 % 240 ≠ 0).
 That is INTENTIONAL — we only declare periodicity when it tiles cleanly. If
 the user wants to detect cycles that don't divide T, they should Trim first
@@ -337,7 +337,7 @@ Unit tests for the project method and the detector:
         Same array with one mid-position sample mutated → returns None.
 
     test_detect_period_rejects_non_dividing
-        2000-sample × 13-channel "Für Elise" stim (8 internal 240-sample
+        2000-sample × 13-channel "musical phrase" stim (8 internal 240-sample
         cycles plus 80 padding) → returns None. Trimmed to 1920 samples (8
         clean cycles, T % 240 == 0) → returns 240.
 
@@ -355,7 +355,7 @@ patterns; `qtbot` and `project_with_stim` fixtures already exist in
         QtWidgets.QDialog.DialogCode.Accepted`.
 
     test_stim_loop_dialog_detect_period_trims_when_periodic
-        Project with a stim trimmed to 1920 samples of clean Für Elise →
+        Project with a stim trimmed to 1920 samples of clean musical phrase →
         click `dialog.detect_button.click()` → assert the project's stim
         length drops to 240 and the caption text mentions "1 period".
 

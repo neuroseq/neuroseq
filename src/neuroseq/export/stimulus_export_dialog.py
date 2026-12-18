@@ -10,6 +10,8 @@ from typing import Literal
 from qtpy import QtWidgets
 from qtpy.compat import getsavefilename
 
+from neuroseq.core.devices import DeviceRole
+from neuroseq.core.devices import default_device
 from neuroseq.export.exporter_igor2 import export_igor2_csv
 from neuroseq.export.exporter_igor2 import export_igor2_ibw
 from neuroseq.export.exporter_igor2 import export_igor2_pxp
@@ -19,7 +21,7 @@ from neuroseq.project import Project
 
 logger = logging.getLogger(__name__)
 
-ExportFormat = Literal["igor-single", "igor-pxp", "syscon2"]
+ExportFormat = Literal["igor-single", "igor-pxp", "stimulator"]
 
 _FORMAT_CHOICES: dict[str, tuple[str, dict[str, ExportFormat]]] = {
     "patch-clamp": (
@@ -32,7 +34,6 @@ _FORMAT_CHOICES: dict[str, tuple[str, dict[str, ExportFormat]]] = {
     "light": (
         "Export light input",
         {
-            "SysCon2": "syscon2",
             "Igor2 - all arrays (.pxp)": "igor-pxp",
             "Igor2 - single neuron (.ibw / .csv)": "igor-single",
         },
@@ -43,19 +44,24 @@ _FORMAT_CHOICES: dict[str, tuple[str, dict[str, ExportFormat]]] = {
 def show_stimulus_export_dialog(
     project: Project,
     export_format: Literal[
-        "igor-single", "igor-pxp", "syscon2", "patch-clamp", "light"
+        "igor-single", "igor-pxp", "stimulator", "patch-clamp", "light"
     ],
     *,
     parent: QtWidgets.QWidget | None = None,
     current_stim_name: str | None = None,
-    open_syscon2_generator: Callable[[], None] | None = None,
+    open_stimulator_export: Callable[[], None] | None = None,
 ) -> None:
     """Run the selected stimulus export workflow, including file writing and feedback.
 
-    SysCon2 export is delegated to ``open_syscon2_generator`` (the SysCon2
-    panel's generator dialog), which owns the export folder and settings."""
+    The stimulator's own export (light inputs) is delegated to
+    ``open_stimulator_export`` (its tool's export dialog, which owns the
+    export folder and settings)."""
     if export_format in _FORMAT_CHOICES:
         title, choices = _FORMAT_CHOICES[export_format]
+        if export_format == "light" and open_stimulator_export is not None:
+            stimulator = default_device(DeviceRole.STIMULATOR)
+            if stimulator is not None:
+                choices = {stimulator.short_name: "stimulator", **choices}
         selected, accepted = QtWidgets.QInputDialog.getItem(
             parent, title, "Export for:", list(choices), 0, False
         )
@@ -67,10 +73,10 @@ def show_stimulus_export_dialog(
         _export_single_wave(project, current_stim_name, parent)
     elif export_format == "igor-pxp":
         _export_pxp(project, parent)
-    elif export_format == "syscon2":
-        if open_syscon2_generator is None:
-            raise ValueError("SysCon2 export needs the SysCon2 panel's generator")
-        open_syscon2_generator()
+    elif export_format == "stimulator":
+        if open_stimulator_export is None:
+            raise ValueError("The stimulator's export needs its workspace tool")
+        open_stimulator_export()
     else:
         raise ValueError(f"Unknown input export format: {export_format}")
 
