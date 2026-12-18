@@ -85,6 +85,10 @@ class WorkspaceSelection:
         self.synapse: str | None = None
         self.any_data: str | None = None
         self.network_id: str | None = None
+        #: The network whose data the data views show (the active network;
+        #: None: any data). Other networks' data is shown only when picked
+        #: in the Project tree. See follow_network.
+        self.data_network_id: str | None = None
         self._subscribers: list[Callback] = []
         self._locks: dict[str, str] = {}
 
@@ -217,6 +221,52 @@ class WorkspaceSelection:
             if name is not None:
                 self.set(field, name)
 
+    # ------------------------------------------------- the shown network
+    def _network_of(self, project: Project, field: str, name: str | None) -> Any:
+        """The network id of the data group ``name`` (a name of ``field``) is
+        in; None: data of no network; ``False``: no such data."""
+        if not name:
+            return False
+        if field == "any_data":
+            name = split_any_data(name)[0]
+        experiment = project.experiments.get(name.partition(NAME_SEPARATOR)[0])
+        return False if experiment is None else experiment.network_id
+
+    def belongs(self, project: Project, field: str, name: str | None) -> bool:
+        """Whether ``name`` is data of the network the data views show
+        (always, when none is set)."""
+        if self.data_network_id is None:
+            return bool(name)
+        return self._network_of(project, field, name) == self.data_network_id
+
+    def _network_choice(self, project: Project, field: str) -> str | None:
+        """What ``field`` shows: the shown network's data (the first data set
+        of its run group, where its plain runs go, else of its other groups),
+        else data of no network (imported, not attached), never another
+        network's; None if there is neither."""
+        options = self.options(project, field)
+        if self.data_network_id is None:
+            return options[0] if options else None
+        own = [n for n in options if self.belongs(project, field, n)]
+        if own:
+            prefix = project.session_group_name(self.data_network_id) + NAME_SEPARATOR
+            return next((n for n in own if n.startswith(prefix)), own[0])
+        return next(
+            (n for n in options if self._network_of(project, field, n) is None), None
+        )
+
+    def follow_network(self, project: Project, network_id: str | None) -> None:
+        """Show ``network_id``'s data: each data view keeps its data set if it
+        is that network's, else shows the network's own (see
+        _network_choice)."""
+        self.data_network_id = network_id
+        if network_id is None:
+            return
+        for field in DATA_FIELDS:
+            if not self.belongs(project, field, getattr(self, field)):
+                self._shown_objects.pop(field, None)
+                self.set(field, self._network_choice(project, field))
+
     def _data_objects(self, project: Project, field: str) -> tuple[Any, Any] | None:
         """(data group, data set) objects the name of ``field`` points to."""
         if field not in DATA_FIELDS:
@@ -289,5 +339,8 @@ class WorkspaceSelection:
                     field,
                     active.id if active is not None else next(iter(options), None),
                 )
+            elif field in DATA_FIELDS and self.data_network_id is not None:
+                # Only the shown network's data (see follow_network).
+                self.set(field, self._network_choice(project, field))
             else:
                 self.set(field, options[0] if options else None)

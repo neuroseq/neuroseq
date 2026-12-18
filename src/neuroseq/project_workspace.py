@@ -1555,6 +1555,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         preserve_dynamic_input: bool = False,
     ) -> None:
         preserve_dynamic_input = preserve_dynamic_input and project is self.project
+        replaced = project is not self.project
         if project is not self.project or self._unsubscribe_project_history is None:
             if self._unsubscribe_project_history is not None:
                 self._unsubscribe_project_history()
@@ -1610,11 +1611,23 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         for tool in (*self.device_tools.values(), *self.substrate_tools.values()):
             tool.set_project(self.project)
         self.network_panel.set_project(self.project)
+        self._follow_active_network(replaced)
         self._update_data_selection()
         self._refresh_run_bar()
         self.refresh_plugin_actions()
         self.biological_network_views.refresh()
         self.time_slider.set_current_time_ms(self.time_slider.t_ms)
+
+    def _follow_active_network(self, replaced: bool) -> None:
+        """The data views show the active network's data only: switching
+        networks replaces what they show by the new network's data (or
+        nothing). A data set picked in the Project tree is shown whatever its
+        network, until the next switch."""
+        active = self.project.active_network_id
+        if replaced:
+            self.selection.data_network_id = active
+        elif active != self.selection.data_network_id:
+            self.selection.follow_network(self.project, active)
 
     def _project_history_changed(self, event: str) -> None:
         if self._disposed:
