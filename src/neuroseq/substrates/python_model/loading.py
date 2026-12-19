@@ -18,17 +18,10 @@ from typing import Any
 
 BUILTIN_PREFIX = "neuroseq:"
 MODULE_PREFIX = "module:"
-_source_aliases: dict[str, str] = {}
-
-
-def register_source_alias(old: str, source: str) -> None:
-    """Let an optional package resolve sources saved before it moved out."""
-    _source_aliases[old] = source
 
 
 def resolve(source: str) -> tuple[Any, Callable[..., Any]]:
     """(simulator object or None, simulate function) for ``source``."""
-    source = _source_aliases.get(source, source)
     if source.startswith((BUILTIN_PREFIX, MODULE_PREFIX)):
         qualified = (
             f"neuroseq.python_models.{source[len(BUILTIN_PREFIX) :]}"

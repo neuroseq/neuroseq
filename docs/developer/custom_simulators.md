@@ -78,8 +78,8 @@ The generic Python-model substrate supplies execution, persistence, and paramete
 editing, but has no entry in **Network → Add** or **New project with…**.
 
 Existing projects with file-based Python models remain loadable and runnable.
-The lower-level `add_python_model_network(project, source, params)` helper and
-legacy `neuroseq:<module>` sources remain available for compatibility and scripts.
+The lower-level `add_python_model_network(project, source, params)` helper
+remains available for scripts.
 
 ## Stateful Python simulators
 
@@ -163,9 +163,7 @@ decorate it with `@register_example_project`, and import it from the plugin's
 adapter module. Declare the adapter in the `neuroseq.substrates` entry-point
 group. NeuroSeq discovers installed packages and local checkouts under
 `substrates/private/` using that declaration. New Python-model sources can
-name an importable model with `module:<package.module>`; plugins moving a
-previously bundled model can register a legacy source alias with
-`register_source_alias()` from `neuroseq.substrates.python_model.loading`.
+name an importable model with `module:<package.module>`.
 
 An example can opt into the Getting Started project with `default=True` on
 its registration decorator, and supply the initial workspace with
