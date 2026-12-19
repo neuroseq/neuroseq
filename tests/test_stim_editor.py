@@ -16,7 +16,7 @@ from qtpy import QtWidgets
 import neuroseq
 import neuroseq.stimulation.stim
 import neuroseq.stimulation.stim_editor
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import TraceData
 from neuroseq.project import Project
 from neuroseq.stimulation.dynamic_input.dynamic_input_controller import (
@@ -57,7 +57,7 @@ def test_project_history_interleaves_arrays_and_imports_across_refreshes(
     assert editor.current_stim_modifier is not None
     modifier_a = editor.current_stim_modifier
     editor.current_stim_modifier.do(slice(0, 1), slice(0, 2), 1.0)
-    project.add_experiment(Experiment("imported", 0.02, [], []))
+    project.add_experiment(Data("imported", 0.02, [], []))
     editor.selection.set_input("b")
     assert editor.current_stim_modifier is not None
     editor.current_stim_modifier.do(slice(0, 1), slice(2, 4), 2.0)
@@ -102,7 +102,7 @@ def test_project_data_undo_without_an_input_and_after_editor_closes(
     editor = StimEditor(ConstrainedPanZoomController(), None, QtWidgets.QToolBar())
     qtbot.addWidget(editor)
     editor.set_project(project)
-    project.add_experiment(Experiment("imported", 2.0, [], []))
+    project.add_experiment(Data("imported", 2.0, [], []))
     assert editor.current_stim_modifier is None
     assert editor.action_undo.isEnabled()
     editor.undo()
@@ -748,7 +748,7 @@ def test_edit_stim_array_dt_change_requires_confirmation(
     project.add_stim_array(other_stim)
     other_values = other_stim.values
     trace = TraceData("calcium", np.array([[1, 2, 3]]), np.array([0]), "units", 1 / 30)
-    project.add_experiment(Experiment("exp", 0.1, [], [trace]))
+    project.add_experiment(Data("exp", 0.1, [], [trace]))
     original_traces = trace.traces
     workspace_selection = WorkspaceSelection()
     toolbar = QtWidgets.QToolBar()

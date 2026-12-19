@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.project import Project
@@ -21,7 +21,7 @@ from neuroseq.substrates.python_model.adapter import python_model_network
 
 def _make_experiment(
     name="test_experiment", n_neurons=12, n_timestamps=37, dt=0.1
-) -> Experiment:
+) -> Data:
     trace_data = TraceData(
         name="test_trace",
         traces=np.random.rand(n_neurons, n_timestamps).astype(np.float32),
@@ -34,7 +34,7 @@ def _make_experiment(
         spike_indices=np.array([1, 4, 5]),
         spike_times=np.array([0.1, 0.6, 0.99]),
     )
-    return Experiment(name, n_timestamps * dt, [], [trace_data, spike_data])
+    return Data(name, n_timestamps * dt, [], [trace_data, spike_data])
 
 
 def test_add_experimental_data_overwrite_raises_error() -> None:
@@ -475,7 +475,7 @@ def test_save_load_preserves_independent_dataset_timing(
             )
         )
     trace = TraceData("calcium", np.array([[1, 2, 3]]), np.array([0]), "units", 1 / 30)
-    project.add_experiment(Experiment("exp", 0.1, [], [trace]))
+    project.add_experiment(Data("exp", 0.1, [], [trace]))
     filepath = tmp_path / "mixed.nseq"
     project.save(filepath, SaveLoadOptions(True, True, True, True))
     with zipfile.ZipFile(filepath) as archive:

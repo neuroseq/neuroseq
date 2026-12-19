@@ -1,7 +1,7 @@
 # Run External Simulators
 
 An external simulator is a Python file exposing `simulate(...)`. It receives the
-project's input arrays, runs its own network and returns an `Experiment`.
+project's input arrays, runs its own network and returns a `Data` group.
 
 ## Connect and run
 
@@ -20,7 +20,7 @@ The connection is saved with the project.
 {"stim_name": {"array": ndarray, "dt": seconds}}
 ```
 
-The returned `Experiment` may hold trace, spike, synapse or other supported data.
+The returned `Data` group may hold trace, spike, synapse or other supported data.
 
 ## Errors
 

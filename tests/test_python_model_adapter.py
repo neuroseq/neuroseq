@@ -14,7 +14,7 @@ from neuroseq.background_jobs import SimulationCancelledError
 from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.network import NetworkState
 from neuroseq.core.runs import RunStatus
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import InputData
 from neuroseq.data import TraceData
 from neuroseq.project import Project
@@ -281,10 +281,10 @@ def _simulating_project(simulate) -> tuple[Project, PythonModelNetwork]:
     return project, network
 
 
-def _experiment(seconds: float) -> Experiment:
+def _experiment(seconds: float) -> Data:
     n = round(seconds / 0.001)
     trace = TraceData("v", np.ones((2, n), np.float32), np.arange(2), "mV", 0.001)
-    return Experiment("model's own group", seconds, [0.0, seconds], [trace])
+    return Data("model's own group", seconds, [0.0, seconds], [trace])
 
 
 def test_runs_are_stored_one_after_the_other() -> None:
@@ -364,7 +364,7 @@ def test_a_simulate_returning_no_experiment_fails() -> None:
     project, network = _simulating_project(lambda *a, **k: "nonsense")
     handle = project.run_network(0.01, network.id)
     assert handle.status == RunStatus.FAILED
-    assert "not an Experiment" in (handle.error or "")
+    assert "not a Data object" in (handle.error or "")
 
 
 def test_model_runs_through_the_network() -> None:

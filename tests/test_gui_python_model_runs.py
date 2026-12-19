@@ -22,7 +22,7 @@ import neuroseq
 import neuroseq.network_gui_registry
 import neuroseq.run_controller
 import neuroseq.substrates.python_model.gui.params_editor
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import TraceData
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
@@ -34,10 +34,10 @@ from neuroseq.substrates.python_model.network import PythonModelNetwork
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
-def _experiment(name: str, seconds: float) -> Experiment:
+def _experiment(name: str, seconds: float) -> Data:
     n = max(2, round(seconds / 0.01))
     trace = TraceData("v", np.ones((1, n), np.float32), np.arange(1), "mV", 0.01)
-    return Experiment(name, seconds, [0.0, seconds], [trace])
+    return Data(name, seconds, [0.0, seconds], [trace])
 
 
 def _wire(gui: ProjectWorkspace, simulate) -> PythonModelNetwork:

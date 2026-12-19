@@ -50,14 +50,14 @@ def test_a_readout_of_other_neurons_goes_to_a_new_group() -> None:
 
 
 def test_kinds_of_same_named_data_sets_survive_a_rename() -> None:
-    from neuroseq.data import Experiment
+    from neuroseq.data import Data
     from neuroseq.data import SpikeData
 
     trace = TraceData("x", np.zeros((1, 4)), np.array([0]), "mV", 0.001)
     spikes = SpikeData("x", np.array([0]), np.array([0.001]))
     project = Project()
     project.add_experiment(
-        Experiment("run", 1.0, [0.0, 1.0], [trace, spikes], kinds={"x": "spikes"})
+        Data("run", 1.0, [0.0, 1.0], [trace, spikes], kinds={"x": "spikes"})
     )
     project.rename_experiment_data("run", trace, "y")
     assert project.experiments["run"].kinds["x"] == "spikes"

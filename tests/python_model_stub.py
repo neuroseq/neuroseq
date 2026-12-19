@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from neuroseq.data import Data
-from neuroseq.data import Experiment
+from neuroseq.data import DataType
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -21,7 +21,7 @@ DEFAULT_PARAMS = {
 }
 
 
-def simulate(stims_dict, simulation_time, params=None, progress=None) -> Experiment:
+def simulate(stims_dict, simulation_time, params=None, progress=None) -> Data:
     if progress is not None:
         progress(0.0)
     values = np.full(
@@ -32,7 +32,7 @@ def simulate(stims_dict, simulation_time, params=None, progress=None) -> Experim
     data = TraceData("v", values, np.arange(5), "mV", 0.001)
     if progress is not None:
         progress(1.0)
-    return Experiment("Test model", simulation_time, [], [data])
+    return Data("Test model", simulation_time, [], [data])
 
 
 def create_project():
@@ -49,9 +49,9 @@ def create_project():
     return project
 
 
-def simulate_all_data(stims_dict, simulation_time, params=None) -> Experiment:
+def simulate_all_data(stims_dict, simulation_time, params=None) -> Data:
     """Return each supported data type for GUI import and playback tests."""
-    data: list[Data] = [
+    data: list[DataType] = [
         TraceData(
             "trace-example",
             np.zeros((32, 2000), dtype=np.float32),
@@ -68,4 +68,4 @@ def simulate_all_data(stims_dict, simulation_time, params=None) -> Experiment:
             np.linspace(0, simulation_time, 100),
         ),
     ]
-    return Experiment("Test model", simulation_time, [], data)
+    return Data("Test model", simulation_time, [], data)

@@ -53,7 +53,7 @@ from neuroseq.core.runs import RunHandle
 from neuroseq.core.runs import SynchronousExecutor
 from neuroseq.core.runs import TaskExecutor
 from neuroseq.core.structure import NetworkStructure
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.substrates.python_model.loading import params_flat
@@ -290,16 +290,16 @@ class PythonModelNetwork(PortCalibrations, BaseNetwork):
         job = SimulateJob(simulate, plan, self.params_flat())
 
         def to_readout(result: object) -> Readout:
-            if not isinstance(result, Experiment):
+            if not isinstance(result, Data):
                 raise TypeError(
-                    f"simulate() returned {type(result).__name__}, not an Experiment."
+                    f"simulate() returned {type(result).__name__}, not a Data object."
                 )
             self.time_run_s += plan.seconds
             return self._readout(result, plan.t0_s)
 
         return self._backend.run(job, to_readout)
 
-    def _readout(self, experiment: Experiment, t0: float) -> Readout:
+    def _readout(self, experiment: Data, t0: float) -> Readout:
         declared = self._declared_kinds()
         kinds: dict[str, ObservableKind] = {}
         for datum in experiment.data:

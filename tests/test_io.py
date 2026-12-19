@@ -8,7 +8,7 @@ from numpy.testing import assert_allclose
 
 from neuroseq import io
 from neuroseq.data import Data
-from neuroseq.data import Experiment
+from neuroseq.data import DataType
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -16,7 +16,7 @@ from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 
 
-def assert_equal(original: Data, loaded: Data) -> None:
+def assert_equal(original: DataType, loaded: DataType) -> None:
     assert type(original) is type(loaded)
     if isinstance(original, TraceData):
         assert isinstance(loaded, TraceData)
@@ -220,7 +220,7 @@ def test_synapse_data_json(tmp_path: Path) -> None:
 
 def test_experiment_json(tmp_path: Path) -> None:
     d = {
-        "e": Experiment(
+        "e": Data(
             "name",
             10.0,
             [0.0, 2.5, 5.0],
@@ -261,6 +261,33 @@ def test_experiment_json(tmp_path: Path) -> None:
     assert len(d["e"].data) == len(read["e"].data)
     for original, loaded in zip(d["e"].data, read["e"].data, strict=True):
         assert_equal(original, loaded)
+
+
+def test_legacy_experiment_group_loads_as_data(tmp_path: Path) -> None:
+    path = tmp_path / "legacy.nseq"
+    payload = {
+        "group": {
+            "!Experiment": True,
+            "name": "recording",
+            "duration": 1.5,
+            "timepoints": [0.0, 1.5],
+            "data": [],
+            "network_id": "network",
+            "runs": [{"run_id": "run"}],
+            "kinds": {"trace": "dff"},
+        }
+    }
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("data.json", json.dumps(payload))
+    with zipfile.ZipFile(path) as zf:
+        group = io.load_from_zip("data", zf)["group"]
+
+    assert isinstance(group, Data)
+    assert group.name == "recording"
+    assert group.network_id == "network"
+    assert group.runs == [{"run_id": "run"}]
+    assert group.kinds == {"trace": "dff"}
+    assert isinstance(_save_and_reload_json({"group": group}, tmp_path)["group"], Data)
 
 
 def _cellpose_result_for_io(display_range: tuple[int, int] | None):

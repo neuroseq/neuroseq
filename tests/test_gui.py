@@ -20,7 +20,7 @@ import neuroseq.run_controller
 import neuroseq.stimulation.stim
 import neuroseq.stimulation.stim_editor
 from neuroseq import detached_panels
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import InputData
 from neuroseq.data import InputSegment
 from neuroseq.data import SpikeData
@@ -407,7 +407,7 @@ def _make_timed_project(n_timepoints: int, dt: float = 0.01) -> Project:
         dt=dt,
     )
     project.add_experiment(
-        Experiment(
+        Data(
             name="exp",
             duration=n_timepoints * dt,
             timepoints=[],
@@ -538,7 +538,7 @@ def _stim_trace_overlay_project(
     )
     values = np.zeros((10, 3), np.float32) if delivered is None else delivered
     project.add_experiment(
-        Experiment(
+        Data(
             name="Experiment",
             duration=0.01,
             timepoints=[0.01],
@@ -634,7 +634,7 @@ def test_trace_overlay_follows_the_shown_data_group(qtbot: QtBot) -> None:
     other = np.zeros((10, 3), np.float32)
     other[0:5, 0] = 5.0
     project.add_experiment(
-        Experiment(
+        Data(
             "Other",
             0.01,
             [0.01],
@@ -1884,7 +1884,7 @@ def test_gui_import_igor2_trace_updates_selected_trace(
 
         def exec(self) -> int:
             self.project.add_experiment(
-                Experiment(
+                Data(
                     name="Experiment A",
                     duration=0.002,
                     timepoints=[],
@@ -1968,7 +1968,7 @@ def test_gui_import_igor2_trace_refreshes_existing_selected_trace_plot(
 
     project = Project()
     project.add_experiment(
-        Experiment(
+        Data(
             name="Experiment A",
             duration=0.002,
             timepoints=[],
@@ -2556,7 +2556,7 @@ def test_file_export_offers_traces_and_spikes_as_numpy_arrays(
 
 
 def test_renaming_a_data_group_in_the_tree_updates_the_selection(
-    qtbot: QtBot, test_experiments: list[Experiment], monkeypatch: MonkeyPatch
+    qtbot: QtBot, test_experiments: list[Data], monkeypatch: MonkeyPatch
 ) -> None:
     """#654: a rename in the Project tree shows up in the shown data names."""
     gui = ProjectWorkspace()

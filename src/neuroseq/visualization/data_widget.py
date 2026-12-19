@@ -8,7 +8,7 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 
 from neuroseq.data import CurveData
-from neuroseq.data import Data
+from neuroseq.data import DataType
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -341,7 +341,7 @@ class DataWidget(QtWidgets.QWidget):
         self.spike_widget.set_time_ms(time_ms)
         self.heatmap_widget.set_time_ms(time_ms)
 
-    def set_data(self, data: Data | None) -> None:
+    def set_data(self, data: DataType | None) -> None:
         self.clear_data()
         if isinstance(data, TraceData):
             self.stacked_widget.setCurrentWidget(self.trace_widget)

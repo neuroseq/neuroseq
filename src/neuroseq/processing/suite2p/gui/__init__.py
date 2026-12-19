@@ -16,7 +16,7 @@ def import_outputs(workspace: Any, path: Any = None) -> None:
     from qtpy import QtWidgets
 
     from neuroseq.core.substrates import imaging_ops
-    from neuroseq.data import Experiment
+    from neuroseq.data import Data
     from neuroseq.processing.suite2p.gui.import_dialog import Suite2pImportDialog
     from neuroseq.segmentation import resolve_stimulus_to_roi
 
@@ -33,7 +33,7 @@ def import_outputs(workspace: Any, path: Any = None) -> None:
     )
     if dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
         workspace._append_experimental_data(
-            Experiment(
+            Data(
                 dialog.experiment_name,
                 dialog.experiment_duration,
                 [],

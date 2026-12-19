@@ -68,7 +68,7 @@ from neuroseq.core.substrates import unavailable_substrates
 from neuroseq.core.unavailable import UnavailableNetwork
 from neuroseq.data import CurveData
 from neuroseq.data import Data
-from neuroseq.data import Experiment
+from neuroseq.data import DataType
 from neuroseq.data import InputData
 from neuroseq.data import InputSegment
 from neuroseq.data import SpikeData
@@ -129,7 +129,7 @@ def _synapse_data_neuron_count(data: SynapseData) -> int:
     return int(max(data.values.shape[0], data.values.shape[1]))
 
 
-def _experiment_data_neuron_count(data: Data) -> int:
+def _experiment_data_neuron_count(data: DataType) -> int:
     if isinstance(data, TraceData):
         return _trace_data_neuron_count(data)
     if isinstance(data, SpikeData):
@@ -148,7 +148,7 @@ class ImportedComponents:
 
     #: Networks read from the file (their substrates' read_v2_archive).
     networks: list[NeuralNetwork] = field(default_factory=list)
-    experiments: dict[str, Experiment] | None = None
+    experiments: dict[str, Data] | None = None
     #: What substrates read with the data, by kind (read_import_state).
     substrate_extras: dict[str, Any] = field(default_factory=dict)
     stim_arrays: dict[str, StimArray] | None = None
@@ -216,7 +216,7 @@ class Project:
         self.links: list[NetworkLink] = []
         self.project_name: str | None = None
         self.project_section: str | None = None
-        self.experiments: dict[str, Experiment] = {}
+        self.experiments: dict[str, Data] = {}
         self._stim_arrays: dict[str, StimArray] = {}
         # Files listed in an import dialog, by purpose (e.g. the raw calcium
         # TIFFs, #643), so reopening the dialog offers them again.
@@ -314,7 +314,7 @@ class Project:
 
     def _experiment_restorer(
         self, names: Sequence[str]
-    ) -> Callable[[Mapping[str, Experiment | None] | None], None]:
+    ) -> Callable[[Mapping[str, Data | None] | None], None]:
         """Retain affected data versions without duplicating large NumPy buffers.
 
         The mutators using this helper replace array buffers (append_data does
@@ -343,7 +343,7 @@ class Project:
                 [(datum, vars(datum).copy()) for datum in experiment.data],
             )
 
-        def restore(expected: Mapping[str, Experiment | None] | None = None) -> None:
+        def restore(expected: Mapping[str, Data | None] | None = None) -> None:
             if expected is not None:
                 for name in names:
                     if self.experiments.get(name) is not expected.get(name):
@@ -450,7 +450,7 @@ class Project:
     def remove_data(
         self,
         groups: Sequence[str] = (),
-        datasets: Mapping[str, Sequence[Data]] | None = None,
+        datasets: Mapping[str, Sequence[DataType]] | None = None,
     ) -> None:
         """Delete whole data groups and single data sets as one undoable edit.
 
@@ -526,7 +526,7 @@ class Project:
             experiment.description = description
             self.mark_dirty()
 
-    def rename_experiment_data(self, name: str, datum: Data, new_name: str) -> None:
+    def rename_experiment_data(self, name: str, datum: DataType, new_name: str) -> None:
         """Rename one data set of a data group as one undoable edit."""
         new_name = self.validate_data_name(new_name)
         if new_name == datum.name:
@@ -704,7 +704,7 @@ class Project:
         self.mark_dirty()
         return skipped
 
-    def get_data_names(self, data_type: type[Data]) -> list[str]:
+    def get_data_names(self, data_type: type[DataType]) -> list[str]:
         """
         Get names of all data of the given type
 
@@ -740,8 +740,8 @@ class Project:
     def get_data(
         self,
         name: str,
-        data_type: type[Data],
-    ) -> Data | None:
+        data_type: type[DataType],
+    ) -> DataType | None:
         """
         Get experimental data from the project
 
@@ -767,10 +767,10 @@ class Project:
         self,
         experiment_name: str,
         data_name: str,
-        data_type: type[Data],
+        data_type: type[DataType],
         *,
         plot_budget: bool,
-    ) -> Data | None:
+    ) -> DataType | None:
         experiment = self.experiments.get(experiment_name)
         if experiment is None:
             self.logger.info(f"  - experiment '{experiment_name}' not found")
@@ -785,7 +785,7 @@ class Project:
         self.logger.info(f"  - data '{data_name}' not found")
         return None
 
-    def _within_plot_budget(self, data: Data) -> Data:
+    def _within_plot_budget(self, data: DataType) -> DataType:
         """A time-downsampled copy if ``data`` exceeds its plotting RAM budget."""
         if isinstance(data, TraceData):
             factor = get_downsample_factor(
@@ -966,7 +966,7 @@ class Project:
     def issues_with_appending_experimental_data(
         self,
         experiment_name: str,
-        new_data: Sequence[Data],
+        new_data: Sequence[DataType],
     ) -> str:
         """
         Check for any issues with appending additional experimental data to an existing experiment
@@ -1041,7 +1041,7 @@ class Project:
         self,
         experiment_name: str,
         duration_seconds: float,
-        new_data: Sequence[Data],
+        new_data: Sequence[DataType],
         time_offset_seconds: float,
         *,
         alongside: Callable[[], None] | None = None,
@@ -1132,14 +1132,14 @@ class Project:
             self.update_limits()
             self.mark_dirty()
 
-    def add_experiment(self, experiment: Experiment):
+    def add_experiment(self, experiment: Data):
         """
         Add a new experiment to the model as one undoable edit
 
         Parameters
         ----------
-        experiment : Experiment
-            Experiment object to add
+        experiment : Data
+            Data group to add
 
         Raises
         ------
@@ -1150,7 +1150,7 @@ class Project:
 
     def add_experiments(
         self,
-        experiments: Sequence[Experiment],
+        experiments: Sequence[Data],
         label: str = "Add data groups",
         *,
         alongside: Callable[[], None] | None = None,
@@ -1194,7 +1194,7 @@ class Project:
     def add_experimental_data(
         self,
         experiment_name: str,
-        data_list: list[Data],
+        data_list: list[DataType],
     ):
         """
         Add experimental data as a new experiment to the project.
@@ -1224,7 +1224,7 @@ class Project:
         )
 
         # Create and add the experiment
-        experiment = Experiment(
+        experiment = Data(
             name=experiment_name,
             duration=duration,
             timepoints=[],
@@ -1235,7 +1235,7 @@ class Project:
     def add_results(
         self,
         group: str,
-        datasets: Sequence[Data] = (),
+        datasets: Sequence[DataType] = (),
         note: str = "",
         label: str = "Add results",
     ) -> None:
@@ -1305,7 +1305,7 @@ class Project:
         with self.edit_experiments([experiment_name], label):
             experiment = self.experiments.get(experiment_name)
             if experiment is None:
-                experiment = Experiment(experiment_name, 0.0, [0.0], [])
+                experiment = Data(experiment_name, 0.0, [0.0], [])
                 self.experiments[experiment_name] = experiment
             for datum in data:
                 if isinstance(datum, SpikeData):
@@ -1965,7 +1965,7 @@ class Project:
         with self.edit_experiments([group], f"Hand off to {network.name}"):
             experiment = self.experiments.get(group)
             if experiment is None:
-                experiment = Experiment(group, 0.0, [0.0], [])
+                experiment = Data(group, 0.0, [0.0], [])
                 self.experiments[group] = experiment
             for datum in _input_datasets(block.delivered, provenance.run_id):
                 _place_block_input(experiment, datum, start, block.request.duration_s)
@@ -2330,7 +2330,7 @@ class Project:
         ]
         input_data, input_offset, input_duration = inputs
 
-        def place(experiment: Experiment) -> None:
+        def place(experiment: Data) -> None:
             _place_datasets(experiment, datasets, offset, duration)
             for datum in input_data:
                 _place_block_input(experiment, datum, input_offset, input_duration)
@@ -2341,7 +2341,7 @@ class Project:
                     set(experiment.timepoints) | {input_offset, end}
                 )
 
-        def annotate(experiment: Experiment) -> None:
+        def annotate(experiment: Data) -> None:
             experiment.network_id = network_id
             experiment.runs = [*experiment.runs, provenance.to_dict()]
             experiment.kinds = {
@@ -2374,7 +2374,7 @@ class Project:
         def apply() -> None:
             experiment = self.experiments.get(group)
             if experiment is None:
-                experiment = Experiment(group, 0.0, [0.0], [])
+                experiment = Data(group, 0.0, [0.0], [])
                 self.experiments[group] = experiment
             place(experiment)
             annotate(experiment)
@@ -2417,7 +2417,7 @@ class Project:
                 copy_name = unique_group_name(
                     f"{group} (before restore)", self.experiments
                 )
-                duplicate = Experiment(
+                duplicate = Data(
                     copy_name,
                     original.duration,
                     list(original.timepoints),
@@ -2840,7 +2840,7 @@ class Project:
 
 
 def _place_block_spikes(
-    experiment: Experiment,
+    experiment: Data,
     spikes: SpikeData,
     offset_seconds: float,
     replaced_seconds: float,
@@ -2875,7 +2875,7 @@ def _place_block_spikes(
 
 
 def _place_block_trace(
-    experiment: Experiment, trace: TraceData, offset_seconds: float
+    experiment: Data, trace: TraceData, offset_seconds: float
 ) -> None:
     if trace.traces.shape[1] == 0:
         return  # an empty readback adds nothing
@@ -2951,7 +2951,7 @@ def _now_iso() -> str:
 
 
 def _place_datasets(
-    experiment: Experiment,
+    experiment: Data,
     datasets: Sequence[TraceData | SpikeData | SynapseData],
     offset: float,
     duration: float,
@@ -2989,7 +2989,7 @@ def _input_datasets(
     ]
 
 
-def _input_name(experiment: Experiment, datum: InputData) -> str:
+def _input_name(experiment: Data, datum: InputData) -> str:
     """The name ``datum`` is stored under: its port, unless the group holds
     that port in other units or at another step (then "port [units]")."""
     existing = find_by_name_and_type(experiment.data, datum.name, InputData)
@@ -3001,7 +3001,7 @@ def _input_name(experiment: Experiment, datum: InputData) -> str:
 
 
 def _place_block_input(
-    experiment: Experiment, datum: InputData, offset: float, duration: float
+    experiment: Data, datum: InputData, offset: float, duration: float
 ) -> None:
     """Append a block's input (block-local segments) at ``offset``, cut to
     ``duration`` (what ran); it replaces what earlier blocks left from the
@@ -3063,7 +3063,7 @@ def _segments_before(datum: InputData, end: float) -> list[InputSegment]:
     return kept
 
 
-def _fits(experiment: Experiment, datasets: Sequence[Data]) -> bool:
+def _fits(experiment: Data, datasets: Sequence[DataType]) -> bool:
     """Whether ``datasets`` can go into ``experiment``: traces of the same
     name record the same neurons."""
     for datum in datasets:
@@ -3076,7 +3076,7 @@ def _fits(experiment: Experiment, datasets: Sequence[Data]) -> bool:
     return True
 
 
-def _cut_after(experiment: Experiment, end: float, *, runs_from: float) -> None:
+def _cut_after(experiment: Data, end: float, *, runs_from: float) -> None:
     """Drop what ``experiment`` holds after ``end`` (new buffers, so undo
     snapshots keep theirs)."""
     for datum in experiment.data:
@@ -3109,7 +3109,7 @@ def _cut_after(experiment: Experiment, end: float, *, runs_from: float) -> None:
 
 
 def _appends_only(
-    experiment: Experiment,
+    experiment: Data,
     datasets: Sequence[TraceData | SpikeData | SynapseData | InputData],
     offset: float,
 ) -> bool:
@@ -3135,7 +3135,7 @@ def _appends_only(
     return True
 
 
-def _group_extent(experiment: Experiment) -> dict:
+def _group_extent(experiment: Data) -> dict:
     """What undoing an append needs to cut the group back to."""
     return {
         "duration": experiment.duration,
@@ -3161,7 +3161,7 @@ def _group_extent(experiment: Experiment) -> dict:
     }
 
 
-def _truncate_group(experiment: Experiment, extent: dict) -> None:
+def _truncate_group(experiment: Data, extent: dict) -> None:
     sizes = extent["data"]
     kept = []
     for datum in experiment.data:
@@ -3191,7 +3191,7 @@ def _truncate_group(experiment: Experiment, extent: dict) -> None:
 
 
 def _place_block_synapse(
-    experiment: Experiment, synapse: SynapseData, offset_seconds: float
+    experiment: Data, synapse: SynapseData, offset_seconds: float
 ) -> None:
     """Synapse data of a block, timed from its start, placed at the offset;
     it replaces what an earlier block left from the offset on."""

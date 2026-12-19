@@ -3,7 +3,7 @@
 :func:`build_tree` turns a project into :class:`TreeNode` s; the Qt tree
 (``project_tree.py``) only renders them and runs their actions. Nothing here
 knows a substrate: networks are described through :class:`NeuralNetwork`
-and data through :class:`Experiment`.
+and data through :class:`Data`.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from neuroseq.network_colors import network_color
 if TYPE_CHECKING:
     from neuroseq.core.network import NeuralNetwork
     from neuroseq.data import Data
-    from neuroseq.data import Experiment
+    from neuroseq.data import DataType
     from neuroseq.project import Project
     from neuroseq.workspace_selection import WorkspaceSelection
 
@@ -124,12 +124,12 @@ def network_summary(network: NeuralNetwork) -> str:
     return text
 
 
-def dataset_node_id(group: str, datum: Data) -> str:
+def dataset_node_id(group: str, datum: DataType) -> str:
     kind = _DATASET_KINDS.get(type(datum), ("data", ""))[0]
     return f"dataset:{group}{NAME_SEPARATOR}{datum.name}:{kind}"
 
 
-def _dataset_details(datum: Data) -> str:
+def _dataset_details(datum: DataType) -> str:
     if isinstance(datum, TraceData):
         return f"{datum.traces.shape[0]} neurons, {datum.units}"
     if isinstance(datum, SpikeData):
@@ -203,7 +203,7 @@ def _network_node(
 
 
 def _group_node(
-    project: Project, key: str, experiment: Experiment, attachable: bool, theme: str
+    project: Project, key: str, experiment: Data, attachable: bool, theme: str
 ) -> TreeNode:
     runs = len(experiment.runs)
     state = f"{runs} run{'s' if runs != 1 else ''}" if runs else ""
@@ -266,7 +266,7 @@ def _group_node(
     return node
 
 
-def _removed_network_name(experiment: Experiment) -> str:
+def _removed_network_name(experiment: Data) -> str:
     for run in reversed(experiment.runs):
         name = run.get("network_name")
         if name:

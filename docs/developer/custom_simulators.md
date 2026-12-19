@@ -1,7 +1,7 @@
 # Custom simulators
 
 Any network (a simulator, a neuromorphic chip, a remote rig) can act as a
-NeuroSeq backend: it receives the input arrays and returns an `Experiment`.
+NeuroSeq backend: it receives the input arrays and returns a `Data` group.
 Write it as a standalone Python file so it needs no core changes. Using one from
 the GUI is described in [Run external simulators](../networks/external_simulators.md).
 
@@ -49,11 +49,15 @@ unavailable, and its saved networks remain preserved when opening projects.
 
 ## The `simulate` contract
 
+The former `Experiment` class is now called `Data`; individual dataset types
+are described by the `DataType` union. Existing simulator plugins must update
+their imports and return annotations.
+
 ```python
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 
 
-def simulate(stims_dict, simulation_time, params=None, progress=None) -> Experiment:
+def simulate(stims_dict, simulation_time, params=None, progress=None) -> Data:
     ...
 ```
 
@@ -63,7 +67,7 @@ def simulate(stims_dict, simulation_time, params=None, progress=None) -> Experim
 - `progress` (optional keyword): call `progress(fraction)` with a value in
   [0, 1] to drive the progress bar. It raises when the user cancels; let that
   propagate. Omit the keyword if you do not report progress.
-- Return an `Experiment` with `TraceData`, `SpikeData` and/or `SynapseData`
+- Return a `Data` group with `TraceData`, `SpikeData` and/or `SynapseData`
   (`neuroseq.data`) for this chunk only. The GUI offers to import it as a new
   experiment or append it to an existing one.
 
@@ -80,7 +84,7 @@ via `runpy`, which must define `simulate`), `neuroseq:<module>` for a module in
 Use an ordinary Python class for a simulator with state between runs. There is
 no simulator base class to inherit. `PythonModelNetwork`, which inherits
 `BaseNetwork`, handles validation, compilation, background execution and
-conversion of the returned `Experiment` to a readout. The simulator owns its
+conversion of the returned `Data` group to a readout. The simulator owns its
 parameters, runtime objects and simulation clock.
 
 For module sources, expose `get_simulator()` returning the object, or a
@@ -88,7 +92,7 @@ module-level `simulate` function. File sources expose a module-level `simulate`.
 
 | Member                                                              | Role                                                                      |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `simulate(stims_dict, simulation_time, params=None, progress=None)` | Run one chunk and return an `Experiment`                                  |
+| `simulate(stims_dict, simulation_time, params=None, progress=None)` | Run one chunk and return a `Data` group                                   |
 | `simulated_time_seconds` (optional property)                        | Report the cumulative simulation time; enables continuous-state execution |
 | `migrate_network(network, project)` (optional)                      | Upgrade a loaded network and its inputs                                   |
 | `observable_kinds()` (optional)                                     | Map dataset names to observable kinds                                     |
@@ -99,7 +103,7 @@ schema passed to `add_python_model_network`. Parameter updates and reset logic
 are implemented by the simulator itself.
 
 ```python
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 
 DEFAULT_PARAMS = {
     "gain": {"value": 1.0, "default": 1.0, "type": "float",
@@ -121,7 +125,7 @@ class MyBackend:
         self._runtime = None
         self._simulated_time_s = 0.0
 
-    def simulate(self, stims_dict, simulation_time, params=None, progress=None) -> Experiment:
+    def simulate(self, stims_dict, simulation_time, params=None, progress=None) -> Data:
         merged = {k: v["default"] for k, v in DEFAULT_PARAMS.items()}
         merged.update(params or {})
         if merged != self._params:
@@ -138,7 +142,7 @@ def get_simulator() -> MyBackend:
     return _SIMULATOR
 
 
-def simulate(stims_dict, simulation_time, params=None, progress=None) -> Experiment:
+def simulate(stims_dict, simulation_time, params=None, progress=None) -> Data:
     return _SIMULATOR.simulate(stims_dict, simulation_time, params=params, progress=progress)
 ```
 

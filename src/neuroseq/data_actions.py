@@ -14,7 +14,7 @@ from neuroseq.project_tree_model import NodeKind
 from neuroseq.project_tree_model import TreeNode
 
 if TYPE_CHECKING:
-    from neuroseq.data import Data
+    from neuroseq.data import DataType
     from neuroseq.project import Project
 
 
@@ -43,7 +43,7 @@ def description(project: Project, node: TreeNode) -> str:
 @dataclass(frozen=True)
 class Deletion:
     groups: tuple[str, ...]
-    datasets: dict[str, list[Data]]
+    datasets: dict[str, list[DataType]]
     #: One line per deleted item, for the confirmation question.
     labels: tuple[str, ...]
 
@@ -63,7 +63,7 @@ def plan_deletion(nodes: Iterable[TreeNode]) -> Deletion:
     nodes = list(nodes)
     groups = [n.payload["group"] for n in nodes if n.kind == NodeKind.GROUP]
     labels = [f"data group '{key}'" for key in groups]
-    datasets: dict[str, list[Data]] = {}
+    datasets: dict[str, list[DataType]] = {}
     for node in nodes:
         if node.kind != NodeKind.DATASET or node.payload["group"] in groups:
             continue

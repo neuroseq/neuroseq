@@ -8,7 +8,7 @@ from pytestqt.qtbot import QtBot
 from qtpy import QtCore
 from qtpy import QtWidgets
 
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import TraceData
 from neuroseq.project import Project
 from neuroseq.project_tree import ProjectTree
@@ -35,12 +35,12 @@ def _answer_text(monkeypatch: pytest.MonkeyPatch, text: str, ok: bool = True) ->
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a, **k: (text, ok))
 
 
-def _project(test_experiments: list[Experiment]) -> Project:
+def _project(test_experiments: list[Data]) -> Project:
     project = Project()
     first, second = test_experiments
     project.experiments = {
         "first": first,
-        "empty": Experiment("Empty recording", 1.0, [], []),
+        "empty": Data("Empty recording", 1.0, [], []),
         "second": second,
     }
     return project
@@ -73,7 +73,7 @@ def _dataset_id(project: Project, group: str, index: int) -> str:
 def test_delete_selected_data_groups(
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
-    test_experiments: list[Experiment],
+    test_experiments: list[Data],
     groups: list[str],
     confirmed: bool,
 ) -> None:
@@ -100,7 +100,7 @@ def test_delete_selected_data_groups(
 def test_deleting_one_data_set_keeps_the_rest_of_the_group_and_inputs(
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
-    test_experiments: list[Experiment],
+    test_experiments: list[Data],
 ) -> None:
     """#652: deleting the calcium traces must not delete other data or inputs."""
     project = _project(test_experiments)
@@ -125,7 +125,7 @@ def test_deleting_one_data_set_keeps_the_rest_of_the_group_and_inputs(
 def test_selecting_a_group_and_its_data_set_deletes_the_group_once(
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
-    test_experiments: list[Experiment],
+    test_experiments: list[Data],
 ) -> None:
     project = _project(test_experiments)
     tree = _tree(qtbot, project)
@@ -145,7 +145,7 @@ def test_selecting_a_group_and_its_data_set_deletes_the_group_once(
 def test_rename_and_describe_group_update_project_and_survive_save(
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
-    test_experiments: list[Experiment],
+    test_experiments: list[Data],
     tmp_path,
 ) -> None:
     """#654: edits in the tree are written to the project, undoable and saved."""
@@ -191,7 +191,7 @@ def test_invalid_group_names_are_rejected(
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     qmessagebox_calls,
-    test_experiments: list[Experiment],
+    test_experiments: list[Data],
     bad_name: str,
 ) -> None:
     project = _project(test_experiments)
@@ -207,7 +207,7 @@ def test_duplicate_data_set_name_is_rejected(
     qtbot: QtBot,
     monkeypatch: pytest.MonkeyPatch,
     make_trace_data,
-    test_experiments: list[Experiment],
+    test_experiments: list[Data],
 ) -> None:
     project = _project(test_experiments)
     project.experiments["empty"].data = [
@@ -222,7 +222,7 @@ def test_duplicate_data_set_name_is_rejected(
 
 
 def test_context_menus_offer_the_node_actions(
-    qtbot: QtBot, test_experiments: list[Experiment]
+    qtbot: QtBot, test_experiments: list[Data]
 ) -> None:
     project = _project(test_experiments)
     tree = _tree(qtbot, project)
@@ -242,7 +242,7 @@ def test_context_menus_offer_the_node_actions(
 
 
 def test_selection_and_expansion_survive_a_rebuild(
-    qtbot: QtBot, test_experiments: list[Experiment]
+    qtbot: QtBot, test_experiments: list[Data]
 ) -> None:
     project = _project(test_experiments)
     tree = _tree(qtbot, project)
@@ -258,7 +258,7 @@ def test_selection_and_expansion_survive_a_rebuild(
 
 
 def test_filter_hides_non_matching_nodes(
-    qtbot: QtBot, test_experiments: list[Experiment]
+    qtbot: QtBot, test_experiments: list[Data]
 ) -> None:
     tree = _tree(qtbot, _project(test_experiments))
     tree.filter_edit.setText("second")
@@ -291,7 +291,7 @@ def test_manage_data_shows_the_data_branch(gui: ProjectWorkspace) -> None:
 
 
 def test_new_data_folders_open_expanded(
-    qtbot: QtBot, test_experiments: list[Experiment]
+    qtbot: QtBot, test_experiments: list[Data]
 ) -> None:
     project = Project()
     tree = _tree(qtbot, project)

@@ -26,7 +26,7 @@ the mutation already succeeded. Callbacks must:
 - raise `StaleCommandError` before changing anything if the target data changed
   outside the history (the history then drops all commands).
 
-Experiment mutators keep array buffers by reference, so replace buffers instead
+Data group mutators keep array buffers by reference, so replace buffers instead
 of writing into them in place. Listeners refresh views; bound-method listeners
 are held weakly.
 

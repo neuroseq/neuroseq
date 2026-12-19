@@ -29,7 +29,7 @@ from qtpy import QtCore
 from qtpy import QtWidgets
 
 from neuroseq import theme as theme_module
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import TraceData
 from neuroseq.visualization.trace_comparison_dialog import TraceComparisonDialog
 from neuroseq.visualization.trace_comparison_views import ComparisonPopup
@@ -295,7 +295,7 @@ def open_trace_comparison(
             group_name = dialog.new_array_name
             data_name = concatenation_data_name([name for name, _ in arrays])
             trace = concatenation.to_trace_data(data_name)
-            experiment = Experiment(
+            experiment = Data(
                 name=group_name,
                 duration=float(trace.traces.shape[1]) * float(trace.dt),
                 timepoints=[],

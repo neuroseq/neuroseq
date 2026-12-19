@@ -7,7 +7,7 @@ import pathlib
 from neuroseq.core import substrates
 from neuroseq.core.substrates import ArchivePayload
 from neuroseq.core.unavailable import UnavailableNetwork
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.project import ImportedComponents
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
@@ -55,7 +55,7 @@ def test_imported_networks_get_fresh_ids_and_respect_the_limit() -> None:
 
     project = Project()
     project.add_network(FakeNetwork(n_neurons=2, name="ours", network_id="n1"))
-    imported = Experiment("imported run", 1.0, [0.0], [], network_id="n1")
+    imported = Data("imported run", 1.0, [0.0], [], network_id="n1")
     project.apply_import(
         ImportedComponents(
             networks=[FakeNetwork(n_neurons=2, name="ours", network_id="n1")],
@@ -77,7 +77,7 @@ def test_imported_data_follows_the_network_that_takes_the_model() -> None:
     project = Project()
     ours = _AdoptingFake(n_neurons=2, name="ours", network_id="b")
     project.add_network(ours)
-    run = Experiment("run", 1.0, [0.0], [], network_id="a", runs=[{"network_id": "a"}])
+    run = Data("run", 1.0, [0.0], [], network_id="a", runs=[{"network_id": "a"}])
     project.apply_import(
         ImportedComponents(
             networks=[FakeNetwork(n_neurons=2, name="theirs", network_id="a")],

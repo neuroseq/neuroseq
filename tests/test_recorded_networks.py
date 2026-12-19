@@ -12,7 +12,7 @@ from neuroseq.analysis_plugins import AnalysisPlugin
 from neuroseq.analysis_plugins import discover_analysis_plugins
 from neuroseq.analysis_plugins import kind_problem
 from neuroseq.core.capabilities import ObservableKind
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.data_kinds import infer_kind
@@ -41,7 +41,7 @@ def test_kinds_are_inferred_from_units_and_names() -> None:
 
 def test_attaching_a_group_fills_its_kinds_and_grows_the_network(tmp_path) -> None:
     project = Project()
-    project.add_experiment(Experiment("cell 1", 0.01, [], [_voltage()]))
+    project.add_experiment(Data("cell 1", 0.01, [], [_voltage()]))
     assert project.unattached_groups() == ["cell 1"]
     network = RecordedNetwork(name="Patch rig", source="cell1.ibw")
     project.add_network(network)
@@ -115,7 +115,7 @@ def test_an_import_can_start_a_recorded_network(gui) -> None:
     from neuroseq.add_experiment_data_dialog import NEW_RECORDED_NETWORK
     from neuroseq.add_experiment_data_dialog import AddExperimentDataDialog
 
-    experiment = Experiment("cell 2", 0.01, [], [_voltage()])
+    experiment = Data("cell 2", 0.01, [], [_voltage()])
     dialog = AddExperimentDataDialog(experiment, gui.project)
     labels = [dialog.cmb_network.itemText(i) for i in range(dialog.cmb_network.count())]
     assert labels == ["None", "New recorded network…"]
@@ -129,7 +129,7 @@ def test_an_import_can_start_a_recorded_network(gui) -> None:
 
 
 def test_the_tree_attaches_unattached_groups(gui) -> None:
-    gui.project.add_experiment(Experiment("old", 0.01, [], [_voltage()]))
+    gui.project.add_experiment(Data("old", 0.01, [], [_voltage()]))
     network = RecordedNetwork(name="Rig")
     gui.project.add_network(network)
     tree = gui.project_tree

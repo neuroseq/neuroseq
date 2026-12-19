@@ -9,7 +9,7 @@ import numpy as np
 
 from neuroseq.core.inputs import values_hash
 from neuroseq.data import CurveData
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import InputData
 from neuroseq.data import InputSegment
 from neuroseq.data import SpikeData
@@ -162,7 +162,7 @@ def _json_encoder_factory(zf: zipfile.ZipFile):
                         **encode(obj, lambda n, a: _save_array(zf, n, a)),
                     }
             match obj:
-                case Experiment():
+                case Data():
                     return {
                         "!Experiment": True,
                         "name": obj.name,
@@ -594,7 +594,7 @@ def _object_hook_factory(zf: zipfile.ZipFile):
                 "timepoints": timepoints,
                 "data": data,
             }:
-                return Experiment(
+                return Data(
                     name,
                     _to_seconds(duration),
                     [_to_seconds(t) for t in timepoints],

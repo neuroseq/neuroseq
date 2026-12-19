@@ -46,7 +46,7 @@ from neuroseq.core.runs import RunStatus
 from neuroseq.core.substrates import imaging_ops
 from neuroseq.core.substrates import imported_data_substrate
 from neuroseq.core.substrates import substrates
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import InputData
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
@@ -2048,7 +2048,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
     def _append_experimental_data(
         self,
-        experiment: Experiment,
+        experiment: Data,
         calcium_videos: Sequence[Any] = (),
     ) -> None:
         """Ask whether to add ``experiment`` as a new data group or append it
@@ -2437,7 +2437,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 else []
             )
             self._append_experimental_data(
-                Experiment(
+                Data(
                     dialog.experiment_name,
                     dialog.experiment_duration,
                     [],
@@ -2458,7 +2458,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         """Add each file of a batch TIFF import (#643) as its own data group,
         named after the file, with its movie in the Imaging tab - all as one
         undoable step."""
-        experiments: list[Experiment] = []
+        experiments: list[Data] = []
         videos: list[Any] = []
         for item in dialog.batch_imports:
             if item.status != "imported":
@@ -2466,7 +2466,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             name = self.project.unique_experiment_name(
                 item.path.stem, also_taken=[e.name for e in experiments]
             )
-            experiments.append(Experiment(name, item.duration, [], item.data))
+            experiments.append(Data(name, item.duration, [], item.data))
             videos.append(
                 imaging_ops().CalciumVideoSpec(
                     [item.path],

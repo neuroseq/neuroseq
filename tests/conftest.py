@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     pass
 
 from neuroseq.background_jobs import SimulationGuard
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -385,8 +385,8 @@ def make_synapse_data():
 
 
 @pytest.fixture
-def test_experiment(make_trace_data, make_spike_data) -> Experiment:
-    return Experiment(
+def test_experiment(make_trace_data, make_spike_data) -> Data:
+    return Data(
         "test_exp",
         1.0,
         [0.0, 0.5, 1.0],
@@ -398,9 +398,9 @@ def test_experiment(make_trace_data, make_spike_data) -> Experiment:
 
 
 @pytest.fixture
-def test_experiments(make_trace_data, make_spike_data) -> list[Experiment]:
+def test_experiments(make_trace_data, make_spike_data) -> list[Data]:
     return [
-        Experiment(
+        Data(
             "e1",
             0.2,
             [0.0, 0.2],
@@ -409,7 +409,7 @@ def test_experiments(make_trace_data, make_spike_data) -> list[Experiment]:
                 make_spike_data(n_neurons=3, max_time_secs=0.2),
             ],
         ),
-        Experiment(
+        Data(
             "e2",
             0.5,
             [0.0, 0.15, 0.35, 0.5],

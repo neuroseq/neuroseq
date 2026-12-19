@@ -13,7 +13,7 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 from qtpy.compat import getopenfilename
 
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.importers.import_folders import ImportFolders
@@ -770,7 +770,7 @@ class PatchClampDataOutputImportDialog(QtWidgets.QDialog):
             self.project.add_data_to_experiment(experiment_name, trace_data)
             return
 
-        experiment = Experiment(
+        experiment = Data(
             name=experiment_name,
             duration=float(trace_data.traces.shape[1]) * float(trace_data.dt),
             timepoints=[],

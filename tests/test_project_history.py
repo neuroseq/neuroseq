@@ -6,7 +6,7 @@ import weakref
 import numpy as np
 import pytest
 
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -123,8 +123,8 @@ def test_history_does_not_retain_closed_observers_and_listener_failure_is_isolat
     assert not history.can_undo()
 
 
-def _experiment(name: str = "recording") -> Experiment:
-    return Experiment(
+def _experiment(name: str = "recording") -> Data:
+    return Data(
         name,
         4.0,
         [0.0, 4.0],
@@ -437,9 +437,7 @@ def test_renaming_a_networks_session_group_keeps_its_runs_there() -> None:
     network = FakeNetwork(n_neurons=2, name="Model")
     project.add_network(network)
     group = project.session_group_name(network.id)
-    project.add_experiment(
-        Experiment(group, 1.0, [0.0, 1.0], [], network_id=network.id)
-    )
+    project.add_experiment(Data(group, 1.0, [0.0, 1.0], [], network_id=network.id))
 
     project.rename_experiment(group, "Baseline")
     assert project.session_group_name(network.id) == "Baseline"
@@ -453,7 +451,7 @@ def test_renaming_a_data_set_keeps_its_kind() -> None:
     trace = TraceData("v", np.zeros((1, 4)), np.array([0]), "mV", 0.001)
     project = Project()
     project.add_experiment(
-        Experiment("run", 1.0, [0.0, 1.0], [trace], kinds={"v": "membrane_voltage"})
+        Data("run", 1.0, [0.0, 1.0], [trace], kinds={"v": "membrane_voltage"})
     )
     project.rename_experiment_data("run", trace, "v_soma")
     assert project.experiments["run"].kinds == {"v_soma": "membrane_voltage"}
