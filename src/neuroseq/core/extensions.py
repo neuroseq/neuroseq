@@ -238,6 +238,8 @@ CONTRACT: tuple[ContractEntry, ...] = (
         holds_imported_data: its networks stand for imported recordings
         always_saved: saved even when network definitions are left out
         analysis_plugin_dirs: folders of analysis plugins it brings
+          dynamic_input_plugin_dirs: folders of dynamic input designers it brings
+          static_input_plugin_dirs: folders of static input designers it brings
         developer_only: offered in menus only in developer mode
         on_app_start: called once when the application starts
         load_settings: its app-level settings, cleaned

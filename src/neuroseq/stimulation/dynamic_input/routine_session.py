@@ -148,8 +148,54 @@ class RoutineSession:
                 arrays.append(
                     StimArray(name, other.stim_type, zeros, other.units, other.dt)
                 )
+        return self.submit_inputs(arrays, label=label)
+
+    def submit_inputs(
+        self, arrays: Sequence[StimArray], *, label: str = ""
+    ) -> RunHandle:
+        """Deliver coordinated block-local inputs in one run.
+
+        Each input keeps its own timestep and channel count. All inputs
+        must have the same duration; omitted project inputs receive zeros.
+        Designs are left untouched and actual delivery is stored by Project.
+        """
+        if not arrays:
+            raise ValueError("A routine block needs at least one input.")
+        arrays = list(arrays)
+        names = [array.name for array in arrays]
+        if len(set(names)) != len(names):
+            raise ValueError("Routine inputs must have distinct names.")
+        duration = len(arrays[0].values) * float(arrays[0].dt)
+        if not np.isfinite(duration) or duration <= 0:
+            raise ValueError("Routine input duration must be positive and finite.")
+        for array in arrays:
+            if not np.isfinite(array.dt) or array.dt <= 0:
+                raise ValueError("Routine input timesteps must be positive and finite.")
+            if not np.isclose(
+                len(array.values) * array.dt, duration, rtol=0, atol=1e-9
+            ):
+                raise ValueError("Routine inputs must have the same duration.")
+        network = self.network
+        for name, other in self.project.stim_arrays.items():
+            if (
+                name in names
+                or not isinstance(network, PortCalibrations)
+                or not network.consumes(name)
+            ):
+                continue
+            rows = duration / float(other.dt)
+            if not np.isclose(rows, round(rows), rtol=0, atol=1e-7):
+                raise ValueError(f"Block duration does not align with input '{name}'.")
+            arrays.append(
+                StimArray(
+                    name,
+                    other.stim_type,
+                    np.zeros((int(round(rows)), other.values.shape[1]), np.float32),
+                    other.units,
+                    other.dt,
+                )
+            )
         start = self.next_start_s()
-        duration = values.shape[0] * dt
         self._next_start_s = start + duration
         request = BlockRequest(
             tuple(arrays),

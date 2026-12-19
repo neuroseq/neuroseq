@@ -114,6 +114,10 @@ class BaseAdapter(ABC):
     always_saved: bool = False
     #: Folders of analysis plugins it brings.
     analysis_plugin_dirs: tuple[Any, ...] = ()
+    #: Folders of dynamic input designer modules (exporting DESIGNERS).
+    dynamic_input_plugin_dirs: tuple[Any, ...] = ()
+    #: Folders of static input designer modules (exporting DESIGNERS).
+    static_input_plugin_dirs: tuple[Any, ...] = ()
     #: Offered in menus only in developer mode (e.g. the template substrate);
     #: scripts and saved projects can always use it.
     developer_only: bool = False

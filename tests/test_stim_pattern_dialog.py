@@ -530,8 +530,7 @@ def test_destroying_editor_discards_designer_safely(qtbot: QtBot) -> None:
 
 
 def test_dialog_uses_the_same_pattern_names_in_both_scopes(qtbot: QtBot) -> None:
-    """Issue #613: the same patterns have the same names whichever scope is
-    chosen; the fixed-pitch pattern is for all neurons alone."""
+    """The built-in patterns have the same names in either scope."""
     editor, _, static_input = _make_editor(qtbot)
     dialog = _open_dialog(static_input)
 
@@ -539,18 +538,16 @@ def test_dialog_uses_the_same_pattern_names_in_both_scopes(qtbot: QtBot) -> None
         return [b.text() for b in dialog._pattern_buttons if b.isVisibleTo(dialog)]
 
     dialog.radio_scope_all.setChecked(True)
-    assert shown()[:-1] == [
+    assert shown() == [
         "Sequential",
         "Simultaneous",
         "Linear gradient",
         "Ramp",
     ]
-    dialog._pattern_buttons[-1].setChecked(True)
+    dialog.radio_simultaneous.setChecked(True)
     dialog.radio_scope_specific.setChecked(True)
     assert shown() == ["Sequential", "Simultaneous", "Linear gradient", "Ramp"]
-    assert (
-        dialog.radio_simultaneous.isChecked()
-    )  # The all-neurons-only pattern is hidden
+    assert dialog.radio_simultaneous.isChecked()
 
 
 def test_dialog_labels_say_what_each_value_means(qtbot: QtBot) -> None:
@@ -575,9 +572,6 @@ def test_dialog_labels_say_what_each_value_means(qtbot: QtBot) -> None:
     assert dialog.lbl_pulse_ms.text() == "Ramp duration (ms):"
     assert dialog.lbl_value1.text() == "Start magnitude:"
     assert dialog.lbl_repeats.text() == "Number of ramps:"
-
-    dialog._pattern_buttons[-1].setChecked(True)
-    assert dialog.lbl_pulse_repetitions.text() == "Pulses per note:"
 
 
 def test_dialog_sequential_repeats_each_neurons_pulse(qtbot: QtBot) -> None:
@@ -750,7 +744,7 @@ def test_one_neuron_network_offers_constant_for_all_neurons(qtbot: QtBot) -> Non
     editor, project, static_input = _make_editor(qtbot, n_neurons=1)
     dialog = _open_dialog(static_input)
     dialog.radio_scope_all.setChecked(True)
-    assert _shown_patterns(dialog)[:-1] == [
+    assert _shown_patterns(dialog) == [
         "Constant",
         "Linear gradient",
         "Ramp",

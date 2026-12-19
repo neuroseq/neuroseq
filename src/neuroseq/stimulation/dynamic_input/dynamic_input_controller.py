@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import Literal
 
 from qtpy import QtCore
 
+from neuroseq.dynamic_input_plugins import DynamicInputDesigner
+from neuroseq.dynamic_input_plugins import discover_dynamic_input_designers
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import DynamicInputDialog
 from neuroseq.stimulation.dynamic_input.rheobase_dialog import RheobaseDialog
 from neuroseq.stimulation.dynamic_input.routine_overview_dialog import (
@@ -53,6 +56,8 @@ class DynamicInputController(QtCore.QObject):
         #: Routine dialogs with a run in progress; the editor stays locked
         #: (array selection, undo/redo) while any is running.
         self._running_dialogs: set[QtCore.QObject] = set()
+        self._plugin_designers: dict[str, DynamicInputDesigner] = {}
+        self._plugin_dialogs: dict[str, Any] = {}
 
     def open_dynamic_input_designer(self) -> None:
         if self.editor.current_stim_modifier is None or self.editor.project is None:
@@ -60,10 +65,12 @@ class DynamicInputController(QtCore.QObject):
         # A single selector window shows the routine dropdown with an always-on
         # preview (goal, parameters, sample plot) beneath it; the real routine
         # dialog opens only when the user clicks Continue.
+        self._discover_designers()
         dialog = RoutineSelectorDialog(
-            list(self.DYNAMIC_INPUT_ROUTINES),
+            [*self.DYNAMIC_INPUT_ROUTINES, *self._plugin_designers],
             self._dynamic_input_theme,
             default=self.DEFAULT_ROUTINE,
+            overviews={name: d.overview for name, d in self._plugin_designers.items()},
         )
         dialog.routine_chosen.connect(self._open_routine_dialog_for)
         dialog.finished.connect(lambda _result: self._forget_routine_selector(dialog))
@@ -88,6 +95,40 @@ class DynamicInputController(QtCore.QObject):
             self._show_routine_dialog("_rheobase_dialog", RheobaseDialog)
         elif routine == self.STDP_WINDOW_ROUTINE:
             self._show_routine_dialog("_stdp_window_dialog", StdpWindowDialog)
+        else:
+            self._discover_designers()
+            designer = self._plugin_designers.get(routine)
+            if designer is None:
+                return
+            dialog = self._plugin_dialogs.get(designer.id)
+            if dialog is None:
+                dialog = designer.create_dialog(self.editor, None)
+                dialog.change_network_requested.connect(self.change_network_requested)
+                dialog.running_changed.connect(
+                    lambda running, d=dialog: self._routine_running_changed(d, running)
+                )
+                self._plugin_dialogs[designer.id] = dialog
+            dialog.apply_theme(self._dynamic_input_theme)
+            dialog.refresh()
+            dialog.show()
+            dialog.raise_()
+            dialog.activateWindow()
+
+    def _discover_designers(self) -> None:
+        self._plugin_designers = {
+            d.label: d
+            for d in discover_dynamic_input_designers()
+            if d.label not in self.DYNAMIC_INPUT_ROUTINES
+        }
+
+    def open_plugin_designer(self, designer_id: str) -> None:
+        """Open a discovered designer by stable id (e.g. a plugin shortcut)."""
+        self._discover_designers()
+        for label, designer in self._plugin_designers.items():
+            if designer.id == designer_id:
+                self._open_routine_dialog_for(label)
+                return
+        raise ValueError(f"Dynamic input designer '{designer_id}' is unavailable.")
 
     def _show_routine_dialog(
         self,
@@ -148,6 +189,11 @@ class DynamicInputController(QtCore.QObject):
         previous run's state (plots, log, history) into a new project. Dialogs
         are rebuilt fresh the next time they are opened.
         """
+        for dialog in self._plugin_dialogs.values():
+            dialog.dispose()
+            dialog.close()
+            dialog.deleteLater()
+        self._plugin_dialogs.clear()
         for attr_name in (
             "_stdp_synaptic_tuning_dialog",
             "_rheobase_dialog",
@@ -181,6 +227,7 @@ class DynamicInputController(QtCore.QObject):
                 self._stdp_synaptic_tuning_dialog,
                 self._rheobase_dialog,
                 self._stdp_window_dialog,
+                *self._plugin_dialogs.values(),
             )
             if dialog is not None
         ]

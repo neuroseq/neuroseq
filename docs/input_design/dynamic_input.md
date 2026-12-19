@@ -1,25 +1,26 @@
 # Dynamic input
 
-A dynamic input routine runs an experiment step by step: append one input
-block to the selected input array, deliver it, read the response, choose the
-next block. Test a routine on a simulator simulation, then switch its
+A dynamic input routine runs an experiment step by step: construct an input
+block, deliver it, read the response, choose the next block. The input designs
+remain editable; the delivered blocks are saved with the responses in the
+routine's data group. Test a routine on a simulator simulation, then switch its
 **Stimulation target** to run the same protocol on hardware.
 
 ## Starting a routine
 
-1. Select the input array to extend.
+1. Select the input design to use as the routine's reference.
 2. Click **Design dynamic input** (View toolbar or the editor's right-click
    menu), pick a routine and click **Continue**.
 3. Set the parameters and click **Start** (**Start routine** for STDP tuning).
 
-If the array already holds input, choose **Clear and start over** or
-**Continue after last input** (hardware rheobase also offers **Start in new
-arrays**). Blocks are appended after the simulated time, never into the past,
-and stay in the array afterwards (undo, edit, save as usual).
+Each block starts at the network's current time. Recorded inputs and responses
+accumulate in the routine's data group, separately from the input design.
+For hardware workflows that offer **Clear and start over**, **Continue after
+last input**, or **Start in new arrays**, choose how to prepare the hardware
+input arrays before starting.
 
 One routine runs at a time: **Start** in another routine is refused until the
-running one stops. While it runs, its array stays selected and cannot be drawn
-on, cleared or given a pattern, and undo/redo are off.
+running one stops. Its input array stays selected while the routine runs.
 
 **Pause** and **Stop** act before the next block (a running simulator run is not
 cancelled). **Clear input array** zeroes the array; **Reset input array**
@@ -28,6 +29,38 @@ live plots open in a separate window.
 
 Choose a network that declares the trace or spike readout required by the
 routine. Configure that readout in the substrate's model editor.
+
+## Plugin designers: ELiSe learning and recall
+
+Installed plugins can add routines to **Design dynamic input**. With the
+ELiSe plugin installed, choose **ELiSe sequence learning** or **ELiSe sequence
+recall** and select an ELiSe network using **Runs on**.
+
+Learning delivers the `opsin_exc` and `opsin_inh` teaching pattern for the
+chosen number of **Training blocks**, with **Cycles per training block**
+repetitions per block. Each block is followed by teacher-off validation.
+Recall continues the current network state without teaching. It leaves the
+learned weights unchanged.
+
+The `neuromodulation` input controls global plasticity: zero disables learning,
+a value above zero enables it. Its channels must agree, with values in [0, 1].
+The example includes this array; the designer adds it to older projects when
+needed. Learning delivers ones during training and zeros during validation;
+recall delivers zeros throughout. When this input is absent in a normal run,
+the legacy `learn` model parameter still applies.
+
+Choose **Direct (paper target)** or **Opsin kinetics** for teaching and the
+reference used in performance estimation. Select the same reference mode
+when recalling a network trained earlier. The target comes from a snapshot
+of the input design; the original teaching arrays stay available for recall.
+
+**Performance analysis** lists discovered analysis plugins that provide a
+computation function. The default **ELiSe target MSE** reports MSE and
+correlation after each validation or recall block. At least two cycles are
+needed for time-shift alignment. Metrics appear in the dialog and are saved
+as curve datasets beside the recorded input and activity; **Export metrics
+CSV** saves the table. Optionally stop when validation or recall MSE reaches
+a target. **Pause** and **Stop** take effect between blocks.
 
 ## Stimulation targets
 
