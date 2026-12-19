@@ -6,70 +6,57 @@ from typing import cast
 import numpy as np
 import pytest
 
-from neuroseq.data import Experiment
+from neuroseq.data import TraceData
+from neuroseq.python_models.sinus_offset import DEFAULT_PARAMS
 from neuroseq.python_models.sinus_offset import SinusOffset
 from neuroseq.python_models.sinus_offset import _float_param as sinus_float_param
 from neuroseq.python_models.sinus_offset import _stim_as_unit_time_series
-from neuroseq.substrates.python_model.simulator import NN
 
 
-class _DummyBackend(NN):
-    def __init__(self) -> None:
-        super().__init__(
-            {
-                "alpha": {
-                    "value": 1,
-                    "default": 1,
-                    "type": "int",
-                    "group": "G",
-                    "description": ".",
-                }
-            }
-        )
-        self.reset_calls = 0
+def test_sinus_offset_continues_across_chunks() -> None:
+    simulator = SinusOffset()
+    progress: list[float] = []
+    first = simulator.simulate({}, 0.02, progress=progress.append)
+    second = simulator.simulate({}, 0.03)
+    whole = SinusOffset().simulate({}, 0.05)
 
-    def reset(self) -> None:
-        self.reset_calls += 1
-        self._simulated_time_s = 0.0
-
-    def simulate(
-        self,
-        stims_dict: dict,
-        simulation_time: float,
-        params=None,
-        progress=None,
-    ) -> Experiment:
-        self._simulated_time_s += simulation_time
-        if progress is not None:
-            progress(1.0)
-        return Experiment("dummy", simulation_time, [], [])
+    np.testing.assert_allclose(
+        np.concatenate(
+            [
+                cast(TraceData, first.data[0]).traces,
+                cast(TraceData, second.data[0]).traces,
+            ],
+            axis=1,
+        ),
+        cast(TraceData, whole.data[0]).traces,
+    )
+    assert simulator.simulated_time_seconds == pytest.approx(0.05)
+    assert progress == [0.0, 1.0]
+    simulator.reset()
+    assert simulator.simulated_time_seconds == 0.0
 
 
-def test_nn_base_helpers_and_not_implemented() -> None:
-    backend = _DummyBackend()
+def test_sinus_offset_parameter_changes_reset_the_waveform() -> None:
+    simulator = SinusOffset()
+    params = {"frequency_hz": 7.0}
+    simulator.simulate({}, 0.02, params=params)
+    simulator.simulate({}, 0.02, params=params)
+    assert simulator.simulated_time_seconds == pytest.approx(0.04)
 
-    schema_copy = backend.default_params_schema()
-    flat_copy = backend.flat_default_params()
-    assert schema_copy["alpha"]["default"] == 1
-    assert flat_copy == {"alpha": 1}
+    changed = simulator.simulate({}, 0.02, params={"frequency_hz": 9.0})
+    fresh = SinusOffset().simulate({}, 0.02, params={"frequency_hz": 9.0})
+    np.testing.assert_array_equal(
+        cast(TraceData, changed.data[0]).traces, cast(TraceData, fresh.data[0]).traces
+    )
+    assert simulator.simulated_time_seconds == pytest.approx(0.02)
 
-    schema_copy["alpha"]["default"] = 99
-    flat_copy["alpha"] = 99
-    assert backend.default_params_schema()["alpha"]["default"] == 1
-    assert backend.flat_default_params() == {"alpha": 1}
-
-    backend.update_params({"alpha": 2})
-    assert backend.reset_calls == 1
-    assert backend.flat_default_params() == {"alpha": 1}
-
-    backend.update_params({"alpha": 2})
-    assert backend.reset_calls == 1
-
-    base = NN(schema_copy)
-    with pytest.raises(NotImplementedError, match="NN.reset"):
-        base.reset()
-    with pytest.raises(NotImplementedError, match="NN.simulate"):
-        base.simulate({}, 0.1)
+    defaults = simulator.simulate({}, 0.02)
+    fresh_defaults = SinusOffset().simulate({}, 0.02)
+    np.testing.assert_array_equal(
+        cast(TraceData, defaults.data[0]).traces,
+        cast(TraceData, fresh_defaults.data[0]).traces,
+    )
+    assert DEFAULT_PARAMS["frequency_hz"]["default"] == 3.0
 
 
 def test_sinus_offset_helper_branches_and_validation() -> None:

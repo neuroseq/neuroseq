@@ -103,16 +103,20 @@ def test_a_missing_bundled_model_says_it_may_be_private() -> None:
         loading.resolve("neuroseq:no_such_model")
 
 
-def test_module_with_nn_class(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_module_with_plain_simulator_object(monkeypatch: pytest.MonkeyPatch) -> None:
     class _Backend:
         def simulate(self, *args, **kwargs):
             return "class-backend"
 
+    backend = _Backend()
     monkeypatch.setattr(
-        LOADER, SimpleNamespace(import_module=lambda name: SimpleNamespace(NN=_Backend))
+        LOADER,
+        SimpleNamespace(
+            import_module=lambda name: SimpleNamespace(get_simulator=lambda: backend)
+        ),
     )
     simulator, simulate = loading.resolve("neuroseq:dummy")
-    assert isinstance(simulator, _Backend)
+    assert simulator is backend
     assert simulate() == "class-backend"
 
 

@@ -59,7 +59,7 @@ def simulate(stims_dict, simulation_time, params=None, progress=None) -> Experim
 
 - `stims_dict`: `{name: {"array": ndarray (time × neurons), "dt": seconds}}`.
 - `simulation_time`: seconds to simulate in this call.
-- `params`: flat `{name: value}` of the project's `external_simulate_params`.
+- `params`: flat `{name: value}` from the Python-model network's parameters.
 - `progress` (optional keyword): call `progress(fraction)` with a value in
   [0, 1] to drive the progress bar. It raises when the user cancels; let that
   propagate. Omit the keyword if you do not report progress.
@@ -68,37 +68,36 @@ def simulate(stims_dict, simulation_time, params=None, progress=None) -> Experim
   experiment or append it to an existing one.
 
 `external_simulation_example/simulate.py` is a commented, file-based example.
-`Project.load_NN()` (alias `load_external_simulator()`) loads either a file path
-(via `runpy`, which must define `simulate`) or `neuroseq:<module>` for a module in
-`src/neuroseq/example_models/`.
+Use `add_python_model_network(project, source, params)` from
+`neuroseq.substrates.python_model.adapter`. The source is a file path (loaded
+via `runpy`, which must define `simulate`), `neuroseq:<module>` for a module in
+`src/neuroseq/python_models/`, or `module:<package.module>` for an importable module.
 
-## Stateful backends with `NN`
+## Stateful Python simulators
 
-For backends with parameters and state that persists between runs, subclass
-`NN` from `neuroseq.example_models.NN`. It stores the editable parameter schema
-and cumulative time; the subclass owns the runtime objects.
+Use an ordinary Python class for a simulator with state between runs. There is
+no simulator base class to inherit. `PythonModelNetwork`, which inherits
+`BaseNetwork`, handles validation, compilation, background execution and
+conversion of the returned `Experiment` to a readout. The simulator owns its
+parameters, runtime objects and simulation clock.
 
-| Member                                                    | Role                                                   |
-| --------------------------------------------------------- | ------------------------------------------------------ |
-| `__init__(schema)`                                        | Copies the schema and initialises flat values and time |
-| `default_params_schema()`                                 | Schema for the GUI parameter editor                    |
-| `flat_default_params()`                                   | `{name: default}` from the schema                      |
-| `update_params(params)`                                   | Merges overrides; calls `reset()` if anything changed  |
-| `simulated_time_seconds`                                  | Time simulated so far (`self._simulated_time_s`)       |
-| `reset()`                                                 | Subclass: clear runtime state                          |
-| `simulate(stims_dict, simulation_time, params, progress)` | Subclass: run one chunk and return an `Experiment`     |
-| `migrate_project(project)` (optional)                     | Upgrades legacy input formats after an archive loads   |
+For module sources, expose `get_simulator()` returning the object, or a
+module-level `simulate` function. File sources expose a module-level `simulate`.
 
-The defaults raise `NotImplementedError` (no `abc`). Keep schema keys and value
-types simple: the parameter editor reads them. Stateful backends should continue
-from the previous state and use `_simulated_time_s` to align time.
+| Member                                                              | Role                                                                      |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `simulate(stims_dict, simulation_time, params=None, progress=None)` | Run one chunk and return an `Experiment`                                  |
+| `simulated_time_seconds` (optional property)                        | Report the cumulative simulation time; enables continuous-state execution |
+| `migrate_network(network, project)` (optional)                      | Upgrade a loaded network and its inputs                                   |
+| `observable_kinds()` (optional)                                     | Map dataset names to observable kinds                                     |
+| `neuron_count()` (optional)                                         | Report neuron count independently of input arrays                         |
 
-For `neuroseq:<module>`, NeuroSeq takes the simulator from `get_simulator()`,
-else `NN()`, else the module-level `simulate`.
+Keep parameter schema keys and values simple: the parameter editor reads the
+schema passed to `add_python_model_network`. Parameter updates and reset logic
+are implemented by the simulator itself.
 
 ```python
 from neuroseq.data import Experiment
-from neuroseq.example_models.NN import NN
 
 DEFAULT_PARAMS = {
     "gain": {"value": 1.0, "default": 1.0, "type": "float",
@@ -106,17 +105,26 @@ DEFAULT_PARAMS = {
 }
 
 
-class MyBackend(NN):
+class MyBackend:
     def __init__(self) -> None:
-        super().__init__(DEFAULT_PARAMS)
+        self._params = {k: v["default"] for k, v in DEFAULT_PARAMS.items()}
         self._runtime = None
+        self._simulated_time_s = 0.0
+
+    @property
+    def simulated_time_seconds(self) -> float:
+        return self._simulated_time_s
 
     def reset(self) -> None:
         self._runtime = None
         self._simulated_time_s = 0.0
 
     def simulate(self, stims_dict, simulation_time, params=None, progress=None) -> Experiment:
-        self.update_params(params)
+        merged = {k: v["default"] for k, v in DEFAULT_PARAMS.items()}
+        merged.update(params or {})
+        if merged != self._params:
+            self._params = merged
+            self.reset()
         # build or reuse self._runtime, run, update self._simulated_time_s
         raise NotImplementedError
 
@@ -131,6 +139,11 @@ def get_simulator() -> MyBackend:
 def simulate(stims_dict, simulation_time, params=None, progress=None) -> Experiment:
     return _SIMULATOR.simulate(stims_dict, simulation_time, params=params, progress=progress)
 ```
+
+The bundled `neuroseq.python_models.sinus_offset` module is a complete example.
+Backends previously inheriting `NN` should become plain classes and initialize
+their own parameters and clock. Replace module entry points named `NN` with
+`get_simulator()`.
 
 To ship a backend with an example project, add a factory under
 `src/neuroseq/example_projects/networks/` with `@register_example_project` and

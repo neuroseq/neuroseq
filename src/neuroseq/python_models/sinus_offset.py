@@ -7,7 +7,6 @@ import numpy as np
 from neuroseq.data import Data
 from neuroseq.data import Experiment
 from neuroseq.data import TraceData
-from neuroseq.substrates.python_model.simulator import NN
 from neuroseq.substrates.python_model.simulator import ParamValue
 from neuroseq.substrates.python_model.simulator import ProgressCallback
 
@@ -99,7 +98,7 @@ def _stim_as_unit_time_series(
     return padded
 
 
-class SinusOffset(NN):
+class SinusOffset:
     """Five-unit sinusoidal simulator with additive stimulus offsets.
 
     The simulator keeps cumulative simulation time so repeated calls continue
@@ -107,7 +106,20 @@ class SinusOffset(NN):
     """
 
     def __init__(self) -> None:
-        super().__init__(DEFAULT_PARAMS)
+        self._params: FlatParams = {k: v["default"] for k, v in DEFAULT_PARAMS.items()}
+        self._simulated_time_s = 0.0
+
+    @property
+    def simulated_time_seconds(self) -> float:
+        return self._simulated_time_s
+
+    def update_params(self, params: Mapping[str, ParamValue] | None) -> None:
+        merged = {k: v["default"] for k, v in DEFAULT_PARAMS.items()}
+        if params:
+            merged.update(params)
+        if merged != self._params:
+            self._params = merged
+            self.reset()
 
     def reset(self) -> None:
         self._simulated_time_s = 0.0

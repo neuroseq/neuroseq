@@ -2,8 +2,9 @@
 
 ``source`` is either a path to a ``.py`` file defining ``simulate`` (loaded
 with runpy) or ``neuroseq:<module>``, resolving to
-``neuroseq.python_models.<module>``: its ``get_simulator()`` (or ``NN()``)
-object's ``simulate`` when it has one, else the module's ``simulate``.
+``neuroseq.python_models.<module>``. ``module:<package.module>`` resolves any
+importable module. A module provides ``get_simulator()`` returning an object
+with ``simulate``, or a module-level ``simulate`` function.
 """
 
 from __future__ import annotations
@@ -48,8 +49,6 @@ def resolve(source: str) -> tuple[Any, Callable[..., Any]]:
         simulator = None
         if hasattr(module, "get_simulator"):
             simulator = module.get_simulator()
-        elif hasattr(module, "NN"):
-            simulator = module.NN()
         if simulator is not None and hasattr(simulator, "simulate"):
             return simulator, simulator.simulate
         if hasattr(module, "simulate"):
