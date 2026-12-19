@@ -3,6 +3,8 @@ substrate passes it, and it names what is wrong with a broken one."""
 
 from __future__ import annotations
 
+import sys
+import types
 from typing import Any
 
 import pytest
@@ -28,6 +30,32 @@ def test_every_installed_substrate_conforms(adapter) -> None:
 @pytest.mark.parametrize("adapter", substrates(), ids=lambda a: a.kind)
 def test_every_installed_substrate_gui_loads(adapter, qapp) -> None:
     assert substrate_gui_problems(adapter) == []
+
+
+def test_a_substrate_must_provide_a_gui_module(monkeypatch) -> None:
+    module_name = "missing_substrate_gui_for_test"
+    monkeypatch.setattr(
+        "neuroseq.network_gui_registry.gui_module_name",
+        lambda _adapter: module_name,
+    )
+    monkeypatch.delitem(sys.modules, module_name, raising=False)
+
+    assert substrate_gui_problems(FakeAdapter()) == [
+        f"{module_name} is missing (every substrate must provide SUBSTRATE_GUI)"
+    ]
+
+
+def test_a_substrate_gui_module_must_export_a_matching_descriptor(monkeypatch) -> None:
+    module_name = "wrong_substrate_gui_for_test"
+    module = types.ModuleType(module_name)
+    monkeypatch.setitem(sys.modules, module_name, module)
+    monkeypatch.setattr(
+        "neuroseq.network_gui_registry.gui_module_name",
+        lambda _adapter: module_name,
+    )
+    assert substrate_gui_problems(FakeAdapter()) == [
+        f"{module_name} has no SUBSTRATE_GUI"
+    ]
 
 
 def _problems(adapter: Any) -> list[str]:

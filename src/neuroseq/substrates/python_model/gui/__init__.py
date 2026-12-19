@@ -3,27 +3,22 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from typing import Any
 
 from qtpy import QtWidgets
 
 from neuroseq.network_gui_registry import SubstrateGui
 
 if TYPE_CHECKING:
-    from neuroseq.core.network import NeuralNetwork
     from neuroseq.project import Project
 
 
-def _edit(network: NeuralNetwork, project: Project, parent: QtWidgets.QWidget) -> bool:
+def _edit(network: Any, project: Project, parent: QtWidgets.QWidget) -> bool:
     from neuroseq.substrates.python_model.gui.params_editor import (
-        PythonModelParamsDialog,
+        edit_python_model_params,
     )
 
-    dialog = PythonModelParamsDialog(network, parent=parent)  # type: ignore[arg-type]
-    if not dialog.exec():
-        return False
-    network.params = dialog.params  # type: ignore[attr-defined]
-    project.mark_dirty()
-    return True
+    return edit_python_model_params(network, project, parent)
 
 
 def _setup(network, project, context):

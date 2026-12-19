@@ -105,8 +105,8 @@ class BaseAdapter(ABC):
     legacy_kinds: tuple[str, ...] = ()
     #: Created in every new project (File > New with defaults).
     in_new_projects: bool = False
-    #: Module holding its SUBSTRATE_GUI (None: the ``gui`` package next to
-    #: the adapter's module).
+    #: Module holding its required SUBSTRATE_GUI (None: the ``gui`` package
+    #: next to the adapter's module).
     gui_module: str | None = None
     #: Its networks stand for imported recordings.
     holds_imported_data: bool = False

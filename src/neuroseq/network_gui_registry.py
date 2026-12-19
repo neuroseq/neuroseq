@@ -4,9 +4,8 @@ Each substrate says how the Project tree adds a network of its kind, edits
 one, shows it (icon, Setup panel) and which Settings page it has, with a
 :class:`SubstrateGui` named ``SUBSTRATE_GUI`` in its ``gui`` package
 (``neuroseq.substrates.<kind>.gui``, or the module its adapter names in
-``gui_module``). They are found through the substrate registry, so this
-module names no substrate; a plugin may also call
-:func:`register_substrate_gui` itself.
+``gui_module``). Every substrate must provide this descriptor. They are found
+through the substrate registry, so this module names no substrate.
 """
 
 from __future__ import annotations
@@ -422,13 +421,33 @@ def _discover() -> None:
         except ModuleNotFoundError as exc:
             if exc.name != name:
                 logger.warning("GUI of substrate %s unavailable: %s", adapter.kind, exc)
-            continue  # a substrate without a GUI of its own
+            else:
+                logger.warning(
+                    "GUI of substrate %s unavailable: required module %s is missing",
+                    adapter.kind,
+                    name,
+                )
+            continue
         except Exception as exc:
             logger.warning("GUI of substrate %s unavailable: %s", adapter.kind, exc)
             continue
         gui = getattr(module, "SUBSTRATE_GUI", None)
-        if isinstance(gui, SubstrateGui):
-            register_substrate_gui(gui)
+        if not isinstance(gui, SubstrateGui):
+            logger.warning(
+                "GUI of substrate %s unavailable: %s must export SUBSTRATE_GUI "
+                "as a SubstrateGui",
+                adapter.kind,
+                name,
+            )
+            continue
+        if gui.kind != adapter.kind:
+            logger.warning(
+                "GUI of substrate %s unavailable: SUBSTRATE_GUI.kind is %r",
+                adapter.kind,
+                gui.kind,
+            )
+            continue
+        register_substrate_gui(gui)
 
 
 def _reset_registry_for_tests() -> None:
