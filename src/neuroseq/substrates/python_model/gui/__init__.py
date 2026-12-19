@@ -10,6 +10,8 @@ from qtpy import QtWidgets
 from neuroseq.network_gui_registry import SubstrateGui
 
 if TYPE_CHECKING:
+    from neuroseq.core.network import NeuralNetwork
+    from neuroseq.network_gui_registry import NetworkPanelContext
     from neuroseq.project import Project
 
 
@@ -21,9 +23,15 @@ def _edit(network: Any, project: Project, parent: QtWidgets.QWidget) -> bool:
     return edit_python_model_params(network, project, parent)
 
 
-def _setup(network, project, context):
+def _setup(
+    network: NeuralNetwork,
+    project: Project,
+    context: NetworkPanelContext,
+) -> QtWidgets.QWidget:
     from neuroseq.substrates.python_model.gui.setup_panel import PythonModelSetupPanel
+    from neuroseq.substrates.python_model.network import PythonModelNetwork
 
+    assert isinstance(network, PythonModelNetwork)
     return PythonModelSetupPanel(network, project, context)
 
 
