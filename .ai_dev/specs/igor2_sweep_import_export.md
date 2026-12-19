@@ -291,7 +291,7 @@ order="F").tobytes(order="F")`. The `tobytes(order='F')` is the
   `(samples, sweeps)` structure exactly, modulo resampling.
 - `detect_period` lives in `utils.py` alongside other lightweight
   array helpers. It's `O(n²)` in the worst case (tries every divisor
-  of `n`); for the ELISE Für-Elise stims (~2000 samples) and typical
+  of `n`); for the private_model musical phrase stims (~2000 samples) and typical
   patch-clamp recordings (~30000 samples) this is fine. If a much
   larger stim ever needs sweep detection, an FFT-autocorrelation
   variant would be the standard upgrade — but until then, the simple

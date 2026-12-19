@@ -54,6 +54,5 @@ rescanned each time the menu opens.
 - `visualization/custom_analysis_widget.py`: runs built-in analyses and plugin
   `render` callbacks.
 
-Keep plugins thin. Supporting code belongs in a regular package (for ELiSe,
-`src/neuroseq/elise_support/`); core code must never import from the plugin
-folder, which is excluded from coverage.
+Keep plugins thin. Supporting code belongs in a regular package; core code
+must never import from the plugin folder, which is excluded from coverage.

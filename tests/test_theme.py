@@ -245,8 +245,11 @@ def test_apply_app_theme_propagates_to_menu_bar(qtbot: QtBot) -> None:
 
     for name in (theme.RETRO, theme.DARK, theme.LIGHT, theme.RETRO, theme.LIGHT):
         theme.apply_app_theme(app, name)
-        expected = theme.qt_palette(name).color(role).name()
-        assert menu_bar.palette().color(role).name() == expected, name
+        # The retro stylesheet paints the bar's background itself (a
+        # gradient); its text colour still comes from the theme.
+        checked = QtGui.QPalette.ColorRole.WindowText if name == theme.RETRO else role
+        expected = theme.qt_palette(name).color(checked).name()
+        assert menu_bar.palette().color(checked).name() == expected, name
 
 
 def test_reapplying_the_current_theme_skips_restyling(
@@ -299,3 +302,84 @@ def test_theme_is_reapplied_after_the_palette_was_changed_elsewhere(
         assert app.palette().color(role) == theme.qt_palette(theme.DARK).color(role)
     finally:
         theme.apply_app_theme(app, theme.LIGHT)
+
+
+def test_switching_themes_repeatedly_recolours_every_widget(qtbot: QtBot) -> None:
+    """Each switch, through retro and back, leaves every widget in the new
+    theme: removing the retro stylesheet restores palettes from before it was
+    applied, and a widget holding its own palette stopped its children from
+    following the application palette, so whole panels kept old colours."""
+    app = QtWidgets.QApplication.instance()
+    assert app is not None
+    window = QtWidgets.QMainWindow()
+    qtbot.addWidget(window)
+    central = QtWidgets.QWidget()
+    window.setCentralWidget(central)
+    inner = QtWidgets.QWidget(central)
+    label = QtWidgets.QLabel("Checkpoints", inner)
+    edit = QtWidgets.QLineEdit(inner)
+    window.show()
+    roles = (QtGui.QPalette.ColorRole.Window, QtGui.QPalette.ColorRole.Base)
+    try:
+        for name in (
+            theme.RETRO,
+            theme.DARK,
+            theme.LIGHT,
+            theme.RETRO,
+            theme.LIGHT,
+            theme.DARK,
+            theme.RETRO,
+            theme.DARK,
+            theme.LIGHT,
+        ):
+            theme.apply_app_theme(app, name)
+            expected = theme.qt_palette(name)
+            for widget in (central, inner, label, edit):
+                text = widget.palette().color(QtGui.QPalette.ColorRole.Text)
+                assert text == expected.color(QtGui.QPalette.ColorRole.Text), name
+                if name != theme.RETRO:  # retro widgets take the stylesheet's
+                    for role in roles:
+                        assert widget.palette().color(role) == expected.color(role), (
+                            name,
+                            type(widget).__name__,
+                            role,
+                        )
+    finally:
+        theme.apply_app_theme(app, theme.LIGHT)
+
+
+def test_disabled_icons_and_hints_follow_the_theme() -> None:
+    from neuroseq.icon_manager import IconManager
+
+    for name in theme.THEMES:
+        palette = theme.qt_palette(name)
+        disabled = palette.color(
+            QtGui.QPalette.ColorGroup.Disabled, QtGui.QPalette.ColorRole.Text
+        )
+        assert theme.disabled_icon_color(name) == disabled.name()
+        hint = palette.color(QtGui.QPalette.ColorRole.PlaceholderText)
+        background = palette.color(QtGui.QPalette.ColorRole.Base)
+        assert _contrast_ratio(hint.name(), background.name()) >= 3.0, name
+    manager = IconManager()
+    manager.apply_theme(theme.DARK)
+    built: list[dict] = []
+    original = theme_icon_options(manager, built)
+    assert original["color_disabled"] == theme.disabled_icon_color(theme.DARK)
+
+
+def theme_icon_options(manager, built: list[dict]) -> dict:
+    """The options the manager renders an icon with."""
+    import qtawesome as qta
+
+    real = qta.icon
+
+    def capture(*names, **options):
+        built.append(options)
+        return real(*names, **options)
+
+    qta.icon = capture
+    try:
+        manager.icon("mdi6.redo")
+    finally:
+        qta.icon = real
+    return built[-1]

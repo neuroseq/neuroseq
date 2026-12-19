@@ -87,9 +87,9 @@ def returns_to_main_thread[F: Callable[..., Any]](run: F) -> F:
 
 
 class SimulationGuard:
-    """Process-wide owner token for simulations that touch Brian2 globals.
+    """Process-wide owner token for simulations that touch simulator globals.
 
-    Brian2 keeps its random seed, code-generation preferences and device in
+    simulator keeps its random seed, code-generation preferences and device in
     process-global state, so two workspaces simulating on worker threads at
     once would corrupt each other's runs. A workspace acquires the guard
     before dispatching such a simulation and releases it when the job ends or
@@ -159,65 +159,10 @@ class BackgroundIOWorker(QtCore.QObject):
         self.finished.emit(result)
 
 
-class ExternalSimWorker(QtCore.QObject):
-    """Runs an external simulation on a worker QThread."""
-
-    progress = QtCore.Signal(float)
-    finished = QtCore.Signal(object)
-    cancelled = QtCore.Signal()
-    failed = QtCore.Signal(str)
-
-    def __init__(
-        self,
-        simulate_fn: Callable,
-        stims_dict: dict,
-        simulation_time: float,
-        params: dict,
-        accepts_progress: bool,
-        cancel_event: threading.Event,
-    ) -> None:
-        super().__init__()
-        self._simulate_fn = simulate_fn
-        self._stims_dict = stims_dict
-        self._simulation_time = float(simulation_time)
-        self._params = params
-        self._accepts_progress = accepts_progress
-        self._cancel_event = cancel_event
-
-    @QtCore.Slot()
-    @returns_to_main_thread
-    def run(self) -> None:
-        def _progress_cb(fraction: float) -> None:
-            if self._cancel_event.is_set():
-                raise SimulationCancelledError("user cancelled")
-            with contextlib.suppress(Exception):
-                self.progress.emit(float(fraction))
-
-        try:
-            if self._accepts_progress:
-                experiment = self._simulate_fn(
-                    self._stims_dict,
-                    self._simulation_time,
-                    params=self._params,
-                    progress=_progress_cb,
-                )
-            else:
-                experiment = self._simulate_fn(
-                    self._stims_dict,
-                    self._simulation_time,
-                    params=self._params,
-                )
-        except SimulationCancelledError:
-            self.cancelled.emit()
-            return
-        except Exception as exc:
-            self.failed.emit(f"{type(exc).__name__}: {exc}")
-            return
-        self.finished.emit(experiment)
-
-
-class EliseProtocolWorker(QtCore.QObject):
-    """Runs the ELiSe train/validation/replay protocol on a worker QThread."""
+class ProgressWorker(QtCore.QObject):
+    """Runs ``run_fn(progress=..., **kwargs)`` on a worker QThread: progress
+    fractions are emitted, and setting ``cancel_event`` cancels it at the next
+    progress report (e.g. a substrate's long protocol)."""
 
     progress = QtCore.Signal(float)
     finished = QtCore.Signal(object)
@@ -285,9 +230,7 @@ class CancellableWorker(QtCore.QObject):
         raise NotImplementedError
 
 
-type JobWorker = (
-    BackgroundIOWorker | ExternalSimWorker | EliseProtocolWorker | CancellableWorker
-)
+type JobWorker = BackgroundIOWorker | ProgressWorker | CancellableWorker
 
 
 class BackgroundJob(QtCore.QObject):
@@ -347,9 +290,7 @@ class BackgroundJob(QtCore.QObject):
         worker.finished.connect(self._finished)
         worker.failed.connect(self._failed)
         terminal_signals = [worker.finished, worker.failed]
-        if isinstance(
-            worker, (ExternalSimWorker, EliseProtocolWorker, CancellableWorker)
-        ):
+        if isinstance(worker, (ProgressWorker, CancellableWorker)):
             worker.cancelled.connect(self._cancelled)
             terminal_signals.append(worker.cancelled)
         for signal in terminal_signals:

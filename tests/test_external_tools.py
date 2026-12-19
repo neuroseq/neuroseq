@@ -7,6 +7,7 @@ from pytestqt.qtbot import QtBot
 from qtpy import QtCore
 
 import neuroseq.external_tools as external_tools
+import neuroseq.processing.cellpose.gui.launch as cellpose_launch
 
 
 def test_launch_fiji_starts_resolved_path(
@@ -44,7 +45,7 @@ def test_launch_fiji_cancelled_path_does_not_start(
 def test_launch_cellpose_starts_module(qtbot: QtBot, monkeypatch: MonkeyPatch) -> None:
     del qtbot
     monkeypatch.setattr(
-        external_tools.importlib.util, "find_spec", lambda name: object()
+        cellpose_launch.importlib.util, "find_spec", lambda name: object()
     )
     # warn_if_gpu_unavailable imports torch (whose CUDA init spawns its own
     # subprocess); stub it so we only observe the cellpose launch.
@@ -55,8 +56,8 @@ def test_launch_cellpose_starts_module(qtbot: QtBot, monkeypatch: MonkeyPatch) -
         calls.append(args)
         return object()
 
-    monkeypatch.setattr(external_tools.subprocess, "Popen", fake_popen)
-    assert external_tools.launch_cellpose(None) is True
+    monkeypatch.setattr(cellpose_launch.subprocess, "Popen", fake_popen)
+    assert cellpose_launch.launch_cellpose(None) is True
     assert calls == [[sys.executable, "-m", "cellpose"]]
 
 
@@ -64,12 +65,12 @@ def test_launch_cellpose_missing_warns_and_does_not_start(
     qtbot: QtBot, monkeypatch: MonkeyPatch
 ) -> None:
     del qtbot
-    monkeypatch.setattr(external_tools.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(cellpose_launch.importlib.util, "find_spec", lambda name: None)
     started: list[list[str]] = []
     monkeypatch.setattr(
-        external_tools.subprocess,
+        cellpose_launch.subprocess,
         "Popen",
         lambda args, **kwargs: started.append(args),
     )
-    assert external_tools.launch_cellpose(None) is False
+    assert cellpose_launch.launch_cellpose(None) is False
     assert started == []

@@ -144,6 +144,35 @@ def plot_overlay_colors(theme: str) -> dict[str, tuple[float, float, float, floa
     return _PLOT_OVERLAY_COLORS[normalize_theme(theme)].copy()
 
 
+# Labels floating over the plots (where the data came from): a translucent
+# chip in the plot's own colours, so it reads on the canvas behind it.
+_BADGE_COLORS = {
+    LIGHT: ("rgba(255, 255, 255, 200)", "#202020"),
+    DARK: ("rgba(30, 30, 30, 210)", "#dcdcdc"),
+    RETRO: ("rgba(12, 26, 42, 215)", _RETRO_LCD_FG),
+}
+
+
+def badge_colors(theme: str) -> tuple[str, str]:
+    """(background, text) CSS colours of a label floating over a plot."""
+    return _BADGE_COLORS[normalize_theme(theme)]
+
+
+def plots_are_dark(theme: str) -> bool:
+    """Whether the plot canvases are dark (colours drawn on them need the
+    lighter variants)."""
+    return normalize_theme(theme) in (DARK, RETRO)
+
+
+def disabled_icon_color(theme: str) -> str:
+    """Colour of disabled icons: the theme's disabled text colour."""
+    return (
+        qt_palette(theme)
+        .color(QtGui.QPalette.ColorGroup.Disabled, QtGui.QPalette.ColorRole.Text)
+        .name()
+    )
+
+
 def muted_color(theme: str) -> str:
     """Muted informational text color for ``theme``."""
     return _SEMANTIC_COLORS[normalize_theme(theme)]["muted"]
@@ -189,6 +218,8 @@ def _light_palette() -> QtGui.QPalette:
     disabled = QtGui.QColor("#a0a0a0")
     for role in (Role.WindowText, Role.Text, Role.ButtonText):
         palette.setColor(Group.Disabled, role, disabled)
+    # Hint text in empty fields (Qt's default stays the light theme's).
+    palette.setColor(Role.PlaceholderText, QtGui.QColor("#7a7a7a"))
     return palette
 
 
@@ -212,6 +243,8 @@ def _dark_palette() -> QtGui.QPalette:
     disabled = QtGui.QColor("#7f7f7f")
     for role in (Role.WindowText, Role.Text, Role.ButtonText):
         palette.setColor(Group.Disabled, role, disabled)
+    # Hint text in empty fields (Qt's default stays the light theme's).
+    palette.setColor(Role.PlaceholderText, QtGui.QColor("#8c8c8c"))
     return palette
 
 
@@ -235,6 +268,8 @@ def _retro_palette() -> QtGui.QPalette:
     disabled = QtGui.QColor(_RETRO_DISABLED_TEXT)
     for role in (Role.WindowText, Role.Text, Role.ButtonText):
         palette.setColor(Group.Disabled, role, disabled)
+    # Hint text in empty fields (Qt's default stays the light theme's).
+    palette.setColor(Role.PlaceholderText, QtGui.QColor("#5b6878"))
     return palette
 
 
@@ -319,6 +354,28 @@ def app_stylesheet(theme: str) -> str:
 _APPLIED_THEME_PROPERTY = "neuroseq_applied_theme"
 
 
+def _follow_app_palette(widget: QtWidgets.QWidget, *, keep_styled: bool) -> None:
+    """Make ``widget`` and its children (parents first) inherit the
+    application palette again.
+
+    Qt does not reliably pass a new application palette down: removing the
+    retro stylesheet restores each widget's palette from before it was
+    styled (a previous theme's, held as the widget's own), and children of a
+    widget that held its own palette keep the colors it passed down. Resetting
+    each palette, parents first, re-resolves it from the new one. With
+    ``keep_styled`` the palettes the application stylesheet gives widgets are
+    kept.
+    """
+    if not (
+        keep_styled and widget.testAttribute(QtCore.Qt.WidgetAttribute.WA_SetPalette)
+    ):
+        widget.setPalette(QtGui.QPalette())
+    for child in widget.findChildren(
+        QtWidgets.QWidget, options=QtCore.Qt.FindChildOption.FindDirectChildrenOnly
+    ):
+        _follow_app_palette(child, keep_styled=keep_styled)
+
+
 def apply_app_theme(app: QtCore.QCoreApplication | None, theme: str) -> None:
     """Apply ``theme`` to the whole Qt application.
 
@@ -339,24 +396,21 @@ def apply_app_theme(app: QtCore.QCoreApplication | None, theme: str) -> None:
         # Already applied, and widgets created since then get it when they
         # are polished: re-applying it would only re-style every widget.
         return
-    app.setPalette(palette)
+    # Fusion honors the palette on every platform; switching the style
+    # repolishes every widget, so it is done once, not on every theme change.
+    if app.style().name().lower() != "fusion":
+        app.setStyle("Fusion")
     # The retro skin needs an application-wide stylesheet on top of the
     # palette; switching back to light/dark clears it again.
     app.setStyleSheet(stylesheet)
-    # QApplication.setPalette does not reach already-polished menu bars, menus,
-    # or tool bars, so push the palette to every existing widget as well. In
-    # addition, widgets that carry a stylesheet are painted through
-    # QStyleSheetStyle, which caches palette-derived brushes and is not
-    # invalidated by a palette change alone; re-applying the same stylesheet
-    # forces it to re-resolve against the new palette (otherwise the top bar
-    # lags one theme behind).
+    app.setPalette(palette)
+    for window in app.topLevelWidgets():
+        _follow_app_palette(window, keep_styled=bool(stylesheet))
     for widget in app.allWidgets():
+        # A widget with its own stylesheet is painted by QStyleSheetStyle,
+        # which caches palette-derived brushes; re-applying the stylesheet
+        # makes it resolve them against the new palette.
         style_sheet = widget.styleSheet()
         if style_sheet:
             widget.setStyleSheet(style_sheet)
-        # Set after re-polishing, which can restore the previous palette
-        widget.setPalette(palette)
-    # Re-assert the Fusion style last so every widget is repolished and
-    # repainted with the new palette already in place.
-    app.setStyle("Fusion")
     app.setProperty(_APPLIED_THEME_PROPERTY, theme)

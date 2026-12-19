@@ -103,7 +103,7 @@ def _detect_period(values: np.ndarray) -> int | None:
 ```
 
 The `n_timestamps % period != 0` filter is deliberate: we only declare
-periodicity when the cycle tiles cleanly. The default 2-second Für Elise
+periodicity when the cycle tiles cleanly. The default 2-second musical phrase
 stim `(2000, 13)` (8 cycles of 240 samples + 80 trailing padding) returns
 `None` because 2000 % 240 ≠ 0. After trimming to 1920 samples, the same
 detector returns 240. If users want fuzzier detection, they Trim first.
@@ -145,7 +145,7 @@ user pressed Cancel.
 | `test_loop_stim_arrays_n_equals_one_is_noop`                       | Shapes and values unchanged.                                                                                     |
 | `test_loop_stim_arrays_rejects_zero_and_negative`                  | `loop_stim_arrays(0)` and `loop_stim_arrays(-3)` raise `ValueError`.                                             |
 | `test_detect_period_finds_minimum`                                 | A `(7, 3)` block tiled 5× → period 7. Same with one mutated sample → `None`.                                     |
-| `test_detect_period_rejects_non_dividing`                          | `(2000, 13)` Für Elise-shaped stim with 80 padding → `None`. Trimmed to `(1920, 13)` → period 240.               |
+| `test_detect_period_rejects_non_dividing`                          | `(2000, 13)` musical phrase-shaped stim with 80 padding → `None`. Trimmed to `(1920, 13)` → period 240.          |
 | `test_detect_period_handles_short_arrays`                          | Empty or single-sample arrays return `None`.                                                                     |
 | `test_stim_loop_dialog_accept_returns_loop_count` (qtbot)          | Spinbox set to 4, accept → `loop_count == 4` and `result() == Accepted`.                                         |
 | `test_stim_loop_dialog_detect_period_trims_when_periodic` (qtbot)  | Periodic `(1920, 2)` stim → click Detect → project stim shrinks to 240, caption mentions "1 period".             |

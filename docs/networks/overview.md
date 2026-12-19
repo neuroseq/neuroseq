@@ -34,8 +34,8 @@ substrates, third-party software and APIs rather than a fixed list.
 
 | Substrate    | Network                                               | Input                                                                                                                                                    | Readout                                                                                                                                    |
 | ------------ | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Digital      | [Brian2](simulations.md)                              | Input arrays drive the built-in model                                                                                                                    | Simulated traces, spikes, synapses                                                                                                         |
-| Digital      | [External simulators](external_simulators.md)         | Input arrays passed to your Python `simulate(...)`                                                                                                       | The `Experiment` your backend returns                                                                                                      |
+| Digital      | [simulator](simulations.md)                           | Input arrays drive the built-in model                                                                                                                    | Simulated traces, spikes, synapses                                                                                                         |
+| Digital      | [External simulators](external_simulators.md)         | Input arrays passed to your Python `simulate(...)`                                                                                                       | The `Data` group your backend returns                                                                                                      |
 | Biological   | [Holographic stimulation](holographic_stimulation.md) | Two-photon holographic optogenetics on HOLO4D: export `.seq`, upload and run through SysCon2                                                             | [ScanImage](imaging_acquisition.md) calcium imaging, started or armed through its MATLAB API: ΔF/F and deconvolved spikes per Cellpose ROI |
 | Biological   | Patch clamp                                           | [Export protocols](../input_design/patch_clamp_export.md) for the acquisition software                                                                   | [Import patch-clamp data](../readout/patch_clamp_data.md)                                                                                  |
 | Neuromorphic | [BrainScaleS-2](neuromorphic_hardware.md)             | PyNN runs on the remote chip through a container helper: constant current per neuron, or spikes from a virtual source population; chip runs 1000x faster | Spikes of all driven neurons and the membrane voltage of one neuron                                                                        |
@@ -49,7 +49,7 @@ substrates, third-party software and APIs rather than a fixed list.
 3. **Read out**: the result is added to the project as a data group of traces,
    spikes or imaging data.
 4. **Analyse and adapt**. Dynamic input routines close this loop automatically on
-   Brian2 and SysCon2 + ScanImage (rheobase also on BrainScaleS-2).
+   simulator and SysCon2 + ScanImage (rheobase also on BrainScaleS-2).
 
 ## Interaction mechanisms
 

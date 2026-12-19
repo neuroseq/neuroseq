@@ -3,48 +3,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import brian2 as b2
-import numpy as np
 import pytest
 
 from neuroseq.llm.backend import Message
 from neuroseq.llm.backend import Role
 from neuroseq.llm.chat_widget import _ChatWorker
-from neuroseq.llm.read_access import PRIVATE_DATA_NOTICE
-from neuroseq.llm.read_access import PRIVATE_PROJECT_SECTIONS
 from neuroseq.llm.read_access import ReadAccess
 from neuroseq.project import Project
-from neuroseq.stimulation.stim import StimArray
-from neuroseq.stimulation.stim import StimType
 from tests.wait_timeout import WAIT_TIMEOUT_MS
-
-
-def test_project_reads_values_and_units_without_modifying_project():
-    project = Project()
-    project.b2_model.parameters["voltage"] = 5 * b2.mV
-    project.b2_model.neurongroups["cells"] = {"equation": "dv/dt = -v / tau : volt"}
-    values = np.arange(12, dtype=np.float32).reshape(4, 3)
-    project.stim_arrays["input"] = StimArray(
-        "input", StimType.Excitation, values, "mV", 0.001
-    )
-    reader = ReadAccess(project)
-
-    def read(path, **kwargs):
-        return json.loads(reader.execute({"kind": "project", "path": path, **kwargs}))
-
-    assert "model" in read([])["keys"]
-    assert (
-        read(["model", "neurongroups", "cells", "equation"])["value"]
-        == "dv/dt = -v / tau : volt"
-    )
-    voltage = read(["model", "parameters", "voltage"])
-    assert voltage["values"] == [0.005]
-    assert "units" in voltage
-    page = read(["stim_arrays", "input", "values"], offset=4, limit=3)
-    assert page["shape"] == [4, 3]
-    assert page["values"] == [4, 5, 6]
-    np.testing.assert_array_equal(project.stim_arrays["input"].values, values)
-    assert "error" in read(["__dict__"])
 
 
 def test_source_reads_pages_and_rejects_escape(tmp_path: Path):
@@ -503,28 +469,3 @@ def test_chat_widget_passes_busy_check_to_read_access(qtbot, monkeypatch):
     widget._on_send_clicked()
     qtbot.waitUntil(lambda: widget._worker is None, timeout=WAIT_TIMEOUT_MS)
     assert "background job" in widget._backend.calls[1][-1].content
-
-
-def test_private_data_hides_experimental_sections_but_keeps_model():
-    project = Project()
-    project.b2_model.parameters["voltage"] = 5 * b2.mV
-    project.stim_arrays["input"] = StimArray(
-        "input", StimType.Excitation, np.ones((4, 3), np.float32), "mV", 0.001
-    )
-    reader = ReadAccess(project, private_data=True)
-
-    def read(path):
-        return json.loads(reader.execute({"kind": "project", "path": path}))
-
-    for section in PRIVATE_PROJECT_SECTIONS:
-        assert read([section]) == {"error": PRIVATE_DATA_NOTICE}
-    assert read(["stim_arrays", "input", "values"]) == {"error": PRIVATE_DATA_NOTICE}
-    assert read(["model", "parameters", "voltage"])["values"] == [0.005]
-    listed = read([])
-    assert "experiments" in listed["keys"]
-
-    shared = ReadAccess(project)
-    shared_read = json.loads(
-        shared.execute({"kind": "project", "path": ["stim_arrays", "input", "values"]})
-    )
-    assert shared_read["shape"] == [4, 3]

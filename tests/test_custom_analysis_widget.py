@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 from pytestqt.qtbot import QtBot
 
@@ -581,6 +581,7 @@ def test_custom_analysis_widget_selects_trace_rows_by_neuron_id(
     widget.set_data(data, CustomAnalysisType.Histogram, neurons, None)
 
     assert widget.neuron_ids == expected_ids
+    assert widget.traces is not None
     np.testing.assert_allclose(widget.traces, expected_values)
 
 

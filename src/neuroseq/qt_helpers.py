@@ -8,6 +8,8 @@ from collections.abc import Callable
 from qtpy import QtCore
 from qtpy import QtWidgets
 
+from neuroseq import theme as theme_module
+
 
 class SelfRaisingDialog(QtWidgets.QDialog):
     """A non-modal QDialog that raises itself above its siblings whenever it
@@ -140,3 +142,41 @@ class StableSizeTabWidget(QtWidgets.QTabWidget):
 
     def minimumSizeHint(self) -> QtCore.QSize:
         return self._combined_page_size(lambda w: w.minimumSizeHint())
+
+
+class FloatingBadge(QtWidgets.QLabel):
+    """A small label floating over a widget's top-left corner (outside any
+    layout, so aligned panels keep their geometry): where the shown data
+    came from, or what an input array drives."""
+
+    def __init__(self, host: QtWidgets.QWidget) -> None:
+        super().__init__(host)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+        self.setContentsMargins(4, 1, 4, 1)
+        self.move(6, 4)
+        self.hide()
+        self._theme = theme_module.LIGHT
+        self._apply_style()
+
+    def set_theme(self, theme: str) -> None:
+        """Colour the badge like the plots of ``theme`` (it floats on them)."""
+        self._theme = theme_module.normalize_theme(theme)
+        self._apply_style()
+
+    def _apply_style(self) -> None:
+        background, text = theme_module.badge_colors(self._theme)
+        self.setStyleSheet(
+            f"QLabel {{ background: {background}; color: {text};"
+            " border-radius: 3px; font-size: 11px; }"
+        )
+
+    def set_badge(self, text: str, color: str = "", tooltip: str = "") -> None:
+        if not text:
+            self.hide()
+            return
+        swatch = f"<span style='color:{color}'>●</span> " if color else ""
+        self.setText(swatch + text)
+        self.setToolTip(tooltip)
+        self.adjustSize()
+        self.show()
+        self.raise_()

@@ -45,7 +45,7 @@ from the commands in these docs (for example `python -m pytest`).
 Check which interpreter and versions you are using (point your IDE at the same one):
 
 ```bash
-uv run python -c "import sys, brian2, numpy; print(sys.executable, brian2.__version__, numpy.__version__)"
+uv run python -c "import sys, numpy; print(sys.executable, numpy.__version__)"
 ```
 
 In the embedded console, `import sys; print(sys.executable)` shows the running interpreter.

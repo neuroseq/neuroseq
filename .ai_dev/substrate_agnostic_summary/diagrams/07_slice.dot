@@ -1,0 +1,14 @@
+digraph G { rankdir=TB; bgcolor=white; pad=0.3; nodesep=0.3; ranksep=0.4; compound=true;
+fontname="Liberation Sans"; node [fontname="Liberation Sans", fontsize=11, shape=box, style="rounded,filled", fillcolor="#F4F6F8", color="#5B6770"]; edge [fontname="Liberation Sans", fontsize=10, color="#5B6770"];
+D2 [style=invis, shape=point]; B [label="Block\n(drive per neuron)", fillcolor="#FFE8CC"];
+subgraph cluster_s { label="Slice network = one slice + one field of view"; labelloc=b; fontname="Liberation Sans"; fontsize=12; color="#6BAF5F"; style="rounded,filled"; fillcolor="#F3FAF1";
+A [label="Actuator\nSysCon2 / HOLO4D\n.seq: spirals, power"];
+T [label="Tissue\nChrimsonR + jGCaMP8m", shape=ellipse];
+S [label="Sensor\nScanImage recording\n30 Hz"];
+E [label="Extraction\nsuite2p or ROI average\nΔF/F, OASIS spikes"];
+G [label="Neuron registry\nfrom Cellpose ROIs"]; }
+R [label="Readout\nΔF/F + deconvolved spikes", fillcolor="#DDF2D8"];
+B->A [label="direct: upload and run\nhand-off: write .seq for a human"]; A->T [label="2P holography"]; T->S [label="fluorescence"]; S->E->R; G->E [style=dashed, label="ids"];
+D [label="App-level devices\nleased per run, so two project tabs\nnever drive one rig at once", fillcolor="#ECECEC", shape=note];
+B->D [style=invis]; D->S [style=dotted, arrowhead=none]; D->A [style=dotted, arrowhead=none, constraint=false];
+}

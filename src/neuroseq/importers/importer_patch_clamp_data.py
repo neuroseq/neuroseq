@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import brian2.numpy_ as np
+import numpy as np
 
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
@@ -813,7 +813,7 @@ def import_igor_wave_into_trace_data(
         trace_data.indices = np.concatenate(
             [trace_data.indices, np.array([int(neuron_id)], dtype=np.uint32)]
         )
-        if trace_data.raw_cellpose_ids is not None:
+        if trace_data.raw_roi_ids is not None:
             # A patch-clamped neuron has no Cellpose ROI, so the per-row raw ids
             # can no longer cover every row; drop them (Project's Cellpose remap
             # then leaves this dataset alone) rather than keep a misaligned array.
@@ -822,7 +822,7 @@ def import_igor_wave_into_trace_data(
                 "it will no longer follow Cellpose mapping changes",
                 trace_data.name,
             )
-            trace_data.raw_cellpose_ids = None
+            trace_data.raw_roi_ids = None
 
     logger.info(
         "Imported Igor wave '%s' into TraceData '%s' neuron %d: %d -> %d samples",

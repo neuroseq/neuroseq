@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import brian2.numpy_ as np
+import numpy as np
 import pygfx
 from qtpy import QtCore
 from qtpy import QtGui

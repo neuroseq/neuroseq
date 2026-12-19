@@ -11,16 +11,16 @@ the next Apply lands on a clean canvas.
 
 ## Files
 
-| Path                                  | Change                                                                                                                                                                                                                                                         |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/neuroseq/stim_patterns.py`       | NEW — pure-math generators (sequential / simultaneous / Für Elise / ramp / per-neuron with intensity profile) plus `_per_pulse_magnitudes` and `pattern_total_samples` helpers                                                                                 |
-| `src/neuroseq/stim_pattern_dialog.py` | NEW — non-modal `StimPatternDialog` with scope + pattern radios, parameter spins, Apply / Reset start time / Clear / Close buttons, and a `StimPatternContext` dataclass                                                                                       |
-| `src/neuroseq/stim_array_modifier.py` | New `ResizableReversibleAction` (one-step undo for pad + slice overwrite); bounds guard added to `ReversibleAction._asign_values` so a future undo that shrinks an array silently no-ops stale slice actions                                                   |
-| `src/neuroseq/stim_editor.py`         | new `Design stimulation pattern` toolbar action, `_pattern_dialog` singleton, `open_pattern_designer`, `apply_pattern`, `_current_pattern_context`, controller-limits refresh on undo/redo, dialog context refresh on stim selection and on clear              |
-| `src/neuroseq/example_projects.py`    | Getting Started reverted to the 10-neuron sequential stim (100 ms / 18 ms / 1.0 / "siemens" / dt=1 ms) — restores it as the canonical reference for the dialog's defaults                                                                                      |
-| `tests/test_stim_patterns.py`         | NEW — 10 pure-math tests (sequential layout + trailing IPI, simultaneous, Für Elise with first-13 pitches + chord + clip + multi-repeat IPI, per-neuron Constant / Linear / Log / Random with input validation)                                                |
-| `tests/test_stim_pattern_dialog.py`   | NEW — 8 qtbot integration tests (Apply + cursor advance, double-Apply stacking, undo/redo, pad-with-undo as one step, Clear via undoable path, specific-neuron Constant, Für Elise clipped to 6 neurons, context update on stim switch, invalid-pulse warning) |
-| `tests/test_example_projects.py`      | New test asserting Getting Started's 10-neuron sequential layout                                                                                                                                                                                               |
+| Path                                  | Change                                                                                                                                                                                                                                                              |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/neuroseq/stim_patterns.py`       | NEW — pure-math generators (sequential / simultaneous / musical phrase / ramp / per-neuron with intensity profile) plus `_per_pulse_magnitudes` and `pattern_total_samples` helpers                                                                                 |
+| `src/neuroseq/stim_pattern_dialog.py` | NEW — non-modal `StimPatternDialog` with scope + pattern radios, parameter spins, Apply / Reset start time / Clear / Close buttons, and a `StimPatternContext` dataclass                                                                                            |
+| `src/neuroseq/stim_array_modifier.py` | New `ResizableReversibleAction` (one-step undo for pad + slice overwrite); bounds guard added to `ReversibleAction._asign_values` so a future undo that shrinks an array silently no-ops stale slice actions                                                        |
+| `src/neuroseq/stim_editor.py`         | new `Design stimulation pattern` toolbar action, `_pattern_dialog` singleton, `open_pattern_designer`, `apply_pattern`, `_current_pattern_context`, controller-limits refresh on undo/redo, dialog context refresh on stim selection and on clear                   |
+| `src/neuroseq/example_projects.py`    | Getting Started reverted to the 10-neuron sequential stim (100 ms / 18 ms / 1.0 / "siemens" / dt=1 ms) — restores it as the canonical reference for the dialog's defaults                                                                                           |
+| `tests/test_stim_patterns.py`         | NEW — 10 pure-math tests (sequential layout + trailing IPI, simultaneous, musical phrase with first-13 pitches + chord + clip + multi-repeat IPI, per-neuron Constant / Linear / Log / Random with input validation)                                                |
+| `tests/test_stim_pattern_dialog.py`   | NEW — 8 qtbot integration tests (Apply + cursor advance, double-Apply stacking, undo/redo, pad-with-undo as one step, Clear via undoable path, specific-neuron Constant, musical phrase clipped to 6 neurons, context update on stim switch, invalid-pulse warning) |
+| `tests/test_example_projects.py`      | New test asserting Getting Started's 10-neuron sequential layout                                                                                                                                                                                                    |
 
 ## Pattern math (`stim_patterns.py`)
 
@@ -41,8 +41,8 @@ Generators:
   zeros. Shape `(n_neurons * (pulse_n + ipi_n), n_neurons)`.
 - `generate_simultaneous(n_neurons, pulse_ms, ipi_ms, magnitude, repeats, dt_seconds)`
   — All neurons fire together. Shape `(repeats * (pulse_n + ipi_n), n_neurons)`.
-- `generate_fuer_elise(n_neurons, pulse_ms, ipi_ms, magnitude, repeats, dt_seconds)`
-  — Walks `_FUER_ELISE_INTRO` (reused from `example_projects.py`, 24
+- `generate_musical_phrase(n_neurons, pulse_ms, ipi_ms, magnitude, repeats, dt_seconds)`
+  — Walks `_musical_phrase_INTRO` (reused from `example_projects.py`, 24
   events including chords). Per event, writes `magnitude` to every pitch
   in the event whose index is `< n_neurons`; pitches outside that range
   are silently dropped. Phrase repeated `repeats` times. Shape
@@ -126,7 +126,7 @@ Non-modal `QDialog` (`setModal(False)`). Layout, top to bottom:
 2. **Scope** group — "All neurons" vs. "Specific neuron" (with neuron-index
    spinbox).
 3. **Pattern type** group — radios filtered by scope:
-   - All neurons: Sequential / Simultaneous / Für Elise / Ramp stimulus
+   - All neurons: Sequential / Simultaneous / musical phrase / Ramp stimulus
    - Specific neuron: Constant / Linear gradient / Ramp stimulus
 
    "Ramp stimulus" lives in both scopes and keeps its selection across a
@@ -173,9 +173,9 @@ and silences across the off-target columns.
 - `test_sequential_default_matches_getting_started`
 - `test_sequential_includes_trailing_ipi`
 - `test_simultaneous_all_columns_fire_together`
-- `test_fuer_elise_uses_first_13_neurons`
-- `test_fuer_elise_clips_to_available_neurons`
-- `test_fuer_elise_repeats_with_trailing_ipi_between`
+- `test_musical_phrase_uses_first_13_neurons`
+- `test_musical_phrase_clips_to_available_neurons`
+- `test_musical_phrase_repeats_with_trailing_ipi_between`
 - `test_per_neuron_constant`
 - `test_per_neuron_linear_intensity_ramps`
 - `test_per_neuron_logarithmic_requires_positive`
@@ -194,7 +194,7 @@ and silences across the off-target columns.
 - `test_dialog_apply_with_padding_is_one_undo`
 - `test_dialog_clear_button_clears_via_undoable_path`
 - `test_dialog_specific_neuron_constant_writes_only_that_column`
-- `test_dialog_fuer_elise_clipped_to_six_neurons`
+- `test_dialog_musical_phrase_clipped_to_six_neurons`
 - `test_dialog_context_updates_when_user_switches_stim_array`
 - `test_dialog_invalid_pulse_duration_shows_warning_and_no_change`
 - `test_dialog_apply_ramp_all_neurons`
@@ -216,7 +216,7 @@ keying off `self.current_stim_modifier.stim_array`. Out of scope here.
 
 - Mid-array editing (the cursor advances; previous patterns aren't
   re-mixed with new ones).
-- Multi-array atomic patterns (Für Elise stays single-array; no
+- Multi-array atomic patterns (musical phrase stays single-array; no
   exc / inh opsin pair generation).
 - Preview before Apply (the user can Apply → eyeball → undo).
 - A keyboard shortcut for the toolbar button.

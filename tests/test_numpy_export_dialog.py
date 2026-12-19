@@ -1,7 +1,7 @@
 import numpy as np
 from pytestqt.qtbot import QtBot
 
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.export.numpy_export_dialog import NPZ_FILTER
@@ -15,7 +15,7 @@ def _project() -> Project:
         "dF/F", np.arange(12.0).reshape(3, 4), np.array([0, 1, 2]), "dF/F", 0.05
     )
     spikes = SpikeData("Deconvolved spikes", np.array([1, 2]), np.array([0.0, 0.12]))
-    project.add_experiment(Experiment("rec", 0.2, [], [trace, spikes]))
+    project.add_experiment(Data("rec", 0.2, [], [trace, spikes]))
     return project
 
 

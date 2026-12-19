@@ -1,0 +1,15 @@
+digraph G { rankdir=TB; bgcolor=white; pad=0.3; nodesep=0.35; ranksep=0.38;
+fontname="Liberation Sans"; node [fontname="Liberation Sans", fontsize=11, shape=box, style="rounded,filled", fillcolor="#F4F6F8", color="#5B6770"]; edge [fontname="Liberation Sans", fontsize=10, color="#5B6770"];
+s [label="User presses Run (or a routine needs its next block)", shape=box, style="rounded,filled", fillcolor="#FFE8CC"];
+r [label="Block request\nstim arrays + time window + binding to neurons"];
+g [label="Generic checks (same for all networks)\ndrive in 0-1? window valid? input type supported?"];
+n [label="Adapter compile\ndrive -> native units; substrate limits\n(min pulse, spot count, chip limits, heating)"];
+q1 [label="Any errors?", shape=diamond, style=filled, fillcolor="#FDE2E2"];
+x [label="Stop and show the report", fillcolor="#FDE2E2"];
+q2 [label="Warnings not yet accepted?", shape=diamond, style=filled, fillcolor="#FFF4D6"];
+a [label="Show report once:\nContinue or Cancel\n(routines log instead of asking)", fillcolor="#FFF4D6"];
+sub [label="submit(block) -> run handle\n(progress, cancel)", fillcolor="#FFF9E8"];
+out [label="Readout: traces, spikes, weights\n+ kind of each dataset"];
+st [label="Project stores it in the run log\nsession data group + provenance\n(network, protocol hash, window, accepted issues)", fillcolor="#DDF2D8"];
+s->r->g->n->q1; q1->x [label="yes"]; q1->q2 [label="no"]; q2->a [label="yes"]; a->sub [label="Continue"]; q2->sub [label="no"]; sub->out->st;
+}

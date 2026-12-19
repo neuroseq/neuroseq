@@ -1,0 +1,176 @@
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+
+from neuroseq.data import SpikeData
+from neuroseq.data import TraceData
+from neuroseq.importers.importer_tif import DEFAULT_NEUROPIL_COEFFICIENT
+from neuroseq.segmentation import remap_raw_roi_ids
+from neuroseq.spike_detection import detect_spikes_threshold
+
+logger = logging.getLogger(__name__)
+
+
+def _normalize_array_per_neuron(
+    data: npt.NDArray[Any],
+) -> tuple[npt.NDArray[Any], npt.NDArray[Any], npt.NDArray[Any]]:
+    """Return per-neuron min/max normalized copy of the array along with the raw bounds."""
+    if data.size == 0:
+        raise ValueError("Cannot normalize empty array")
+
+    if data.ndim != 2:
+        raise ValueError("Data must be 2D array (neurons x timepoints)")
+
+    n_neurons, n_timepoints = data.shape
+    normalized = np.zeros_like(data)
+    raw_mins = np.zeros(n_neurons, dtype=float)
+    raw_maxs = np.zeros(n_neurons, dtype=float)
+
+    for i in range(n_neurons):
+        neuron_data = data[i, :]
+        raw_min = float(np.min(neuron_data))
+        raw_max = float(np.max(neuron_data))
+
+        raw_mins[i] = raw_min
+        raw_maxs[i] = raw_max
+
+        if raw_max > raw_min:
+            normalized[i, :] = (neuron_data - raw_min) / (raw_max - raw_min)
+        else:
+            normalized[i, :] = np.zeros_like(neuron_data)
+
+    return normalized, raw_mins, raw_maxs
+
+
+def compute_normalized_suite2p_traces(
+    f_data: npt.NDArray[Any],
+    fneu_data: npt.NDArray[Any] | None = None,
+    neuropil_coefficient: float = DEFAULT_NEUROPIL_COEFFICIENT,
+) -> tuple[npt.NDArray[Any], npt.NDArray[Any], npt.NDArray[Any]]:
+    """
+    Contrast Suite2p fluorescence data (optional neuropil subtraction) and normalize per-neuron.
+    Returns normalized traces along with the per-neuron pre-normalization min/max values.
+    """
+    if fneu_data is not None and f_data.shape != fneu_data.shape:
+        raise ValueError(
+            f"F.npy shape {f_data.shape} does not match Fneu.npy shape {fneu_data.shape}"
+        )
+
+    contrasting_traces = (
+        f_data - float(neuropil_coefficient) * fneu_data
+        if fneu_data is not None
+        else f_data
+    )
+    return _normalize_array_per_neuron(contrasting_traces)
+
+
+def compute_normalized_suite2p_spikes(
+    spike_data: npt.NDArray[Any],
+) -> tuple[npt.NDArray[Any], npt.NDArray[Any], npt.NDArray[Any]]:
+    """Normalize Suite2p spiking activity to [0, 1] per-neuron."""
+    return _normalize_array_per_neuron(spike_data)
+
+
+def _row_cellpose_ids(
+    raw_roi_ids: npt.NDArray[Any] | None, n_rows: int
+) -> npt.NDArray[Any]:
+    if raw_roi_ids is None:
+        return np.arange(n_rows, dtype=np.uint32)
+    ids = np.asarray(raw_roi_ids, dtype=np.uint32)
+    if ids.shape[0] < n_rows:
+        raise ValueError(
+            f"raw_cellpose_ids has {ids.shape[0]} entries for {n_rows} rows"
+        )
+    return ids[:n_rows]
+
+
+def prepare_suite2p_traces(
+    f_data: npt.NDArray[Any],
+    fneu_data: npt.NDArray[Any] | None,
+    *,
+    max_neurons: int,
+    sampling_rate: float = 30.0,
+    stimulus_to_roi: dict[int, int] | None = None,
+    neuropil_coefficient: float = DEFAULT_NEUROPIL_COEFFICIENT,
+    raw_roi_ids: npt.NDArray[Any] | None = None,
+) -> TraceData:
+    """Create TraceData from Suite2p fluorescence data.
+
+    ``raw_cellpose_ids`` gives the Cellpose ID of each row; by default row k is
+    Cellpose ID k.
+    """
+
+    if max_neurons <= 0:
+        raise ValueError("max_neurons must be positive")
+
+    dt = 1.0 / float(sampling_rate)
+    n_neurons, n_timepoints = f_data.shape
+    n_neurons_to_import = min(max_neurons, n_neurons)
+    normalized_traces, _, _ = compute_normalized_suite2p_traces(
+        f_data, fneu_data, neuropil_coefficient
+    )
+    raw_roi_ids = _row_cellpose_ids(raw_roi_ids, n_neurons_to_import)
+    indices = remap_raw_roi_ids(raw_roi_ids, stimulus_to_roi)
+
+    return TraceData(
+        "Suite2p contrasting traces",
+        normalized_traces[:n_neurons_to_import, :],
+        indices,
+        "units",
+        dt,
+        raw_roi_ids,
+    )
+
+
+def prepare_suite2p_spikes(
+    spike_data: npt.NDArray[Any],
+    *,
+    dt: float,
+    threshold: float,
+    max_neurons: int,
+    stimulus_to_roi: dict[int, int] | None = None,
+    raw_roi_ids: npt.NDArray[Any] | None = None,
+) -> SpikeData:
+    """
+    Create SpikeData from Suite2p spks.npy data using shared spike detection.
+
+    ``raw_cellpose_ids`` gives the Cellpose ID of each row; by default row k is
+    Cellpose ID k.
+    """
+    logger.debug(
+        "Preparing Suite2p spikes: shape=%s dt=%.6f threshold=%.4f max_neurons=%s",
+        getattr(spike_data, "shape", None),
+        dt,
+        threshold,
+        max_neurons,
+    )
+    normalized_spikes, _, _ = compute_normalized_suite2p_spikes(spike_data)
+
+    result = detect_spikes_threshold(
+        normalized_spikes,
+        dt=dt,
+        threshold=threshold,
+        threshold_method="absolute",
+        max_neurons=max_neurons,
+        normalize_per_neuron=False,
+    )
+    # Validate/resolve against the full declared neuron count (not just the ids that
+    # actually spiked) so a mapping collision among silent neurons is still caught.
+    n_neurons = min(max_neurons, spike_data.shape[0])
+    row_ids = _row_cellpose_ids(raw_roi_ids, n_neurons)
+    row_stim_ids = remap_raw_roi_ids(row_ids, stimulus_to_roi)
+    rows = result.spike_indices.astype(np.intp, copy=False)
+    result = SpikeData(
+        result.name, row_stim_ids[rows], result.spike_times, row_ids[rows]
+    )
+
+    logger.debug(
+        "Spike detection complete: %d spikes across %d neurons",
+        len(result.spike_indices),
+        len(np.unique(result.spike_indices)) if result.spike_indices.size else 0,
+    )
+    return result

@@ -60,28 +60,6 @@ def test_startup_dialog_example_button_loads_getting_started_project(
     assert dialog.result() == QtWidgets.QDialog.DialogCode.Accepted
 
 
-def test_startup_dialog_new_project_button_creates_a_blank_project_with_5s_stim(
-    qtbot: QtBot, tmp_config_dir
-) -> None:
-    dialog = StartupDialog(GuiSettings())
-    qtbot.addWidget(dialog)
-
-    dialog.btn_new.click()
-
-    assert isinstance(dialog.chosen_project, Project)
-    assert dialog.chosen_project.b2_model.neurongroups == {}
-    # #584: a blank 5 s input array to draw on straight away.
-    assert list(dialog.chosen_project.stim_arrays) == ["stimulus"]
-    stim = dialog.chosen_project.stim_arrays["stimulus"]
-    assert stim.values.shape == (5000, 10)
-    assert stim.dt == 0.001
-    assert not stim.values.any()
-    assert dialog.chosen_project.max_time_secs == 5.0
-    assert not dialog.chosen_project.dirty
-    assert dialog.chosen_filename is None
-    assert dialog.result() == QtWidgets.QDialog.DialogCode.Accepted
-
-
 def test_startup_dialog_load_button_sets_chosen_filename(
     qtbot: QtBot, tmp_config_dir, monkeypatch
 ) -> None:

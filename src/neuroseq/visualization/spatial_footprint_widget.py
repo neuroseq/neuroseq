@@ -2,20 +2,20 @@ from __future__ import annotations
 
 import contextlib
 
-import brian2.numpy_ as np
+import numpy as np
 from qtpy import QtCore
 from qtpy import QtWidgets
 from scipy.ndimage import binary_erosion
 
-from neuroseq.importers.importer_cellpose import CellposeImportResult
 from neuroseq.qt_helpers import StableSizeTabWidget
+from neuroseq.segmentation import Segmentation
 from neuroseq.visualization.calcium_video_widget import CalciumVideoWidget
 from neuroseq.visualization.cell_overlay_widget import CellOverlayWidget
 from neuroseq.visualization.fpl_widget import FPLWidget
 from neuroseq.visualization_support.brightness_contrast import BrightnessContrastDialog
 from neuroseq.visualization_support.brightness_contrast import DisplayRange
 from neuroseq.visualization_support.brightness_contrast import adjust_fov_and_overlay
-from neuroseq.visualization_support.cellpose_ids import cellpose_to_stim_id
+from neuroseq.visualization_support.cell_ids import cell_to_stim_id
 from neuroseq.visualization_support.footprint_colors import compose_footprint_overlay
 from neuroseq.visualization_support.footprint_colors import footprint_legend
 from neuroseq.visualization_support.spatial_footprint_state import SpatialFootprintState
@@ -224,7 +224,7 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
 
         self.overlay_widget = CellOverlayWidget("")
         self.overlay_widget.set_display_options(
-            show_cellpose_ids=False,
+            show_cell_ids=False,
             show_stimulus_ids=True,
         )
         self.overlay_widget.set_cell_selection_enabled(True)
@@ -286,6 +286,10 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         # above), so self.tabs (a StableSizeTabWidget) is root_layout's only
         # child and already reports a size hint that's stable across tabs -
         # no need for SpatialFootprintWidget to override its own.
+        # Which biological network the views show (UI phase 04), beside the tabs.
+        self.source_label = QtWidgets.QLabel(self.tabs)
+        self.source_label.setContentsMargins(6, 0, 6, 0)
+        self.tabs.setCornerWidget(self.source_label, QtCore.Qt.Corner.TopRightCorner)
         root_layout.addWidget(self.tabs)
         # Both tabs show the same field of view: switching tabs keeps the
         # zoom and pan of the tab being left.
@@ -299,16 +303,16 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         self.calcium_video_widget.apply_theme(theme)
 
     @property
-    def _cellpose_data(self) -> CellposeImportResult | None:
-        return self._state.cellpose_data
+    def _cell_segmentation(self) -> Segmentation | None:
+        return self._state.cell_segmentation
 
     @property
-    def _greyed_cellpose_ids(self) -> set[int]:
-        return self._state.greyed_cellpose_ids
+    def _greyed_cell_ids(self) -> set[int]:
+        return self._state.greyed_cell_ids
 
     @property
-    def _selected_cellpose_ids(self) -> set[int]:
-        return self._state.selected_cellpose_ids
+    def _selected_cell_ids(self) -> set[int]:
+        return self._state.selected_cell_ids
 
     def _tab_image_view(self, index: int) -> tuple[FPLWidget, tuple[int, int]] | None:
         """The canvas of tab `index` and the (rows, cols) of its image."""
@@ -330,12 +334,17 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         if previous != index and source is not None and target is not None:
             carry_image_view(*source, *target)
 
-    def set_data(self, cellpose_data: CellposeImportResult | None) -> None:
-        self._state.set_data(cellpose_data)
+    def set_source(self, text: str, tooltip: str = "") -> None:
+        """Name the biological network shown (empty: no biological network)."""
+        self.source_label.setText(text)
+        self.source_label.setToolTip(tooltip)
+
+    def set_data(self, cell_segmentation: Segmentation | None) -> None:
+        self._state.set_data(cell_segmentation)
 
     def _on_state_data_changed(self) -> None:
-        cellpose_data = self._state.cellpose_data
-        if cellpose_data is None:
+        cell_segmentation = self._state.cell_segmentation
+        if cell_segmentation is None:
             self._base_legend = []
             self._footprint_overlay = None
             self.overlay_widget.set_empty_message("No cell spatial footprints loaded.")
@@ -348,7 +357,9 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
             return
 
         if self._brightness_contrast_dialog is not None:
-            self._brightness_contrast_dialog.set_image(cellpose_data.background_image)
+            self._brightness_contrast_dialog.set_image(
+                cell_segmentation.background_image
+            )
             self._brightness_contrast_dialog.set_display_range(
                 self._display_range, emit=False
             )
@@ -360,12 +371,12 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         # re-blend the overlay with those colours: the stored overlay has
         # colours keyed by Cellpose id baked in.
         self._base_legend = footprint_legend(
-            cellpose_data.segmentation_array, cellpose_data
+            cell_segmentation.label_image, cell_segmentation
         )
-        self._footprint_overlay = self._compose_footprint_overlay(cellpose_data)
+        self._footprint_overlay = self._compose_footprint_overlay(cell_segmentation)
         self._adjusted_cache = None
         self._refresh_overlay()
-        aoi_config = cellpose_data.aoi_config
+        aoi_config = cell_segmentation.aoi_config
         self.show_shapes_checkbox.setEnabled(aoi_config is not None)
         self.show_shapes_checkbox.setChecked(
             bool(aoi_config is not None and aoi_config.show_shapes)
@@ -381,27 +392,29 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         # size hint) flicker between two different sizes depending on
         # whichever tab happens to be showing - exactly the bounce
         # StableSizeTabWidget exists to prevent.
-        self.checkbox_container.setVisible(self._cellpose_data is not None)
+        self.checkbox_container.setVisible(self._cell_segmentation is not None)
 
     def _update_empty_state_visibility(self) -> None:
-        self.empty_state_widget.setVisible(self._cellpose_data is None)
+        self.empty_state_widget.setVisible(self._cell_segmentation is None)
 
     def _update_overlay_visibility(self) -> None:
-        self.overlay_widget.setVisible(self._cellpose_data is not None)
+        self.overlay_widget.setVisible(self._cell_segmentation is not None)
 
     def _on_display_toggle_changed(self) -> None:
         """Sync overlay display options with the checkboxes, matching the
         Cell Segmentation import dialog's own checkbox row."""
         self.overlay_widget.set_display_options(
-            show_cellpose_ids=False,
+            show_cell_ids=False,
             show_stimulus_ids=self.show_labels_checkbox.isChecked(),
             show_segmentation=self.show_segmentation_checkbox.isChecked(),
         )
         self._update_aoi_overlay_visibility()
 
     def _update_aoi_overlay_visibility(self) -> None:
-        cellpose_data = self._cellpose_data
-        aoi_config = cellpose_data.aoi_config if cellpose_data is not None else None
+        cell_segmentation = self._cell_segmentation
+        aoi_config = (
+            cell_segmentation.aoi_config if cell_segmentation is not None else None
+        )
         self.overlay_widget.set_aoi_overlay(
             aoi_config,
             show=bool(aoi_config is not None and self.show_shapes_checkbox.isChecked()),
@@ -409,7 +422,7 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
 
     def _update_target_overlay_visibility(self) -> None:
         self.overlay_widget.set_target_overlay(
-            self._state.targeted_cellpose_ids,
+            self._state.targeted_cell_ids,
             show=self.show_targets_checkbox.isChecked(),
         )
 
@@ -421,25 +434,25 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         # panels - far too often to pay for a full legend/label rebuild
         # (_refresh_overlay/add_overlay_data), so this only recolors the
         # existing overlay image in place.
-        if self._cellpose_data is None:
+        if self._cell_segmentation is None:
             return
         self.overlay_widget.set_overlay_image(self._composed_overlay_image())
 
     def _on_state_active_stim_ids_changed(self) -> None:
         # Driven by the time slider, which can move once per playback tick
         # (25fps) - same lightweight, image-only update as hovering.
-        if self._cellpose_data is None:
+        if self._cell_segmentation is None:
             return
         self.overlay_widget.set_overlay_image(self._composed_overlay_image())
 
     def _refresh_overlay(self) -> None:
-        if self._cellpose_data is None:
+        if self._cell_segmentation is None:
             return
         self.overlay_widget.set_overlay(
             self._composed_overlay_image(),
-            self._cellpose_data.segmentation_array,
-            self._cellpose_data.original_cellpose_ids,
-            self._cellpose_data.stimulus_to_cellpose_mapping,
+            self._cell_segmentation.label_image,
+            self._cell_segmentation.roi_ids,
+            self._cell_segmentation.stimulus_to_roi,
             legend_data=self._base_legend,
             # Without this, unchecking "Show segmentation" only hides an
             # additional color graphic - the composed image itself already
@@ -454,9 +467,9 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
             dialog = BrightnessContrastDialog(self)
             dialog.range_changed.connect(self._on_dialog_range_changed)
             self._brightness_contrast_dialog = dialog
-        cellpose_data = self._cellpose_data
+        cell_segmentation = self._cell_segmentation
         dialog.set_image(
-            None if cellpose_data is None else cellpose_data.background_image
+            None if cell_segmentation is None else cell_segmentation.background_image
         )
         dialog.set_display_range(self._display_range, emit=False)
         dialog.show()
@@ -478,7 +491,7 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         )
 
     def _on_state_display_range_changed(self) -> None:
-        if self._cellpose_data is None:
+        if self._cell_segmentation is None:
             return
         if self._brightness_contrast_dialog is not None:
             self._brightness_contrast_dialog.set_display_range(
@@ -498,13 +511,13 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         is added back at the weight it carries there: 1 outside cells,
         1 - OVERLAY_CELL_OPACITY inside.
         """
-        cellpose_data = self._cellpose_data
-        assert cellpose_data is not None
-        background = cellpose_data.background_image
+        cell_segmentation = self._cell_segmentation
+        assert cell_segmentation is not None
+        background = cell_segmentation.background_image
         overlay = (
             self._footprint_overlay
             if self._footprint_overlay is not None
-            else cellpose_data.overlay_image
+            else cell_segmentation.overlay_image
         )
         key = (id(background), id(overlay), self._display_range)
         if self._adjusted_cache is not None and self._adjusted_cache[0] == key:
@@ -512,7 +525,7 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         adjusted_background, adjusted_overlay = adjust_fov_and_overlay(
             background,
             overlay,
-            cellpose_data.segmentation_array,
+            cell_segmentation.label_image,
             self._display_range,
             OVERLAY_CELL_OPACITY,
         )
@@ -522,12 +535,12 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         return adjusted_background, adjusted_overlay
 
     def _compose_footprint_overlay(
-        self, cellpose_data: CellposeImportResult
+        self, cell_segmentation: Segmentation
     ) -> np.ndarray | None:
         """The stored overlay recoloured with ``_base_legend``, or None to
         keep the stored one (no raw FOV to blend over, or a different shape)."""
-        background = cellpose_data.background_image
-        overlay = cellpose_data.overlay_image
+        background = cell_segmentation.background_image
+        overlay = cell_segmentation.overlay_image
         if (
             background is None
             or background.dtype != np.uint8
@@ -537,59 +550,59 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
             return None
         return compose_footprint_overlay(
             background,
-            cellpose_data.segmentation_array,
+            cell_segmentation.label_image,
             self._base_legend,
             OVERLAY_CELL_OPACITY,
         )
 
     def _composed_overlay_image(self) -> np.ndarray:
-        cellpose_data = self._cellpose_data
-        assert cellpose_data is not None
-        hovered_cellpose_id = self._state.hovered_cellpose_id
-        active_cellpose_ids = self._state.active_cellpose_ids
+        cell_segmentation = self._cell_segmentation
+        assert cell_segmentation is not None
+        hovered_cell_id = self._state.hovered_cell_id
+        active_cell_ids = self._state.active_cell_ids
         base_overlay = self._adjusted_images()[1]
         if (
-            not self._selected_cellpose_ids
-            and hovered_cellpose_id is None
-            and not active_cellpose_ids
+            not self._selected_cell_ids
+            and hovered_cell_id is None
+            and not active_cell_ids
         ):
             return base_overlay
 
         image = np.array(base_overlay, copy=True)
-        segmentation = cellpose_data.segmentation_array
-        if self._selected_cellpose_ids:
-            self._dim_unselected_cells(image, segmentation, self._selected_cellpose_ids)
-        for cellpose_id in active_cellpose_ids:
+        segmentation = cell_segmentation.label_image
+        if self._selected_cell_ids:
+            self._dim_unselected_cells(image, segmentation, self._selected_cell_ids)
+        for cell_id in active_cell_ids:
             self._boost_cell_brightness(
                 image,
                 base_overlay,
                 segmentation,
-                cellpose_id,
+                cell_id,
                 ACTIVE_STIM_BRIGHTNESS_BOOST,
             )
-        if hovered_cellpose_id is not None:
+        if hovered_cell_id is not None:
             self._boost_cell_brightness(
                 image,
                 base_overlay,
                 segmentation,
-                hovered_cellpose_id,
+                hovered_cell_id,
                 HOVERED_CELL_BRIGHTNESS_BOOST,
             )
-        if self._selected_cellpose_ids:
-            self._paint_selection_ring(image, segmentation, self._selected_cellpose_ids)
+        if self._selected_cell_ids:
+            self._paint_selection_ring(image, segmentation, self._selected_cell_ids)
         return image
 
     @staticmethod
     def _dim_unselected_cells(
         image: np.ndarray,
         segmentation: np.ndarray,
-        selected_cellpose_ids: set[int],
+        selected_cell_ids: set[int],
     ) -> None:
         """Darken every segmented cell that is not currently selected, so
         the selected cell(s) stand out against the rest. Background pixels
         (not part of any cell, negative ids) are left untouched."""
         dim_mask = (segmentation >= 0) & ~np.isin(
-            segmentation, np.array(list(selected_cellpose_ids))
+            segmentation, np.array(list(selected_cell_ids))
         )
         if not np.any(dim_mask):
             return
@@ -602,7 +615,7 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         image: np.ndarray,
         original_image: np.ndarray,
         segmentation: np.ndarray,
-        cellpose_id: int,
+        cell_id: int,
         boost: float,
     ) -> None:
         """Boost one cell's brightness beyond even a normal selected cell's,
@@ -613,7 +626,7 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         Used both for the row currently hovered in the Trace/Stim panels
         and for rows currently receiving nonzero stimulation at the time
         slider's position."""
-        mask = segmentation == cellpose_id
+        mask = segmentation == cell_id
         if not np.any(mask):
             return
         if np.issubdtype(image.dtype, np.integer):
@@ -628,20 +641,20 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         self,
         image: np.ndarray,
         segmentation: np.ndarray,
-        cellpose_ids: set[int],
+        cell_ids: set[int],
     ) -> None:
         """Paint a red/black dashed ring around each selected cell's
         boundary - the only visual change a selected cell gets; cells that
         are hidden as a result stay their normal color."""
-        if not cellpose_ids:
+        if not cell_ids:
             return
         y_grid, x_grid = np.indices(segmentation.shape)
         stripe_mask = ((x_grid + y_grid) // SELECTION_OUTLINE_STRIPE_WIDTH) % 2 == 0
         red = self._image_color_value(image, SELECTION_OUTLINE_RED)
         black = self._image_color_value(image, SELECTION_OUTLINE_BLACK)
 
-        for cellpose_id in cellpose_ids:
-            mask = segmentation == cellpose_id
+        for cell_id in cell_ids:
+            mask = segmentation == cell_id
             if not np.any(mask):
                 continue
             eroded = binary_erosion(mask, iterations=SELECTION_OUTLINE_THICKNESS)
@@ -672,16 +685,16 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
     def clear_selection(self) -> None:
         self._state.clear_selection()
 
-    def _on_neuron_clicked(self, cellpose_id: int) -> None:
-        self._state.toggle_selected(cellpose_id)
+    def _on_neuron_clicked(self, cell_id: int) -> None:
+        self._state.toggle_selected(cell_id)
 
-    def _on_neuron_right_clicked(self, cellpose_id: int) -> None:
-        neuron_id = cellpose_to_stim_id(cellpose_id, self._cellpose_data)
+    def _on_neuron_right_clicked(self, cell_id: int) -> None:
+        neuron_id = cell_to_stim_id(cell_id, self._cell_segmentation)
         if neuron_id is not None:
             self.neuron_focus_requested.emit(neuron_id)
 
-    def _on_neuron_lasso_selected(self, cellpose_ids: list[int]) -> None:
-        self._state.toggle_selected_many(cellpose_ids)
+    def _on_neuron_lasso_selected(self, cell_ids: list[int]) -> None:
+        self._state.toggle_selected_many(cell_ids)
 
     def close(self) -> bool:
         # A detached view shares self._state with every other view (docked

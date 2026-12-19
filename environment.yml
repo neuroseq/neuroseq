@@ -3,7 +3,6 @@ channels:
   - conda-forge
 dependencies:
   - python <3.14
-  - brian2
   - numpy
   - qtpy
   - matplotlib
@@ -17,6 +16,7 @@ dependencies:
   - psutil
   - nvidia-ml-py
   - tifffile
+  - platformdirs
   # test deps
   - pytest
   - pytest-qt

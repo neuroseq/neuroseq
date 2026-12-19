@@ -17,14 +17,14 @@ foundation to cut over to.
 CONTEXT (read this first)
 ────────────────────────────────────────────────────────────────────────────────────────────
 
-`Gui._do_external_simulation` (gui.py ≈ line 868) runs the ELiSe
+`Gui._do_external_simulation` (gui.py ≈ line 868) runs the private_model
 simulator function synchronously on the Qt main thread. For long
 training runs (≈ minutes) the window can paint via a progress
 callback but cannot accept input on other widgets.
 
 A partial fix has already shipped — visible in the current code:
 
-  • `example_models/elise.py` uses
+  • `example_models/private_model.py` uses
     `progress_stride = max(1, n_steps // 1000)` so the progress
     callback fires often.
   • `_update_external_simulation_progress` in gui.py calls
@@ -439,12 +439,12 @@ ACCEPTANCE CRITERIA
     `_create_action_experiment`.
   □ `Gui.__init__` initialises `_external_sim_thread`,
     `_external_sim_worker`, `_external_sim_cancel` to `None`.
-  □ `_do_external_simulation` is UNCHANGED. Existing manual ELiSe
+  □ `_do_external_simulation` is UNCHANGED. Existing manual private_model
     runs still go through the inline path with the partial fix
     (event pump + cancellable dialog) intact.
   □ All four tests in `tests/test_external_sim_worker.py` pass.
   □ `tests/test_replay_mse_plugin.py` and
-    `tests/test_elise_target_mse.py` still pass (regression check).
+    `tests/test_private_model_target_mse.py` still pass (regression check).
   □ ruff format + ruff check clean on `gui.py` and the new test
     file.
 

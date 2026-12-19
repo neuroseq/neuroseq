@@ -1,5 +1,11 @@
 # Holographic stimulation
 
+SysCon2 support is supplied by the optional **all-optical physiology** plugin.
+Check out `all_optical_physiology_neuroseq_plugin` under
+`src/neuroseq/substrates/private/` (or install it in NeuroSeq's environment),
+then restart NeuroSeq. Its device adapters are discovered alongside the
+biological-network substrate.
+
 NeuroSeq uploads and runs `.seq` sequences on the HOLO4D two-photon holographic
 stimulation rig through SysCon2, which must run on the same Windows PC (local
 named pipe). Sequences come from [Holography export](../input_design/holography_export.md).
