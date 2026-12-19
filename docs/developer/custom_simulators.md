@@ -67,7 +67,9 @@ def simulate(stims_dict, simulation_time, params=None, progress=None) -> Experim
   (`neuroseq.data`) for this chunk only. The GUI offers to import it as a new
   experiment or append it to an existing one.
 
-`external_simulation_example/simulate.py` is a commented, file-based example.
+For a complete simulator example, see the optional universal example plugin
+described below. You can also save a function implementing this contract in
+your own Python file and load it directly.
 Use `add_python_model_network(project, source, params)` from
 `neuroseq.substrates.python_model.adapter`. The source is a file path (loaded
 via `runpy`, which must define `simulate`), `neuroseq:<module>` for a module in
@@ -140,12 +142,26 @@ def simulate(stims_dict, simulation_time, params=None, progress=None) -> Experim
     return _SIMULATOR.simulate(stims_dict, simulation_time, params=params, progress=progress)
 ```
 
-The bundled `neuroseq.python_models.sinus_offset` module is a complete example.
+The optional `universal_example_neuroseq_plugin.model` module is a complete
+example. Its checkout lives under
+`src/neuroseq/substrates/private/universal_example_neuroseq_plugin/` and owns
+the sinus-offset simulator, project factory, adapter, and tests. The main
+NeuroSeq package contains no bundled simulator; without an example provider,
+the initial and Getting Started projects are blank workspaces.
 Backends previously inheriting `NN` should become plain classes and initialize
 their own parameters and clock. Replace module entry points named `NN` with
 `get_simulator()`.
 
-To ship a backend with an example project, add a factory under
-`src/neuroseq/example_projects/networks/` with `@register_example_project` and
-import it in `example_projects/__init__.py`. Bundling a
-backend this way is a core change; discuss it first (see [Contributing](contributing.md)).
+To ship a backend with an example project, keep the factory in its plugin,
+decorate it with `@register_example_project`, and import it from the plugin's
+adapter module. Declare the adapter in the `neuroseq.substrates` entry-point
+group. NeuroSeq discovers installed packages and local checkouts under
+`substrates/private/` using that declaration. New Python-model sources can
+name an importable model with `module:<package.module>`; plugins moving a
+previously bundled model can register a legacy source alias with
+`register_source_alias()` from `neuroseq.substrates.python_model.loading`.
+
+An example can opt into the Getting Started project with `default=True` on
+its registration decorator, and supply the initial workspace with
+`register_default_project()`. Both hooks live in
+`neuroseq.example_projects._registry`.

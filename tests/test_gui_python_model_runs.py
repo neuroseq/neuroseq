@@ -42,7 +42,7 @@ def _experiment(name: str, seconds: float) -> Experiment:
 
 def _wire(gui: ProjectWorkspace, simulate) -> PythonModelNetwork:
     network = add_python_model_network(
-        gui.project, "neuroseq:sinus_offset", activate=True
+        gui.project, "module:tests.python_model_stub", activate=True
     )
     network.simulator, network.simulate_function = None, simulate
     return network
@@ -250,12 +250,14 @@ def _choose_file(monkeypatch: MonkeyPatch, path: Path) -> None:
 
 
 def test_loading_a_simulate_file_adds_an_active_network(
-    gui: ProjectWorkspace, qmessagebox_calls: list, monkeypatch: MonkeyPatch
+    gui: ProjectWorkspace,
+    qmessagebox_calls: list,
+    monkeypatch: MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
-    sim_path = (
-        Path(neuroseq.__file__).parent.parent.parent
-        / "external_simulation_example"
-        / "simulate.py"
+    sim_path = tmp_path / "model.py"
+    sim_path.write_text(
+        "from tests.python_model_stub import simulate_all_data as simulate\n"
     )
     _choose_file(monkeypatch, sim_path)
     gui.project_tree.add_network("python_model")  # Network ▸ Add ▸ Python model

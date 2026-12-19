@@ -650,7 +650,7 @@ def test_failed_save_keeps_existing_project_file(tmp_path: Path) -> None:
     good_bytes = path.read_bytes()
 
     # A parameter that cannot be serialised makes the save fail.
-    add_python_model_network(project, "neuroseq:sinus_offset").params = {
+    add_python_model_network(project, "module:tests.python_model_stub").params = {
         "n": {"value": object()}
     }
     with pytest.raises(TypeError):
@@ -664,7 +664,7 @@ def test_failed_save_keeps_existing_project_file(tmp_path: Path) -> None:
 def test_save_accepts_numpy_values_in_metadata(tmp_path: Path) -> None:
     path = tmp_path / "p.nseq"
     project = Project()
-    add_python_model_network(project, "neuroseq:sinus_offset").params = {
+    add_python_model_network(project, "module:tests.python_model_stub").params = {
         "n": {"value": np.int64(3)},
         "w": {"value": np.array([1.5, 2.5])},
     }

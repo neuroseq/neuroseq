@@ -72,7 +72,7 @@ def test_python_models_get_uncalibrated_arbitrary_units_unchanged() -> None:
             "opsin", StimType.Excitation, np.full((5, 1), 0.5), ARBITRARY_UNIT, 0.01
         )
     )
-    network = add_python_model_network(project, "neuroseq:sinus_offset")
+    network = add_python_model_network(project, "module:tests.python_model_stub")
     block = project.compile_run(network.id, 0.05)
     sent = block.payload.stims_dict["opsin"]["array"]  # type: ignore[attr-defined]
     np.testing.assert_array_equal(sent[-5:], 0.5)  # in network time: the block last

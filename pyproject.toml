@@ -131,7 +131,6 @@ include = [
     "docs",
     # files the tests load
     "scripts/windows",
-    "external_simulation_example",
 ]
 
 [tool.pytest.ini_options]

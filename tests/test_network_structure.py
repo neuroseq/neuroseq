@@ -104,7 +104,7 @@ def test_a_python_model_may_report_its_structure() -> None:
     from neuroseq.core.structure import ConnectivitySource
     from neuroseq.substrates.python_model.network import PythonModelNetwork
 
-    network = PythonModelNetwork("neuroseq:sinus_offset", name="Sinus")
+    network = PythonModelNetwork("module:tests.python_model_stub", name="Sinus")
     assert network.structure().connectivity is None
     matrix = np.eye(len(network.neurons()))
     network.simulator = SimpleNamespace(

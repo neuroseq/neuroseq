@@ -58,11 +58,11 @@ def _settings_page(gui: ProjectWorkspace, title: str) -> tuple[Any, Any]:
 
 
 def _open_getting_started_from_file(qtbot, tmp_path, monkeypatch) -> ProjectWorkspace:
-    """Open a sample with editable input and imaging footprints from disk."""
-    from neuroseq.example_projects import getting_started_project
+    """Open a sample with editable input from disk, independently of plugins."""
+    from tests.python_model_stub import create_project
 
     path = tmp_path / "project.nseq"
-    getting_started_project().save(path, SaveLoadOptions(True, True, True, True))
+    create_project().save(path, SaveLoadOptions(True, True, True, True))
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
@@ -2396,8 +2396,15 @@ class MockAddExperimentDataDialog:
 
 
 def test_gui_simulate_external_model(
-    monkeypatch: MonkeyPatch, qtbot: QtBot, qmessagebox_calls: list
+    monkeypatch: MonkeyPatch,
+    qtbot: QtBot,
+    qmessagebox_calls: list,
+    tmp_path: Path,
 ) -> None:
+    sim_path = tmp_path / "model.py"
+    sim_path.write_text(
+        "from tests.python_model_stub import simulate_all_data as simulate\n"
+    )
     gui = ProjectWorkspace()
     qtbot.addWidget(gui)
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
@@ -2406,7 +2413,7 @@ def test_gui_simulate_external_model(
     monkeypatch.setattr(
         QtWidgets.QFileDialog,
         "getOpenFileName",
-        lambda *args: ("external_simulation_example/simulate.py", True),
+        lambda *args, **kwargs: (str(sim_path), "Python (*.py)"),
     )
     design_ms = (
         gui.stim_editor.stim_widget.n_timestamps * gui.stim_editor.stim_widget.dt_ms
@@ -2452,8 +2459,10 @@ def test_a_routine_block_on_a_busy_tab_fails_instead_of_stalling(
     """Routine blocks run on the tab's background job: when it is busy the
     block fails with the reason (the routine stops instead of stalling)."""
     from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
+    from tests.python_model_stub import create_project
 
     gui = ProjectWorkspace()
+    gui.load_project(create_project(), new_tab=False)
     qtbot.addWidget(gui)
     gui.show()
     qtbot.waitUntil(gui.isVisible, timeout=WAIT_TIMEOUT_MS)

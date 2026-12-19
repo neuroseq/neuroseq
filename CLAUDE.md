@@ -246,5 +246,4 @@ Schema 3 (current): `project_metadata.json` lists `networks` (`id`, `name`, `kin
 - `pyqtgraph!=0.14.0` is excluded due to known bugs
 - `pyparsing!=3.2.4` excluded due to SysCon2 parsing regression
 - GPU monitoring uses `nvidia-ml-py` (optional, gracefully absent on non-NVIDIA systems)
-- The `external_simulation_example/` directory is excluded from ruff and mypy
 - Example models in `src/neuroseq/example_models/` are excluded from pre-commit hooks

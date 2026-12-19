@@ -27,18 +27,18 @@ def test_optional_substrate_can_supply_the_preferred_example(monkeypatch) -> Non
     assert example is _registry.example_projects["Optional"]["Optional example"]
 
 
-def test_default_project_has_a_runnable_public_model(monkeypatch) -> None:
+def test_default_project_is_blank_without_a_provider(monkeypatch) -> None:
     monkeypatch.setattr(_registry, "_default_project", None)
     project = default_project()
-    assert project.active_network() is not None
-    assert list(project.stim_arrays) == ["offset"]
-    project.run_network(0.01)
-    assert project.experiments
+    assert project.active_network() is None
+    assert list(project.stim_arrays) == ["stimulus"]
+    assert not project.dirty
 
 
-def test_getting_started_project_runs_without_optional_plugins(monkeypatch) -> None:
+def test_getting_started_project_is_blank_without_optional_plugins(monkeypatch) -> None:
     monkeypatch.setattr(_registry, "_default_example", None)
     project = getting_started_project()
     assert project.project_name == "Getting Started Project"
-    project.run_network(0.01)
-    assert project.experiments
+    assert project.active_network() is None
+    assert list(project.stim_arrays) == ["stimulus"]
+    assert not project.dirty
