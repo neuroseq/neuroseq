@@ -101,8 +101,6 @@ def _load_plugin_settings(config: dict) -> dict:
 
 @dataclass
 class GuiSettings:
-    max_ram_synapse_plot_matrix: int = 256
-    max_ram_trace_plot_matrix: int = 256
     theme: str = theme_module.DEFAULT
     llm_provider: str = "ollama"
     llm_model: str = "qwen2.5:7b"
@@ -210,8 +208,6 @@ class GuiSettings:
 
     def _config_values(self) -> dict:
         return {
-            "max_ram_synapse_plot_matrix": self.max_ram_synapse_plot_matrix,
-            "max_ram_trace_plot_matrix": self.max_ram_trace_plot_matrix,
             "theme": self.theme,
             "llm_provider": self.llm_provider,
             "llm_model": self.llm_model,
@@ -270,12 +266,6 @@ class GuiSettings:
                 config = json.load(f)
 
             # retrieving values
-            max_ram_synapse_plot_matrix = config.get(
-                "max_ram_synapse_plot_matrix", self.max_ram_synapse_plot_matrix
-            )
-            max_ram_trace_plot_matrix = config.get(
-                "max_ram_trace_plot_matrix", self.max_ram_trace_plot_matrix
-            )
             theme = config.get("theme", self.theme)
             llm_provider = config.get("llm_provider", self.llm_provider)
             llm_model = config.get("llm_model", self.llm_model)
@@ -306,30 +296,6 @@ class GuiSettings:
 
             # setting values
             self.__dict__["plugin_settings"] = _load_plugin_settings(config)
-            try:
-                self.__dict__["max_ram_synapse_plot_matrix"] = max(
-                    0, int(max_ram_synapse_plot_matrix)
-                )
-                self.logger.info(
-                    f"Loaded max RAM for synapse plot matrix from config file {config_file}: {max_ram_synapse_plot_matrix}"
-                )
-            except ValueError:
-                self.logger.warning(
-                    f"Invalid max RAM synapse plot matrix in config file {config_file}: {max_ram_synapse_plot_matrix}. Restoring default of 256MB"
-                )
-                self.__dict__["max_ram_synapse_plot_matrix"] = 256
-            try:
-                self.__dict__["max_ram_trace_plot_matrix"] = max(
-                    0, int(max_ram_trace_plot_matrix)
-                )
-                self.logger.info(
-                    f"Loaded max RAM for trace plot matrix from config file {config_file}: {max_ram_trace_plot_matrix}"
-                )
-            except ValueError:
-                self.logger.warning(
-                    f"Invalid max RAM trace plot matrix in config file {config_file}: {max_ram_trace_plot_matrix}. Restoring default of 256MB"
-                )
-                self.__dict__["max_ram_trace_plot_matrix"] = 256
             if theme in theme_module.THEMES:
                 self.__dict__["theme"] = theme
                 self.logger.info(

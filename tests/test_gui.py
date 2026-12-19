@@ -2298,9 +2298,7 @@ def test_set_synapse_does_not_auto_show_for_a_never_simulated_monitor() -> None:
 
     heatmap_widget.set_data = _set_heatmap_data
     fake_gui: Any = SimpleNamespace(
-        settings=SimpleNamespace(max_ram_synapse_plot_matrix=0),
         project=SimpleNamespace(
-            max_ram_synapse_plot_matrix=0,
             get_data=lambda name, data_type: empty_synapse_data,
         ),
         heatmap_widget=heatmap_widget,

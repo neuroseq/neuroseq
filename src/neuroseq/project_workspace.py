@@ -1782,14 +1782,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
     @with_wait_cursor
     def set_neuron(self, cmb_name: str) -> None:
-        self.project.max_ram_trace_plot_matrix = self.settings.max_ram_trace_plot_matrix
         self._apply_trace_selection(cmb_name)
 
     @with_wait_cursor
     def set_synapse(self, cmb_name: str) -> None:
-        self.project.max_ram_synapse_plot_matrix = (
-            self.settings.max_ram_synapse_plot_matrix
-        )
         data = self.project.get_data(cmb_name, SynapseData)
         self.heatmap_widget.set_data(data)
         self.data_views.show_network_structure()

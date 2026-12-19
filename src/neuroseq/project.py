@@ -97,7 +97,6 @@ from neuroseq.stimulation.stim_timing import stim_dt_matches
 from neuroseq.stimulation.stim_timing import validate_stim_dt_seconds
 from neuroseq.utils import append_data
 from neuroseq.utils import find_by_name_and_type
-from neuroseq.utils import get_downsample_factor
 
 
 def _metadata_json_default(obj: object) -> object:
@@ -224,8 +223,6 @@ class Project:
         #: Folder the project's import dialogs used last ("" = none yet).
         self.import_directory: str = ""
 
-        self.max_ram_synapse_plot_matrix = 256
-        self.max_ram_trace_plot_matrix = 256
         self.max_time_secs = 0.0
         self.data_time_secs = 0.0
         self.max_neurons = 0
@@ -761,15 +758,13 @@ class Project:
             return None
         self.logger.info(f"Getting '{name}' of type {data_type}")
         experiment_name, data_name = name.split(" :: ")
-        return self._find_data(experiment_name, data_name, data_type, plot_budget=True)
+        return self._find_data(experiment_name, data_name, data_type)
 
     def _find_data(
         self,
         experiment_name: str,
         data_name: str,
         data_type: type[DataType],
-        *,
-        plot_budget: bool,
     ) -> DataType | None:
         experiment = self.experiments.get(experiment_name)
         if experiment is None:
@@ -777,42 +772,9 @@ class Project:
             return None
         for data in experiment.data:
             if data.name == data_name and isinstance(data, data_type):
-                if plot_budget and experiment.network_id is not None:
-                    # Data a network produced keeps the plotting RAM budget the
-                    # live simulation view had (imported data never had one).
-                    return self._within_plot_budget(data)
                 return data
         self.logger.info(f"  - data '{data_name}' not found")
         return None
-
-    def _within_plot_budget(self, data: DataType) -> DataType:
-        """A time-downsampled copy if ``data`` exceeds its plotting RAM budget."""
-        if isinstance(data, TraceData):
-            factor = get_downsample_factor(
-                int(data.traces.size), self.max_ram_trace_plot_matrix, bits_per_float=32
-            )
-            if factor > 1:
-                return TraceData(
-                    data.name,
-                    np.ascontiguousarray(data.traces[:, ::factor]),
-                    data.indices,
-                    data.units,
-                    float(data.dt) * factor,
-                    data.raw_roi_ids,
-                )
-        elif isinstance(data, SynapseData):
-            factor = get_downsample_factor(
-                int(data.values.size),
-                self.max_ram_synapse_plot_matrix,
-                bits_per_float=32,
-            )
-            if factor > 1:
-                return SynapseData(
-                    data.name,
-                    np.ascontiguousarray(data.values[:, :, ::factor]),
-                    data.timestamps[::factor],
-                )
-        return data
 
     def get_full_resolution_trace(self, name: str) -> TraceData | None:
         """Like ``get_data(name, TraceData)``, but without the plotting RAM
@@ -820,7 +782,7 @@ class Project:
         if not name:
             return None
         group, data_name = split_data_name(name)
-        found = self._find_data(group, data_name, TraceData, plot_budget=False)
+        found = self._find_data(group, data_name, TraceData)
         return found if isinstance(found, TraceData) else None
 
     def data_duration_seconds(self, name: str) -> float:
