@@ -58,9 +58,16 @@ of the input design; the original teaching arrays stay available for recall.
 computation function. The default **ELiSe target MSE** reports MSE and
 correlation after each validation or recall block. At least two cycles are
 needed for time-shift alignment. Metrics appear in the dialog and are saved
-as curve datasets beside the recorded input and activity; **Export metrics
-CSV** saves the table. Optionally stop when validation or recall MSE reaches
-a target. **Pause** and **Stop** take effect between blocks.
+as curve datasets beside the recorded input and activity. **Plot performance**
+shows MSE and correlation across blocks; **Plot block analysis** displays the
+selected analysis of the last evaluated block with its teaching reference.
+Open plots update as new measurements arrive.
+
+**Export metrics CSV** saves the block results with the designer's run settings
+and analysis id. **Export block cycles CSV** saves the last block's per-cycle
+MSE, correlation, and alignment shifts when the selected analysis provides
+them. Optionally stop when validation or recall MSE reaches a target.
+**Pause** and **Stop** take effect between blocks.
 
 ## Stimulation targets
 
