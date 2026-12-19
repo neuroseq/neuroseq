@@ -17,16 +17,15 @@ at a time across all tabs.
 
 ## Menus
 
-| Menu           | Contents                                                                                                                                                                                                                                           |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **File**       | New (`Ctrl+N`), Open example project, Open Project (`Ctrl+O`), Import from Project, Cell segmentation, Save Project (`Ctrl+S`), Save Project As..., Import data, Export, Edit Model (`Ctrl+E`), Generate Synthetic Data... (`Ctrl+G`), Manage Data |
-| **Simulate**   | Run Simulation (`Ctrl+R`), Store / Restore Simulation Checkpoint (`Ctrl+Shift+S` / `Ctrl+Shift+R`)                                                                                                                                                 |
-| **Playback**   | Set Playback Speed, Skip to Start, Stop (pause and rewind), Play / Pause (`Space`), Skip to End                                                                                                                                                    |
-| **View**       | Show panels, Toggle Selection Text, Toggle Grid, Keep Short Inputs Visible (4 px), Show all input arrays                                                                                                                                           |
-| **Experiment** | Connect (simulator) External Input Function, Run External Input Function ([external simulators](../networks/external_simulators.md))                                                                                                               |
-| **Settings**   | See [below](#settings)                                                                                                                                                                                                                             |
-| **Tools**      | Open Fiji, Open Cellpose, Change Fiji Path…                                                                                                                                                                                                        |
-| **Help**       | Documentation (`F1`), Source Code, About                                                                                                                                                                                                           |
+| Menu         | Contents                                                                                                                                                                                                                                           |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **File**     | New (`Ctrl+N`), Open example project, Open Project (`Ctrl+O`), Import from Project, Cell segmentation, Save Project (`Ctrl+S`), Save Project As..., Import data, Export, Edit Model (`Ctrl+E`), Generate Synthetic Data... (`Ctrl+G`), Manage Data |
+| **Simulate** | Run Simulation (`Ctrl+R`), Store / Restore Simulation Checkpoint (`Ctrl+Shift+S` / `Ctrl+Shift+R`)                                                                                                                                                 |
+| **Playback** | Set Playback Speed, Skip to Start, Stop (pause and rewind), Play / Pause (`Space`), Skip to End                                                                                                                                                    |
+| **View**     | Show panels, Toggle Selection Text, Toggle Grid, Keep Short Inputs Visible (4 px), Show all input arrays                                                                                                                                           |
+| **Settings** | See [below](#settings)                                                                                                                                                                                                                             |
+| **Tools**    | Open Fiji, Open Cellpose, Change Fiji Path…                                                                                                                                                                                                        |
+| **Help**     | Documentation (`F1`), Source Code, About                                                                                                                                                                                                           |
 
 ### Import and export
 

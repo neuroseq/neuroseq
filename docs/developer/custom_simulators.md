@@ -2,8 +2,8 @@
 
 Any network (a simulator, a neuromorphic chip, a remote rig) can act as a
 NeuroSeq backend: it receives the input arrays and returns a `Data` group.
-Write it as a standalone Python file so it needs no core changes. Using one from
-the GUI is described in [Run external simulators](../networks/external_simulators.md).
+Package it as a substrate plugin so it needs no core changes. Using one from
+the GUI is described in [Python-based simulators](../networks/external_simulators.md).
 
 ## Substrates from separate repositories
 
@@ -72,12 +72,14 @@ def simulate(stims_dict, simulation_time, params=None, progress=None) -> Data:
   experiment or append it to an existing one.
 
 For a complete simulator example, see the optional universal example plugin
-described below. You can also save a function implementing this contract in
-your own Python file and load it directly.
-Use `add_python_model_network(project, source, params)` from
-`neuroseq.substrates.python_model.adapter`. The source is a file path (loaded
-via `runpy`, which must define `simulate`), `neuroseq:<module>` for a module in
-`src/neuroseq/python_models/`, or `module:<package.module>` for an importable module.
+described below. Plugins can reuse `PythonModelNetwork` with an importable
+`module:<package.module>` source, or provide their simulator object directly.
+The generic Python-model substrate supplies execution, persistence, and parameter
+editing, but has no entry in **Network → Add** or **New project with…**.
+
+Existing projects with file-based Python models remain loadable and runnable.
+The lower-level `add_python_model_network(project, source, params)` helper and
+legacy `neuroseq:<module>` sources remain available for compatibility and scripts.
 
 ## Stateful Python simulators
 

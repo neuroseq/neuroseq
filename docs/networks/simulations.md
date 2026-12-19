@@ -2,8 +2,8 @@
 
 Computational substrates are optional plugins. Each supplies its model editor,
 execution backend, settings, examples, and archive codec through NeuroSeq's
-network interfaces. Public NeuroSeq includes a small Python-model example that
-uses NumPy and requires no separate simulator.
+network interfaces. The optional universal example plugin provides a small
+Python-model example using NumPy.
 
 Choose the active network in the project tree, design its input arrays, then use
 the Run controls. Available checkpoint, preparation, and model-editing actions
@@ -14,7 +14,7 @@ The input arrays, network definitions, and run data are saved in `.nseq` project
 If an optional substrate is absent, its saved networks remain unavailable and
 retain their archive contents for a later installation of the plugin.
 
-See [external simulators](external_simulators.md) for standalone Python models
+See [Python-based simulators](external_simulators.md) for Python-model plugins
 and [custom simulators](../developer/custom_simulators.md) for repository-based
 substrate integration. Simulator-specific installation and model details belong
 to the plugin's documentation.

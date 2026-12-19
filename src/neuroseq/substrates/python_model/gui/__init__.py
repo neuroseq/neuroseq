@@ -1,8 +1,7 @@
-"""Qt contributions of the Python-model substrate (see network_gui_registry)."""
+"""Editing and running existing Python-model networks and plugin subclasses."""
 
 from __future__ import annotations
 
-import pathlib
 from typing import TYPE_CHECKING
 
 from qtpy import QtWidgets
@@ -12,30 +11,6 @@ from neuroseq.network_gui_registry import SubstrateGui
 if TYPE_CHECKING:
     from neuroseq.core.network import NeuralNetwork
     from neuroseq.project import Project
-
-
-def _add(project: Project, parent: QtWidgets.QWidget) -> NeuralNetwork | None:
-    from neuroseq.substrates.python_model.adapter import add_python_model_network
-
-    filename, _ = QtWidgets.QFileDialog.getOpenFileName(
-        parent, "Python model with a simulate() function", "", "Python (*.py)"
-    )
-    if not filename:
-        return None
-    source = str(pathlib.Path(filename).resolve())
-    network = add_python_model_network(project, source)
-    if network.simulate_function is None:
-        project.remove_network(network.id)
-        QtWidgets.QMessageBox.critical(
-            parent,
-            "Error loading simulate function",
-            f"Could not load a simulate function from {source}: "
-            f"{network.fault_message}",
-        )
-        return None
-    # A model just loaded is what the user wants to run next.
-    project.set_active_network(network.id)
-    return network
 
 
 def _edit(network: NeuralNetwork, project: Project, parent: QtWidgets.QWidget) -> bool:
@@ -59,11 +34,10 @@ def _setup(network, project, context):
 
 SUBSTRATE_GUI = SubstrateGui(
     "python_model",
-    "Python model (.py)…",
-    _add,
+    "Python model",
+    None,
     _edit,
     icon="mdi6.language-python",
-    start_label="a Python model (.py)",
     setup_panel=_setup,
     job_texts={
         "preparing": "Simulating...",

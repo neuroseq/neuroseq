@@ -2395,7 +2395,7 @@ class MockAddExperimentDataDialog:
         return True
 
 
-def test_gui_simulate_external_model(
+def test_gui_runs_an_existing_python_model(
     monkeypatch: MonkeyPatch,
     qtbot: QtBot,
     qmessagebox_calls: list,
@@ -2409,19 +2409,16 @@ def test_gui_simulate_external_model(
     qtbot.addWidget(gui)
     with qtbot.waitExposed(gui, timeout=WAIT_TIMEOUT_MS):
         gui.show()
-    # load external simulation function
-    monkeypatch.setattr(
-        QtWidgets.QFileDialog,
-        "getOpenFileName",
-        lambda *args, **kwargs: (str(sim_path), "Python (*.py)"),
-    )
+    # Existing file-based networks remain runnable after removing GUI creation.
+    from neuroseq.substrates.python_model.adapter import add_python_model_network
+
+    add_python_model_network(gui.project, str(sim_path), activate=True)
     design_ms = (
         gui.stim_editor.stim_widget.n_timestamps * gui.stim_editor.stim_widget.dt_ms
     )
     assert design_ms == approx(2000, rel=2)
     # simulate for 10 seconds
     simulation_time_secs = 10
-    gui.project_tree.add_network("python_model")  # Network ▸ Add ▸ Python model
     monkeypatch.setattr(
         neuroseq.run_controller,
         "ask_run_duration",
