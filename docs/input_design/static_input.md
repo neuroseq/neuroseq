@@ -55,6 +55,12 @@ project.stim_arrays["stimulus"].values[::10, ::2] = 1
 **Design static input** (View toolbar or the editor's right-click menu) writes
 a generated pattern into the selected input array.
 
+Plugins can add patterns to this list. With the sequence-learning plugin
+available, **Für Elise** plays its opening phrase on neurons 0–12, including
+chords. It is offered for **All neurons**; pitches beyond the array's width
+are omitted. **Pulses per note** repeats each event, and **Melody repetitions**
+repeats the entire phrase. The score and generator belong to that plugin.
+
 | Pattern         | Description                                                                                      |
 | --------------- | ------------------------------------------------------------------------------------------------ |
 | Sequential      | One neuron after another, each firing **Pulses per neuron** pulses.                              |

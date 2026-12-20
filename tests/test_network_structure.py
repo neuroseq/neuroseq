@@ -18,7 +18,6 @@ from neuroseq.core.structure import positions_from_locators
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.segmentation import Segmentation
-from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
 from tests.fake_network import FakeNetwork
 
 
@@ -86,25 +85,6 @@ def gui(qtbot: QtBot):
     widget._close_confirmed = True
 
 
-def test_the_view_shows_a_biological_network_layout_without_connectivity(
-    gui: ProjectWorkspace,
-) -> None:
-    project = Project()
-    network = BiologicalNetwork(name="Network A")
-    network.biological_network_state.cell_segmentation = _cellpose()
-    project.add_network(network)
-    gui.update_project(project)
-    gui.selection.set_network_id(network.id)
-    view = gui.network_structure_view
-    assert view.tab_titles() == ["Neurons", "Layout"]
-    assert view.neuron_table.rowCount() == 2
-    (points,) = view.scatter_items
-    x, y = points.getData()
-    expected = positions_from_locators(network.neurons())
-    assert expected is not None
-    assert sorted(zip(x, y, strict=True)) == sorted(map(tuple, expected))
-
-
 def test_a_network_with_neurons_only_shows_the_neurons_tab(
     gui: ProjectWorkspace,
 ) -> None:
@@ -118,31 +98,13 @@ def test_a_network_with_neurons_only_shows_the_neurons_tab(
     assert gui.network_structure_view.title.text() == "No network selected"
 
 
-def test_clicking_a_neuron_in_the_layout_reports_it(qtbot: QtBot) -> None:
-    from neuroseq.visualization.heatmap_widget import HeatmapWidget
-    from neuroseq.visualization.network_structure_view import NetworkStructureView
-
-    view = NetworkStructureView(HeatmapWidget())
-    qtbot.addWidget(view)
-    project = Project()
-    network = BiologicalNetwork(name="S")
-    network.biological_network_state.cell_segmentation = _cellpose()
-    project.add_network(network)
-    view.show_network(project, network)
-    clicked: list[int] = []
-    view.neuron_clicked.connect(clicked.append)
-    item = view.scatter_items[0]
-    view._on_points_clicked(item, item.points()[:1])
-    assert clicked == [int(item.points()[0].data())]
-
-
 def test_a_python_model_may_report_its_structure() -> None:
     from types import SimpleNamespace
 
     from neuroseq.core.structure import ConnectivitySource
     from neuroseq.substrates.python_model.network import PythonModelNetwork
 
-    network = PythonModelNetwork("neuroseq:sinus_offset", name="Sinus")
+    network = PythonModelNetwork("module:tests.python_model_stub", name="Sinus")
     assert network.structure().connectivity is None
     matrix = np.eye(len(network.neurons()))
     network.simulator = SimpleNamespace(

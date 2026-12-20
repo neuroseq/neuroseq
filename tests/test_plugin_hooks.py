@@ -89,6 +89,27 @@ def test_substrates_bring_analysis_plugins(registries: None, tmp_path: Path) -> 
     assert "model_metric" in ids and "mean_activity" in ids
 
 
+def test_missing_substrate_gui_is_reported_at_discovery(
+    registries: None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    register_substrate(AdoptingAdapter())
+    original_gui_module_name = network_gui_registry.gui_module_name
+
+    def gui_module_name(adapter: Any) -> str:
+        if adapter.kind == "new":
+            return "missing_substrate_gui_runtime_test"
+        return original_gui_module_name(adapter)
+
+    monkeypatch.setattr(network_gui_registry, "gui_module_name", gui_module_name)
+    with caplog.at_level("WARNING"):
+        guis = network_gui_registry.substrate_guis()
+
+    assert "new" not in guis
+    assert (
+        "required module missing_substrate_gui_runtime_test is missing" in caplog.text
+    )
+
+
 def _fails(ws: Any) -> bool:
     raise RuntimeError("predicate broke")
 

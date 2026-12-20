@@ -29,7 +29,7 @@ from neuroseq.background_jobs import BackgroundJob
 from neuroseq.background_jobs import CancellableWorker
 from neuroseq.background_jobs import returns_to_main_thread
 from neuroseq.calcium_traces import DEFAULT_SPIKE_THRESHOLD
-from neuroseq.data import Data
+from neuroseq.data import DataType
 from neuroseq.data import TraceData
 from neuroseq.importers.import_folders import CALCIUM_TIFF_FILES
 from neuroseq.importers.import_folders import ImportFolders
@@ -92,7 +92,7 @@ class TifBatchImport:
 
     path: Path
     status: str
-    data: list[Data] = field(default_factory=list)
+    data: list[DataType] = field(default_factory=list)
     duration: float = 0.0
     message: str = ""
 
@@ -301,7 +301,7 @@ class TifImportDialog(QtWidgets.QDialog):
 
         self.experiment_name: str = "Calcium imaging (.tif)"
         self.experiment_duration: float = 0.0
-        self.imported_data: list[Data] = []
+        self.imported_data: list[DataType] = []
 
         self._tif_paths: list[Path] = []
         self._seg_file_path: Path | None = None
@@ -1142,7 +1142,7 @@ class TifImportDialog(QtWidgets.QDialog):
         status: str,
         *,
         message: str = "",
-        data: list[Data] | None = None,
+        data: list[DataType] | None = None,
         duration: float = 0.0,
     ) -> None:
         self.batch_imports.append(
@@ -1219,7 +1219,7 @@ class TifImportDialog(QtWidgets.QDialog):
 
     # -- Finalisation -------------------------------------------------------
     def _no_spikes_note(
-        self, result: TifPipelineResult, data: list[Data], *, short: bool = False
+        self, result: TifPipelineResult, data: list[DataType], *, short: bool = False
     ) -> str:
         if not (
             result.extra.get("pipeline") == "roi_average"
@@ -1231,7 +1231,7 @@ class TifImportDialog(QtWidgets.QDialog):
             return "; spikes not deconvolved (Suite2p not installed)"
         return "\n\nSpikes were not deconvolved: Suite2p (for OASIS) is not installed."
 
-    def _import_data(self, result: TifPipelineResult) -> list[Data]:
+    def _import_data(self, result: TifPipelineResult) -> list[DataType]:
         """The trace (and spike) data to import from one pipeline result."""
         fs = self._fs_spin.value()
         dt = 1.0 / fs
@@ -1351,7 +1351,7 @@ def roi_average_import_data(
     params: TifPipelineParams,
     dff: bool,
     spike_threshold: float,
-) -> list[Data]:
+) -> list[DataType]:
     """The data the ROI average pipeline imports: raw (or neuropil-corrected)
     fluorescence, or with ``dff`` ΔF/F (see
     :func:`neuroseq.importers.roi_traces.roi_delta_f_over_f`) and its OASIS spikes

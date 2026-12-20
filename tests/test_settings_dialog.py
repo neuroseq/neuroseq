@@ -8,11 +8,8 @@ import pytest
 from pytestqt.qtbot import QtBot
 from qtpy import QtWidgets
 
-from neuroseq.gui_settings import GuiSettings
 from neuroseq.project_workspace import ProjectWorkspace
-from neuroseq.startup_dialog import StartupDialog
 from neuroseq.workspace_menus import shortcuts_text
-from tests.public_plugins import without_private
 
 
 @pytest.fixture
@@ -34,88 +31,6 @@ def test_the_assistant_page_is_the_llm_settings(gui: ProjectWorkspace) -> None:
     settings.accept()
 
 
-def test_biological_network_defaults(
-    gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    dialog: Any = gui.open_settings("Biological network")
-    page = dialog.page_widgets["Biological network"]
-    page.cmb_mode.activated.emit(page.cmb_mode.findData("direct"))
-    dialog.accept()
-    dialog = gui.open_settings("SysCon2 (HOLO4D)")
-    page = dialog.page_widgets["SysCon2 (HOLO4D)"]
-    page.edit_folder.setText("/data/exports")
-    page._folder_edited()
-    dialog.accept()
-    assert (
-        GuiSettings().plugin_settings_of("biological_network")["execution_mode"]
-        == "direct"
-    )
-    assert (
-        GuiSettings().plugin_setting("syscon2", "export_directory") == "/data/exports"
-    )
-    monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Network A", True)
-    )
-    network = gui.project_tree.add_network("biological_network")
-    assert network is not None
-    assert network.execution_mode == "direct"  # type: ignore[attr-defined]
-
-
-def test_a_new_project_can_start_with_a_biological_network(
-    gui: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    opened: list[Any] = []
-    monkeypatch.setattr(gui, "load_project", opened.append)
-    monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Network A", True)
-    )
-    gui.new_project_with("biological_network")
-    (project,) = opened
-    assert [n.substrate for n in project.networks.values()] == ["biological_network"]
-    assert project.active_network().name == "Network A"
-    assert not project.dirty
-    workspace = ProjectWorkspace()
-    workspace.update_project(project)
-    # The new network is selected (the panel and structure view show it).
-    assert workspace.selection.network_id == project.active_network().id
-    workspace._close_confirmed = True
-    workspace.close()
-
-
-def test_the_welcome_offers_starting_with_a_network(
-    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    dialog = StartupDialog(GuiSettings())
-    qtbot.addWidget(dialog)
-    actions = [
-        a
-        for a in dialog.new_with_menu.actions()
-        if a.text() in without_private([a.text()])
-    ]
-    labels = [a.text() for a in actions]
-    assert labels == [
-        "…a Python model (.py)",
-        "…a biological network",
-    ]
-    monkeypatch.setattr(
-        QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Network A", True)
-    )
-    actions[1].trigger()
-    assert dialog.chosen_project is not None
-    assert [n.substrate for n in dialog.chosen_project.networks.values()] == [
-        "biological_network"
-    ]
-    cancelled = StartupDialog(GuiSettings())
-    qtbot.addWidget(cancelled)
-    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a, **k: ("", False))
-    next(
-        a
-        for a in cancelled.new_with_menu.actions()
-        if a.text() == "…a biological network"
-    ).trigger()
-    assert cancelled.chosen_project is None
-
-
 def test_shortcuts_list_the_run_and_network_menus(gui: ProjectWorkspace) -> None:
     text = shortcuts_text(gui)
     assert "Run\n    Run: Ctrl+R\n    Run for…: Ctrl+Shift+R" in text
@@ -128,33 +43,6 @@ def test_close_closes_the_dialog(gui: ProjectWorkspace) -> None:
     buttons = dialog.findChild(QtWidgets.QDialogButtonBox)
     buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Close).click()
     assert dialog.result() == QtWidgets.QDialog.DialogCode.Accepted
-
-
-def test_the_settings_choose_the_plugins_new_biological_networks_start_with(
-    qtbot,
-) -> None:
-    from neuroseq.gui_settings import GuiSettings
-    from neuroseq.substrates.biological_network import roles
-    from neuroseq.substrates.biological_network.gui.settings_page import (
-        BiologicalNetworkSettingsPage,
-    )
-
-    settings = GuiSettings()
-    page = BiologicalNetworkSettingsPage(settings, None)
-    qtbot.addWidget(page)
-    try:
-        combo = page.role_combos["trace_extractor"]
-        combo.setCurrentIndex(combo.findData(""))
-        combo.activated.emit(combo.currentIndex())
-        assert GuiSettings().plugin_settings_of("biological_network")["roles"] == {
-            "trace_extractor": ""
-        }
-        assert roles.default_plugin_key("trace_extractor") == ""
-        combo.setCurrentIndex(combo.findData(None))
-        combo.activated.emit(combo.currentIndex())
-        assert roles.default_plugin_key("trace_extractor") == "suite2p"
-    finally:
-        roles.set_default_plugins({})
 
 
 def test_new_project_with_follows_developer_mode(gui: ProjectWorkspace) -> None:

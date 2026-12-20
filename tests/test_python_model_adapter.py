@@ -14,7 +14,7 @@ from neuroseq.background_jobs import SimulationCancelledError
 from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.network import NetworkState
 from neuroseq.core.runs import RunStatus
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import InputData
 from neuroseq.data import TraceData
 from neuroseq.project import Project
@@ -44,10 +44,19 @@ def test_a_new_project_has_no_python_model() -> None:
     assert python_model_network(Project()) is None
 
 
-def test_builtin_source_resolves_to_its_simulator() -> None:
-    simulator, simulate = loading.resolve("neuroseq:sinus_offset")
-    assert simulator.__class__.__module__ == "neuroseq.python_models.sinus_offset"
-    assert callable(simulate)
+def test_builtin_source_resolves_to_its_simulator(monkeypatch) -> None:
+    requested = []
+    backend = SimpleNamespace(simulate=lambda *args: "result")
+
+    def load(name):
+        requested.append(name)
+        return SimpleNamespace(get_simulator=lambda: backend)
+
+    monkeypatch.setattr(LOADER, SimpleNamespace(import_module=load))
+    simulator, simulate = loading.resolve("neuroseq:example")
+    assert simulator is backend
+    assert simulate() == "result"
+    assert requested == ["neuroseq.python_models.example"]
 
 
 def test_external_module_source_resolves_without_a_file_path(monkeypatch) -> None:
@@ -63,23 +72,6 @@ def test_external_module_source_resolves_without_a_file_path(monkeypatch) -> Non
     monkeypatch.setattr(LOADER, SimpleNamespace(import_module=load))
     simulator, resolved = loading.resolve("module:external_package.engine")
     assert simulator is None and resolved is simulate
-    assert requested == ["external_package.engine"]
-
-
-def test_package_can_register_a_legacy_source_alias(monkeypatch) -> None:
-    monkeypatch.setattr(loading, "_source_aliases", {})
-    requested = []
-
-    def load(name):
-        requested.append(name)
-        return SimpleNamespace(simulate=lambda *args: "legacy result")
-
-    monkeypatch.setattr(LOADER, SimpleNamespace(import_module=load))
-    loading.register_source_alias(
-        "neuroseq:previous_example", "module:external_package.engine"
-    )
-    _, simulate = loading.resolve("neuroseq:previous_example")
-    assert simulate() == "legacy result"
     assert requested == ["external_package.engine"]
 
 
@@ -103,16 +95,20 @@ def test_a_missing_bundled_model_says_it_may_be_private() -> None:
         loading.resolve("neuroseq:no_such_model")
 
 
-def test_module_with_nn_class(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_module_with_plain_simulator_object(monkeypatch: pytest.MonkeyPatch) -> None:
     class _Backend:
         def simulate(self, *args, **kwargs):
             return "class-backend"
 
+    backend = _Backend()
     monkeypatch.setattr(
-        LOADER, SimpleNamespace(import_module=lambda name: SimpleNamespace(NN=_Backend))
+        LOADER,
+        SimpleNamespace(
+            import_module=lambda name: SimpleNamespace(get_simulator=lambda: backend)
+        ),
     )
     simulator, simulate = loading.resolve("neuroseq:dummy")
-    assert isinstance(simulator, _Backend)
+    assert simulator is backend
     assert simulate() == "class-backend"
 
 
@@ -142,7 +138,7 @@ def test_params_flat_strips_metadata() -> None:
         "beta": {"value": 7, "default": 0, "type": "int", "group": "G"},
     }
     assert loading.params_flat(params) == {"alpha": 1.5, "beta": 7}
-    network = PythonModelNetwork("neuroseq:sinus_offset", params)
+    network = PythonModelNetwork("module:tests.python_model_stub", params)
     assert network.params_flat() == {"alpha": 1.5, "beta": 7}
 
 
@@ -162,7 +158,7 @@ def test_unloadable_source_faults_but_is_kept(tmp_path) -> None:
 def test_source_and_params_round_trip(tmp_path) -> None:
     project = Project()
     params = {"num_lat": {"value": 12, "default": 50, "type": "int", "group": "N"}}
-    add_python_model_network(project, "neuroseq:sinus_offset", params)
+    add_python_model_network(project, "module:tests.python_model_stub", params)
     out = tmp_path / "roundtrip.nseq"
     project.save(out, ALL)
     with zipfile.ZipFile(out) as zf:
@@ -170,7 +166,7 @@ def test_source_and_params_round_trip(tmp_path) -> None:
     # No copies for older NeuroSeq versions: the network folder only.
     assert "external_simulate_path" not in metadata
     reloaded = _require(Project(out))
-    assert reloaded.source == "neuroseq:sinus_offset"
+    assert reloaded.source == "module:tests.python_model_stub"
     assert reloaded.params == params
     assert callable(reloaded.simulate_function)
 
@@ -184,7 +180,7 @@ def test_version_2_external_function_becomes_the_active_network(tmp_path) -> Non
             json.dumps(
                 {
                     "schema_version": 2,
-                    "external_simulate_path": "neuroseq:sinus_offset",
+                    "external_simulate_path": "module:tests.python_model_stub",
                     "external_simulate_params": params,
                 }
             ),
@@ -203,7 +199,7 @@ def test_loading_lets_the_simulator_migrate_the_project(
     project.add_stim_array(
         StimArray("input", StimType.External, np.ones((2, 1)), "1", 0.001)
     )
-    add_python_model_network(project, "neuroseq:sinus_offset")
+    add_python_model_network(project, "module:tests.python_model_stub")
     archive = tmp_path / "custom.nseq"
     project.save(archive, ALL)
     migrated: list[Project] = []
@@ -236,7 +232,7 @@ def test_a_failing_migration_keeps_the_simulator_loaded(
     tmp_path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     project = Project()
-    add_python_model_network(project, "neuroseq:sinus_offset")
+    add_python_model_network(project, "module:tests.python_model_stub")
     archive = tmp_path / "custom.nseq"
     project.save(archive, ALL)
 
@@ -263,15 +259,15 @@ def _simulating_project(simulate) -> tuple[Project, PythonModelNetwork]:
     project.add_stim_array(
         StimArray("offset", StimType.External, np.ones((100, 2)), "1", 0.001)
     )
-    network = add_python_model_network(project, "neuroseq:sinus_offset")
+    network = add_python_model_network(project, "module:tests.python_model_stub")
     network.simulator, network.simulate_function = None, simulate
     return project, network
 
 
-def _experiment(seconds: float) -> Experiment:
+def _experiment(seconds: float) -> Data:
     n = round(seconds / 0.001)
     trace = TraceData("v", np.ones((2, n), np.float32), np.arange(2), "mV", 0.001)
-    return Experiment("model's own group", seconds, [0.0, seconds], [trace])
+    return Data("model's own group", seconds, [0.0, seconds], [trace])
 
 
 def test_runs_are_stored_one_after_the_other() -> None:
@@ -351,18 +347,18 @@ def test_a_simulate_returning_no_experiment_fails() -> None:
     project, network = _simulating_project(lambda *a, **k: "nonsense")
     handle = project.run_network(0.01, network.id)
     assert handle.status == RunStatus.FAILED
-    assert "not an Experiment" in (handle.error or "")
+    assert "not a Data object" in (handle.error or "")
 
 
-def test_real_example_model_runs_through_the_network() -> None:
-    from neuroseq.example_projects import sinus_offset_project
+def test_model_runs_through_the_network() -> None:
+    from tests.python_model_stub import create_project
 
-    project = sinus_offset_project()
+    project = create_project()
     network = _require(project)
     project.run_network(0.2)
     group = project.experiments[project.session_group_name(network.id)]
     names = {d.name for d in group.data if not isinstance(d, InputData)}
-    assert names == {"sinusoid_membrane_potential", "stimulus_offset"}
+    assert names == {"v"}
     assert {d.name for d in group.data if isinstance(d, InputData)} == set(
         project.stim_arrays
     )

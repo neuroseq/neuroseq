@@ -103,7 +103,7 @@ def substrate_gui_problems(adapter: BaseAdapter) -> list[str]:
         module = importlib.import_module(name)
     except ModuleNotFoundError as exc:
         if exc.name == name:
-            return []  # no window side: allowed
+            return [f"{name} is missing (every substrate must provide SUBSTRATE_GUI)"]
         return [f"{name} cannot be imported: {_name(exc)}"]
     except Exception as exc:
         return [f"{name} cannot be imported: {_name(exc)}"]

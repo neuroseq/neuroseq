@@ -21,24 +21,10 @@ from neuroseq.data import TraceData
 from neuroseq.stimulation.stim import StimType
 from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
 
-save_store_name = "___current-simulation-state-at-save-time___"
-
 
 class InteractMode(Enum):
     DRAW = 1
     SELECT = 2
-
-
-def get_downsample_factor(
-    n_floats: int, max_ram_mb: int, bits_per_float: int = 64
-) -> int:
-    """Calculate the downsample factor for a given number of floats and maximum allowed RAM usage in MB."""
-    if n_floats < 0 or max_ram_mb <= 0:
-        return 1
-    mb_in_bits = 1024 * 1024 * 8
-    mbits_per_float = float(bits_per_float) / mb_in_bits
-    ram_mb = n_floats * mbits_per_float
-    return 1 + int(ram_mb // max_ram_mb)
 
 
 def detect_period(values: np.ndarray) -> int | None:

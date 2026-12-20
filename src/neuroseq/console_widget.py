@@ -24,7 +24,7 @@ SAMPLE_CODE = """\
 # ── Project ──────────────────────────────────────────────────
 project                              # the active Project object
 project.stim_arrays                  # dict of StimArray objects
-project.experiments                  # dict of Experiment objects
+project.experiments                  # dict of Data objects
 
 # ── Input arrays ───────────────────────────────────────────────
 list(project.stim_arrays.keys())     # names of all input arrays

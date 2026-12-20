@@ -116,6 +116,9 @@ def build_fresh_spatial_footprint_widget(
     widget.calcium_video_widget.channels_changed.connect(
         ws.biological_network_views.set_channels
     )
+    if imaging_ops() is None:
+        widget.calcium_video_widget.set_stim_arrays(ws.project.stim_arrays)
+        return widget
     widget.calcium_video_widget.set_cell_segmentation(
         imaging_ops().biological_network_state(ws.project).cell_segmentation
     )

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import threading
 import time
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -19,30 +18,28 @@ from pytestqt.qtbot import QtBot
 from qtpy import QtWidgets
 
 import neuroseq
-import neuroseq.network_gui_registry
 import neuroseq.run_controller
 import neuroseq.substrates.python_model.gui.params_editor
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import TraceData
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from neuroseq.substrates.python_model.adapter import add_python_model_network
-from neuroseq.substrates.python_model.adapter import python_model_network
 from neuroseq.substrates.python_model.network import PythonModelNetwork
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
-def _experiment(name: str, seconds: float) -> Experiment:
+def _experiment(name: str, seconds: float) -> Data:
     n = max(2, round(seconds / 0.01))
     trace = TraceData("v", np.ones((1, n), np.float32), np.arange(1), "mV", 0.01)
-    return Experiment(name, seconds, [0.0, seconds], [trace])
+    return Data(name, seconds, [0.0, seconds], [trace])
 
 
 def _wire(gui: ProjectWorkspace, simulate) -> PythonModelNetwork:
     network = add_python_model_network(
-        gui.project, "neuroseq:sinus_offset", activate=True
+        gui.project, "module:tests.python_model_stub", activate=True
     )
     network.simulator, network.simulate_function = None, simulate
     return network
@@ -219,7 +216,7 @@ def test_a_run_past_the_protocol_without_repeat_gets_no_input_after_it(
     np.testing.assert_array_equal(arrays[0][10:], np.zeros(15))
 
 
-# Editing and loading ---------------------------------------------------------------
+# Editing and creation ---------------------------------------------------------------
 def test_edit_button_writes_the_params_back(
     gui: ProjectWorkspace, monkeypatch: MonkeyPatch
 ) -> None:
@@ -241,41 +238,25 @@ def test_edit_button_writes_the_params_back(
     assert gui.project.dirty
 
 
-def _choose_file(monkeypatch: MonkeyPatch, path: Path) -> None:
-    monkeypatch.setattr(
-        neuroseq.network_gui_registry.QtWidgets.QFileDialog,
-        "getOpenFileName",
-        lambda *a, **k: (str(path), "Python (*.py)"),
-    )
-
-
-def test_loading_a_simulate_file_adds_an_active_network(
-    gui: ProjectWorkspace, qmessagebox_calls: list, monkeypatch: MonkeyPatch
-) -> None:
-    sim_path = (
-        Path(neuroseq.__file__).parent.parent.parent
-        / "external_simulation_example"
-        / "simulate.py"
-    )
-    _choose_file(monkeypatch, sim_path)
-    gui.project_tree.add_network("python_model")  # Network ▸ Add ▸ Python model
-    network = python_model_network(gui.project)
-    assert network is not None and network.simulate_function is not None
-    assert gui.project.active_network() is network
-
-
-def test_a_broken_simulate_file_adds_nothing(
-    tmp_path: Path,
+def test_python_file_creation_is_not_offered(
     gui: ProjectWorkspace,
-    qmessagebox_calls: list,
     monkeypatch: MonkeyPatch,
 ) -> None:
-    broken = tmp_path / "broken.py"
-    broken.write_text("this is not python(")
-    _choose_file(monkeypatch, broken)
-    gui.project_tree.add_network("python_model")
-    assert python_model_network(gui.project) is None
-    assert qmessagebox_calls[-1]["title"] == "Error loading simulate function"
+    from neuroseq.network_gui_registry import addable_substrate_guis
+    from neuroseq.startup_dialog import new_project_with
+    from neuroseq.startup_dialog import start_with
+
+    def unexpected_file_picker(*args, **kwargs):
+        pytest.fail("Creating a network must not open a Python-file picker")
+
+    monkeypatch.setattr(
+        QtWidgets.QFileDialog, "getOpenFileName", unexpected_file_picker
+    )
+    assert "python_model" not in addable_substrate_guis()
+    assert "python_model" not in dict(start_with())
+    assert gui.project_tree.add_network("python_model") is None
+    assert new_project_with("python_model", gui) is None
+    assert not gui.project.networks
 
 
 # Background-job behaviour -------------------------------------------------------------

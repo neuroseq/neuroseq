@@ -1,7 +1,7 @@
 # Experiments
 
 Each simulation run or imported recording becomes a data group (an
-`Experiment`) holding trace, spike and synapse data. Groups appear in the
+`Data` object) holding trace, spike and synapse data. Groups appear in the
 **Neuron data**, **Spike data**, **Synapse data** and **All data** selectors of
 the Data toolbar.
 

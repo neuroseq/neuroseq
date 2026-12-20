@@ -68,7 +68,7 @@ with its level (adapter or network), how it is provided and its meaning:
   `IncludesImportedData`, `MigratesProjects` and `AdoptsImports`. Adapter
   features are `KeepsProjectState`, `ReadsOlderFiles` and
   `AdoptsOtherKinds`;
-- presentation lives in the substrate's `SUBSTRATE_GUI` (`gui/`): icon,
+- presentation lives in the substrate's required `SUBSTRATE_GUI` (`gui/`): icon,
   menus, the background job's texts, a window title, console names.
 
 Units: an input in a.u. becomes the native unit through its port's

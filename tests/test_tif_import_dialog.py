@@ -13,7 +13,6 @@ from qtpy import QtCore
 from qtpy import QtGui
 from qtpy import QtWidgets
 
-from neuroseq.substrates.biological_network import project_ops as biological_network_ops
 from tests.wait_timeout import WAIT_TIMEOUT_MS
 
 
@@ -455,102 +454,6 @@ def test_dialog_runs_mocked_pipeline_and_produces_imported_data(
         traces.indices, np.array([4, 7, 2, 3], dtype=np.uint32)
     )
     assert {4, 7}.issubset(set(spikes.spike_indices.tolist()))
-
-
-def test_finalize_roi_average_imports_raw_trace_only(qtbot, mocker):
-    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
-
-    dialog = TifImportDialog(parent=None, cellpose_import=None)
-    qtbot.addWidget(dialog)
-    result = _make_pipeline_result()
-    result.extra["pipeline"] = "roi_average"
-    information = mocker.patch(
-        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QMessageBox.information"
-    )
-    accept = mocker.patch.object(dialog, "accept")
-
-    dialog._finalize_import(result)
-
-    assert len(dialog.imported_data) == 1
-    traces = dialog.imported_data[0]
-    assert traces.name == "Simply averaged ROI traces"
-    np.testing.assert_array_equal(traces.traces, result.F)
-    # raw_cellpose_ids must be populated (issue #554) - without it,
-    # biological_network_ops.remap_segmentation_indices(Project) has nothing to re-resolve indices from
-    # and silently skips this trace forever once the Cellpose mapping changes.
-    n_neurons = result.F.shape[0]
-    np.testing.assert_array_equal(
-        traces.raw_roi_ids, np.arange(n_neurons, dtype=np.uint32)
-    )
-    np.testing.assert_array_equal(traces.indices, np.arange(n_neurons, dtype=np.uint32))
-    assert dialog.experiment_duration == pytest.approx(
-        result.F.shape[1] / dialog._fs_spin.value()
-    )
-    information.assert_called_once()
-    accept.assert_called_once()
-
-
-def test_finalize_roi_average_trace_indices_follow_mapping_after_remap(qtbot, mocker):
-    """Regression test for #554: changing the Cellpose mapping strategy after
-    importing via the (default) "Simply average from ROI" pipeline left the
-    already-imported trace's displayed indices stuck on the old mapping,
-    because it never got a raw_cellpose_ids array for remap_cellpose_indices()
-    to work from."""
-    from neuroseq.data import Experiment
-    from neuroseq.processing.suite2p.gui.tif_dialog import TifImportDialog
-    from neuroseq.project import Project
-    from neuroseq.segmentation import Segmentation
-
-    cellpose_import = Segmentation(
-        image_path=Path("dummy.png"),
-        label_image=np.zeros((2, 2), dtype=np.int32),
-        overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
-        trace_data=None,
-        spike_data=None,
-        stimulus_to_roi={0: 0, 1: 1, 2: 2, 3: 3},
-    )
-    dialog = TifImportDialog(parent=None, cellpose_import=cellpose_import)
-    qtbot.addWidget(dialog)
-    result = _make_pipeline_result()
-    result.extra["pipeline"] = "roi_average"
-    mocker.patch(
-        "neuroseq.processing.suite2p.gui.tif_dialog.QtWidgets.QMessageBox.information"
-    )
-    mocker.patch.object(dialog, "accept")
-
-    dialog._finalize_import(result)
-    traces = dialog.imported_data[0]
-    np.testing.assert_array_equal(
-        traces.indices, np.array([0, 1, 2, 3], dtype=np.uint32)
-    )
-
-    project = Project()
-    biological_network_ops.set_biological_network_field(
-        project, "cell_segmentation", cellpose_import
-    )
-    project.add_experiment(
-        Experiment("exp", dialog.experiment_duration, [0.0], [traces])
-    )
-
-    # Mapping strategy changes - Cellpose id 0 is now stim 3, id 3 is now stim 0.
-    biological_network_ops.set_biological_network_field(
-        project,
-        "cell_segmentation",
-        Segmentation(
-            image_path=Path("dummy.png"),
-            label_image=np.zeros((2, 2), dtype=np.int32),
-            overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
-            trace_data=None,
-            spike_data=None,
-            stimulus_to_roi={3: 0, 1: 1, 2: 2, 0: 3},
-        ),
-    )
-    failed = biological_network_ops.remap_segmentation_indices(project)
-
-    assert failed == []
-    np.testing.assert_array_equal(
-        traces.indices, np.array([3, 1, 2, 0], dtype=np.uint32)
-    )
 
 
 def test_seg_file_source_sets_new_cellpose_result_after_finalize(

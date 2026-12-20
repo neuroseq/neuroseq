@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import logging
+from typing import TYPE_CHECKING
 from typing import Any
 
 from pyqtgraph.parametertree import Parameter
@@ -13,6 +14,9 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 
 from neuroseq.substrates.python_model.network import PythonModelNetwork
+
+if TYPE_CHECKING:
+    from neuroseq.project import Project
 
 
 class PythonModelParamsTree(ParameterTree):
@@ -132,3 +136,17 @@ class PythonModelParamsDialog(QtWidgets.QDialog):
         layout.addWidget(self.button_box)
         self.setLayout(layout)
         self.resize(700, 600)
+
+
+def edit_python_model_params(
+    network: PythonModelNetwork,
+    project: Project,
+    parent: QtWidgets.QWidget | None = None,
+) -> bool:
+    """Edit a Python-model network's parameters and mark the project changed."""
+    dialog = PythonModelParamsDialog(network, parent=parent)
+    if not dialog.exec():
+        return False
+    network.params = dialog.params
+    project.mark_dirty()
+    return True

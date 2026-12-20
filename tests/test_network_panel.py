@@ -21,11 +21,11 @@ def gui(qtbot: QtBot):
 
 
 def test_python_model_parameters_apply(gui: ProjectWorkspace) -> None:
-    from neuroseq.python_models.sinus_offset import DEFAULT_PARAMS
+    from tests.python_model_stub import DEFAULT_PARAMS
 
     project = Project()
     network = add_python_model_network(
-        project, "neuroseq:sinus_offset", dict(DEFAULT_PARAMS), "Sinus"
+        project, "module:tests.python_model_stub", dict(DEFAULT_PARAMS), "Sinus"
     )
     gui.update_project(project)
     gui.selection.set_network_id(network.id)

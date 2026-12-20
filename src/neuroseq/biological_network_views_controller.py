@@ -35,6 +35,12 @@ class BiologicalNetworkViewsController(QtCore.QObject):
         """Show the focused biological network's segmentation and imaging."""
         if not hasattr(self.ws, "spatial_footprint_widget"):
             return
+        if imaging_ops() is None:
+            self.ws.last_segmentation_import = None
+            self.ws.spatial_footprint_widget.set_data(None)
+            self.refresh_videos()
+            self.show_source()
+            return
         state = imaging_ops().biological_network_state(self.ws.project)
         if state.cell_segmentation is not self.ws.last_segmentation_import:
             self.ws.last_segmentation_import = clone_segmentation(
@@ -51,6 +57,15 @@ class BiologicalNetworkViewsController(QtCore.QObject):
         """Point imaging imports at a biological network: the selected one; else,
         with several biological networks, the one the user picks (or a new one).
         False when the user cancelled."""
+        if imaging_ops() is None:
+            QtWidgets.QMessageBox.information(
+                self.ws,
+                "Imaging substrate unavailable",
+                "Install a substrate plugin that supports biological imaging to import "
+                + what
+                + ".",
+            )
+            return False
         selected = self.ws.project.networks.get(self.ws.selection.network_id or "")
         networks = [
             n
@@ -84,7 +99,8 @@ class BiologicalNetworkViewsController(QtCore.QObject):
     def show_source(self) -> None:
         if not hasattr(self.ws, "spatial_footprint_widget"):
             return
-        network = imaging_ops().current_network(self.ws.project)
+        ops = imaging_ops()
+        network = ops.current_network(self.ws.project) if ops is not None else None
         if network is None:
             text, tip = (
                 "",
@@ -98,12 +114,16 @@ class BiologicalNetworkViewsController(QtCore.QObject):
         self.ws.spatial_footprint_widget.set_source(text, tip)
 
     def remove_video(self) -> None:
+        if imaging_ops() is None:
+            return
         imaging_ops().remove_calcium_video(self.ws.project)
         self.refresh_videos()
 
     def locate_video(self, *, path: pathlib.Path | None = None) -> None:
         """Let the user point the selected video at its files' new place, e.g.
         after opening the project on another computer."""
+        if imaging_ops() is None:
+            return
         video = imaging_ops().selected_calcium_video(self.ws.project)
         if video is None or not video["paths"]:
             return
@@ -142,6 +162,8 @@ class BiologicalNetworkViewsController(QtCore.QObject):
             )
 
     def set_channels(self, channels: int, shown_channel: int) -> None:
+        if imaging_ops() is None:
+            return
         imaging_ops().set_calcium_video_channels(
             self.ws.project, channels, shown_channel
         )
@@ -150,6 +172,8 @@ class BiologicalNetworkViewsController(QtCore.QObject):
 
     def videos_state(self) -> tuple:
         """Which movies the project lists and which one is selected."""
+        if imaging_ops() is None:
+            return (), None
         return (
             tuple(
                 video["id"]
@@ -164,6 +188,12 @@ class BiologicalNetworkViewsController(QtCore.QObject):
 
     def refresh_videos(self) -> None:
         self.ws._calcium_videos_shown = self.videos_state()
+        if imaging_ops() is None:
+            for widget in self.ws.findChildren(CalciumVideoWidget):
+                widget.set_cell_segmentation(None)
+                widget.set_stim_arrays(self.ws.project.stim_arrays)
+                widget.set_video_paths([], None)
+            return
         for widget in self.ws.findChildren(CalciumVideoWidget):
             widget.set_cell_segmentation(
                 imaging_ops()
@@ -186,7 +216,8 @@ class BiologicalNetworkViewsController(QtCore.QObject):
     def select_video(self, video_id: str | None) -> None:
         """Show a video of the focused biological network in the Imaging view."""
         if (
-            video_id is None
+            imaging_ops() is None
+            or video_id is None
             or video_id
             == imaging_ops()
             .biological_network_state(self.ws.project)

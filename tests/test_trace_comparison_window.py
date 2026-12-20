@@ -7,7 +7,7 @@ from qtpy import QtCore
 
 from neuroseq import detached_panels
 from neuroseq import theme
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import TraceData
 from neuroseq.project import Project
 from neuroseq.visualization.trace_comparison_views import ConcatenatedTraceWindow
@@ -32,7 +32,7 @@ def _project(*traces: TraceData) -> Project:
     project = Project()
     for number, trace in enumerate(traces, start=1):
         project.add_experiment(
-            Experiment(f"Rep {number}", trace.traces.shape[1] * trace.dt, [], [trace])
+            Data(f"Rep {number}", trace.traces.shape[1] * trace.dt, [], [trace])
         )
     return project
 
@@ -415,9 +415,7 @@ def test_open_concatenated_reports_name_clash(qtbot: QtBot, qmessagebox_calls) -
     dialog = _open(qtbot, project, ComparisonView.CONCATENATED)
     dialog.add_to_project_checkbox.setChecked(True)
     # The group appears after the dialog opened (e.g. from another popup).
-    project.add_experiment(
-        Experiment(dialog.new_array_name, 1.0, [], [_trace([0], 10, 0.1)])
-    )
+    project.add_experiment(Data(dialog.new_array_name, 1.0, [], [_trace([0], 10, 0.1)]))
     dialog.accept()
     assert "Added" not in dialog.comparison_window.note_label.text()
     assert [call["title"] for call in qmessagebox_calls] == [
@@ -534,7 +532,7 @@ def test_open_separate_windows_syncs_locked_value_ranges(qtbot: QtBot) -> None:
 
 
 def test_a_downsampled_view_is_compared_at_full_resolution(qtbot, monkeypatch) -> None:
-    from neuroseq.data import Experiment
+    from neuroseq.data import Data
     from neuroseq.data import TraceData
     from neuroseq.project import Project
     from neuroseq.visualization.trace_comparison_window import _current_array_name
@@ -543,7 +541,7 @@ def test_a_downsampled_view_is_compared_at_full_resolution(qtbot, monkeypatch) -
     full = TraceData(
         "v", np.arange(40, dtype=float).reshape(2, 20), np.array([0, 1]), "mV", 0.001
     )
-    project.add_experiment(Experiment("run", 0.02, [0.0, 0.02], [full]))
+    project.add_experiment(Data("run", 0.02, [0.0, 0.02], [full]))
     # The view shows a plotting copy (every other sample), a new object.
     shown = TraceData("v", full.traces[:, ::2].copy(), full.indices, "mV", 0.002)
     monkeypatch.setattr(

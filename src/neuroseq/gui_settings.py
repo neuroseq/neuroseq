@@ -101,8 +101,6 @@ def _load_plugin_settings(config: dict) -> dict:
 
 @dataclass
 class GuiSettings:
-    max_ram_synapse_plot_matrix: int = 256
-    max_ram_trace_plot_matrix: int = 256
     theme: str = theme_module.DEFAULT
     llm_provider: str = "ollama"
     llm_model: str = "qwen2.5:7b"
@@ -124,6 +122,7 @@ class GuiSettings:
     #: Never contains tokens.
     plugin_settings: dict = field(default_factory=dict)
     recent_projects: list[str] = field(default_factory=list)
+    quick_load_template: str = ""
     #: The Project tree (left of the input editor) is shown, and its width.
     project_tree_visible: bool = True
     project_tree_width: int = 260
@@ -138,6 +137,7 @@ class GuiSettings:
         self.logger.info("loading GUI settings")
         self.__dict__["fiji_executable_path"] = _autodetect_fiji()
         self.__dict__["recent_projects"] = []
+        self.__dict__["quick_load_template"] = ""
         self.__dict__["plugin_settings"] = {}
         self.__dict__["llm_private_project_data"] = {}
         self.load_config_settings()
@@ -210,8 +210,6 @@ class GuiSettings:
 
     def _config_values(self) -> dict:
         return {
-            "max_ram_synapse_plot_matrix": self.max_ram_synapse_plot_matrix,
-            "max_ram_trace_plot_matrix": self.max_ram_trace_plot_matrix,
             "theme": self.theme,
             "llm_provider": self.llm_provider,
             "llm_model": self.llm_model,
@@ -228,6 +226,7 @@ class GuiSettings:
                 for kind, values in self.plugin_settings.items()
             },
             "recent_projects": self.recent_projects,
+            "quick_load_template": self.quick_load_template,
             "project_tree_visible": self.project_tree_visible,
             "project_tree_width": self.project_tree_width,
             "network_panel_visible": self.network_panel_visible,
@@ -270,12 +269,6 @@ class GuiSettings:
                 config = json.load(f)
 
             # retrieving values
-            max_ram_synapse_plot_matrix = config.get(
-                "max_ram_synapse_plot_matrix", self.max_ram_synapse_plot_matrix
-            )
-            max_ram_trace_plot_matrix = config.get(
-                "max_ram_trace_plot_matrix", self.max_ram_trace_plot_matrix
-            )
             theme = config.get("theme", self.theme)
             llm_provider = config.get("llm_provider", self.llm_provider)
             llm_model = config.get("llm_model", self.llm_model)
@@ -289,6 +282,7 @@ class GuiSettings:
             import_directory = config.get("import_directory", "")
             fov_auto_brightness = config.get("fov_auto_brightness", True)
             recent_projects = config.get("recent_projects", [])
+            quick_load_template = config.get("quick_load_template", "")
             # Settings files from before the Project tree lack these keys:
             # such users get the default layout.
             tree_visible = config.get("project_tree_visible", True)
@@ -306,30 +300,6 @@ class GuiSettings:
 
             # setting values
             self.__dict__["plugin_settings"] = _load_plugin_settings(config)
-            try:
-                self.__dict__["max_ram_synapse_plot_matrix"] = max(
-                    0, int(max_ram_synapse_plot_matrix)
-                )
-                self.logger.info(
-                    f"Loaded max RAM for synapse plot matrix from config file {config_file}: {max_ram_synapse_plot_matrix}"
-                )
-            except ValueError:
-                self.logger.warning(
-                    f"Invalid max RAM synapse plot matrix in config file {config_file}: {max_ram_synapse_plot_matrix}. Restoring default of 256MB"
-                )
-                self.__dict__["max_ram_synapse_plot_matrix"] = 256
-            try:
-                self.__dict__["max_ram_trace_plot_matrix"] = max(
-                    0, int(max_ram_trace_plot_matrix)
-                )
-                self.logger.info(
-                    f"Loaded max RAM for trace plot matrix from config file {config_file}: {max_ram_trace_plot_matrix}"
-                )
-            except ValueError:
-                self.logger.warning(
-                    f"Invalid max RAM trace plot matrix in config file {config_file}: {max_ram_trace_plot_matrix}. Restoring default of 256MB"
-                )
-                self.__dict__["max_ram_trace_plot_matrix"] = 256
             if theme in theme_module.THEMES:
                 self.__dict__["theme"] = theme
                 self.logger.info(
@@ -392,6 +362,12 @@ class GuiSettings:
                     f"{recent_projects!r}. Restoring empty list"
                 )
                 self.__dict__["recent_projects"] = []
+            if isinstance(quick_load_template, str):
+                self.__dict__["quick_load_template"] = (
+                    str(pathlib.Path(quick_load_template).resolve())
+                    if quick_load_template
+                    else ""
+                )
         except Exception as e:
             self.logger.warning(f"Could not load config file: {e}")
             self.logger.exception(e)

@@ -41,11 +41,10 @@ if TYPE_CHECKING:
     pass
 
 from neuroseq.background_jobs import SimulationGuard
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
-from neuroseq.devices.syscon2.gui.export_dialog import StimulationGeneratorDialog
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
 from tests import wait_timeout
@@ -177,30 +176,6 @@ def qmessagebox_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, str]]:
         monkeypatch.setattr(
             QtWidgets.QMessageBox, method_name, _make_callback(method_name)
         )
-
-    # Also intercept _show_scrollable_message, which the sanity-check dialog uses
-    # instead of the static QMessageBox methods.  Map the QMessageBox.Icon to a
-    # string name so tests can assert on it the same way.
-    _icon_to_name = {
-        QtWidgets.QMessageBox.Icon.Information: "information",
-        QtWidgets.QMessageBox.Icon.Warning: "warning",
-        QtWidgets.QMessageBox.Icon.Critical: "critical",
-    }
-
-    def _mock_scrollable(
-        self: Any,
-        title: str,
-        text: str,
-        icon: QtWidgets.QMessageBox.Icon = QtWidgets.QMessageBox.Icon.Information,
-        extra_button_text: str | None = None,
-    ) -> bool:
-        name = _icon_to_name.get(icon, "information")
-        calls.append({"name": name, "title": title, "text": text})
-        return False  # extra button not clicked
-
-    monkeypatch.setattr(
-        StimulationGeneratorDialog, "_show_scrollable_message", _mock_scrollable
-    )
 
     return calls
 
@@ -410,8 +385,8 @@ def make_synapse_data():
 
 
 @pytest.fixture
-def test_experiment(make_trace_data, make_spike_data) -> Experiment:
-    return Experiment(
+def test_experiment(make_trace_data, make_spike_data) -> Data:
+    return Data(
         "test_exp",
         1.0,
         [0.0, 0.5, 1.0],
@@ -423,9 +398,9 @@ def test_experiment(make_trace_data, make_spike_data) -> Experiment:
 
 
 @pytest.fixture
-def test_experiments(make_trace_data, make_spike_data) -> list[Experiment]:
+def test_experiments(make_trace_data, make_spike_data) -> list[Data]:
     return [
-        Experiment(
+        Data(
             "e1",
             0.2,
             [0.0, 0.2],
@@ -434,7 +409,7 @@ def test_experiments(make_trace_data, make_spike_data) -> list[Experiment]:
                 make_spike_data(n_neurons=3, max_time_secs=0.2),
             ],
         ),
-        Experiment(
+        Data(
             "e2",
             0.5,
             [0.0, 0.15, 0.35, 0.5],

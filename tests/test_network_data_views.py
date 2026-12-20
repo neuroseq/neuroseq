@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 from pytestqt.qtbot import QtBot
 
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.project import Project
 from neuroseq.project_workspace import ProjectWorkspace
 from neuroseq.workspace_selection import WorkspaceSelection
@@ -14,8 +14,8 @@ from tests.fake_network import FakeNetwork
 from tests.fake_network import spiking_capabilities
 
 
-def _group(name, network_id, make_trace_data, make_spike_data) -> Experiment:
-    return Experiment(
+def _group(name, network_id, make_trace_data, make_spike_data) -> Data:
+    return Data(
         name,
         1.0,
         [0.0],

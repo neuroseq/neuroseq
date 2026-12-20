@@ -44,7 +44,7 @@ def test_scroll_area_wraps_widget_and_is_resizable(qtbot) -> None:
 def test_detached_plot_panels_get_and_keep_the_project_limits(qtbot) -> None:
     import numpy as np
 
-    from neuroseq.data import Experiment
+    from neuroseq.data import Data
     from neuroseq.data import SpikeData
     from neuroseq.data import TraceData
     from neuroseq.project import Project
@@ -56,7 +56,7 @@ def test_detached_plot_panels_get_and_keep_the_project_limits(qtbot) -> None:
     project = Project()
     trace = TraceData("trace", np.zeros((3, 40)), np.arange(3), "mV", 0.001)
     spikes = SpikeData("spikes", np.array([0, 1]), np.array([0.001, 0.002]))
-    project.add_experiment(Experiment("E", 0.04, [], [trace, spikes]))
+    project.add_experiment(Data("E", 0.04, [], [trace, spikes]))
     gui.update_project(project)
     gui._apply_trace_selection("E :: trace")
     gui.selection.set_spike("E :: spikes")

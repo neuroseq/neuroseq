@@ -225,18 +225,18 @@ class InputData:
         return out
 
 
-Data = TraceData | SpikeData | SynapseData | CurveData | InputData
+DataType = TraceData | SpikeData | SynapseData | CurveData | InputData
 
 
 @dataclass
-class Experiment:
-    """A data class representing a neuroscience experiment.
+class Data:
+    """A group of recorded or simulated neuroscience data.
 
     Attributes:
-        name (str): The name of the experiment.
-        duration (float): The total duration of the experiment in seconds.
+        name (str): The name of the data group.
+        duration (float): The total duration of the data group in seconds.
         timepoints (list[float]): A list of timepoints at which data was appended
-        data (list[Data]): A list of data objects (TraceData, SpikeData, SynapseData) associated with the experiment.
+        data (list[DataType]): The datasets associated with the group.
         description (str): Free-text note about the recording or run, edited in
             File -> Manage Data.
     """
@@ -244,7 +244,7 @@ class Experiment:
     name: str
     duration: float
     timepoints: list[float]
-    data: list[Data]
+    data: list[DataType]
     description: str = ""
     #: Network whose runs produced this group (None: imported/legacy data).
     network_id: str | None = None

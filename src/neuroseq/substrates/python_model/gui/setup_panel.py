@@ -22,6 +22,9 @@ class PythonModelSetupPanel(QtWidgets.QWidget):
         project: Project,
         context: NetworkPanelContext,
         parent: QtWidgets.QWidget | None = None,
+        *,
+        source_label: str | None = None,
+        show_reload: bool = True,
     ) -> None:
         super().__init__(parent)
         self.network = network
@@ -30,7 +33,9 @@ class PythonModelSetupPanel(QtWidgets.QWidget):
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         form = QtWidgets.QFormLayout()
-        self.lbl_source = QtWidgets.QLabel(network.source, self)
+        self.lbl_source = QtWidgets.QLabel(
+            network.source if source_label is None else source_label, self
+        )
         self.lbl_source.setWordWrap(True)
         self.lbl_source.setTextInteractionFlags(
             self.lbl_source.textInteractionFlags()
@@ -43,6 +48,7 @@ class PythonModelSetupPanel(QtWidgets.QWidget):
             "Load the simulate() function again (after editing the file)."
         )
         self.btn_reload.clicked.connect(self.reload)
+        self.btn_reload.setVisible(show_reload)
         layout.addWidget(self.btn_reload)
         self.params = copy.deepcopy(network.params)
         self.tree = PythonModelParamsTree(self.params, parent=self)

@@ -25,15 +25,6 @@ THEMES = (
 )
 
 
-def ram_spin(value: int, parent: QtWidgets.QWidget) -> QtWidgets.QSpinBox:
-    spin = QtWidgets.QSpinBox(parent)
-    spin.setRange(0, 1_000_000)
-    spin.setSuffix(" MB")
-    spin.setSpecialValueText("no limit")
-    spin.setValue(int(value))
-    return spin
-
-
 class GeneralPage(QtWidgets.QWidget):
     def __init__(
         self,
@@ -55,11 +46,6 @@ class GeneralPage(QtWidgets.QWidget):
             lambda i: apply_theme(str(self.cmb_theme.itemData(i)))
         )
         form.addRow("Theme", self.cmb_theme)
-        self.spn_trace_ram = ram_spin(settings.max_ram_trace_plot_matrix, self)
-        self.spn_trace_ram.valueChanged.connect(
-            lambda v: setattr(settings, "max_ram_trace_plot_matrix", int(v))
-        )
-        form.addRow("Trace plot RAM limit", self.spn_trace_ram)
         self.chk_developer = QtWidgets.QCheckBox("Offer developer substrates", self)
         self.chk_developer.setChecked(bool(settings.developer_mode))
         self.chk_developer.setToolTip(

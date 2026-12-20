@@ -8,37 +8,6 @@ import numpy as np
 from neuroseq.stimulation.stim import DrawStimType
 from neuroseq.stimulation.stim_timing import milliseconds_to_samples_nearest
 
-# Beethoven "Für Elise" opening phrase as used in Kriener et al., 2024 (Fig. 2).
-# Each entry is a pitch index (int) or a tuple of two simultaneous pitch indices
-# (chord). Max pitch index is 12, so 13 visible neurons cover all pitches.
-# Source: sequence-learning/scripts/patterns/fuer_elise_original.txt
-FUER_ELISE_INTRO: list[int | tuple[int, ...]] = [
-    0,
-    1,
-    0,
-    1,
-    0,
-    4,
-    2,
-    3,
-    (5, 11),
-    (5, 10),
-    8,
-    7,
-    6,
-    5,
-    (4, 12),
-    (4, 10),
-    (4, 9),
-    7,
-    3,
-    4,
-    (5, 11),
-    (5, 10),
-    (5, 8),
-    5,
-]
-
 
 def _validate_common(
     n_neurons: int,
@@ -107,8 +76,7 @@ def generate_sequential(
 
     The whole sequence is played `repeats` times back to back (#586); each
     repeat ends with its trailing inter-pulse interval, like a single pass.
-    Each neuron fires `pulse_repetitions` pulses before the next one starts,
-    as each note does in generate_fuer_elise (#613).
+    Each neuron fires `pulse_repetitions` pulses before the next one starts.
     """
     pulse_n, ipi_n = _validate_common(
         n_neurons=n_neurons,
@@ -159,44 +127,6 @@ def generate_simultaneous(
     for repeat_index in range(repeats):
         t0 = repeat_index * (pulse_n + ipi_n)
         values[t0 : t0 + pulse_n, :] = magnitude
-    return values
-
-
-def generate_fuer_elise(
-    n_neurons: int,
-    pulse_ms: float,
-    ipi_ms: float,
-    magnitude: float,
-    repeats: int,
-    dt_seconds: float,
-    pulse_repetitions: int = 1,
-) -> np.ndarray:
-    pulse_n, ipi_n = _validate_common(
-        n_neurons=max(1, n_neurons),
-        pulse_ms=pulse_ms,
-        ipi_ms=ipi_ms,
-        repeats=repeats,
-        dt_seconds=dt_seconds,
-    )
-    if pulse_repetitions < 1:
-        raise ValueError("pulse_repetitions must be at least 1")
-    n_events = len(FUER_ELISE_INTRO)
-    event_n = pulse_repetitions * (pulse_n + ipi_n)
-    total_n = repeats * n_events * event_n
-    values = np.zeros((total_n, n_neurons), dtype=float)
-    for repeat_index in range(repeats):
-        repeat_offset = repeat_index * n_events * event_n
-        for event_index, event in enumerate(FUER_ELISE_INTRO):
-            pitches = event if isinstance(event, tuple) else (event,)
-            for pulse_index in range(pulse_repetitions):
-                t0 = (
-                    repeat_offset
-                    + event_index * event_n
-                    + pulse_index * (pulse_n + ipi_n)
-                )
-                for pitch in pitches:
-                    if 0 <= pitch < n_neurons:
-                        values[t0 : t0 + pulse_n, pitch] = magnitude
     return values
 
 

@@ -80,7 +80,7 @@ Project (project.py)          — top-level state container
 ├── networks                  — NeuralNetwork objects (core/network.py), any number, any
 │                               substrate; created by adapters in substrates/<kind>/
 ├── StimArray (stimulation/stim.py) — stimulation sequences (the protocol library)
-├── Experiment (data.py)      — data groups: imported data and the runs of networks
+├── Data (data.py)            — data groups: imported data and the runs of networks
 │                               (network_id, run provenance, dataset kinds)
 └── Cellpose info             — cell segmentation for hardware mapping
 
@@ -159,19 +159,19 @@ dialog and its helpers sit together in one package rather than in global
 
 ### Key source files
 
-| File                                     | Purpose                                                                 |
-| ---------------------------------------- | ----------------------------------------------------------------------- |
-| `gui.py`                                 | Main window shell and project tabs (~350 lines)                         |
-| `project_workspace.py`                   | Per-tab workspace, menus, all action wiring (~3900 lines)               |
-| `stimulation/stim_editor.py`             | Interactive 2D stim editing, undo/redo (~1600 lines)                    |
-| `export/exporter_syscon2.py`             | Hardware script generation for HOLO4D (~4000 lines)                     |
-| `export/stimulation_generator_dialog.py` | Export config GUI and sanity checks (~1300 lines)                       |
-| `core/`                                  | Substrate-agnostic network interface (Qt-free); see Packages above      |
-| `data.py`                                | Core dataclasses: `TraceData`, `SpikeData`, `SynapseData`, `Experiment` |
-| `stimulation/stim.py`                    | `StimArray`, `StimType` enum, draw profile types                        |
-| `utils.py`                               | Cross-cutting helpers: decorators, array utilities, data handling       |
-| `example_projects/`                      | Individual project factories grouped into `neurons/` and `networks/`    |
-| `conftest.py` (tests/)                   | Comprehensive pytest fixtures for Qt, simulator, projects (~900 lines)  |
+| File                                     | Purpose                                                                |
+| ---------------------------------------- | ---------------------------------------------------------------------- |
+| `gui.py`                                 | Main window shell and project tabs (~350 lines)                        |
+| `project_workspace.py`                   | Per-tab workspace, menus, all action wiring (~3900 lines)              |
+| `stimulation/stim_editor.py`             | Interactive 2D stim editing, undo/redo (~1600 lines)                   |
+| `export/exporter_syscon2.py`             | Hardware script generation for HOLO4D (~4000 lines)                    |
+| `export/stimulation_generator_dialog.py` | Export config GUI and sanity checks (~1300 lines)                      |
+| `core/`                                  | Substrate-agnostic network interface (Qt-free); see Packages above     |
+| `data.py`                                | Core dataclasses: `TraceData`, `SpikeData`, `SynapseData`, `Data`      |
+| `stimulation/stim.py`                    | `StimArray`, `StimType` enum, draw profile types                       |
+| `utils.py`                               | Cross-cutting helpers: decorators, array utilities, data handling      |
+| `example_projects/`                      | Individual project factories grouped into `neurons/` and `networks/`   |
+| `conftest.py` (tests/)                   | Comprehensive pytest fixtures for Qt, simulator, projects (~900 lines) |
 
 ### Visualization widgets
 
@@ -246,5 +246,4 @@ Schema 3 (current): `project_metadata.json` lists `networks` (`id`, `name`, `kin
 - `pyqtgraph!=0.14.0` is excluded due to known bugs
 - `pyparsing!=3.2.4` excluded due to SysCon2 parsing regression
 - GPU monitoring uses `nvidia-ml-py` (optional, gracefully absent on non-NVIDIA systems)
-- The `external_simulation_example/` directory is excluded from ruff and mypy
 - Example models in `src/neuroseq/example_models/` are excluded from pre-commit hooks

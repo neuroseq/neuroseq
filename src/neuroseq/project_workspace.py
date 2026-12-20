@@ -46,7 +46,7 @@ from neuroseq.core.runs import RunStatus
 from neuroseq.core.substrates import imaging_ops
 from neuroseq.core.substrates import imported_data_substrate
 from neuroseq.core.substrates import substrates
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import InputData
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
@@ -1264,10 +1264,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         gc.collect()
         self.load_project(default_project())
 
-    def _load_example_project(self, generator: Callable[[], Project]) -> None:
-        gc.collect()
-        self.load_project(generator())
-
     def btn_open_clicked(self) -> None:
         # Opens in a new tab (see load_project), so there is nothing to
         # discard here -- the current tab's project is left untouched.
@@ -1459,6 +1455,18 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         if action is not None and not action.isChecked():
             action.trigger()
 
+    def _copy_project_segmentation(self, project: Project) -> None:
+        ops = imaging_ops()
+        self.last_segmentation_import = clone_segmentation(
+            ops.biological_network_state(project).cell_segmentation
+            if ops is not None
+            else None
+        )
+        if ops is not None:
+            ops.set_biological_network_field(
+                project, "cell_segmentation", self.last_segmentation_import
+            )
+
     def load_project(
         self, project: str | pathlib.Path | Project, new_tab: bool = True
     ) -> None:
@@ -1479,12 +1487,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
         if isinstance(project, Project):
             self.logger.info("Project loaded from Project object")
-            self.last_segmentation_import = clone_segmentation(
-                imaging_ops().biological_network_state(project).cell_segmentation
-            )
-            imaging_ops().set_biological_network_field(
-                project, "cell_segmentation", self.last_segmentation_import
-            )
+            self._copy_project_segmentation(project)
             _place(project)
             return
 
@@ -1505,12 +1508,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 return
             self.logger.info(f"Project loaded from {filename}")
             self.settings.add_recent_project(str(filename))
-            self.last_segmentation_import = clone_segmentation(
-                imaging_ops().biological_network_state(result).cell_segmentation
-            )
-            imaging_ops().set_biological_network_field(
-                result, "cell_segmentation", self.last_segmentation_import
-            )
+            self._copy_project_segmentation(result)
             _place(result)
             self._warn_about_unavailable_networks(result)
 
@@ -1588,12 +1586,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.custom_analysis_widget.clear_data()
         self._last_custom_analysis = None
         if self.project is not None:
-            self.last_segmentation_import = clone_segmentation(
-                imaging_ops().biological_network_state(self.project).cell_segmentation
-            )
-            imaging_ops().set_biological_network_field(
-                self.project, "cell_segmentation", self.last_segmentation_import
-            )
+            self._copy_project_segmentation(self.project)
 
         # A replaced project must not inherit the previous run's Design dynamic
         # input state (plots, log, EPSP history) or static pattern designer;
@@ -1676,6 +1669,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         e.g. holographic stimulation export)."""
         if (
             self.project is None
+            or imaging_ops() is None
             or imaging_ops().biological_network_state(self.project).cell_segmentation
             is None
         ):
@@ -1800,14 +1794,10 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
     @with_wait_cursor
     def set_neuron(self, cmb_name: str) -> None:
-        self.project.max_ram_trace_plot_matrix = self.settings.max_ram_trace_plot_matrix
         self._apply_trace_selection(cmb_name)
 
     @with_wait_cursor
     def set_synapse(self, cmb_name: str) -> None:
-        self.project.max_ram_synapse_plot_matrix = (
-            self.settings.max_ram_synapse_plot_matrix
-        )
         data = self.project.get_data(cmb_name, SynapseData)
         self.heatmap_widget.set_data(data)
         self.data_views.show_network_structure()
@@ -2066,7 +2056,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
     def _append_experimental_data(
         self,
-        experiment: Experiment,
+        experiment: Data,
         calcium_videos: Sequence[Any] = (),
     ) -> None:
         """Ask whether to add ``experiment`` as a new data group or append it
@@ -2459,7 +2449,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 else []
             )
             self._append_experimental_data(
-                Experiment(
+                Data(
                     dialog.experiment_name,
                     dialog.experiment_duration,
                     [],
@@ -2480,7 +2470,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         """Add each file of a batch TIFF import (#643) as its own data group,
         named after the file, with its movie in the Imaging tab - all as one
         undoable step."""
-        experiments: list[Experiment] = []
+        experiments: list[Data] = []
         videos: list[Any] = []
         for item in dialog.batch_imports:
             if item.status != "imported":
@@ -2488,7 +2478,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             name = self.project.unique_experiment_name(
                 item.path.stem, also_taken=[e.name for e in experiments]
             )
-            experiments.append(Experiment(name, item.duration, [], item.data))
+            experiments.append(Data(name, item.duration, [], item.data))
             videos.append(
                 imaging_ops().CalciumVideoSpec(
                     [item.path],
@@ -2787,7 +2777,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def _delete_segmentation(self) -> None:
         """Remove stored cellpose data from both GUI and project."""
         self.last_segmentation_import = None
-        if self.project is not None:
+        if self.project is not None and imaging_ops() is not None:
             imaging_ops().set_segmentation(self.project, None)
             self.update_limits()
         if hasattr(self, "spatial_footprint_widget"):
@@ -2810,6 +2800,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         silently overwriting the currently-open one)."""
         if (
             self.project is None
+            or imaging_ops() is None
             or imaging_ops().biological_network_state(self.project).cell_segmentation
             is None
         ):
@@ -3075,6 +3066,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
                 self.calcium_video_widget,
             )
             and not self._selected_network_has_fov()
+            and imaging_ops() is not None
         ):
             # Imaging data just arrived: select the network holding it, whose
             # field of view the imaging views show.

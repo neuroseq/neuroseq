@@ -3,15 +3,12 @@ control (refactor phase 11)."""
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import numpy as np
 import pytest
 
 from neuroseq.core.capabilities import ObservableKind
 from neuroseq.core.capabilities import StateContinuity
 from neuroseq.core.id_assignment import IdAssignment
-from neuroseq.core.links import LinkKind
 from neuroseq.core.links import NeuronMap
 from neuroseq.core.neurons import NeuronEntry
 from neuroseq.core.neurons import NeuronId
@@ -19,15 +16,12 @@ from neuroseq.core.neurons import NeuronLocator
 from neuroseq.core.neurons import NeuronRegistry
 from neuroseq.core.runs import Readout
 from neuroseq.data import SpikeData
-from neuroseq.observation import CalciumObservation
 from neuroseq.project import Project
 from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.stimulation.dynamic_input.cross_network import CrossNetworkLoop
 from neuroseq.stimulation.dynamic_input.cross_network import LoopSide
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
-from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
-from neuroseq.substrates.biological_network.fov_matching import match_fovs
 from neuroseq.transduce import SpikesToPulses
 from tests.fake_network import FakeNetwork
 from tests.fake_network import spiking_capabilities
@@ -45,45 +39,10 @@ def _registry(points) -> NeuronRegistry:
     )
 
 
-def test_links_round_trip_and_go_with_their_network(tmp_path: Path) -> None:
-    project = Project()
-    first, second = BiologicalNetwork(name="FOV 1"), BiologicalNetwork(name="FOV 2")
-    project.add_network(first)
-    project.add_network(second)
-    link = project.add_link(
-        LinkKind.SAME_TISSUE,
-        first.id,
-        second.id,
-        NeuronMap(((NeuronId(0), NeuronId(3)),)),
-        note="slice 7",
-    )
-    with pytest.raises(ValueError):
-        project.add_link(LinkKind.TWIN, first.id, first.id)
-    project.save(tmp_path / "links.nseq", ALL)
-    loaded = Project(tmp_path / "links.nseq")
-    assert loaded.links == [link]
-    assert loaded.links_of(second.id) == [link]
-    loaded.remove_network(first.id)
-    assert loaded.links == []
-
-
 def test_an_id_assignment_carries_over_a_link() -> None:
     neuron_map = NeuronMap(((NeuronId(0), NeuronId(5)), (NeuronId(1), NeuronId(2))))
     carried = IdAssignment.identity(3).via(neuron_map)
     assert carried.targets == (NeuronId(5), NeuronId(2), None)
-
-
-def test_two_overlapping_fovs_are_matched() -> None:
-    rng = np.random.default_rng(1)
-    cells = rng.uniform(0, 200, size=(30, 2))
-    shift = np.array([37.0, -12.0])
-    # FOV 2 sees the first 20 cells shifted, plus 5 cells of its own.
-    second = np.vstack([cells[:20] + shift, rng.uniform(300, 400, size=(5, 2))])
-    neuron_map = match_fovs(_registry(cells), _registry(second), max_distance_px=3.0)
-    assert len(neuron_map.pairs) == 20
-    assert all(int(a) == int(b) for a, b in neuron_map.pairs)
-    given = match_fovs(_registry(cells), _registry(second), offset_px=(37.0, -12.0))
-    assert given == neuron_map
 
 
 def _fake(name: str, threshold: float = 0.5, **kwargs) -> FakeNetwork:
@@ -134,24 +93,6 @@ def test_a_broadcast_with_errors_runs_nothing() -> None:
     with pytest.raises(ValueError, match="Mute"):
         project.run_broadcast([a.id, mute.id], 0.1)
     assert not a.submitted
-
-
-def test_calcium_observation_gives_the_biological_network_kinds() -> None:
-    spikes = SpikeData(
-        "spikes", np.array([0, 0, 1], np.uint32), np.array([0.1, 0.5, 0.2])
-    )
-    readout = Readout([spikes], {"spikes": ObservableKind.SPIKES}, t0_s=2.0)
-    model = CalciumObservation(noise_sd=0.0)
-    observed = model.observe(readout, np.random.default_rng(0))
-    assert set(observed.kinds.values()) == model.output_kinds
-    assert observed.t0_s == 2.0
-    dff = observed.datasets[0]
-    assert dff.traces.shape[0] == 2 and dff.dt == pytest.approx(1 / 30)
-    # The trace rises after each spike and decays again.
-    peak = int(np.argmax(dff.traces[0]))
-    assert dff.traces[0, peak] > 0.1 and dff.traces[0, -1] < 0.01
-    again = model.observe(readout, np.random.default_rng(0))
-    np.testing.assert_array_equal(again.datasets[0].traces, dff.traces)
 
 
 def test_spikes_become_pulses_on_mapped_channels() -> None:

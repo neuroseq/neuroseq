@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.project import Project
 from neuroseq.project_tree_model import SECTION_DATA
 from neuroseq.project_tree_model import SECTION_LINKS
@@ -22,7 +22,7 @@ def test_empty_project_has_inputs_networks_and_data_but_no_links() -> None:
     assert find_node(nodes, SECTION_LINKS) is None
 
 
-def test_group_state_counts_runs(test_experiments: list[Experiment]) -> None:
+def test_group_state_counts_runs(test_experiments: list[Data]) -> None:
     project = Project()
     first = test_experiments[0]
     first.runs = [{"network_name": "x"}, {"network_name": "x"}]

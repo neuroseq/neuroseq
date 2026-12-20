@@ -92,6 +92,43 @@ def render_analysis(widget, data, neuron_slice, time_slice):
 """
 
 
+def test_discovered_analysis_can_compute_without_a_widget(
+    isolate_user_plugin_dir, make_trace_data
+):
+    from neuroseq.analysis_plugins import evaluate_analysis
+
+    isolate_user_plugin_dir.mkdir(parents=True, exist_ok=True)
+    (isolate_user_plugin_dir / "metric.py").write_text(
+        USER_PLUGIN.format(plugin_id="routine_metric")
+        + '\ndef compute_analysis(data, context):\n    return {"mse": float((data.traces ** 2).mean()) * context["scale"]}\n'
+    )
+    plugin = next(p for p in discover_analysis_plugins() if p.id == "routine_metric")
+    data = make_trace_data(n_neurons=2, n_timestamps=10)
+    result = evaluate_analysis(plugin, data, {"scale": 2.0})
+    assert result["mse"] == pytest.approx(float((data.traces**2).mean()) * 2)
+
+
+def test_routine_analysis_rejects_render_only_or_incompatible_plugins(make_trace_data):
+    from neuroseq.analysis_plugins import AnalysisPlugin
+    from neuroseq.analysis_plugins import evaluate_analysis
+    from neuroseq.core.capabilities import ObservableKind
+
+    data = make_trace_data(n_neurons=2, n_timestamps=10)
+    plugin = AnalysisPlugin("test", "Test", "", lambda *a: None)
+    with pytest.raises(ValueError, match="compute_analysis"):
+        evaluate_analysis(plugin, data)
+    plugin = AnalysisPlugin(
+        "test",
+        "Test",
+        "",
+        lambda *a: None,
+        requires=frozenset({ObservableKind.SPIKES}),
+        compute=lambda d, c: {},
+    )
+    with pytest.raises(ValueError, match="analyses"):
+        evaluate_analysis(plugin, data, kind=ObservableKind.MEMBRANE_VOLTAGE)
+
+
 def test_discover_includes_user_plugins_without_shadowing_builtins(
     isolate_user_plugin_dir, caplog
 ) -> None:

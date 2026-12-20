@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.project import Project
 from neuroseq.stimulation.stim import StimArray
 from neuroseq.stimulation.stim import StimType
@@ -10,7 +10,7 @@ from neuroseq.workspace_selection import WorkspaceSelection
 from neuroseq.workspace_selection import any_data_names
 
 
-def _project(test_experiments: list[Experiment]) -> Project:
+def _project(test_experiments: list[Data]) -> Project:
     project = Project()
     for experiment in test_experiments:
         project.add_experiment(experiment)
@@ -34,7 +34,7 @@ def test_set_notifies_only_on_change() -> None:
 
 
 def test_reconcile_falls_back_to_the_first_name_like_the_old_combos(
-    test_experiments: list[Experiment],
+    test_experiments: list[Data],
 ) -> None:
     project = _project(test_experiments)
     selection = WorkspaceSelection()
@@ -53,7 +53,7 @@ def test_reconcile_falls_back_to_the_first_name_like_the_old_combos(
 
 
 def test_reconcile_picks_the_active_network(
-    test_experiments: list[Experiment],
+    test_experiments: list[Data],
 ) -> None:
     from tests.fake_network import FakeNetwork
 
@@ -86,7 +86,7 @@ def test_the_selection_follows_a_renamed_group_and_data_set() -> None:
     project = Project()
     for group in ("A", "B"):
         trace = TraceData(f"t{group}", np.zeros((1, 4)), np.array([0]), "mV", 0.001)
-        project.add_experiment(Experiment(group, 1.0, [0.0, 1.0], [trace]))
+        project.add_experiment(Data(group, 1.0, [0.0, 1.0], [trace]))
     selection = WorkspaceSelection()
     selection.set("trace", "B :: tB")
     selection.set("any_data", "B :: tB [trace]")
@@ -114,7 +114,7 @@ def test_a_clicked_selection_is_followed_through_a_rename() -> None:
     project = Project()
     for group in ("A", "B"):
         trace = TraceData("v", np.zeros((1, 4)), np.array([0]), "mV", 0.001)
-        project.add_experiment(Experiment(group, 1.0, [0.0, 1.0], [trace]))
+        project.add_experiment(Data(group, 1.0, [0.0, 1.0], [trace]))
     selection = WorkspaceSelection()
     selection.project_source = lambda: project
     selection.set("trace", "A :: v")

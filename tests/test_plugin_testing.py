@@ -11,15 +11,11 @@ import pytest
 
 from neuroseq.core.devices import BaseDeviceAdapter
 from neuroseq.core.devices import devices
-from neuroseq.core.processing import REGISTRY as TOOLS
 from neuroseq.core.processing import BaseProcessingPlugin
-from neuroseq.core.processing import ProcessingRole
 from neuroseq.core.processing import tools
 from neuroseq.plugin_testing import assert_conforms
 from neuroseq.plugin_testing import check_segmenter
-from neuroseq.plugin_testing import check_state_round_trip
 from neuroseq.plugin_testing import plugin_problems
-from neuroseq.plugin_testing import registered_plugin
 
 TEMPLATE = Path(__file__).parents[1] / "examples" / "neuroseq_plugin_template"
 
@@ -50,20 +46,6 @@ def test_the_template_plugin_conforms_and_segments(template) -> None:
     assert len(np.unique(template.segment(image))) == 2
 
 
-def test_an_installed_template_becomes_a_networks_segmenter(template) -> None:
-    from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
-
-    TOOLS._discover()
-    TOOLS.register(template)
-    try:
-        assert registered_plugin("threshold", ProcessingRole.SEGMENTER) is template
-        network = BiologicalNetwork(name="Mine")
-        network.set_plugin("segmenter", "threshold")
-        assert network.segmenter() is template
-    finally:
-        TOOLS._registry.pop("threshold", None)
-
-
 class _Broken:
     kind = "broken"
     display_name = "Broken"
@@ -87,17 +69,6 @@ def test_the_kit_names_every_problem() -> None:
     )
     with pytest.raises(AssertionError, match="Plugin broken"):
         assert_conforms(_Broken())
-
-
-def test_saved_settings_survive_a_round_trip() -> None:
-    from neuroseq.devices.syscon2.biological_network_settings import (
-        SysCon2BiologicalNetworkSettings,
-    )
-
-    syscon2 = next(p for p in devices() if p.kind == "syscon2")
-    settings = SysCon2BiologicalNetworkSettings(template_text="PROTOCOL template")
-    saved = check_state_round_trip(syscon2, settings)
-    assert saved == {"syscon2_export_template_text": "PROTOCOL template"}
 
 
 class _KeywordOwnerStimulator(BaseDeviceAdapter):
@@ -145,51 +116,6 @@ class _ImagerThatSegments(BaseDeviceAdapter, BaseProcessingPlugin):
 
 def test_a_plugin_of_both_families_subclasses_both_bases() -> None:
     assert plugin_problems(_ImagerThatSegments()) == []
-
-
-def test_a_plugin_registered_in_one_family_says_so_for_the_other() -> None:
-    from neuroseq.core.devices import REGISTRY as DEVICES
-    from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
-
-    DEVICES._discover()
-    DEVICES.register(_ImagerThatSegments())  # only under the device entry point
-    try:
-        network = BiologicalNetwork(name="Mine")
-        network.set_plugin("segmenter", "threshold")
-        assert "entry point in the 'neuroseq.processing' group" in (
-            network.why_unavailable("segmenter") or ""
-        )
-    finally:
-        DEVICES._registry.pop("threshold", None)
-
-
-def test_a_plugin_under_the_wrong_group_is_told_which_group(
-    template, monkeypatch
-) -> None:
-    """A segmenter whose entry point is in the device group is refused there;
-    the network says which group it needs instead of 'not installed'."""
-    from neuroseq.core.devices import REGISTRY as DEVICES
-    from neuroseq.substrates.biological_network.adapter import BiologicalNetwork
-
-    class EntryPoint:
-        name = "threshold"
-
-        def load(self):
-            return template
-
-    monkeypatch.setattr(
-        "neuroseq.core.plugins.metadata.entry_points",
-        lambda group: [EntryPoint()] if group == "neuroseq.devices" else [],
-    )
-    DEVICES.reset_for_tests()
-    try:
-        network = BiologicalNetwork(name="Mine")
-        network.set_plugin("segmenter", "threshold")
-        reason = network.why_unavailable("segmenter") or ""
-        assert "registered under the 'neuroseq.devices' entry-point group" in reason
-        assert "'neuroseq.processing' group" in reason
-    finally:
-        DEVICES.reset_for_tests()
 
 
 def test_the_bundled_plugins_have_a_well_formed_window_side() -> None:

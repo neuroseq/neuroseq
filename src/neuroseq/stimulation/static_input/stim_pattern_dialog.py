@@ -1,19 +1,16 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import numpy as np
 from qtpy import QtWidgets
 
 from neuroseq.qt_helpers import SelfRaisingDialog
-from neuroseq.stimulation.static_input.stim_patterns import generate_fuer_elise
-from neuroseq.stimulation.static_input.stim_patterns import generate_per_neuron
-from neuroseq.stimulation.static_input.stim_patterns import generate_ramp
-from neuroseq.stimulation.static_input.stim_patterns import generate_sequential
-from neuroseq.stimulation.static_input.stim_patterns import generate_simultaneous
+from neuroseq.static_input_plugins import StaticInputContext as StimPatternContext
+from neuroseq.static_input_plugins import StaticInputParameters
+from neuroseq.static_input_plugins import discover_static_input_designers
 from neuroseq.stimulation.static_input.stim_patterns import is_finite_number
 from neuroseq.stimulation.static_input.stim_patterns import parse_neuron_indices
-from neuroseq.stimulation.stim import DrawStimType
 
 if TYPE_CHECKING:
     from neuroseq.stimulation.stim_editor import StimEditor
@@ -42,14 +39,6 @@ _DEFAULT_STATE: dict[str, float | int | str | bool] = {
 _PATTERN_ALIASES = {"constant": "simultaneous"}
 
 
-@dataclass(slots=True)
-class StimPatternContext:
-    stim_name: str
-    units: str
-    dt_seconds: float
-    n_neurons: int
-
-
 class StimPatternDialog(SelfRaisingDialog):
     """Non-modal dialog, so no Qt parent (see SelfRaisingDialog's
     docstring): a parent sets WM_TRANSIENT_FOR, and on X11/KWin a transient
@@ -59,6 +48,7 @@ class StimPatternDialog(SelfRaisingDialog):
     def __init__(self, editor: StimEditor) -> None:
         super().__init__()
         self.editor = editor
+        self._designers = {d.id: d for d in discover_static_input_designers()}
         self._context: StimPatternContext | None = None
         self.setModal(False)
         self.setWindowTitle("Design static input")
@@ -96,44 +86,17 @@ class StimPatternDialog(SelfRaisingDialog):
 
         pattern_group = QtWidgets.QGroupBox("Pattern type", self)
         pattern_layout = QtWidgets.QVBoxLayout(pattern_group)
-        # The same names in both scopes (#613): "Constant" for specific
-        # neurons was the same pattern as "Simultaneous" for all neurons.
-        self.radio_sequential = QtWidgets.QRadioButton("Sequential", self)
-        self.radio_sequential.setToolTip(
-            "One neuron after another, each firing its pulses in turn."
-        )
-        self.radio_simultaneous = QtWidgets.QRadioButton("Simultaneous", self)
-        self.radio_simultaneous.setToolTip(
-            "All neurons of the scope fire together, with the same magnitude "
-            "every pulse."
-        )
-        self.radio_linear = QtWidgets.QRadioButton("Linear gradient", self)
-        self.radio_linear.setToolTip(
-            "Like Simultaneous, but the magnitude steps linearly from the first "
-            "pulse to the last."
-        )
-        self.radio_ramp = QtWidgets.QRadioButton("Ramp", self)
-        self.radio_ramp.setToolTip(
-            "A continuous linear ramp of the magnitude, repeated."
-        )
-        self.radio_fuer_elise = QtWidgets.QRadioButton("Für Elise", self)
-        self.radio_fuer_elise.setToolTip(
-            "The opening notes of Für Elise on neurons 0-5 (all neurons only)."
-        )
-        self._pattern_buttons = [
-            self.radio_sequential,
-            self.radio_simultaneous,
-            self.radio_linear,
-            self.radio_ramp,
-            self.radio_fuer_elise,
-        ]
-        self._buttons_by_pattern = {
-            "sequential": self.radio_sequential,
-            "simultaneous": self.radio_simultaneous,
-            "linear": self.radio_linear,
-            "ramp": self.radio_ramp,
-            "fuer_elise": self.radio_fuer_elise,
-        }
+        self._buttons_by_pattern: dict[str, QtWidgets.QRadioButton] = {}
+        for key, designer in self._designers.items():
+            button = QtWidgets.QRadioButton(designer.label, pattern_group)
+            button.setToolTip(designer.tooltip)
+            self._buttons_by_pattern[key] = button
+        self._pattern_buttons = list(self._buttons_by_pattern.values())
+        # Stable aliases for the built-in controls used by existing UI code.
+        self.radio_sequential = self._buttons_by_pattern["sequential"]
+        self.radio_simultaneous = self._buttons_by_pattern["simultaneous"]
+        self.radio_linear = self._buttons_by_pattern["linear"]
+        self.radio_ramp = self._buttons_by_pattern["ramp"]
         # A one-neuron scope hides Sequential (#659); remember that it was
         # chosen so widening the scope again (e.g. typing "2" then ", 5")
         # brings it back instead of leaving Constant/Simultaneous selected.
@@ -283,8 +246,10 @@ class StimPatternDialog(SelfRaisingDialog):
                 else self.radio_scope_all
             ).setChecked(True)
             self.edit_neuron_indices.setText(str(values["neuron_indices"]))
-            pattern = str(values["pattern"]).lower()
-            pattern = _PATTERN_ALIASES.get(pattern, pattern)
+            pattern = str(values["pattern"])
+            pattern = _PATTERN_ALIASES.get(pattern.lower(), pattern)
+            if pattern not in self._buttons_by_pattern:
+                pattern = pattern.lower()
             button = self._buttons_by_pattern.get(
                 pattern, self._buttons_by_pattern[str(_DEFAULT_STATE["pattern"])]
             )
@@ -327,11 +292,6 @@ class StimPatternDialog(SelfRaisingDialog):
         self.lbl_neuron_hint.setVisible(not is_all)
         self._updating_scope = True
         try:
-            # Every pattern but Für Elise, whose notes are fixed neurons,
-            # exists in both scopes (#582, #613).
-            self.radio_fuer_elise.setVisible(is_all)
-            if not is_all and self.radio_fuer_elise.isChecked():
-                self.radio_simultaneous.setChecked(True)
             # For one neuron, Sequential and Simultaneous are the same
             # pattern: offer it once, as "Constant" (#659).
             self._single_neuron = self._scope_is_single_neuron()
@@ -356,6 +316,19 @@ class StimPatternDialog(SelfRaisingDialog):
                 ):
                     self.radio_sequential.setChecked(True)
                 self._sequential_hidden_by_scope = False
+            for key, designer in self._designers.items():
+                button = self._buttons_by_pattern[key]
+                visible = (is_all or designer.supports_specific_neurons) and (
+                    not self._single_neuron or not designer.hide_for_single_neuron
+                )
+                button.setVisible(visible)
+                button.setText(
+                    designer.single_neuron_label
+                    if self._single_neuron and designer.single_neuron_label
+                    else designer.label
+                )
+                if not visible and button.isChecked():
+                    self.radio_simultaneous.setChecked(True)
             self.radio_linear.setToolTip(
                 f"Like {self.radio_simultaneous.text()}, but the magnitude (and "
                 "optionally the pulse duration) steps linearly from the first "
@@ -385,51 +358,33 @@ class StimPatternDialog(SelfRaisingDialog):
             # The user picked a pattern; a scope change no longer restores
             # Sequential.
             self._sequential_hidden_by_scope = False
-        is_ramp = self.radio_ramp.isChecked()
-        is_gradient = self.radio_linear.isChecked()
-        is_sequential = self.radio_sequential.isChecked()
-        is_fuer_elise = self.radio_fuer_elise.isChecked()
-        # Every pattern uses either a single magnitude or a start/end value
-        # pair, never both/neither - so "single magnitude" is just "not a
-        # value pair" (Ramp and Linear gradient).
-        uses_value_pair = is_ramp or is_gradient
+        designer = self._designers[self.selected_pattern()]
+        uses_value_pair = designer.uses_value_pair
         uses_single_magnitude = not uses_value_pair
-        uses_pulse_repetitions = is_sequential or is_fuer_elise
+        uses_pulse_repetitions = designer.uses_pulse_repetitions
 
         # Name each value for what it means in the chosen pattern (#613).
-        steps_duration = is_gradient and self.chk_duration_gradient.isChecked()
-        if is_ramp:
-            self.lbl_pulse_ms.setText("Ramp duration (ms):")
-        elif steps_duration:
+        steps_duration = (
+            designer.supports_duration_gradient
+            and self.chk_duration_gradient.isChecked()
+        )
+        if steps_duration:
             self.lbl_pulse_ms.setText("First pulse duration (ms):")
         else:
-            self.lbl_pulse_ms.setText("Pulse duration (ms):")
-        self.lbl_ipi_ms.setText(
-            "Interval between ramps (ms):" if is_ramp else "Inter-pulse interval (ms):"
-        )
-        self.lbl_value1.setText(
-            "Start magnitude:" if is_ramp else "First pulse magnitude:"
-        )
-        self.lbl_value2.setText(
-            "End magnitude:" if is_ramp else "Last pulse magnitude:"
-        )
-        if is_sequential:
-            self.lbl_repeats.setText("Sequence repetitions:")
-        elif is_fuer_elise:
-            self.lbl_repeats.setText("Melody repetitions:")
-        elif is_ramp:
-            self.lbl_repeats.setText("Number of ramps:")
-        else:
-            self.lbl_repeats.setText("Number of pulses:")
-        self.lbl_pulse_repetitions.setText(
-            "Pulses per note:" if is_fuer_elise else "Pulses per neuron:"
-        )
+            self.lbl_pulse_ms.setText(designer.pulse_label)
+        self.lbl_ipi_ms.setText(designer.ipi_label)
+        self.lbl_value1.setText(designer.value1_label)
+        self.lbl_value2.setText(designer.value2_label)
+        self.lbl_repeats.setText(designer.repeats_label)
+        self.lbl_pulse_repetitions.setText(designer.pulse_repetitions_label)
 
         self._set_row_visible(
             self.lbl_magnitude, self.spin_magnitude, uses_single_magnitude
         )
         self._set_row_visible(
-            self.lbl_duration_gradient, self.chk_duration_gradient, is_gradient
+            self.lbl_duration_gradient,
+            self.chk_duration_gradient,
+            designer.supports_duration_gradient,
         )
         self._set_row_visible(
             self.lbl_last_pulse_ms, self.spin_last_pulse_ms, steps_duration
@@ -519,68 +474,37 @@ class StimPatternDialog(SelfRaisingDialog):
                 return
 
         try:
-            if self.radio_ramp.isChecked():
-                pattern = generate_ramp(
-                    n_neurons=n_neurons,
-                    ramp_ms=pulse_ms,
-                    ipi_ms=ipi_ms,
-                    start_magnitude=float(self.spin_value1.value()),
-                    end_magnitude=float(self.spin_value2.value()),
-                    repeats=repeats,
-                    dt_seconds=dt_seconds,
-                    neuron_index=neuron_indices,
+            designer = self._designers[self.selected_pattern()]
+            parameters = StaticInputParameters(
+                pulse_ms=pulse_ms,
+                ipi_ms=ipi_ms,
+                magnitude=float(self.spin_magnitude.value()),
+                repeats=repeats,
+                neuron_indices=tuple(neuron_indices)
+                if neuron_indices is not None
+                else None,
+                pulse_repetitions=int(self.spin_pulse_repetitions.value()),
+                value1=float(self.spin_value1.value()),
+                value2=float(self.spin_value2.value()),
+                end_pulse_ms=float(self.spin_last_pulse_ms.value())
+                if designer.supports_duration_gradient
+                and self.chk_duration_gradient.isChecked()
+                else None,
+            )
+            pattern = np.asarray(
+                designer.generate(self._context, parameters), dtype=float
+            )
+            if (
+                pattern.ndim != 2
+                or pattern.shape[1] != n_neurons
+                or pattern.shape[0] == 0
+            ):
+                raise ValueError(
+                    "The designer must return a nonempty samples × neurons array."
                 )
-            elif self.radio_sequential.isChecked():
-                pattern = generate_sequential(
-                    n_neurons=n_neurons,
-                    pulse_ms=pulse_ms,
-                    ipi_ms=ipi_ms,
-                    magnitude=float(self.spin_magnitude.value()),
-                    dt_seconds=dt_seconds,
-                    neuron_index=neuron_indices,
-                    repeats=repeats,
-                    pulse_repetitions=int(self.spin_pulse_repetitions.value()),
-                )
-            elif self.radio_fuer_elise.isChecked():
-                pattern = generate_fuer_elise(
-                    n_neurons=n_neurons,
-                    pulse_ms=pulse_ms,
-                    ipi_ms=ipi_ms,
-                    magnitude=float(self.spin_magnitude.value()),
-                    repeats=repeats,
-                    dt_seconds=dt_seconds,
-                    pulse_repetitions=int(self.spin_pulse_repetitions.value()),
-                )
-            elif self.radio_simultaneous.isChecked() and neuron_indices is None:
-                pattern = generate_simultaneous(
-                    n_neurons=n_neurons,
-                    pulse_ms=pulse_ms,
-                    ipi_ms=ipi_ms,
-                    magnitude=float(self.spin_magnitude.value()),
-                    repeats=repeats,
-                    dt_seconds=dt_seconds,
-                )
-            else:
-                gradient = self.radio_linear.isChecked()
-                pattern = generate_per_neuron(
-                    neuron_index=neuron_indices
-                    if neuron_indices is not None
-                    else list(range(n_neurons)),
-                    n_neurons=n_neurons,
-                    pulse_ms=pulse_ms,
-                    ipi_ms=ipi_ms,
-                    profile=DrawStimType.Linear if gradient else DrawStimType.Constant,
-                    value1=float(self.spin_value1.value())
-                    if gradient
-                    else float(self.spin_magnitude.value()),
-                    value2=float(self.spin_value2.value()) if gradient else 0.0,
-                    repeats=repeats,
-                    dt_seconds=dt_seconds,
-                    end_pulse_ms=float(self.spin_last_pulse_ms.value())
-                    if gradient and self.chk_duration_gradient.isChecked()
-                    else None,
-                )
-        except ValueError as exc:
+            if not np.all(np.isfinite(pattern)):
+                raise ValueError("The designer returned non-finite input values.")
+        except Exception as exc:
             QtWidgets.QMessageBox.warning(self, "Invalid pattern", str(exc))
             return
 

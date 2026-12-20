@@ -35,3 +35,4 @@ dependencies:
       # job with a fastplotlib API change unrelated to any code change here.
       - fastplotlib==0.6.1
       - igor2==0.5.13
+      - qtawesome==1.4.2

@@ -184,9 +184,11 @@ class RoutineSelectorDialog(SelfRaisingDialog):
         routines: list[str],
         theme: str = theme_module.LIGHT,
         default: str | None = None,
+        overviews: dict[str, RoutineOverview] | None = None,
     ) -> None:
         super().__init__()
         self._theme = theme
+        self._overviews = overviews or {}
         self.setWindowTitle("Design dynamic input")
         self.resize(520, 600)
 
@@ -277,7 +279,7 @@ class RoutineSelectorDialog(SelfRaisingDialog):
         return self.cmb_routine.currentText()
 
     def _update_preview(self, routine_name: str) -> None:
-        overview = routine_overview(routine_name)
+        overview = self._overviews.get(routine_name) or routine_overview(routine_name)
         if self.btn_continue is not None:
             self.btn_continue.setEnabled(overview is not None)
         if overview is None:
@@ -308,6 +310,9 @@ class RoutineSelectorDialog(SelfRaisingDialog):
             self.plot_widget.getFigure().tight_layout()
             self.plot_widget.draw()
             self.plot_widget.setVisible(True)
+            self.image_widget.setVisible(False)
+        else:
+            self.plot_widget.setVisible(False)
             self.image_widget.setVisible(False)
 
     def _on_continue(self) -> None:

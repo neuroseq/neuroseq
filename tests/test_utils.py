@@ -10,7 +10,6 @@ from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
 from neuroseq.utils import append_data
 from neuroseq.utils import detect_period
-from neuroseq.utils import get_downsample_factor
 from neuroseq.utils import neuron_indices_to_colors
 from neuroseq.utils import parse_number
 from neuroseq.utils import safe_concat
@@ -81,23 +80,6 @@ def test_neuron_indices_to_colors(n: int) -> None:
     # same index always gets the same color regardless of number of indices
     for i in range(n):
         np.testing.assert_array_equal(colors[i], reference_colors[i])
-
-
-def test_get_downsample_factor_valid() -> None:
-    assert get_downsample_factor(100, 1) == 1
-    assert get_downsample_factor(1024 * 1024 - 1, 4, bits_per_float=32) == 1
-    assert get_downsample_factor(1024 * 1024, 4, bits_per_float=32) == 2
-    assert get_downsample_factor(1024 * 1024 - 1, 8) == 1
-    assert get_downsample_factor(1024 * 1024, 8) == 2
-    assert get_downsample_factor(2 * 1024 * 1024, 8) == 3
-    assert get_downsample_factor(1024 * 1024 * 1024, 8) == 1025
-
-
-def test_get_downsample_factor_invalid() -> None:
-    assert get_downsample_factor(-5, 8) == 1
-    assert get_downsample_factor(500, 0) == 1
-    assert get_downsample_factor(100, -2) == 1
-    assert get_downsample_factor(-5, -2) == 1
 
 
 def test_append_data_synapse_concatenates_along_time_axis() -> None:

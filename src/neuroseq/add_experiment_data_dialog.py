@@ -3,7 +3,7 @@ from __future__ import annotations
 from qtpy import QtWidgets
 
 from neuroseq.data import Data
-from neuroseq.data import Experiment
+from neuroseq.data import DataType
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
@@ -11,7 +11,7 @@ from neuroseq.data_names import group_name_problem
 from neuroseq.project import Project
 
 
-def describe_data(data: Data) -> str:
+def describe_data(data: DataType) -> str:
     if isinstance(data, TraceData):
         return f"Trace data '{data.name}': {data.traces.shape[0]} neurons, {data.traces.shape[1]} timestamps"
     elif isinstance(data, SpikeData):
@@ -21,7 +21,7 @@ def describe_data(data: Data) -> str:
     return ""
 
 
-def describe_experiment(experiment: Experiment) -> str:
+def describe_experiment(experiment: Data) -> str:
     description = f"Importing {experiment.duration}s of experimental data:\n\n"
     for datum in experiment.data:
         description += f"  - {describe_data(datum)}\n"
@@ -33,11 +33,11 @@ NEW_RECORDED_NETWORK = "__new_recorded__"
 
 
 class AddExperimentDataDialog(QtWidgets.QDialog):
-    """A dialog that allows the user to import data, either as a new Experiment or appended to an existing one."""
+    """Import data as a new group or append it to an existing one."""
 
     def __init__(
         self,
-        experiment: Experiment,
+        experiment: Data,
         project: Project,
         parent: QtWidgets.QWidget | None = None,
     ) -> None:

@@ -7,10 +7,6 @@ from neuroseq.example_projects.networks.default_project import default_project
 from neuroseq.example_projects.networks.getting_started_project import (
     getting_started_project,
 )
-from neuroseq.example_projects.networks.sinus_offset_project import (
-    _build_sinus_offset_pattern,
-)
-from neuroseq.example_projects.networks.sinus_offset_project import sinus_offset_project
 
 __all__ = [
     "ExampleProjectGenerator",
@@ -18,6 +14,4 @@ __all__ = [
     "register_example_project",
     "default_project",
     "getting_started_project",
-    "sinus_offset_project",
-    "_build_sinus_offset_pattern",
 ]

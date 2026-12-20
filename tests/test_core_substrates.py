@@ -247,13 +247,3 @@ def test_a_private_substrate_without_its_package_is_unavailable(
     assert substrates.unavailable_substrates()["private_x"] == (
         "X needs the private package 'p'."
     )
-
-
-def test_roles_are_found_by_what_substrates_declare() -> None:
-    imaging = substrates.imaging_substrate()
-    imported = substrates.imported_data_substrate()
-    assert imaging is not None and imaging.kind == "biological_network"
-    assert imported is not None and imported.kind == "recorded"
-    from neuroseq.project import Project
-
-    assert substrates.imaging_ops().segmentation_cell_count(Project()) == 0

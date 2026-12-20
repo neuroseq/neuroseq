@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from neuroseq.data import CurveData
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.project import Project
 from neuroseq.project_tree_model import build_tree
 from neuroseq.project_tree_model import dataset_node_id
@@ -30,7 +30,7 @@ def _curve() -> CurveData:
 
 def _project_with_curve() -> Project:
     project = Project()
-    project.add_experiment(Experiment("Routine", 1.0, [0.0, 1.0], []))
+    project.add_experiment(Data("Routine", 1.0, [0.0, 1.0], []))
     project.add_results("Routine", [_curve()], "Rheobase routine: done.")
     return project
 

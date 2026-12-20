@@ -70,20 +70,3 @@ def test_duration_requires_positive_finite_seconds(qtbot, text):
     dialog.txt_duration.setText("0.125")
     assert dialog.btn_save.isEnabled()
     assert dialog.duration_seconds == 0.125
-
-
-def test_syscon_timestep_preset_preserves_exact_quantum(qtbot):
-    import numpy as np
-
-    from neuroseq.stimulation.stim import StimArray
-    from neuroseq.stimulation.stim import StimType
-    from neuroseq.stimulation.stim_dialog import EditStimDialog
-
-    dialog = EditStimDialog(
-        StimArray("stim", StimType.Excitation, np.zeros((10, 2)), "1", 0.001), []
-    )
-    qtbot.addWidget(dialog)
-    index = dialog.cmb_dt_presets.findData(0.0005208125)
-    dialog._apply_dt_preset(index)
-    assert dialog.dt == 0.0005208125
-    assert dialog.txt_dt.text() == "0.0005208125"

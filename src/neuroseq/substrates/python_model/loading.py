@@ -2,8 +2,9 @@
 
 ``source`` is either a path to a ``.py`` file defining ``simulate`` (loaded
 with runpy) or ``neuroseq:<module>``, resolving to
-``neuroseq.python_models.<module>``: its ``get_simulator()`` (or ``NN()``)
-object's ``simulate`` when it has one, else the module's ``simulate``.
+``neuroseq.python_models.<module>``. ``module:<package.module>`` resolves any
+importable module. A module provides ``get_simulator()`` returning an object
+with ``simulate``, or a module-level ``simulate`` function.
 """
 
 from __future__ import annotations
@@ -17,17 +18,10 @@ from typing import Any
 
 BUILTIN_PREFIX = "neuroseq:"
 MODULE_PREFIX = "module:"
-_source_aliases: dict[str, str] = {}
-
-
-def register_source_alias(old: str, source: str) -> None:
-    """Let an optional package resolve sources saved before it moved out."""
-    _source_aliases[old] = source
 
 
 def resolve(source: str) -> tuple[Any, Callable[..., Any]]:
     """(simulator object or None, simulate function) for ``source``."""
-    source = _source_aliases.get(source, source)
     if source.startswith((BUILTIN_PREFIX, MODULE_PREFIX)):
         qualified = (
             f"neuroseq.python_models.{source[len(BUILTIN_PREFIX) :]}"
@@ -48,8 +42,6 @@ def resolve(source: str) -> tuple[Any, Callable[..., Any]]:
         simulator = None
         if hasattr(module, "get_simulator"):
             simulator = module.get_simulator()
-        elif hasattr(module, "NN"):
-            simulator = module.NN()
         if simulator is not None and hasattr(simulator, "simulate"):
             return simulator, simulator.simulate
         if hasattr(module, "simulate"):

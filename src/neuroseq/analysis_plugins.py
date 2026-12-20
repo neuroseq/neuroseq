@@ -5,9 +5,11 @@ import logging
 import os
 import sys
 from collections.abc import Callable
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 from qtpy import QtCore
 
@@ -40,9 +42,35 @@ class AnalysisPlugin:
     ) = None
     #: Kinds of data it can analyse (any of); empty: not declared.
     requires: frozenset[ObservableKind] = frozenset()
+    #: Optional computation API for routines; independent of plotting widgets.
+    compute: Callable[[object, Mapping[str, Any]], Mapping[str, Any]] | None = None
 
     def __str__(self) -> str:
         return self.label
+
+
+def evaluate_analysis(
+    plugin: AnalysisPlugin,
+    data: object,
+    context: Mapping[str, Any] | None = None,
+    *,
+    kind: ObservableKind | None = None,
+) -> Mapping[str, Any]:
+    """Compute a discovered analysis for a routine, without creating a plot.
+
+    Plugins opt in with ``compute_analysis(data, context) -> Mapping``.
+    Context carries plugin-specific settings (e.g. a reference pattern).
+    Exceptions propagate so the routine can stop and report a failed analysis.
+    """
+    problem = kind_problem(plugin, kind)
+    if problem:
+        raise ValueError(problem)
+    if plugin.compute is None:
+        raise ValueError(f"'{plugin.label}' does not provide compute_analysis.")
+    result = plugin.compute(data, {} if context is None else context)
+    if not isinstance(result, Mapping):
+        raise TypeError(f"'{plugin.label}' compute_analysis must return a mapping.")
+    return result
 
 
 def kind_problem(plugin: AnalysisPlugin, kind: ObservableKind | None) -> str | None:
@@ -276,6 +304,11 @@ def _discover_analysis_plugins(files: list[tuple[Path, str]]) -> list[AnalysisPl
                 render=render,
                 open_dialog=open_dialog,
                 requires=_requires(module, plugin_file),
+                compute=(
+                    module.compute_analysis
+                    if callable(getattr(module, "compute_analysis", None))
+                    else None
+                ),
             )
         )
 

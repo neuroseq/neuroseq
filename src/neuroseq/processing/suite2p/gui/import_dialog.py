@@ -7,7 +7,7 @@ import numpy as np
 from qtpy import QtWidgets
 from qtpy.compat import getopenfilename
 
-from neuroseq.data import Data
+from neuroseq.data import DataType
 from neuroseq.importers.import_folders import ImportFolders
 from neuroseq.importers.import_folders import remember_folder
 from neuroseq.importers.import_folders import start_directory
@@ -36,7 +36,7 @@ class Suite2pImportDialog(QtWidgets.QDialog):
 
         self.experiment_name: str = "Suite2p Import"
         self.experiment_duration: float = 0.0
-        self.imported_data: list[Data] = []
+        self.imported_data: list[DataType] = []
 
         self.logger = logging.getLogger(__name__)
         self.data_directory_path: Path | None = None

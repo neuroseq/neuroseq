@@ -8,7 +8,7 @@ from pytestqt.qtbot import QtBot
 from qtpy import QtCore
 from qtpy import QtWidgets
 
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import TraceData
 from neuroseq.export.exporter_igor2 import _write_ibw_v5
 from neuroseq.importers.importer_patch_clamp_data import IgorPxpLoadReport
@@ -837,7 +837,7 @@ def test_new_input_preserves_existing_stim_and_trace_timing(
     )
 
     trace = TraceData("calcium", np.array([[1, 2, 3]]), np.array([0]), "units", 1 / 30)
-    project.add_experiment(Experiment("exp", 0.1, [], [trace]))
+    project.add_experiment(Data("exp", 0.1, [], [trace]))
     original_values = project.stim_arrays["existing"].values
     original_traces = trace.traces
 

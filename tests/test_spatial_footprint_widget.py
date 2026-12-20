@@ -1043,43 +1043,6 @@ def test_active_stim_id_boosts_the_cell_brightness(qtbot: QtBot) -> None:
     )
 
 
-def test_show_targets_checkbox_draws_and_hides_crosses(qtbot: QtBot) -> None:
-    """Feature (#582): a neuron targeted by the sequence last sent to
-    SysCon2 gets a red cross in the Spatial Footprints panel, matching the
-    Video tab's existing stimulation-cross idiom; unticking "Show targets"
-    hides it without forgetting the target set."""
-    widget = SpatialFootprintWidget()
-    qtbot.addWidget(widget)
-    segmentation = np.zeros((8, 8), dtype=np.int32)
-    segmentation[:, 4:] = 1
-    result = Segmentation(
-        image_path=Path("cellpose.png"),
-        label_image=segmentation,
-        overlay_image=np.zeros((8, 8, 3), dtype=np.uint8),
-        trace_data=None,
-        spike_data=None,
-        roi_ids=np.array([0, 1], dtype=np.int32),
-        stimulus_to_roi={0: 0, 1: 1},
-    )
-    widget.set_data(result)
-    overlay_view = widget.overlay_widget.overlay_view
-    assert overlay_view._target_cross_graphic is None
-
-    widget._state.set_targeted_stim_ids({1})  # -> cellpose cell 1
-
-    assert overlay_view._target_cross_graphic is not None
-    cross_xy = np.asarray(overlay_view._target_cross_graphic.data.value)[0, :2]
-    np.testing.assert_allclose(cross_xy, overlay_view._label_centers[1])
-
-    widget.show_targets_checkbox.setChecked(False)
-
-    assert overlay_view._target_cross_graphic is None
-
-    widget.show_targets_checkbox.setChecked(True)
-
-    assert overlay_view._target_cross_graphic is not None
-
-
 def test_active_stim_ids_cleared_when_data_changes(qtbot: QtBot) -> None:
     widget = SpatialFootprintWidget()
     qtbot.addWidget(widget)
