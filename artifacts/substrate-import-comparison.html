@@ -41,6 +41,7 @@
 <body>
   <h1>Private substrate import comparison</h1>
   <p>Direct Python imports from <code>neuroseq</code> across all four remaining private checkouts. Each row aligns the same import and links to every file using it; green rows occur in more than one visible checkout within that section.</p>
+  <p class="note">Current private checkouts: All-optical physiology, BSS-2, Sequence learning (ELiSe), and Universal example.</p>
   <p class="note">The full import path is shown; type-checking-only imports, function-local imports, and aliases are marked. Tests, analysis-plugin files, static and dynamic input designer files, Git metadata and generated caches are excluded. A dash means no corresponding import in that section. Text-only references are listed separately below; notebooks are treated as text references, not parsed for imports.</p>
   <fieldset id="backend-selection"><legend>Visible backends</legend>
 
@@ -137,7 +138,7 @@
 <option value="sequence-learning/elise_neuroseq_plugin/network.py"></option>
 <option value="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py"></option>
 <option value="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py"></option>
-<option value="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py"></option>
+<option value="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py"></option>
 <option value="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py"></option>
 <option value="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/network.py"></option>
 </datalist><p class="no-results" hidden>No matching imports in the selected backends for this file filter.</p>
@@ -293,7 +294,7 @@
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py">src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py:45</a></div></td>
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/adapter.py">src/bss2_neuroseq_plugin/adapter.py:11</a></div></td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:18</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:17</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py">src/universal_example_neuroseq_plugin/adapter.py:11</a></div></td>
 </tr>
 
@@ -369,14 +370,14 @@
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py">src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py:54</a></div></td>
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/adapter.py">src/bss2_neuroseq_plugin/adapter.py:12</a></div></td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:19</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:18</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py">src/universal_example_neuroseq_plugin/adapter.py:12</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.core.substrates.BaseAdapter" data-order="43" data-overlap="4"><td><code>neuroseq.core.substrates.BaseAdapter</code><span class="overlap-count">4 selected backends</span></td>
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py">src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py:55</a></div></td>
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/adapter.py">src/bss2_neuroseq_plugin/adapter.py:13</a></div></td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:20</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:19</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py">src/universal_example_neuroseq_plugin/adapter.py:13</a></div></td>
 </tr>
 
@@ -413,19 +414,12 @@
 <td class="empty" data-backend="universal_example_neuroseq_plugin">—</td>
 </tr>
 
-<tr data-import="neuroseq.substrates.python_model.adapter.PythonModelAdapter" data-order="54" data-overlap="1"><td><code>neuroseq.substrates.python_model.adapter.PythonModelAdapter</code><span class="overlap-count">1 selected backend</span></td>
+<tr class="shared" data-import="neuroseq.substrates.python_model.adapter.PythonModelAdapter" data-order="54" data-overlap="2"><td><code>neuroseq.substrates.python_model.adapter.PythonModelAdapter</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td class="empty" data-backend="sequence-learning">—</td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:20</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py">src/universal_example_neuroseq_plugin/adapter.py:14</a></div></td>
-</tr>
-<tr class="shared" data-import="neuroseq.substrates.python_model.network.PythonModelNetwork" data-order="56" data-overlap="2"><td><code>neuroseq.substrates.python_model.network.PythonModelNetwork</code><span class="overlap-count">2 selected backends</span></td>
-<td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
-
-<td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:21</a></div></td>
-<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py">src/universal_example_neuroseq_plugin/adapter.py:16</a></div></td>
 </tr>
 </tbody></table></div>
 </section>
@@ -435,14 +429,14 @@
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:29</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:27</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py">src/universal_example_neuroseq_plugin/model.py:8</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.data.DataType" data-order="1" data-overlap="2"><td><code>neuroseq.data.DataType</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:30</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:28</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py">src/universal_example_neuroseq_plugin/model.py:9</a></div></td>
 </tr>
 
@@ -450,49 +444,28 @@
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:31</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:29</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py">src/universal_example_neuroseq_plugin/model.py:10</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.data.TraceData" data-order="4" data-overlap="2"><td><code>neuroseq.data.TraceData</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:32</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:30</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py">src/universal_example_neuroseq_plugin/model.py:11</a></div></td>
-</tr>
-<tr data-import="neuroseq.project.Project" data-order="5" data-overlap="1"><td><code>neuroseq.project.Project</code><span class="overlap-count">1 selected backend</span></td>
-<td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
-
-<td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:39</a> <small>(type checking)</small></div><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:999</a> <small>(function-local)</small></div></td>
-<td class="empty" data-backend="universal_example_neuroseq_plugin">—</td>
-</tr>
-<tr  data-import="neuroseq.stimulation.stim.StimArray" data-order="6" data-overlap="1"><td><code>neuroseq.stimulation.stim.StimArray</code><span class="overlap-count">1 selected backend</span></td>
-<td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
-
-<td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:33</a></div></td>
-<td class="empty" data-backend="universal_example_neuroseq_plugin">—</td>
-</tr>
-<tr data-import="neuroseq.stimulation.stim.StimType" data-order="7" data-overlap="1"><td><code>neuroseq.stimulation.stim.StimType</code><span class="overlap-count">1 selected backend</span></td>
-<td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
-
-<td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:34</a></div></td>
-<td class="empty" data-backend="universal_example_neuroseq_plugin">—</td>
 </tr>
 <tr class="shared" data-import="neuroseq.substrates.python_model.simulator.ParamValue" data-order="8" data-overlap="2"><td><code>neuroseq.substrates.python_model.simulator.ParamValue</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:35</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:31</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py">src/universal_example_neuroseq_plugin/model.py:12</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.substrates.python_model.simulator.ProgressCallback" data-order="9" data-overlap="2"><td><code>neuroseq.substrates.python_model.simulator.ProgressCallback</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:36</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:32</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py">src/universal_example_neuroseq_plugin/model.py:13</a></div></td>
 </tr>
 </tbody></table></div>
@@ -636,7 +609,7 @@
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/network.py">src/bss2_neuroseq_plugin/network.py:45</a></div></td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/network.py">elise_neuroseq_plugin/network.py:19</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/network.py">elise_neuroseq_plugin/network.py:18</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/network.py">src/universal_example_neuroseq_plugin/network.py:9</a></div></td>
 </tr>
 <tr data-import="neuroseq.core.neurons.NeuronEntry" data-order="20" data-overlap="1"><td><code>neuroseq.core.neurons.NeuronEntry</code><span class="overlap-count">1 selected backend</span></td>
@@ -692,7 +665,7 @@
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/network.py">elise_neuroseq_plugin/network.py:20</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/network.py">elise_neuroseq_plugin/network.py:19</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/network.py">src/universal_example_neuroseq_plugin/network.py:10</a></div></td>
 </tr>
 </tbody></table></div>
@@ -700,20 +673,26 @@
 <section class="group"><h2>Examples</h2>
 <div class="table-wrap"><table><thead></thead><tbody>
 
+<tr data-import="neuroseq.data.Data" data-order="0" data-overlap="1"><td><code>neuroseq.data.Data</code><span class="overlap-count">1 selected backend</span></td>
+<td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
+<td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:7</a></div></td>
+<td class="empty" data-backend="universal_example_neuroseq_plugin">—</td>
+</tr>
 
 <tr class="shared" data-import="neuroseq.example_projects._registry.register_default_project" data-order="3" data-overlap="2"><td><code>neuroseq.example_projects._registry.register_default_project</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:3</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:8</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py">src/universal_example_neuroseq_plugin/examples.py:4</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.example_projects._registry.register_example_project" data-order="4" data-overlap="2"><td><code>neuroseq.example_projects._registry.register_example_project</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:3</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:9</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py">src/universal_example_neuroseq_plugin/examples.py:5</a></div></td>
 </tr>
 
@@ -722,23 +701,23 @@
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:4</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:10</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py">src/universal_example_neuroseq_plugin/examples.py:6</a></div></td>
 </tr>
 
 
-<tr  data-import="neuroseq.stimulation.stim.StimArray" data-order="10" data-overlap="1"><td><code>neuroseq.stimulation.stim.StimArray</code><span class="overlap-count">1 selected backend</span></td>
+<tr class="shared" data-import="neuroseq.stimulation.stim.StimArray" data-order="10" data-overlap="2"><td><code>neuroseq.stimulation.stim.StimArray</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td class="empty" data-backend="sequence-learning">—</td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:11</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py">src/universal_example_neuroseq_plugin/examples.py:7</a></div></td>
 </tr>
-<tr  data-import="neuroseq.stimulation.stim.StimType" data-order="11" data-overlap="1"><td><code>neuroseq.stimulation.stim.StimType</code><span class="overlap-count">1 selected backend</span></td>
+<tr class="shared" data-import="neuroseq.stimulation.stim.StimType" data-order="11" data-overlap="2"><td><code>neuroseq.stimulation.stim.StimType</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td class="empty" data-backend="sequence-learning">—</td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:12</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py">src/universal_example_neuroseq_plugin/examples.py:8</a></div></td>
 </tr>
 
@@ -815,7 +794,7 @@
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/__init__.py">src/bss2_neuroseq_plugin/gui/__init__.py:12</a> <small>(type checking)</small></div></td>
 <td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/gui/__init__.py">elise_neuroseq_plugin/gui/__init__.py:14</a> <small>(type checking)</small></div></td>
-<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py">src/universal_example_neuroseq_plugin/gui.py:14</a> <small>(type checking)</small></div></td>
+<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py">src/universal_example_neuroseq_plugin/gui/__init__.py:14</a> <small>(type checking)</small></div></td>
 </tr>
 <tr data-import="neuroseq.core.processing.tool" data-order="11" data-overlap="1"><td><code>neuroseq.core.processing.tool</code><span class="overlap-count">1 selected backend</span></td>
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py">src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py:33</a> <small>(as processing_tool)</small></div></td>
@@ -929,12 +908,12 @@
 <td class="empty" data-backend="sequence-learning">—</td>
 <td class="empty" data-backend="universal_example_neuroseq_plugin">—</td>
 </tr>
-<tr class="shared" data-import="neuroseq.network_gui_registry.NetworkPanelContext" data-order="27" data-overlap="3"><td><code>neuroseq.network_gui_registry.NetworkPanelContext</code><span class="overlap-count">3 selected backends</span></td>
+<tr class="shared" data-import="neuroseq.network_gui_registry.NetworkPanelContext" data-order="27" data-overlap="4"><td><code>neuroseq.network_gui_registry.NetworkPanelContext</code><span class="overlap-count">4 selected backends</span></td>
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/gui/setup_panel.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/gui/setup_panel.py">src/all_optical_physiology_neuroseq_plugin/biological_network/gui/setup_panel.py:24</a> <small>(type checking)</small></div></td>
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/setup_panel.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/setup_panel.py">src/bss2_neuroseq_plugin/gui/setup_panel.py:23</a> <small>(type checking)</small></div></td>
-<td class="empty" data-backend="sequence-learning">—</td>
-<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py">src/universal_example_neuroseq_plugin/gui.py:15</a> <small>(type checking)</small></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/gui/__init__.py">elise_neuroseq_plugin/gui/__init__.py:9</a></div></td>
+<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py">src/universal_example_neuroseq_plugin/gui/__init__.py:8</a></div></td>
 </tr>
 <tr data-import="neuroseq.network_gui_registry.PluginAction" data-order="28" data-overlap="1"><td><code>neuroseq.network_gui_registry.PluginAction</code><span class="overlap-count">1 selected backend</span></td>
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/__init__.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/__init__.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/__init__.py:9</a></div></td>
@@ -948,7 +927,7 @@
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/__init__.py">src/bss2_neuroseq_plugin/gui/__init__.py:8</a></div></td>
 <td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/gui/__init__.py">elise_neuroseq_plugin/gui/__init__.py:9</a></div></td>
-<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py">src/universal_example_neuroseq_plugin/gui.py:8</a></div></td>
+<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py">src/universal_example_neuroseq_plugin/gui/__init__.py:8</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.network_gui_registry.WorkspaceTool" data-order="30" data-overlap="2"><td><code>neuroseq.network_gui_registry.WorkspaceTool</code><span class="overlap-count">2 selected backends</span></td>
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/__init__.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/__init__.py">src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/__init__.py:10</a></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/__init__.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/__init__.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/__init__.py:10</a></div></td>
@@ -962,7 +941,7 @@
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/__init__.py">src/bss2_neuroseq_plugin/gui/__init__.py:13</a> <small>(type checking)</small></div><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/panel.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/panel.py">src/bss2_neuroseq_plugin/gui/panel.py:60</a> <small>(type checking)</small></div><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/setup_panel.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/setup_panel.py">src/bss2_neuroseq_plugin/gui/setup_panel.py:24</a> <small>(type checking)</small></div></td>
 <td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/gui/__init__.py">elise_neuroseq_plugin/gui/__init__.py:15</a> <small>(type checking)</small></div></td>
-<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py">src/universal_example_neuroseq_plugin/gui.py:16</a> <small>(type checking)</small></div></td>
+<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py">src/universal_example_neuroseq_plugin/gui/__init__.py:16</a> <small>(type checking)</small></div></td>
 </tr>
 <tr data-import="neuroseq.qt_helpers.WheelToScrollFilter" data-order="32" data-overlap="1"><td><code>neuroseq.qt_helpers.WheelToScrollFilter</code><span class="overlap-count">1 selected backend</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
@@ -1019,14 +998,14 @@
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
 <td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/gui/__init__.py">elise_neuroseq_plugin/gui/__init__.py:25</a> <small>(function-local)</small></div></td>
-<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py">src/universal_example_neuroseq_plugin/gui.py:25</a> <small>(function-local)</small></div></td>
+<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py">src/universal_example_neuroseq_plugin/gui/__init__.py:25</a> <small>(function-local)</small></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.substrates.python_model.gui.setup_panel.PythonModelSetupPanel" data-order="42" data-overlap="2"><td><code>neuroseq.substrates.python_model.gui.setup_panel.PythonModelSetupPanel</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
 <td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/gui/__init__.py">elise_neuroseq_plugin/gui/__init__.py:33</a> <small>(function-local)</small></div></td>
-<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py">src/universal_example_neuroseq_plugin/gui.py:35</a> <small>(function-local)</small></div></td>
+<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py">src/universal_example_neuroseq_plugin/gui/__init__.py:35</a> <small>(function-local)</small></div></td>
 </tr>
 <tr data-import="neuroseq.visualization.calcium_video_widget.CalciumVideoWidget" data-order="43" data-overlap="1"><td><code>neuroseq.visualization.calcium_video_widget.CalciumVideoWidget</code><span class="overlap-count">1 selected backend</span></td>
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py">src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py:58</a> <small>(type checking)</small></div></td>
@@ -1356,7 +1335,6 @@
     <p class="note">Imports are matched across all file roles. Search by symbol or full import path.</p>
     <datalist id="import-options">
 
-<option value="neuroseq.substrates.python_model.adapter.add_python_model_network"></option>
 <option value="neuroseq.io.append_to_zip"></option>
 <option value="neuroseq.core.calibration.ARBITRARY_UNIT"></option>
 <option value="neuroseq.core.substrates.ArchivePayload"></option>
@@ -1502,7 +1480,7 @@
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py">src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py:54</a></div></td>
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/adapter.py">src/bss2_neuroseq_plugin/adapter.py:12</a></div></td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:19</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:18</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py">src/universal_example_neuroseq_plugin/adapter.py:12</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.background_jobs.BackgroundIOWorker" data-order="4" data-overlap="2"><td><code>neuroseq.background_jobs.BackgroundIOWorker</code><span class="overlap-count">2 selected backends</span></td>
@@ -1523,7 +1501,7 @@
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py">src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py:55</a></div></td>
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/adapter.py">src/bss2_neuroseq_plugin/adapter.py:13</a></div></td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:20</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:19</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py">src/universal_example_neuroseq_plugin/adapter.py:13</a></div></td>
 </tr>
 <tr data-import="neuroseq.core.devices.BaseDeviceAdapter" data-order="7" data-overlap="1"><td><code>neuroseq.core.devices.BaseDeviceAdapter</code><span class="overlap-count">1 selected backend</span></td>
@@ -1637,14 +1615,14 @@
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py">src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py:37</a></div></td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:29</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:27</a></div><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:7</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py">src/universal_example_neuroseq_plugin/model.py:8</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.data.DataType" data-order="25" data-overlap="2"><td><code>neuroseq.data.DataType</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:30</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:28</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py">src/universal_example_neuroseq_plugin/model.py:9</a></div></td>
 </tr>
 <tr data-import="neuroseq.calcium_traces.deconvolve_dff" data-order="26" data-overlap="1"><td><code>neuroseq.calcium_traces.deconvolve_dff</code><span class="overlap-count">1 selected backend</span></td>
@@ -1842,18 +1820,18 @@
 <td class="empty" data-backend="sequence-learning">—</td>
 <td class="empty" data-backend="universal_example_neuroseq_plugin">—</td>
 </tr>
-<tr class="shared" data-import="neuroseq.network_gui_registry.NetworkPanelContext" data-order="59" data-overlap="3"><td><code>neuroseq.network_gui_registry.NetworkPanelContext</code><span class="overlap-count">3 selected backends</span></td>
+<tr class="shared" data-import="neuroseq.network_gui_registry.NetworkPanelContext" data-order="59" data-overlap="4"><td><code>neuroseq.network_gui_registry.NetworkPanelContext</code><span class="overlap-count">4 selected backends</span></td>
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/gui/setup_panel.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/gui/setup_panel.py">src/all_optical_physiology_neuroseq_plugin/biological_network/gui/setup_panel.py:24</a> <small>(type checking)</small></div></td>
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/setup_panel.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/setup_panel.py">src/bss2_neuroseq_plugin/gui/setup_panel.py:23</a> <small>(type checking)</small></div></td>
-<td class="empty" data-backend="sequence-learning">—</td>
-<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py">src/universal_example_neuroseq_plugin/gui.py:15</a> <small>(type checking)</small></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/gui/__init__.py">elise_neuroseq_plugin/gui/__init__.py:9</a></div></td>
+<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py">src/universal_example_neuroseq_plugin/gui/__init__.py:8</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.core.network.NetworkState" data-order="60" data-overlap="4"><td><code>neuroseq.core.network.NetworkState</code><span class="overlap-count">4 selected backends</span></td>
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py">src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py:44</a></div></td>
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/network.py">src/bss2_neuroseq_plugin/network.py:45</a></div></td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/network.py">elise_neuroseq_plugin/network.py:19</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/network.py">elise_neuroseq_plugin/network.py:18</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/network.py">src/universal_example_neuroseq_plugin/network.py:9</a></div></td>
 </tr>
 <tr  data-import="neuroseq.core.structure.NetworkStructure" data-order="61" data-overlap="1"><td><code>neuroseq.core.structure.NetworkStructure</code><span class="overlap-count">1 selected backend</span></td>
@@ -1867,8 +1845,8 @@
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py">src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py:45</a></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/gui/__init__.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/gui/__init__.py">src/all_optical_physiology_neuroseq_plugin/biological_network/gui/__init__.py:13</a> <small>(type checking)</small></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/project_ops.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/project_ops.py">src/all_optical_physiology_neuroseq_plugin/biological_network/project_ops.py:23</a></div></td>
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/adapter.py">src/bss2_neuroseq_plugin/adapter.py:11</a></div><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/__init__.py">src/bss2_neuroseq_plugin/gui/__init__.py:12</a> <small>(type checking)</small></div></td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:18</a></div><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/gui/__init__.py">elise_neuroseq_plugin/gui/__init__.py:14</a> <small>(type checking)</small></div></td>
-<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py">src/universal_example_neuroseq_plugin/adapter.py:11</a></div><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py">src/universal_example_neuroseq_plugin/gui.py:14</a> <small>(type checking)</small></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:17</a></div><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/gui/__init__.py">elise_neuroseq_plugin/gui/__init__.py:14</a> <small>(type checking)</small></div></td>
+<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py">src/universal_example_neuroseq_plugin/adapter.py:11</a></div><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py">src/universal_example_neuroseq_plugin/gui/__init__.py:14</a> <small>(type checking)</small></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.core.neurons.NeuronEntry" data-order="63" data-overlap="2"><td><code>neuroseq.core.neurons.NeuronEntry</code><span class="overlap-count">2 selected backends</span></td>
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/registry.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/registry.py">src/all_optical_physiology_neuroseq_plugin/biological_network/registry.py:8</a></div></td>
@@ -1931,7 +1909,7 @@
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:35</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:31</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py">src/universal_example_neuroseq_plugin/model.py:12</a></div></td>
 </tr>
 <tr data-import="neuroseq.network_gui_registry.PluginAction" data-order="73" data-overlap="1"><td><code>neuroseq.network_gui_registry.PluginAction</code><span class="overlap-count">1 selected backend</span></td>
@@ -1953,43 +1931,43 @@
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:36</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:32</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py">src/universal_example_neuroseq_plugin/model.py:13</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.project.Project" data-order="77" data-overlap="4"><td><code>neuroseq.project.Project</code><span class="overlap-count">4 selected backends</span></td>
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py">src/all_optical_physiology_neuroseq_plugin/biological_network/adapter.py:82</a> <small>(type checking)</small></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/gui/__init__.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/gui/__init__.py">src/all_optical_physiology_neuroseq_plugin/biological_network/gui/__init__.py:14</a> <small>(type checking)</small></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/gui/setup_panel.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/gui/setup_panel.py">src/all_optical_physiology_neuroseq_plugin/biological_network/gui/setup_panel.py:25</a> <small>(type checking)</small></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/project_ops.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/project_ops.py">src/all_optical_physiology_neuroseq_plugin/biological_network/project_ops.py:45</a> <small>(type checking)</small></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py">src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py:56</a> <small>(type checking)</small></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/export_service.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/export_service.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/export_service.py:51</a> <small>(type checking)</small></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/export_dialog.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/export_dialog.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/export_dialog.py:108</a> <small>(type checking)</small></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/import_dialog.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/import_dialog.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/import_dialog.py:47</a> <small>(type checking)</small></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/panel.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/panel.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/panel.py:88</a> <small>(type checking)</small></div></td>
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/__init__.py">src/bss2_neuroseq_plugin/gui/__init__.py:13</a> <small>(type checking)</small></div><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/panel.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/panel.py">src/bss2_neuroseq_plugin/gui/panel.py:60</a> <small>(type checking)</small></div><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/setup_panel.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/setup_panel.py">src/bss2_neuroseq_plugin/gui/setup_panel.py:24</a> <small>(type checking)</small></div></td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:4</a></div><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/gui/__init__.py">elise_neuroseq_plugin/gui/__init__.py:15</a> <small>(type checking)</small></div><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:39</a> <small>(type checking)</small></div><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:999</a> <small>(function-local)</small></div></td>
-<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py">src/universal_example_neuroseq_plugin/examples.py:6</a></div><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py">src/universal_example_neuroseq_plugin/gui.py:16</a> <small>(type checking)</small></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:10</a></div><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/gui/__init__.py">elise_neuroseq_plugin/gui/__init__.py:15</a> <small>(type checking)</small></div></td>
+<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py">src/universal_example_neuroseq_plugin/examples.py:6</a></div><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py">src/universal_example_neuroseq_plugin/gui/__init__.py:16</a> <small>(type checking)</small></div></td>
 </tr>
-<tr data-import="neuroseq.substrates.python_model.adapter.PythonModelAdapter" data-order="78" data-overlap="1"><td><code>neuroseq.substrates.python_model.adapter.PythonModelAdapter</code><span class="overlap-count">1 selected backend</span></td>
+<tr class="shared" data-import="neuroseq.substrates.python_model.adapter.PythonModelAdapter" data-order="78" data-overlap="2"><td><code>neuroseq.substrates.python_model.adapter.PythonModelAdapter</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td class="empty" data-backend="sequence-learning">—</td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:20</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py">src/universal_example_neuroseq_plugin/adapter.py:14</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.substrates.python_model.network.PythonModelNetwork" data-order="79" data-overlap="2"><td><code>neuroseq.substrates.python_model.network.PythonModelNetwork</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/adapter.py">elise_neuroseq_plugin/adapter.py:21</a></div><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/network.py">elise_neuroseq_plugin/network.py:20</a></div></td>
-<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/adapter.py">src/universal_example_neuroseq_plugin/adapter.py:16</a></div><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/network.py">src/universal_example_neuroseq_plugin/network.py:10</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/network.py">elise_neuroseq_plugin/network.py:19</a></div></td>
+<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/network.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/network.py">src/universal_example_neuroseq_plugin/network.py:10</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.substrates.python_model.gui.params_editor.edit_python_model_params" data-order="80" data-overlap="2"><td><code>neuroseq.substrates.python_model.gui.params_editor.edit_python_model_params</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
 <td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/gui/__init__.py">elise_neuroseq_plugin/gui/__init__.py:25</a> <small>(function-local)</small></div></td>
-<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py">src/universal_example_neuroseq_plugin/gui.py:25</a> <small>(function-local)</small></div></td>
+<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py">src/universal_example_neuroseq_plugin/gui/__init__.py:25</a> <small>(function-local)</small></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.substrates.python_model.gui.setup_panel.PythonModelSetupPanel" data-order="81" data-overlap="2"><td><code>neuroseq.substrates.python_model.gui.setup_panel.PythonModelSetupPanel</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
 <td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/gui/__init__.py">elise_neuroseq_plugin/gui/__init__.py:33</a> <small>(function-local)</small></div></td>
-<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py">src/universal_example_neuroseq_plugin/gui.py:35</a> <small>(function-local)</small></div></td>
+<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py">src/universal_example_neuroseq_plugin/gui/__init__.py:35</a> <small>(function-local)</small></div></td>
 </tr>
 
 <tr class="shared" data-import="neuroseq.core.runs.Readout" data-order="83" data-overlap="2"><td><code>neuroseq.core.runs.Readout</code><span class="overlap-count">2 selected backends</span></td>
@@ -2003,14 +1981,14 @@
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:3</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:8</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py">src/universal_example_neuroseq_plugin/examples.py:4</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.example_projects._registry.register_example_project" data-order="85" data-overlap="2"><td><code>neuroseq.example_projects._registry.register_example_project</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:3</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:9</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py">src/universal_example_neuroseq_plugin/examples.py:5</a></div></td>
 </tr>
 
@@ -2161,7 +2139,7 @@
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/actuator.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/actuator.py">src/all_optical_physiology_neuroseq_plugin/biological_network/actuator.py:17</a></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py">src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py:57</a> <small>(type checking)</small></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/export_service.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/export_service.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/export_service.py:23</a></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/exporter.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/exporter.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/exporter.py:15</a></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/export_dialog.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/export_dialog.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/export_dialog.py:110</a> <small>(type checking)</small></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/import_dialog.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/import_dialog.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/import_dialog.py:13</a></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/panel.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/panel.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/panel.py:24</a></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/importer.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/importer.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/importer.py:11</a></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/stimulation_host.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/stimulation_host.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/stimulation_host.py:37</a></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/stimulator.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/stimulator.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/stimulator.py:20</a></div></td>
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/panel.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/panel.py">src/bss2_neuroseq_plugin/gui/panel.py:33</a></div></td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:33</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:11</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py">src/universal_example_neuroseq_plugin/examples.py:7</a></div></td>
 </tr>
 
@@ -2169,7 +2147,7 @@
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/import_dialog.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/import_dialog.py">src/all_optical_physiology_neuroseq_plugin/devices/syscon2/gui/import_dialog.py:14</a></div></td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:34</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/examples.py">elise_neuroseq_plugin/examples.py:12</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/examples.py">src/universal_example_neuroseq_plugin/examples.py:8</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.network_gui_registry.SubstrateGui" data-order="115" data-overlap="4"><td><code>neuroseq.network_gui_registry.SubstrateGui</code><span class="overlap-count">4 selected backends</span></td>
@@ -2177,13 +2155,13 @@
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/gui/__init__.py">src/bss2_neuroseq_plugin/gui/__init__.py:8</a></div></td>
 <td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/gui/__init__.py">elise_neuroseq_plugin/gui/__init__.py:9</a></div></td>
-<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui.py">src/universal_example_neuroseq_plugin/gui.py:8</a></div></td>
+<td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/gui/__init__.py">src/universal_example_neuroseq_plugin/gui/__init__.py:8</a></div></td>
 </tr>
 <tr class="shared" data-import="neuroseq.data.SynapseData" data-order="116" data-overlap="2"><td><code>neuroseq.data.SynapseData</code><span class="overlap-count">2 selected backends</span></td>
 <td class="empty" data-backend="all_optical_physiology_neuroseq_plugin">—</td>
 
 <td class="empty" data-backend="bss2_neuroseq_plugin">—</td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:31</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:29</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py">src/universal_example_neuroseq_plugin/model.py:10</a></div></td>
 </tr>
 
@@ -2213,7 +2191,7 @@
 <td data-backend="all_optical_physiology_neuroseq_plugin"><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/project_ops.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/biological_network/project_ops.py">src/all_optical_physiology_neuroseq_plugin/biological_network/project_ops.py:26</a></div><div class="file" data-file="all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py"><a href="../src/neuroseq/substrates/private/all_optical_physiology_neuroseq_plugin/src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py">src/all_optical_physiology_neuroseq_plugin/devices/scanimage/gui/acquisition.py:54</a> <small>(type checking)</small></div></td>
 
 <td data-backend="bss2_neuroseq_plugin"><div class="file" data-file="bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/plan.py"><a href="../src/neuroseq/substrates/private/bss2_neuroseq_plugin/src/bss2_neuroseq_plugin/plan.py">src/bss2_neuroseq_plugin/plan.py:43</a></div></td>
-<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:32</a></div></td>
+<td data-backend="sequence-learning"><div class="file" data-file="sequence-learning/elise_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/sequence-learning/elise_neuroseq_plugin/model.py">elise_neuroseq_plugin/model.py:30</a></div></td>
 <td data-backend="universal_example_neuroseq_plugin"><div class="file" data-file="universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py"><a href="../src/neuroseq/substrates/private/universal_example_neuroseq_plugin/src/universal_example_neuroseq_plugin/model.py">src/universal_example_neuroseq_plugin/model.py:11</a></div></td>
 </tr>
 <tr data-import="neuroseq.core.roles.TraceExtractor" data-order="123" data-overlap="1"><td><code>neuroseq.core.roles.TraceExtractor</code><span class="overlap-count">1 selected backend</span></td>
@@ -2421,7 +2399,11 @@
       renumberPositions(body);
     }
     for (const table of document.querySelectorAll('#file-view table, #import-view table')) {
-      const header = table.querySelector('thead tr');
+      let header = table.querySelector('thead tr');
+      if (!header) {
+        header = document.createElement('tr');
+        table.querySelector('thead').append(header);
+      }
       if (!header.querySelector(':scope > th.position-col')) {
         const positionHeader = document.createElement('th');
         positionHeader.className = 'position-col';
