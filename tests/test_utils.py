@@ -2,15 +2,14 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import pytest
-from brian2 import numpy_ as np
 
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
 from neuroseq.utils import append_data
 from neuroseq.utils import detect_period
-from neuroseq.utils import get_downsample_factor
 from neuroseq.utils import neuron_indices_to_colors
 from neuroseq.utils import parse_number
 from neuroseq.utils import safe_concat
@@ -81,23 +80,6 @@ def test_neuron_indices_to_colors(n: int) -> None:
     # same index always gets the same color regardless of number of indices
     for i in range(n):
         np.testing.assert_array_equal(colors[i], reference_colors[i])
-
-
-def test_get_downsample_factor_valid() -> None:
-    assert get_downsample_factor(100, 1) == 1
-    assert get_downsample_factor(1024 * 1024 - 1, 4, bits_per_float=32) == 1
-    assert get_downsample_factor(1024 * 1024, 4, bits_per_float=32) == 2
-    assert get_downsample_factor(1024 * 1024 - 1, 8) == 1
-    assert get_downsample_factor(1024 * 1024, 8) == 2
-    assert get_downsample_factor(2 * 1024 * 1024, 8) == 3
-    assert get_downsample_factor(1024 * 1024 * 1024, 8) == 1025
-
-
-def test_get_downsample_factor_invalid() -> None:
-    assert get_downsample_factor(-5, 8) == 1
-    assert get_downsample_factor(500, 0) == 1
-    assert get_downsample_factor(100, -2) == 1
-    assert get_downsample_factor(-5, -2) == 1
 
 
 def test_append_data_synapse_concatenates_along_time_axis() -> None:
@@ -271,14 +253,14 @@ def test_append_trace_data_past_end_keeps_time_gap() -> None:
 
 def test_append_spike_data_keeps_raw_cellpose_ids_aligned() -> None:
     existing = SpikeData(
-        "s", np.array([0, 1]), np.array([0.5, 0.2]), raw_cellpose_ids=np.array([5, 6])
+        "s", np.array([0, 1]), np.array([0.5, 0.2]), raw_roi_ids=np.array([5, 6])
     )
-    new = SpikeData("s", np.array([2]), np.array([0.3]), raw_cellpose_ids=np.array([7]))
+    new = SpikeData("s", np.array([2]), np.array([0.3]), raw_roi_ids=np.array([7]))
 
     append_data(existing, new, 1.0, 0.0)
 
     np.testing.assert_array_equal(existing.spike_indices, [1, 2, 0])
-    np.testing.assert_array_equal(existing.raw_cellpose_ids, [6, 7, 5])
+    np.testing.assert_array_equal(existing.raw_roi_ids, [6, 7, 5])
 
 
 def test_append_spike_data_overlap_keeps_raw_cellpose_ids_aligned() -> None:
@@ -286,31 +268,29 @@ def test_append_spike_data_overlap_keeps_raw_cellpose_ids_aligned() -> None:
         "s",
         np.array([0, 0, 1]),
         np.array([0.1, 1.5, 0.2]),
-        raw_cellpose_ids=np.array([5, 5, 6]),
+        raw_roi_ids=np.array([5, 5, 6]),
     )
-    new = SpikeData("s", np.array([0]), np.array([0.4]), raw_cellpose_ids=np.array([9]))
+    new = SpikeData("s", np.array([0]), np.array([0.4]), raw_roi_ids=np.array([9]))
 
     append_data(existing, new, 1.0, 1.0)  # replaces neuron 0 within 1-2 s
 
     np.testing.assert_array_equal(existing.spike_indices, [0, 1, 0])
-    np.testing.assert_array_equal(existing.raw_cellpose_ids, [5, 6, 9])
+    np.testing.assert_array_equal(existing.raw_roi_ids, [5, 6, 9])
 
 
 def test_append_spike_data_drops_raw_cellpose_ids_when_one_side_lacks_them() -> None:
-    existing = SpikeData(
-        "s", np.array([0]), np.array([0.1]), raw_cellpose_ids=np.array([5])
-    )
+    existing = SpikeData("s", np.array([0]), np.array([0.1]), raw_roi_ids=np.array([5]))
     new = SpikeData("s", np.array([1]), np.array([0.3]))
 
     append_data(existing, new, 1.0, 0.0)
 
     assert existing.spike_indices.size == 2
-    assert existing.raw_cellpose_ids is None
+    assert existing.raw_roi_ids is None
 
 
 def test_append_trace_data_extends_raw_cellpose_ids_for_new_rows() -> None:
     existing = TraceData(
-        "t", np.ones((1, 10)), np.array([0]), "mV", 0.1, raw_cellpose_ids=np.array([4])
+        "t", np.ones((1, 10)), np.array([0]), "mV", 0.1, raw_roi_ids=np.array([4])
     )
     new = TraceData(
         "t",
@@ -318,31 +298,31 @@ def test_append_trace_data_extends_raw_cellpose_ids_for_new_rows() -> None:
         np.array([0, 3]),
         "mV",
         0.1,
-        raw_cellpose_ids=np.array([4, 8]),
+        raw_roi_ids=np.array([4, 8]),
     )
 
     append_data(existing, new, 1.0, 1.0)
 
     np.testing.assert_array_equal(existing.indices, [0, 3])
-    np.testing.assert_array_equal(existing.raw_cellpose_ids, [4, 8])
+    np.testing.assert_array_equal(existing.raw_roi_ids, [4, 8])
 
 
 def test_append_trace_data_disjoint_keeps_raw_cellpose_ids_aligned() -> None:
     existing = TraceData(
-        "t", np.ones((1, 10)), np.array([0]), "mV", 0.1, raw_cellpose_ids=np.array([4])
+        "t", np.ones((1, 10)), np.array([0]), "mV", 0.1, raw_roi_ids=np.array([4])
     )
     new = TraceData(
-        "t", np.ones((1, 10)), np.array([1]), "mV", 0.1, raw_cellpose_ids=np.array([9])
+        "t", np.ones((1, 10)), np.array([1]), "mV", 0.1, raw_roi_ids=np.array([9])
     )
     append_data(existing, new, 1.0, 0.0)
-    np.testing.assert_array_equal(existing.raw_cellpose_ids, [4, 9])
+    np.testing.assert_array_equal(existing.raw_roi_ids, [4, 9])
 
     # rows without raw ids cannot be aligned any more
     append_data(
         existing, TraceData("t", np.ones((1, 10)), np.array([2]), "mV", 0.1), 1.0, 0.0
     )
     assert existing.traces.shape == (3, 10)
-    assert existing.raw_cellpose_ids is None
+    assert existing.raw_roi_ids is None
 
 
 def test_append_empty_spike_data() -> None:

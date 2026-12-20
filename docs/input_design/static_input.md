@@ -55,6 +55,12 @@ project.stim_arrays["stimulus"].values[::10, ::2] = 1
 **Design static input** (View toolbar or the editor's right-click menu) writes
 a generated pattern into the selected input array.
 
+Plugins can add patterns to this list. With the sequence-learning plugin
+available, **Für Elise** plays its opening phrase on neurons 0–12, including
+chords. It is offered for **All neurons**; pitches beyond the array's width
+are omitted. **Pulses per note** repeats each event, and **Melody repetitions**
+repeats the entire phrase. The score and generator belong to that plugin.
+
 | Pattern         | Description                                                                                      |
 | --------------- | ------------------------------------------------------------------------------------------------ |
 | Sequential      | One neuron after another, each firing **Pulses per neuron** pulses.                              |
@@ -62,7 +68,6 @@ a generated pattern into the selected input array.
 | Constant        | Shown instead of Sequential and Simultaneous when the scope is a single neuron (see below).      |
 | Linear gradient | Like Simultaneous, but magnitude (and optionally pulse duration) steps from first to last pulse. |
 | Ramp            | A continuous linear ramp of the magnitude, repeated.                                             |
-| Für Elise       | Opening notes of Für Elise on neurons 0-5 (**All neurons** scope only).                          |
 
 - **Scope**: **All neurons**, or **Specific neurons** given as indices and
   ranges (`0, 2, 5-8`). Other neurons are left untouched. When the scope is a

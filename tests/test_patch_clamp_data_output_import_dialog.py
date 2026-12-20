@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 from pytestqt.qtbot import QtBot
 from qtpy import QtCore
 from qtpy import QtWidgets
 
-from neuroseq.data import Experiment
+from neuroseq.data import Data
 from neuroseq.data import SpikeData
 from neuroseq.data import TraceData
 from neuroseq.export.exporter_igor2 import _write_ibw_v5
@@ -133,7 +133,7 @@ def test_csv_table_name_collision_does_not_partially_import(
 ) -> None:
     project = Project()
     existing = TraceData("cell_b", np.ones((1, 2)), np.array([0]), "mV", 0.001)
-    project.add_experiment(Experiment("Table", 0.002, [], [existing]))
+    project.add_experiment(Data("Table", 0.002, [], [existing]))
     path = tmp_path / "recording.csv"
     path.write_text("cell_a,cell_b\n1,10\n2,20\n", encoding="utf-8")
     dialog = PatchClampDataOutputImportDialog(project)
@@ -243,9 +243,7 @@ def test_trace_dialog_creates_new_trace_in_existing_experiment(
     csv_path.write_text("igor_wave\n1.0\n2.0\n3.0\n", encoding="utf-8")
 
     project = Project()
-    project.add_experiment(
-        Experiment(name="Existing", duration=0.0, timepoints=[], data=[])
-    )
+    project.add_experiment(Data(name="Existing", duration=0.0, timepoints=[], data=[]))
 
     dialog = PatchClampDataOutputImportDialog(project)
     qtbot.addWidget(dialog)
@@ -271,7 +269,7 @@ def test_trace_dialog_imports_into_existing_trace_data(
 
     project = Project()
     project.add_experiment(
-        Experiment(
+        Data(
             name="Experiment A",
             duration=0.002,
             timepoints=[],
@@ -321,7 +319,7 @@ def test_trace_import_into_existing_trace_is_undoable_without_touching_old_buffe
     original = np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float32)
     trace = TraceData("Existing Trace", original, np.array([0, 5]), "mV", 0.001)
     project = Project()
-    project.add_experiment(Experiment("Experiment A", 0.002, [], [trace]))
+    project.add_experiment(Data("Experiment A", 0.002, [], [trace]))
     experiment = project.experiments["Experiment A"]
 
     dialog = PatchClampDataOutputImportDialog(project)
@@ -719,7 +717,7 @@ def test_trace_import_preserves_independent_dataset_timing(
         1 / 30,
     )
     project.add_experiment(
-        Experiment(name="Existing", duration=0.1, timepoints=[], data=[existing_trace])
+        Data(name="Existing", duration=0.1, timepoints=[], data=[existing_trace])
     )
 
     def unexpected_question(*args, **kwargs):
@@ -751,9 +749,7 @@ def test_new_experiment_is_named_after_the_wave(tmp_path: Path, qtbot: QtBot) ->
     second = tmp_path / "second.csv"
     second.write_text("sweep_B\n1.0\n2.0\n", encoding="utf-8")
     project = Project()
-    project.add_experiment(
-        Experiment(name="sweep_B", duration=0.002, timepoints=[], data=[])
-    )
+    project.add_experiment(Data(name="sweep_B", duration=0.002, timepoints=[], data=[]))
     dialog = PatchClampDataOutputImportDialog(project)
     qtbot.addWidget(dialog)
 
@@ -829,7 +825,7 @@ def _existing_trace_project() -> tuple[Project, TraceData]:
         0.001,
     )
     project = Project()
-    project.add_experiment(Experiment("Experiment A", 0.002, [], [trace]))
+    project.add_experiment(Data("Experiment A", 0.002, [], [trace]))
     return project, trace
 
 
@@ -930,7 +926,7 @@ def test_spike_detection_skips_samples_cut_off_by_the_import(
     )
     project = Project()
     project.add_experiment(
-        Experiment(
+        Data(
             name="Experiment A",
             duration=0.002,
             timepoints=[],
@@ -992,7 +988,7 @@ def test_repeated_spike_detection_merges_into_one_dataset(
         fake_detect,
     )
     project = Project()
-    project.add_experiment(Experiment("exp", 1.0, [0.0, 1.0], []))
+    project.add_experiment(Data("exp", 1.0, [0.0, 1.0], []))
     dialog = PatchClampDataOutputImportDialog(project)
     qtbot.addWidget(dialog)
     wave = prepare_igor_wave_for_neuroseq(

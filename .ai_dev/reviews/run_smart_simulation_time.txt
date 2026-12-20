@@ -1,6 +1,6 @@
 REVIEW: Smart simulation-time default + tile-on-overshoot
 ==========================================================
-Branch: state_elise
+Branch: state_private_model
 Repo: /mnt/live3/svintila/neuroseq
 Date: 2026-05-15
 Reviewed against handoff: .ai_dev/handoffs/run_smart_simulation_time.txt
@@ -14,9 +14,9 @@ Almost there. `Project.tile_stim_arrays_to_length`, the
 work correctly. The new dispatch tests are good.
 
 One MUST-FIX: the `_meaningful_row_count` algorithm trims the trailing
-event of the default Für Elise stim because all 10 samples of the final
+event of the default musical phrase stim because all 10 samples of the final
 pitch-5 event are identical rows. The user's stated expectation in the
-handoff conversation was "in the elise case, 1.92s", but the current
+handoff conversation was "in the private_model case, 1.92s", but the current
 implementation suggests 1.91 s. The handoff specced the simpler
 "trim-any-constant-tail" algorithm, which I now see was wrong for this
 use case — the spec is the source of the bug.
@@ -30,9 +30,9 @@ others are not.
 
 Verified locally:
 
-    from neuroseq.example_projects import _build_fuer_elise_pattern
+    from neuroseq.example_projects import _build_musical_phrase_pattern
     from neuroseq.project import _meaningful_row_count
-    _meaningful_row_count(_build_fuer_elise_pattern())  # → 1910, want 1920
+    _meaningful_row_count(_build_musical_phrase_pattern())  # → 1910, want 1920
 
 
 MUST-FIX
@@ -61,7 +61,7 @@ MUST-FIX
                 return n_rows
             return n_rows - tail_len
 
-    Trace for Für Elise default (`(1920, 13)`): row 1919 ≡ rows 1910-1918
+    Trace for musical phrase default (`(1920, 13)`): row 1919 ≡ rows 1910-1918
     (the 10 ms of pitch 5 active that closes each cycle). Tail_len = 10.
     Result: 1920 − 10 = 1910 → suggested 1.91 s.
 
@@ -136,20 +136,20 @@ MUST-FIX
 3.  tests/test_project_suggested_sim_time.py — add a regression test
     that pins the user's stated expectation directly:
 
-        def test_suggested_time_for_fuer_elise_default_is_one_point_nine_two_seconds() -> None:
-            """The user's stated expectation: the default Für Elise example
+        def test_suggested_time_for_musical_phrase_default_is_one_point_nine_two_seconds() -> None:
+            """The user's stated expectation: the default musical phrase example
             project's stim must produce 1.92 s as the suggested simulation
             time. The last 10-ms event spans 10 identical rows but is signal
             (pitch 5 active), not rest, so it must not be trimmed.
             """
-            from neuroseq.example_projects import _build_fuer_elise_pattern
+            from neuroseq.example_projects import _build_musical_phrase_pattern
             from neuroseq.stimulation.stim_timing import DEFAULT_STIM_DT_SECONDS
 
             project = Project()
             project.add_stim_array(
                 _make_stim(
                     "u_inp",
-                    _build_fuer_elise_pattern(),
+                    _build_musical_phrase_pattern(),
                     dt=DEFAULT_STIM_DT_SECONDS,
                 )
             )

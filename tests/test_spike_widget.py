@@ -138,7 +138,7 @@ def test_spike_widget_neuron_count_falls_back_to_controller_limit(
     spike_widget.show()
     qtbot.waitUntil(lambda: spike_widget.isVisible(), timeout=WAIT_TIMEOUT_MS)
 
-    import brian2.numpy_ as np
+    import numpy as np
 
     from neuroseq.data import SpikeData
 

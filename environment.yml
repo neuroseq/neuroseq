@@ -3,8 +3,8 @@ channels:
   - conda-forge
 dependencies:
   - python <3.14
-  - brian2
   - numpy
+  - scipy
   - qtpy
   - matplotlib
   - pillow
@@ -17,6 +17,7 @@ dependencies:
   - psutil
   - nvidia-ml-py
   - tifffile
+  - platformdirs
   # test deps
   - pytest
   - pytest-qt
@@ -34,3 +35,4 @@ dependencies:
       # job with a fastplotlib API change unrelated to any code change here.
       - fastplotlib==0.6.1
       - igor2==0.5.13
+      - qtawesome==1.4.2

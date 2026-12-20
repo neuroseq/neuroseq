@@ -30,12 +30,7 @@ def test_claude_code_settings_round_trip(tmp_config_dir) -> None:
 
 def test_gui_save_config_settings(tmp_config_dir) -> None:
     settings = GuiSettings()
-
-    # change all settings
-    settings.brian2_backend = "cython"
-    settings.max_ram_synapse_plot_matrix = 512
-    settings.max_ram_trace_plot_matrix = 384
-    settings.stim_padding_secs = 6
+    settings.save_config_settings()
 
     # check if settings file exists and contains the correct values
     config_dir = Path(tmp_config_dir)
@@ -47,10 +42,6 @@ def test_gui_save_config_settings(tmp_config_dir) -> None:
         config = json.load(f)
     settings.theme = "dark"
 
-    assert config["brian2_backend"] == settings.brian2_backend
-    assert config["max_ram_synapse_plot_matrix"] == settings.max_ram_synapse_plot_matrix
-    assert config["max_ram_trace_plot_matrix"] == settings.max_ram_trace_plot_matrix
-    assert config["stim_padding_secs"] == settings.stim_padding_secs
     with open(config_file) as f:
         config = json.load(f)
     assert config["theme"] == "dark"
@@ -59,55 +50,8 @@ def test_gui_save_config_settings(tmp_config_dir) -> None:
 def test_gui_load_config_settings(tmp_config_dir) -> None:
     settings = GuiSettings()
 
-    # change all settings
-    settings.brian2_backend = "cython"
-    settings.max_ram_synapse_plot_matrix = 512
-    settings.max_ram_trace_plot_matrix = 384
-    settings.stim_padding_secs = 6
-
-    # set settings to original to check if loading works
-    settings.__dict__["brian2_backend"] = "numpy"
-    settings.__dict__["max_ram_synapse_plot_matrix"] = 256
-    settings.__dict__["max_ram_trace_plot_matrix"] = 256
-    settings.__dict__["stim_padding_secs"] = 0
-
     # load settings from file
     settings.load_config_settings()
-
-    # check if settings were loaded correctly
-    assert settings.brian2_backend == "cython"
-    assert settings.max_ram_synapse_plot_matrix == 512
-    assert settings.max_ram_trace_plot_matrix == 384
-    assert settings.stim_padding_secs == 6
-
-    # try loading invalid values
-    settings.brian2_backend = "invalid backend"
-    settings.max_ram_synapse_plot_matrix = -5
-    settings.stim_padding_secs = -3
-
-    # try loading invalid values
-    # brian2 backend - should reset to default 'numpy'
-    settings.load_config_settings()
-    assert settings.brian2_backend == "numpy"
-    # max_ram_synapse_plot_matrix - should be set to 0
-    assert settings.max_ram_synapse_plot_matrix == 0
-    # stim_padding_secs - should be set to 0
-    assert settings.stim_padding_secs == 0
-
-    # try setting RAM to string
-    settings.brian2_backend = "numpy"  # valid again
-    settings.max_ram_synapse_plot_matrix = "this is not even a number!"  # type: ignore[assignment]
-    settings.stim_padding_secs = 0  # valid again
-    # should log a ValueError and default to 256
-    settings.load_config_settings()
-    assert settings.max_ram_synapse_plot_matrix == 256
-
-    # try setting stim_padding_secs to string
-    settings.max_ram_synapse_plot_matrix = 256  # valid again
-    settings.stim_padding_secs = "this is not even a number!"  # type: ignore[assignment]
-    # should log a ValueError and default to 0s
-    settings.load_config_settings()
-    assert settings.stim_padding_secs == 0
 
 
 def _resolved(path: str) -> str:
@@ -155,6 +99,16 @@ def test_recent_projects_persists_and_reloads(tmp_config_dir) -> None:
         _resolved("/tmp/b.nseq"),
         _resolved("/tmp/a.nseq"),
     ]
+
+
+def test_quick_load_template_persists_and_reloads(tmp_config_dir, tmp_path) -> None:
+    template = tmp_path / "template.nseq"
+    settings = GuiSettings()
+
+    settings.quick_load_template = str(template)
+
+    loaded = GuiSettings()
+    assert loaded.quick_load_template == str(template.resolve())
 
 
 def test_recent_projects_falls_back_to_empty_list_for_invalid_config(

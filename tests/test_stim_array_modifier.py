@@ -116,7 +116,7 @@ def test_trim_reversible_action_restores_all_arrays(qtbot: QtBot) -> None:
     # Every array is trimmed to the same 0.4 s timeline.
     assert project.stim_arrays["stim"].values.shape[0] == 400
     assert project.stim_arrays["stim2"].values.shape[0] == 400
-    assert project.simulation_timeline_seconds() == approx(0.4)
+    assert project.protocol_duration_seconds() == approx(0.4)
 
     action.undo(project.stim_arrays["stim"], stim_widget)
     # Undo restores the original lengths and the trimmed tail contents.
@@ -124,7 +124,7 @@ def test_trim_reversible_action_restores_all_arrays(qtbot: QtBot) -> None:
     assert project.stim_arrays["stim2"].values.shape[0] == 1000
     assert np.allclose(project.stim_arrays["stim"].values[900:950, 0], 1.0)
     assert np.allclose(project.stim_arrays["stim2"].values, 1.0)
-    assert project.simulation_timeline_seconds() == approx(1.0)
+    assert project.protocol_duration_seconds() == approx(1.0)
 
 
 def test_trim_reversible_action_only_one_array(qtbot: QtBot) -> None:
@@ -171,7 +171,7 @@ def test_pad_reversible_action_restores_all_arrays(qtbot: QtBot) -> None:
     assert project.stim_arrays["stim2"].values.shape[0] == 900
     assert np.allclose(project.stim_arrays["stim"].values[500:], 0.0)
     assert np.allclose(project.stim_arrays["stim2"].values[500:], 0.0)
-    assert project.simulation_timeline_seconds() == approx(0.9)
+    assert project.protocol_duration_seconds() == approx(0.9)
 
     action.undo(project.stim_arrays["stim"], stim_widget)
     # Undo strips the padding and leaves the original content untouched.
@@ -179,4 +179,4 @@ def test_pad_reversible_action_restores_all_arrays(qtbot: QtBot) -> None:
     assert project.stim_arrays["stim2"].values.shape[0] == 500
     assert np.allclose(project.stim_arrays["stim"].values[400:450, 0], 1.0)
     assert np.allclose(project.stim_arrays["stim2"].values, 1.0)
-    assert project.simulation_timeline_seconds() == approx(0.5)
+    assert project.protocol_duration_seconds() == approx(0.5)

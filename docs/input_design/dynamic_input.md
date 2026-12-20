@@ -1,40 +1,93 @@
 # Dynamic input
 
-A dynamic input routine runs an experiment step by step: append one input
-block to the selected input array, deliver it, read the response, choose the
-next block. Test a routine on a Brian2 simulation, then switch its
+A dynamic input routine runs an experiment step by step: construct an input
+block, deliver it, read the response, choose the next block. The input designs
+remain editable; the delivered blocks are saved with the responses in the
+routine's data group. Test a routine on a simulator simulation, then switch its
 **Stimulation target** to run the same protocol on hardware.
 
 ## Starting a routine
 
-1. Select the input array to extend.
+1. Select the input design to use as the routine's reference.
 2. Click **Design dynamic input** (View toolbar or the editor's right-click
    menu), pick a routine and click **Continue**.
 3. Set the parameters and click **Start** (**Start routine** for STDP tuning).
 
-If the array already holds input, choose **Clear and start over** or
-**Continue after last input** (hardware rheobase also offers **Start in new
-arrays**). Blocks are appended after the simulated time, never into the past,
-and stay in the array afterwards (undo, edit, save as usual).
+Each block starts at the network's current time. Recorded inputs and responses
+accumulate in the routine's data group, separately from the input design.
+For hardware workflows that offer **Clear and start over**, **Continue after
+last input**, or **Start in new arrays**, choose how to prepare the hardware
+input arrays before starting.
 
 One routine runs at a time: **Start** in another routine is refused until the
-running one stops. While it runs, its array stays selected and cannot be drawn
-on, cleared or given a pattern, and undo/redo are off.
+running one stops. Its input array stays selected while the routine runs.
 
-**Pause** and **Stop** act before the next block (a running Brian2 run is not
+**Pause** and **Stop** act before the next block (a running simulator run is not
 cancelled). **Clear input array** zeroes the array; **Reset input array**
 trims it back to the simulated time. The log records every probe and decision;
 live plots open in a separate window.
 
-On a fresh model the routine first runs a short simulation to create trace
-monitors. If no `/ v` trace appears, add a `StateMonitor` for `v` in
-**File → Edit Model**.
+Choose a network that declares the trace or spike readout required by the
+routine. Configure that readout in the substrate's model editor.
+
+## Sequence learning and recall
+
+The sequence-learning plugin supplies **Sequence learning** and **Sequence
+recall** through discovery. These designers work on any compatible substrate.
+Select the active network with **Runs on**. It must accept the selected inputs,
+report a response, and preserve continuous state between blocks.
+
+Configure the experiment using the shared controls:
+
+- **Teaching inputs**: select the input arrays that carry one teaching cycle.
+  The arrays may have different timesteps; each must cover one reference cycle.
+- **Plasticity input (one channel)**: select a separate global control signal.
+  A 1D array is represented internally as `(time, 1)`, with no broadcast to
+  neuron channels. Set the values that the substrate interprets as plasticity
+  enabled and disabled (defaults: 1 and 0). The substrate implements the effect
+  of this input; the designer does not edit model parameters.
+- **Reference (one response cycle)**: select an existing trace dataset or
+  **Load reference .npy** (`signals x samples`; a 1D file is one signal).
+  Set its timestep, units, and one **Reference / response neuron id** per row.
+  The reference describes the expected response, in response units. Its
+  duration determines the cycle length and must align with the input grids.
+- **Response dataset name**: choose or type the name returned by the substrate.
+  For traces, reference neuron ids select and order the response rows. You can
+  enter the name before the first run if the project has no recorded response.
+- **Performance analysis**: choose a discovered plugin with `compute_analysis`.
+  It receives the selected response, reference, timestep, units, and neuron ids.
+
+Learning repeats the teaching arrays for **Cycles per training block**, enables
+plasticity, then validates with teaching inputs zeroed and plasticity disabled.
+This repeats for **Training blocks**. Recall continues the current network
+without teaching and with plasticity disabled for every block. The input designs
+and model parameters stay unchanged. Unexpected network replacement or a clock
+reset stops the routine.
+
+The default **Sequence target MSE** supports traces and spikes. It resamples the
+reference to the response grid and scores at least two cycles using time-shift
+alignment. Trace units must match the reference. For spikes, references in Hz
+use firing rates; dimensionless references use spike counts per reference bin.
+Choose another discovered analysis for a different response representation.
+
+The ELiSe example supplies a one-channel `neuromodulation` input and a prepared
+reference dataset. Its model-specific reference calculation lives separately in
+`elise_neuroseq_plugin.sequence_targets`; it is not part of the designer. If model
+settings affecting the expected response change, choose an updated reference.
+
+Metrics are saved as curve datasets beside recorded inputs and activity.
+**Plot performance** shows MSE and correlation across blocks; **Plot block
+analysis** displays the selected analysis of the latest evaluated response.
+Open plots update as measurements arrive. **Export metrics CSV** includes the
+run settings and analysis id; **Export block cycles CSV** saves per-cycle
+metrics when provided by the analysis. Optionally stop at a target MSE.
+**Pause** and **Stop** take effect between blocks.
 
 ## Stimulation targets
 
 | Target                       | Routines              | Amplitude means                            |
 | ---------------------------- | --------------------- | ------------------------------------------ |
-| Brian2 simulation            | all                   | Input array units                          |
+| simulator simulation         | all                   | Input array units                          |
 | SysCon2 (calcium imaging)    | rheobase, STDP window | Fraction (0-1) of the export target power  |
 | BrainScaleS-2 (neuromorphic) | rheobase              | Fraction (0-1) of the tab's `i_offset` max |
 
@@ -65,7 +118,7 @@ iterations** (25) is reached.
 - **Fixed duration, varying amplitude**: threshold at one duration.
 - **Fixed amplitude, varying duration**: shortest spiking duration.
 
-| Parameter                        | Brian2          | SysCon2            |
+| Parameter                        | simulator       | SysCon2            |
 | -------------------------------- | --------------- | ------------------ |
 | Amplitude range / tolerance      | 1-100 / 0.05    | 0.1-1.0 / 0.05     |
 | Fixed pulse amplitude            | 10              | 0.5                |
@@ -75,7 +128,7 @@ iterations** (25) is reached.
 | Repeats per probe                | 1               | 3                  |
 
 With several repeats a probe counts as a response when most trials respond.
-Brian2 counts crossings of **Spike threshold** (-20 mV). SysCon2 uses the
+simulator counts crossings of **Spike threshold** (-20 mV). SysCon2 uses the
 **Calcium readout**: a ΔF/F rise of at least **Response threshold** (20 %), or
 OASIS-deconvolved spikes above **Spike threshold** (0.1 ΔF/F). BrainScaleS-2
 starts with the hardware amplitudes and repeats and counts the chip neuron's
@@ -89,7 +142,7 @@ a suprathreshold amplitude (the rheobase routine can find one).
 - **Readout**: **EPSP amplitude change (%)** (five presynaptic probe pulses
   after each point) or **Synaptic weight change (%)** (reads the synapse
   weight directly; use it on recurrent networks).
-- **Sweep mode**: **Reset to baseline each Δt** restores a Brian2 checkpoint
+- **Sweep mode**: **Reset to baseline each Δt** restores a simulator checkpoint
   before every point. **Continuous sweep** keeps one synapse and visits Δt by
   increasing magnitude, alternating sign. SysCon2 is always continuous, with a
   calcium readout.
@@ -100,10 +153,9 @@ window 50 ms.
 
 ## STDP synaptic tuning
 
-Drives one synapse's EPSP to a target relative to its initial size (Brian2
-only). Try it in **File → Open example project → Network → Two Hodgkin-Huxley
-Neurons with STDP** with array `Exc_stimulation`, trace `Simulation :: P / v`,
-presynaptic 0, postsynaptic 1.
+Drives one synapse's EPSP to a target relative to its initial size. Choose a
+substrate that exposes voltage traces and synaptic plasticity, then select its
+input array, trace, and presynaptic/postsynaptic neurons.
 
 1. Five presynaptic probe pulses, 100 ms apart; their mean EPSP is the 100 %
    baseline.

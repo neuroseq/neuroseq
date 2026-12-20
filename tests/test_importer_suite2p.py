@@ -3,12 +3,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from neuroseq.importers.importer_suite2p import _resolve_suite2p_indices
-from neuroseq.importers.importer_suite2p import compute_normalized_suite2p_spikes
-from neuroseq.importers.importer_suite2p import compute_normalized_suite2p_traces
-from neuroseq.importers.importer_suite2p import prepare_suite2p_spikes
-from neuroseq.importers.importer_suite2p import prepare_suite2p_traces
-from neuroseq.importers.importer_suite2p import remap_raw_cellpose_ids
+from neuroseq.processing.suite2p.importer import compute_normalized_suite2p_spikes
+from neuroseq.processing.suite2p.importer import compute_normalized_suite2p_traces
+from neuroseq.processing.suite2p.importer import prepare_suite2p_spikes
+from neuroseq.processing.suite2p.importer import prepare_suite2p_traces
+from neuroseq.segmentation import remap_raw_roi_ids
+from neuroseq.segmentation import resolve_roi_indices
 
 
 def test_prepare_suite2p_traces_produces_widget_payload(suite2p_import_data_dir):
@@ -53,13 +53,11 @@ def test_prepare_suite2p_traces_remaps_indices_by_cellpose_order(
         f_data,
         None,
         max_neurons=2,
-        stimulus_to_cellpose_mapping={4: 0, 7: 1},
+        stimulus_to_roi={4: 0, 7: 1},
     )
 
     np.testing.assert_array_equal(data.indices, np.array([4, 7], dtype=np.uint32))
-    np.testing.assert_array_equal(
-        data.raw_cellpose_ids, np.array([0, 1], dtype=np.uint32)
-    )
+    np.testing.assert_array_equal(data.raw_roi_ids, np.array([0, 1], dtype=np.uint32))
 
 
 def test_prepare_suite2p_spikes_respects_threshold_and_limits_neurons(
@@ -109,7 +107,7 @@ def test_prepare_suite2p_spikes_respects_threshold_and_limits_neurons(
 
 
 def test_resolve_suite2p_indices_uses_identity_for_missing_ids() -> None:
-    indices = _resolve_suite2p_indices(
+    indices = resolve_roi_indices(
         4,
         {
             7: 1,
@@ -122,12 +120,12 @@ def test_resolve_suite2p_indices_uses_identity_for_missing_ids() -> None:
 def test_resolve_suite2p_indices_gives_unmapped_ids_non_colliding_stim_ids() -> None:
     """Cellpose 0 -> stim 1; unmapped Cellpose 1 cannot keep stim 1, so it takes
     the stim ID freed by the mapping (0) instead of raising."""
-    indices = _resolve_suite2p_indices(2, {1: 0})
+    indices = resolve_roi_indices(2, {1: 0})
     np.testing.assert_array_equal(indices, np.array([1, 0], dtype=np.uint32))
 
 
 def test_resolve_suite2p_indices_accepts_sparse_custom_mapping() -> None:
-    indices = _resolve_suite2p_indices(20, {1: 12, 2: 3})
+    indices = resolve_roi_indices(20, {1: 12, 2: 3})
     assert len(set(indices.tolist())) == 20
     assert indices[12] == 1
     assert indices[3] == 2
@@ -139,20 +137,20 @@ def test_resolve_suite2p_indices_accepts_sparse_custom_mapping() -> None:
 def test_remap_raw_cellpose_ids_handles_cellpose_id_gaps() -> None:
     """Linear mapping over Cellpose IDs [0, 1, 3] (ID 2 absent)."""
     raw_ids = np.array([0, 1, 3], dtype=np.uint32)
-    result = remap_raw_cellpose_ids(raw_ids, {0: 0, 1: 1, 2: 3})
+    result = remap_raw_roi_ids(raw_ids, {0: 0, 1: 1, 2: 3})
     np.testing.assert_array_equal(result, np.array([0, 1, 2], dtype=np.uint32))
 
 
 def test_remap_raw_cellpose_ids_is_consistent_for_subsets() -> None:
     mapping = {1: 12, 2: 3}
-    full = remap_raw_cellpose_ids(np.arange(20, dtype=np.uint32), mapping)
+    full = remap_raw_roi_ids(np.arange(20, dtype=np.uint32), mapping)
     subset = np.array([1, 2, 5], dtype=np.uint32)
-    np.testing.assert_array_equal(remap_raw_cellpose_ids(subset, mapping), full[subset])
+    np.testing.assert_array_equal(remap_raw_roi_ids(subset, mapping), full[subset])
 
 
 def test_resolve_suite2p_indices_rejects_duplicate_cellpose_ids() -> None:
-    with pytest.raises(ValueError, match="duplicate Cellpose IDs"):
-        _resolve_suite2p_indices(2, {0: 0, 1: 0})
+    with pytest.raises(ValueError, match="duplicate ROI IDs"):
+        resolve_roi_indices(2, {0: 0, 1: 0})
 
 
 def test_prepare_suite2p_spikes_remaps_indices_by_cellpose_order() -> None:
@@ -165,39 +163,37 @@ def test_prepare_suite2p_spikes_remaps_indices_by_cellpose_order() -> None:
         dt=1.0,
         threshold=0.5,
         max_neurons=2,
-        stimulus_to_cellpose_mapping={4: 0, 7: 1},
+        stimulus_to_roi={4: 0, 7: 1},
     )
 
     np.testing.assert_array_equal(
         result.spike_indices, np.array([4, 7], dtype=np.uint32)
     )
-    np.testing.assert_array_equal(
-        result.raw_cellpose_ids, np.array([0, 1], dtype=np.uint32)
-    )
+    np.testing.assert_array_equal(result.raw_roi_ids, np.array([0, 1], dtype=np.uint32))
 
 
 def test_remap_raw_cellpose_ids_is_identity_without_mapping() -> None:
     raw_ids = np.array([0, 2, 1], dtype=np.uint32)
-    np.testing.assert_array_equal(remap_raw_cellpose_ids(raw_ids, None), raw_ids)
-    np.testing.assert_array_equal(remap_raw_cellpose_ids(raw_ids, {}), raw_ids)
+    np.testing.assert_array_equal(remap_raw_roi_ids(raw_ids, None), raw_ids)
+    np.testing.assert_array_equal(remap_raw_roi_ids(raw_ids, {}), raw_ids)
 
 
 def test_remap_raw_cellpose_ids_handles_empty_array() -> None:
     raw_ids = np.array([], dtype=np.uint32)
-    result = remap_raw_cellpose_ids(raw_ids, {4: 0})
+    result = remap_raw_roi_ids(raw_ids, {4: 0})
     assert result.size == 0
     assert result.dtype == np.uint32
 
 
 def test_remap_raw_cellpose_ids_applies_mapping() -> None:
     raw_ids = np.array([0, 1, 0, 1], dtype=np.uint32)
-    result = remap_raw_cellpose_ids(raw_ids, {4: 0, 7: 1})
+    result = remap_raw_roi_ids(raw_ids, {4: 0, 7: 1})
     np.testing.assert_array_equal(result, np.array([4, 7, 4, 7], dtype=np.uint32))
 
 
 def test_remap_raw_cellpose_ids_avoids_colliding_fallback() -> None:
     raw_ids = np.array([0, 1], dtype=np.uint32)
-    result = remap_raw_cellpose_ids(raw_ids, {1: 0})
+    result = remap_raw_roi_ids(raw_ids, {1: 0})
     np.testing.assert_array_equal(result, np.array([1, 0], dtype=np.uint32))
 
 
@@ -212,20 +208,18 @@ def test_remap_raw_cellpose_ids_matches_a_fresh_import_under_new_mapping(
         f_data,
         None,
         max_neurons=3,
-        stimulus_to_cellpose_mapping={4: 0, 7: 1},
+        stimulus_to_roi={4: 0, 7: 1},
     )
 
     new_mapping = {9: 0, 2: 1, 5: 2}
-    assert imported_under_mapping_a.raw_cellpose_ids is not None
-    remapped = remap_raw_cellpose_ids(
-        imported_under_mapping_a.raw_cellpose_ids, new_mapping
-    )
+    assert imported_under_mapping_a.raw_roi_ids is not None
+    remapped = remap_raw_roi_ids(imported_under_mapping_a.raw_roi_ids, new_mapping)
 
     fresh_import_under_mapping_b = prepare_suite2p_traces(
         f_data,
         None,
         max_neurons=3,
-        stimulus_to_cellpose_mapping=new_mapping,
+        stimulus_to_roi=new_mapping,
     )
     np.testing.assert_array_equal(remapped, fresh_import_under_mapping_b.indices)
 
@@ -247,10 +241,10 @@ def test_prepare_suite2p_rows_follow_given_raw_cellpose_ids() -> None:
         f_data,
         None,
         max_neurons=3,
-        raw_cellpose_ids=np.array([0, 2, 5]),
-        stimulus_to_cellpose_mapping={1: 2},
+        raw_roi_ids=np.array([0, 2, 5]),
+        stimulus_to_roi={1: 2},
     )
-    np.testing.assert_array_equal(traces.raw_cellpose_ids, [0, 2, 5])
+    np.testing.assert_array_equal(traces.raw_roi_ids, [0, 2, 5])
     assert traces.indices[1] == 1  # Cellpose 2 -> stimulus 1
 
     spike_data = np.zeros((3, 4), dtype=np.float32)
@@ -260,24 +254,22 @@ def test_prepare_suite2p_rows_follow_given_raw_cellpose_ids() -> None:
         dt=1.0,
         threshold=0.5,
         max_neurons=3,
-        raw_cellpose_ids=np.array([0, 2, 5]),
+        raw_roi_ids=np.array([0, 2, 5]),
     )
-    np.testing.assert_array_equal(spikes.raw_cellpose_ids, [5])
+    np.testing.assert_array_equal(spikes.raw_roi_ids, [5])
     np.testing.assert_array_equal(spikes.spike_indices, [5])
     with pytest.raises(ValueError, match="raw_cellpose_ids"):
-        prepare_suite2p_traces(
-            f_data, None, max_neurons=3, raw_cellpose_ids=np.array([0])
-        )
+        prepare_suite2p_traces(f_data, None, max_neurons=3, raw_roi_ids=np.array([0]))
 
 
 def test_cellpose_to_stimulus_permutation_is_the_importers_resolution() -> None:
-    from neuroseq.importers.importer_suite2p import cellpose_to_stimulus_permutation
+    from neuroseq.segmentation import roi_to_stimulus_permutation
 
     mapping = {0: 5, 1: 6, 2: 7}
-    permutation = cellpose_to_stimulus_permutation(mapping)
+    permutation = roi_to_stimulus_permutation(mapping)
     assert permutation == {5: 0, 6: 1, 7: 2, 0: 5, 1: 6, 2: 7}
-    resolved = remap_raw_cellpose_ids(np.arange(9), mapping).tolist()
+    resolved = remap_raw_roi_ids(np.arange(9), mapping).tolist()
     assert resolved == [permutation.get(cell, cell) for cell in range(9)]
-    assert cellpose_to_stimulus_permutation(None) == {}
-    with pytest.raises(ValueError, match="duplicate Cellpose IDs"):
-        cellpose_to_stimulus_permutation({0: 1, 1: 1})
+    assert roi_to_stimulus_permutation(None) == {}
+    with pytest.raises(ValueError, match="duplicate ROI IDs"):
+        roi_to_stimulus_permutation({0: 1, 1: 1})

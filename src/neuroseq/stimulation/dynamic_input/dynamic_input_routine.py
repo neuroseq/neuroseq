@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Protocol
 
-import brian2.numpy_ as np
+import numpy as np
 
 
 class SimulationHost(Protocol):
@@ -13,8 +13,6 @@ class SimulationHost(Protocol):
 
 
 class DynamicInputDialog(Protocol):
-    def simulation_finished(self) -> None: ...
-    def simulation_failed(self, message: str) -> None: ...
     def refresh(self) -> None: ...
     def apply_theme(self, theme: str) -> None: ...
 

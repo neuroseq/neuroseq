@@ -42,19 +42,21 @@ class SaveLoadOptionsDialog(QDialog):
         )
         self.layout.addWidget(self.checkbox_stim_arrays)
 
-        self.checkbox_model = QCheckBox("Model")
+        self.checkbox_model = QCheckBox("Networks (definitions)")
         self.checkbox_model.setChecked(True)
         self.checkbox_model.checkStateChanged.connect(self.checkbox_model_changed)
         self.layout.addWidget(self.checkbox_model)
 
-        self.checkbox_simulation_data = QCheckBox("Simulation data")
+        self.checkbox_simulation_data = QCheckBox("Network state (checkpoints)")
         self.checkbox_simulation_data.setChecked(True)
         self.checkbox_simulation_data.checkStateChanged.connect(
             self.checkbox_simulation_data_changed
         )
         self.layout.addWidget(self.checkbox_simulation_data)
 
-        self.checkbox_experimental_data = QCheckBox("Experimental Data")
+        self.checkbox_experimental_data = QCheckBox(
+            "Data groups (recorded and simulated)"
+        )
         self.checkbox_experimental_data.setChecked(True)
         self.checkbox_experimental_data.checkStateChanged.connect(
             self.checkbox_experimental_data_changed

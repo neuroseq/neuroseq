@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-NeuroSeq is a Qt-based desktop GUI application for computational neuroscience. It combines Brian2 spiking neural network simulation with interactive stimulus design, multi-source experimental data import, and hardware export for holographic stimulation (HOLO4D `.seq` files).
+NeuroSeq is a Qt-based desktop GUI application for computational neuroscience. It combines simulator spiking neural network simulation with interactive stimulus design, multi-source experimental data import, and hardware export for holographic stimulation (HOLO4D `.seq` files).
 
 **Entry point**: `neuroseq` CLI → `src/neuroseq/__main__.py`
 
@@ -77,10 +77,16 @@ Pre-commit hooks use **ruff** (lint + format), **mypy**, **prettier**, and **nbs
 
 ```
 Project (project.py)          — top-level state container
-├── B2Model (b2_model.py)     — Brian2 simulation engine (neurons, synapses, monitors, checkpoints)
-├── StimArray (stimulation/stim.py) — stimulation sequences
-├── Experiment (data.py)      — imported experimental data (traces, spikes, synapses)
+├── networks                  — NeuralNetwork objects (core/network.py), any number, any
+│                               substrate; created by adapters in substrates/<kind>/
+├── StimArray (stimulation/stim.py) — stimulation sequences (the protocol library)
+├── Data (data.py)            — data groups: imported data and the runs of networks
+│                               (network_id, run provenance, dataset kinds)
 └── Cellpose info             — cell segmentation for hardware mapping
+
+Runs go Project.prepare_run → compile_block (generic + adapter checks, a compile
+report) → submit_block (RunHandle) → store_readout (the network's session data group).
+workspace_execution.py runs them on the workspace's background job.
 
 gui.py                        — application shell; hosts one ProjectWorkspace per project tab
 project_workspace.py          — per-tab workspace: menus/toolbars, action wiring, pane management
@@ -93,13 +99,14 @@ io.py                         — .nseq archive persistence (ZIP + JSON + .npy b
 
 Packages under `src/neuroseq/`:
 
+- `core/` — the substrate-agnostic network interface (neuron registry, capabilities, calibration, bindings, compile reports, run handles, provenance, links, adapter registry). Qt-free, simulator-independent, imports nothing else from neuroseq (`tests/test_import_layering.py`). Being wired in by the substrate-agnostic refactor (`.ai_dev/handoffs/substrate_agnostic_*.txt`)
+- `substrates/` — public network interfaces and generic implementations; optional simulator packages live in ignored private checkouts and register through entry points.
 - `importers/` — importers and import dialogs (TIFF, Suite2p, Cellpose, patch clamp, SysCon2, ScanImage)
 - `export/` — Igor2 and SysCon2 exporters, export dialogs, power LUTs
 - `device_control/` — ScanImage, SysCon2 and BrainScaleS-2 connections plus the "Stimulation setup" pane (`stimulation_setup_widget.py`, one tab per target: the SysCon2/HOLO4D panel, the BrainScaleS-2 tab `bss2_panel.py`, and the ScanImage acquisition controls `scanimage_controls.py`, owned by `workspace_acquisition_controller.py`; Qt-free recording file names in `scanimage_files.py`). Closed-loop hardware delivery: `syscon2_stimulation_host.py` runs a dynamic input routine's blocks through SysCon2 and, via the `BlockAcquisition` protocol the acquisition controller implements, records each one with ScanImage and extracts ΔF/F (`importers/importer_scanimage_traces.py`). BSS-2: `bss2_protocol.py` (Qt-free stim → segments/spikes, request/readback, launch command), `bss2_stimulation_host.py` (runs rheobase blocks on the chip), `bss2_connection.py` (QProcess transport to `resources/bss2/neuroseq_bss2_helper.py`, which runs inside the EBRAINS container and must import only stdlib/numpy/the BSS-2 stack, never `neuroseq`)
 - `stimulation/` — `StimArray`, stim editor and dialogs; `static_input/` (drawn patterns) and `dynamic_input/` (closed-loop routines: STDP, rheobase)
 - `visualization/`, `visualization_support/` — plot widgets and their shared helpers (see below)
 - `llm/` — chat assistant backends, settings, and plugin-write dialog
-- `elise_support/` — ELiSe protocol dialog, workflows, replay metrics
 - `example_projects/` — example project factories (see table below)
 
 ### How files are grouped (follow this when adding or moving code)
@@ -112,11 +119,13 @@ dialog and its helpers sit together in one package rather than in global
   (`importer_<source>.py` holds the Qt-free parsing, `<source>_import_dialog.py`
   the GUI). Data leaving a project → `export/` (`exporter_<target>.py` + dialogs).
   Talking to lab hardware/software (ScanImage, SysCon2/HOLO4D, BrainScaleS-2) →
-  `device_control/`.
+  `device_control/`. Code specific to one network substrate (simulator, BSS-2,
+  slice, Python models) → `substrates/<kind>/`; substrate packages never
+  import each other, and shared concepts belong in `core/`.
   Designing stimuli → `stimulation/`: drawn/static patterns in
   `stimulation/static_input/`, closed-loop routines (rheobase, STDP) in
-  `stimulation/dynamic_input/`. Plotting → `visualization/`. Model-specific support
-  (ELiSe) → its own package (`elise_support/`), not core modules.
+  `stimulation/dynamic_input/`. Plotting → `visualization/`. Model-specific
+  support belongs in the substrate repository.
 - **Separate logic from widgets.** Keep Qt-free logic in its own module so it can
   be tested without a GUI. Coordination between widgets/dialogs and the project goes
   in a controller (`static_input_controller.py`, `dynamic_input_controller.py`,
@@ -136,8 +145,7 @@ dialog and its helpers sit together in one package rather than in global
 - **Plugin folder is not a code location.** `resources/analysis_plugins/` holds
   only thin, auto-discovered analysis plugins; core code must never import from it
   (`tests/test_import_layering.py` enforces this). Logic shared by a plugin and core
-  lives in core and the plugin imports it (e.g. `epsp_detection.py`,
-  `elise_support/plugin_keys.py`).
+  lives in core and the plugin imports it (e.g. `epsp_detection.py`).
   LLM-authored plugins are written (after user confirmation) to the per-user folder
   from `analysis_plugins.user_plugins_directory()`.
 - **Example projects** are one factory per file under `example_projects/neurons/`
@@ -151,20 +159,19 @@ dialog and its helpers sit together in one package rather than in global
 
 ### Key source files
 
-| File                                     | Purpose                                                                              |
-| ---------------------------------------- | ------------------------------------------------------------------------------------ |
-| `b2_model.py`                            | Brian2 network construction, parameter management, state checkpointing (~2700 lines) |
-| `gui.py`                                 | Main window shell and project tabs (~350 lines)                                      |
-| `project_workspace.py`                   | Per-tab workspace, menus, all action wiring (~3900 lines)                            |
-| `stimulation/stim_editor.py`             | Interactive 2D stim editing, undo/redo (~1600 lines)                                 |
-| `export/exporter_syscon2.py`             | Hardware script generation for HOLO4D (~4000 lines)                                  |
-| `export/stimulation_generator_dialog.py` | Export config GUI and sanity checks (~1300 lines)                                    |
-| `model_editor.py`                        | Parameter-tree GUI for model editing (~1200 lines)                                   |
-| `data.py`                                | Core dataclasses: `TraceData`, `SpikeData`, `SynapseData`, `Experiment`              |
-| `stimulation/stim.py`                    | `StimArray`, `StimType` enum, draw profile types                                     |
-| `utils.py`                               | Cross-cutting helpers: Brian2 logging, decorators, synapse matrix construction       |
-| `example_projects/`                      | Individual project factories grouped into `neurons/` and `networks/`                 |
-| `conftest.py` (tests/)                   | Comprehensive pytest fixtures for Qt, Brian2, projects (~900 lines)                  |
+| File                                     | Purpose                                                                |
+| ---------------------------------------- | ---------------------------------------------------------------------- |
+| `gui.py`                                 | Main window shell and project tabs (~350 lines)                        |
+| `project_workspace.py`                   | Per-tab workspace, menus, all action wiring (~3900 lines)              |
+| `stimulation/stim_editor.py`             | Interactive 2D stim editing, undo/redo (~1600 lines)                   |
+| `export/exporter_syscon2.py`             | Hardware script generation for HOLO4D (~4000 lines)                    |
+| `export/stimulation_generator_dialog.py` | Export config GUI and sanity checks (~1300 lines)                      |
+| `core/`                                  | Substrate-agnostic network interface (Qt-free); see Packages above     |
+| `data.py`                                | Core dataclasses: `TraceData`, `SpikeData`, `SynapseData`, `Data`      |
+| `stimulation/stim.py`                    | `StimArray`, `StimType` enum, draw profile types                       |
+| `utils.py`                               | Cross-cutting helpers: decorators, array utilities, data handling      |
+| `example_projects/`                      | Individual project factories grouped into `neurons/` and `networks/`   |
+| `conftest.py` (tests/)                   | Comprehensive pytest fixtures for Qt, simulator, projects (~900 lines) |
 
 ### Visualization widgets
 
@@ -203,7 +210,7 @@ All importers live in `src/neuroseq/importers/` (`cell_overlay_widget.py` is in 
 Tests are in `tests/`. The `conftest.py` provides fixtures for:
 
 - `qtbot` (pytest-qt)
-- Brian2 model instances at various configurations
+- simulator model instances at various configurations
 - Full project instances with sample data
 - Synthetic trace/spike/synapse data
 
@@ -228,42 +235,15 @@ Use the opt-in **`qmessagebox_calls`** fixture to capture dialog calls and asser
 
 Wait for the condition a test needs instead of `qtbot.wait(ms)`, and pass `timeout=WAIT_TIMEOUT_MS` (`from tests.wait_timeout import WAIT_TIMEOUT_MS`): 5 s by default, `--wait-timeout=30` in CI. Use `waitExposed`/`waitActive` as context managers (`with qtbot.waitExposed(w): w.show()`); called bare they don't wait.
 
-### Brian2 in tests
-
-`conftest.py` sets `b2.prefs.codegen.target = "numpy"` globally for all tests, disabling C++ code generation for speed and reproducibility.
-
 ## File Format
 
-Projects are saved as `.nseq` archives: ZIP files containing a JSON metadata file and `.npy` blobs for numerical arrays. See `io.py` for serialization logic.
+Projects are saved as `.nseq` archives: ZIP files containing a JSON metadata file and `.npy` blobs for numerical arrays. See `io.py` for serialization logic (substrate packages register extra JSON codecs with `io.register_json_codec`, e.g. simulator Quantities).
+
+Schema 3 (current): `project_metadata.json` lists `networks` (`id`, `name`, `kind`, `dir`), `active_network_id`, `network_sessions` and `links`; each network's adapter writes its own folder `networks/<id>/` (`manifest.json` with `kind`, `adapter_version`, `schema`, plus blobs). A network whose adapter is missing or fails to load becomes an `UnavailableNetwork` (core/unavailable.py) that saves its folder back byte for byte. Version-2 archives (and the pre-refactor live "Simulation" data, migrated into a data group on load) stay readable; substrate-specific compatibility tests live with their adapters.
 
 ## Important Notes
 
 - `pyqtgraph!=0.14.0` is excluded due to known bugs
 - `pyparsing!=3.2.4` excluded due to SysCon2 parsing regression
 - GPU monitoring uses `nvidia-ml-py` (optional, gracefully absent on non-NVIDIA systems)
-- The `external_simulation_example/` directory is excluded from ruff and mypy
 - Example models in `src/neuroseq/example_models/` are excluded from pre-commit hooks
-- The **ELISE** example model (`src/neuroseq/example_models/elise.py`) imports a separate
-  private `elise` package (`elise.model`/`optimizer`/`rate_buffer`/`weights`). It is not a
-  declared dependency, so running the ELISE example raises a clear `ImportError` until it is
-  installed into the active venv. The source lives at
-  `/mnt/live1/svintila/sequence-learning` (package `elise` v0.3.x, `src/` layout). Install it
-  editable without deps — the imported modules need only `numba`+`numpy`, both already present:
-
-  ```bash
-  VIRTUAL_ENV=$PWD/.venv uv pip install --no-deps -e /mnt/live1/svintila/sequence-learning
-  ```
-
-  The `VIRTUAL_ENV` prefix is required: a bare `uv pip` resolves to the conda env at
-  `~/conda-ws/envs/neuroseq`, not the project `.venv` that `uv run` uses, so it reports a
-  successful install while `uv run python -c "import elise"` keeps failing. `uv run` does
-  not prune the editable install once it is in the right venv. If you later hit
-  `ModuleNotFoundError` for `mlflow`/`networkx`/`tomli_w`/`coolname`/`tqdm` (pulled in by
-  `elise.simulator`/`main`/`data`), do a full `uv pip install -e` of that path instead (same
-  `VIRTUAL_ENV` prefix).
-
-- When `elise` is missing, ~27 ELISE tests skip rather than fail, so `uv run pytest` still
-  reports a green suite. On Linux about 18 tests skip anyway (Windows-only launcher and
-  named-pipe tests, opt-in screenshot tests, pyNN not installed, two `.pxp` sample files that
-  only exist on some hosts). If a full-suite run shows ~45 skipped instead of ~18, the `elise`
-  install has gone missing — reinstall it before comparing pass counts against a baseline.

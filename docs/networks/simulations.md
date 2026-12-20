@@ -1,26 +1,20 @@
 # Simulations
 
-NeuroSeq runs Brian2 spiking network simulations. The model, parameters, input
-arrays and recorded monitors are saved together in the `.nseq` project.
+Computational substrates are optional plugins. Each supplies its model editor,
+execution backend, settings, examples, and archive codec through NeuroSeq's
+network interfaces. The optional universal example plugin provides a small
+Python-model example using NumPy.
 
-| Action                                                        | What it does                                                                                                                                       |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Simulate → Run Simulation** (`Ctrl+R`)                      | Asks for a duration and continues from the last simulated time. Runs the [external simulator](external_simulators.md) instead if one is connected. |
-| **Simulate → Store Simulation Checkpoint** (`Ctrl+Shift+S`)   | Saves the network state (variables, weights, clock) under a name; pick an existing name to overwrite it.                                           |
-| **Simulate → Restore Simulation Checkpoint** (`Ctrl+Shift+R`) | Rolls the network back to a chosen checkpoint and truncates the monitors. Checkpoints are saved with the project.                                  |
-| **File → Edit Model** (`Ctrl+E`)                              | Parameter tree for equations, parameters, synapses and monitors. Applies on the next run.                                                          |
+Choose the active network in the project tree, design its input arrays, then use
+the Run controls. Available checkpoint, preparation, and model-editing actions
+follow the selected network's capabilities. Simulator-specific settings appear
+only when their plugin is available.
 
-Design the input first with the [static input editor](../input_design/static_input.md)
-or a [dynamic input routine](../input_design/dynamic_input.md).
+The input arrays, network definitions, and run data are saved in `.nseq` projects.
+If an optional substrate is absent, its saved networks remain unavailable and
+retain their archive contents for a later installation of the plugin.
 
-## Choosing a code generation backend
-
-**Settings → Brian2 Simulation Backend**:
-
-- `cython`: compiled, fastest; needs a C toolchain (see
-  [installation](../getting_started/installation.md) for Windows).
-- `numpy`: pure Python, always works, slower.
-
-The backend cannot be changed while a simulation runs. For large synapse
-matrices see **Settings → Synapse Matrix RAM Limit**
-([GUI overview](../getting_started/gui_overview.md#synaptic-data-widget)).
+See [Python-based simulators](external_simulators.md) for Python-model plugins
+and [custom simulators](../developer/custom_simulators.md) for repository-based
+substrate integration. Simulator-specific installation and model details belong
+to the plugin's documentation.

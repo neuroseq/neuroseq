@@ -315,11 +315,11 @@ B.  Dispatch-project capture. `self.project` may change between
     dispatch and completion. The wrapper lambda captures
     `dispatch_project` at dispatch time and passes it into the
     slot. The slot uses the capture, NOT `self.project`. Failing to
-    do this lets a long-running ELiSe run land its result in
+    do this lets a long-running private_model run land its result in
     whatever project the user has since loaded — a silent data
     corruption hazard. The tests below cover this.
 
-C.  `Elise` simulator state on the project (e.g.
+C.  `private_model` simulator state on the project (e.g.
     `project.external_simulator.simulated_time_seconds`). The
     worker mutates this on the worker thread during the sim. If a
     main-thread code path were to *read* this field during the run,
@@ -344,7 +344,7 @@ F.  `Experiment` object passes through the signal as-is (Qt does
 
 G.  Reset semantics. If the user cancels and then immediately
     clicks Run again, the simulator resumes from the post-cancel
-    state (not from zero), because `Elise.simulate` doesn't reset
+    state (not from zero), because `private_model.simulate` doesn't reset
     on exception. This is the existing behaviour and is desirable.
     Do NOT add a reset on cancel.
 
@@ -466,10 +466,10 @@ ACCEPTANCE CRITERIA
   □ All chunk-1 tests still pass
     (`tests/test_external_sim_worker.py`).
   □ Regression: `tests/test_replay_mse_plugin.py`,
-    `tests/test_elise_target_mse.py`,
-    `tests/test_elise_opsin_release.py` still pass.
+    `tests/test_private_model_target_mse.py`,
+    `tests/test_private_model_opsin_release.py` still pass.
   □ ruff format + ruff check clean.
-  □ Manual smoke check: launch a real ELiSe run from the GUI.
+  □ Manual smoke check: launch a real private_model run from the GUI.
     Drag the trace ROI mid-run — must respond. Click Cancel —
     must abort and show the cancelled box. Run a deliberately-
     erroring fake (e.g. set `external_simulate_function` to a

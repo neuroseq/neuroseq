@@ -4,11 +4,11 @@
 
 1. Run `neuroseq`. In the **Welcome to NeuroSeq** dialog, click
    **Open example project**. This opens the _Getting Started Project_: a
-   10-neuron Brian2 network with an input array and a 2-photon field of view
-   whose Cellpose cells are mapped to the neurons.
+   small Python-model network with an input array and imaging footprints.
+   An installed substrate can provide its own default example instead.
 2. Click **Simulate → Run Simulation** (rocket icon, `Ctrl+R`). The suggested
    duration is the length of the longest input array. Click **OK**.
-3. Voltage traces and spikes appear in their panels when the run finishes.
+3. The model's recorded traces appear in their panels when the run finishes.
 
 The welcome dialog also offers **Load Project…**, **New Project** and recent
 projects. More examples are under **File → Open example project**

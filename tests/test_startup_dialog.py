@@ -10,6 +10,7 @@ from qtpy import QtWidgets
 from neuroseq import startup_dialog
 from neuroseq.gui_settings import GuiSettings
 from neuroseq.project import Project
+from neuroseq.save_load_options import SaveLoadOptions
 from neuroseq.startup_dialog import StartupDialog
 
 
@@ -46,42 +47,6 @@ def test_startup_dialog_flanks_the_title_with_two_mirrored_brain_icons(
     assert right.pixmap().toImage() == left.pixmap().toImage().mirrored(True, False)
 
 
-def test_startup_dialog_example_button_loads_getting_started_project(
-    qtbot: QtBot, tmp_config_dir
-) -> None:
-    dialog = StartupDialog(GuiSettings())
-    qtbot.addWidget(dialog)
-
-    dialog.btn_example.click()
-
-    assert isinstance(dialog.chosen_project, Project)
-    assert dialog.chosen_project.project_name == "Getting Started Project"
-    assert dialog.chosen_filename is None
-    assert dialog.result() == QtWidgets.QDialog.DialogCode.Accepted
-
-
-def test_startup_dialog_new_project_button_creates_a_blank_project_with_5s_stim(
-    qtbot: QtBot, tmp_config_dir
-) -> None:
-    dialog = StartupDialog(GuiSettings())
-    qtbot.addWidget(dialog)
-
-    dialog.btn_new.click()
-
-    assert isinstance(dialog.chosen_project, Project)
-    assert dialog.chosen_project.b2_model.neurongroups == {}
-    # #584: a blank 5 s input array to draw on straight away.
-    assert list(dialog.chosen_project.stim_arrays) == ["stimulus"]
-    stim = dialog.chosen_project.stim_arrays["stimulus"]
-    assert stim.values.shape == (5000, 10)
-    assert stim.dt == 0.001
-    assert not stim.values.any()
-    assert dialog.chosen_project.max_time_secs == 5.0
-    assert not dialog.chosen_project.dirty
-    assert dialog.chosen_filename is None
-    assert dialog.result() == QtWidgets.QDialog.DialogCode.Accepted
-
-
 def test_startup_dialog_load_button_sets_chosen_filename(
     qtbot: QtBot, tmp_config_dir, monkeypatch
 ) -> None:
@@ -98,6 +63,48 @@ def test_startup_dialog_load_button_sets_chosen_filename(
     assert dialog.chosen_filename == "/some/project.nseq"
     assert dialog.chosen_project is None
     assert dialog.result() == QtWidgets.QDialog.DialogCode.Accepted
+
+
+def test_startup_dialog_set_quick_load_persists_selected_template(
+    qtbot: QtBot, tmp_config_dir, tmp_path, monkeypatch
+) -> None:
+    template = tmp_path / "template.nseq"
+    template.write_bytes(b"template")
+    monkeypatch.setattr(
+        startup_dialog,
+        "getopenfilename",
+        lambda *a: (str(template), "neuroseq project (*.nseq)"),
+    )
+    dialog = StartupDialog(GuiSettings())
+    qtbot.addWidget(dialog)
+
+    dialog._choose_quick_load_template()
+
+    assert dialog.settings.quick_load_template == str(template.resolve())
+    assert dialog.btn_quick_load.isEnabled()
+    assert dialog.btn_quick_load.toolTip() == str(template.resolve())
+
+
+def test_startup_dialog_quick_load_opens_uncoupled_project_copy(
+    qtbot: QtBot, tmp_config_dir, tmp_path
+) -> None:
+    template = tmp_path / "template.nseq"
+    source = Project()
+    source.project_name = "Template copy"
+    source.save(template, SaveLoadOptions(True, True, True, True))
+    settings = GuiSettings()
+    settings.quick_load_template = str(template)
+    dialog = StartupDialog(settings)
+    qtbot.addWidget(dialog)
+
+    dialog._choose_quick_load()
+
+    assert isinstance(dialog.chosen_project, Project)
+    assert dialog.chosen_project.project_name == "Template copy"
+    assert dialog.chosen_project.filepath is None
+    assert not dialog.chosen_project.dirty
+    assert dialog.result() == QtWidgets.QDialog.DialogCode.Accepted
+    assert template.is_file()
 
 
 def test_startup_dialog_load_button_cancelled_does_not_accept(

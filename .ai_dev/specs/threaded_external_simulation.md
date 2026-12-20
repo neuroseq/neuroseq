@@ -153,7 +153,7 @@ Automated coverage includes:
   completion
 
 Manual rollout on real hardware is still required for responsiveness and
-shutdown verification during long ELiSe runs.
+shutdown verification during long private_model runs.
 
 ## Known Limitations
 
@@ -164,10 +164,10 @@ extending the threaded path:
   dispatch is a no-op (logged) by design. Users who want to compare multiple
   parameter settings must script their runs sequentially.
 
-- **Pure Python + NumPy in the inner loop.** The ELiSe simulator does not
+- **Pure Python + NumPy in the inner loop.** The private_model simulator does not
   use Numba JIT. CPU utilisation by the worker is bounded by how often the
   inner loop releases the GIL via NumPy C calls. A future Numba pass on
-  `elise.Network.__call__` would multiply throughput 10–100× without
+  `private_model.Network.__call__` would multiply throughput 10–100× without
   changing the threading design.
 
 - **Stim arrays pass by reference.** `_do_external_simulation()` builds

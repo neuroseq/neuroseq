@@ -13,7 +13,6 @@ requires-python = ">=3.12"
 keywords = [
     "neuroscience",
     "spiking neural networks",
-    "brian2",
     "optogenetics",
     "holographic stimulation",
     "calcium imaging",
@@ -34,7 +33,6 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Visualization",
 ]
 dependencies = [
-    "brian2",
     "matplotlib",
     "pillow",
     "numpy",
@@ -45,7 +43,7 @@ dependencies = [
     "pyqtgraph!=0.14.0",
     "h5py",
     "igor2",
-    "qtawesome",
+    "qtawesome>=1.4.2",
     "click",
     # 0.7 changed graphic bookkeeping and broke several plot widgets; see
     # environment.yml for the version CI and conda installs use.
@@ -117,12 +115,14 @@ path = "src/neuroseq/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/neuroseq"]
+exclude = ["/src/neuroseq/substrates/private"]
 
 [tool.hatch.build.targets.wheel.force-include]
 # the chat assistant answers from the docs (neuroseq.llm.system_prompt)
 "docs" = "neuroseq/docs"
 
 [tool.hatch.build.targets.sdist]
+exclude = ["/src/neuroseq/substrates/private"]
 include = [
     "src/neuroseq",
     "tests",
@@ -131,7 +131,6 @@ include = [
     "docs",
     # files the tests load
     "scripts/windows",
-    "external_simulation_example",
 ]
 
 [tool.pytest.ini_options]
@@ -139,7 +138,7 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 # run tests in parallel by default, at most 8 workers (one per core on small
 # machines; more workers can exhaust memory on many-core hosts, since each
-# starts Qt and Brian2). Use -n 0 to run serially, or -n N to override.
+# starts Qt and scientific libraries). Use -n 0 to run serially, or -n N to override.
 addopts = "-n auto --maxprocesses=8"
 markers = ["screenshot"]
 log_cli = "true"
@@ -182,7 +181,7 @@ namespace_packages = false
 [tool.coverage.run]
 branch = true
 source = ["./src/neuroseq"]
-omit = ["src/neuroseq/resources/analysis_plugins/*"]
+omit = ["src/neuroseq/resources/analysis_plugins/*", "src/neuroseq/substrates/private/*"]
 
 [tool.coverage.report]
 # Regexes for lines to exclude from consideration

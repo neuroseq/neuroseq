@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 from typing import cast
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 
 from neuroseq.data import TraceData
@@ -405,8 +405,8 @@ def test_import_igor_wave_into_trace_data_keeps_raw_cellpose_ids_aligned() -> No
 
     np.testing.assert_array_equal(trace_data.indices, [0, 1, 2, 7])
     assert (
-        trace_data.raw_cellpose_ids is None
-        or trace_data.raw_cellpose_ids.shape[0] == trace_data.traces.shape[0]
+        trace_data.raw_roi_ids is None
+        or trace_data.raw_roi_ids.shape[0] == trace_data.traces.shape[0]
     )
 
 

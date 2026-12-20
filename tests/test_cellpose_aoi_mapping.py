@@ -3,26 +3,24 @@ from __future__ import annotations
 import zipfile
 from pathlib import Path
 
-import brian2.numpy_ as np
+import numpy as np
 import pytest
 from PIL import Image
 from pytestqt.qtbot import QtBot
 
 from neuroseq import io
-from neuroseq.importers.cellpose_import_dialog import AOI_PERCENT_MODE
-from neuroseq.importers.cellpose_import_dialog import CUSTOM_AOI_STRATEGY
-from neuroseq.importers.cellpose_import_dialog import CellposeImportDialog
-from neuroseq.importers.importer_cellpose import AOIRole
-from neuroseq.importers.importer_cellpose import AreasOfInterestConfig
-from neuroseq.importers.importer_cellpose import CellposeImportResult
-from neuroseq.importers.importer_cellpose import CircleAOI
-from neuroseq.importers.importer_cellpose import SquareAOI
-from neuroseq.importers.importer_cellpose import default_aoi_config
-from neuroseq.importers.importer_cellpose import generate_aoi_stimulus_mapping
-from neuroseq.importers.importer_cellpose import point_in_circle
-from neuroseq.importers.importer_cellpose import point_in_square
-from neuroseq.project import Project
-from neuroseq.save_load_options import SaveLoadOptions
+from neuroseq.processing.cellpose.gui.import_dialog import AOI_PERCENT_MODE
+from neuroseq.processing.cellpose.gui.import_dialog import CUSTOM_AOI_STRATEGY
+from neuroseq.processing.cellpose.gui.import_dialog import CellposeImportDialog
+from neuroseq.segmentation import AOIRole
+from neuroseq.segmentation import AreasOfInterestConfig
+from neuroseq.segmentation import CircleAOI
+from neuroseq.segmentation import Segmentation
+from neuroseq.segmentation import SquareAOI
+from neuroseq.segmentation import default_aoi_config
+from neuroseq.segmentation import generate_aoi_stimulus_mapping
+from neuroseq.segmentation import point_in_circle
+from neuroseq.segmentation import point_in_square
 
 
 def _save_and_reload_json(data: dict, tmp_path: Path) -> dict:
@@ -184,9 +182,9 @@ def test_aoi_config_round_trips_through_io(tmp_path: Path) -> None:
         show_shapes=False,
         coordinate_mode="percent",
     )
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=tmp_path / "image.png",
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
+        label_image=np.zeros((2, 2), dtype=np.int32),
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
@@ -202,9 +200,9 @@ def test_aoi_config_round_trips_through_io(tmp_path: Path) -> None:
 
 def test_background_image_round_trips_through_io(tmp_path: Path) -> None:
     background = np.arange(12, dtype=np.uint8).reshape(2, 2, 3)
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=tmp_path / "image.png",
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
+        label_image=np.zeros((2, 2), dtype=np.int32),
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
@@ -218,9 +216,9 @@ def test_background_image_round_trips_through_io(tmp_path: Path) -> None:
 
 
 def test_missing_background_image_round_trips_as_none(tmp_path: Path) -> None:
-    result = CellposeImportResult(
+    result = Segmentation(
         image_path=tmp_path / "image.png",
-        segmentation_array=np.zeros((2, 2), dtype=np.int32),
+        label_image=np.zeros((2, 2), dtype=np.int32),
         overlay_image=np.zeros((2, 2, 3), dtype=np.uint8),
         trace_data=None,
         spike_data=None,
@@ -408,52 +406,3 @@ def test_dialog_aoi_persists_through_reopen(tmp_path: Path, qtbot: QtBot) -> Non
     assert reopened.square_x_spin.value() == 1.5
     assert reopened.circle_diameter_spin.value() == 6.5
     assert not reopened.show_shapes_checkbox.isChecked()
-
-
-def test_aoi_drag_import_persists_through_project_save_reload(
-    tmp_path: Path,
-    qtbot: QtBot,
-    qmessagebox_calls: list[dict[str, str]],
-) -> None:
-    """Reproduces the real user flow behind issue #518: drag an AOI shape,
-    click Import, apply the result to a project (as gui.py does), save the
-    project to a .nseq archive and reload it - the dragged mapping/config
-    must come back unchanged."""
-    dialog = _make_dialog(tmp_path, qtbot)
-    _select_aoi_strategy(dialog)
-
-    baseline_mapping = dialog._generate_stimulus_mapping(CUSTOM_AOI_STRATEGY)
-
-    # Simulate the geometry-changed signal that OverlayView emits after a
-    # real mouse drag (cell_overlay_widget.py: _aoi_pointer_up/_apply_drag).
-    dragged_config = dialog._current_aoi_config()
-    assert dragged_config is not None
-    dragged_config.square.x = 0.0
-    dragged_config.square.y = 0.0
-    dragged_config.square.role = AOIRole.EXCLUSION
-    dialog._on_overlay_aoi_geometry_changed(dragged_config)
-
-    dragged_mapping = dialog._generate_stimulus_mapping(CUSTOM_AOI_STRATEGY)
-    assert dragged_mapping != baseline_mapping
-
-    dialog._import_data()
-    imported = dialog.get_imported_data()
-    assert imported is not None
-    assert imported.aoi_config is not None
-    assert imported.aoi_config.square.role == AOIRole.EXCLUSION
-    assert imported.stimulus_to_cellpose_mapping == dragged_mapping
-
-    # Mirrors gui.py's _apply_cellpose_import_result, which unconditionally
-    # assigns the dialog's result onto the project.
-    project = Project()
-    project.cellpose_data = imported
-
-    tmp_file = tmp_path / "project_with_dragged_aoi.nseq"
-    project.save(tmp_file, SaveLoadOptions(True, True, False, True))
-
-    reloaded = Project(tmp_file)
-    assert reloaded.cellpose_data is not None
-    assert reloaded.cellpose_data.mapping_strategy == CUSTOM_AOI_STRATEGY
-    assert reloaded.cellpose_data.stimulus_to_cellpose_mapping == dragged_mapping
-    assert reloaded.cellpose_data.aoi_config == dragged_config
-    assert reloaded.cellpose_data.segmentation_path == imported.segmentation_path

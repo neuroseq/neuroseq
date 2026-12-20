@@ -18,19 +18,12 @@ select again and run a follow-up analysis.
 
 ## Bundled plugins
 
-| Plugin                                   | Purpose                                                                         |
-| ---------------------------------------- | ------------------------------------------------------------------------------- |
-| Mean activity / Advanced: Mean activity  | Mean trace (or spike activity) of the selection; the advanced one has controls. |
-| EPSP amplitudes                          | Detects EPSPs and plots their amplitudes (also used by the STDP routines).      |
-| Estimate membrane parameters             | Passive membrane parameters from voltage and injected current.                  |
-| Replay MSE (cycle vs reference)          | MSE and correlation of replay cycles against the first selected cycle.          |
-| ELiSe target MSE / ELiSe learning curves | ELiSe model metrics.                                                            |
-
-For the **ELISE Sequence Learning Network** example, the input editor
-toolbar also shows **Analyse ELiSe Replay (target MSE)** (replay MSE and
-correlation of `firing_rate_r` against the teaching pattern from `opsin_exc`,
-saved as `.csv`) and **Run ELiSe Protocol (learning curves)**. They are enabled
-once their inputs exist.
+| Plugin                                  | Purpose                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------- |
+| Mean activity / Advanced: Mean activity | Mean trace (or spike activity) of the selection; the advanced one has controls. |
+| EPSP amplitudes                         | Detects EPSPs and plots their amplitudes (also used by the STDP routines).      |
+| Estimate membrane parameters            | Passive membrane parameters from voltage and injected current.                  |
+| Replay MSE (cycle vs reference)         | MSE and correlation of replay cycles against the first selected cycle.          |
 
 ## Plugin folders
 

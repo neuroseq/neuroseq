@@ -45,6 +45,33 @@ the same window).
 User plugins never shadow a built-in file name or `PLUGIN_ID`. The folders are
 rescanned each time the menu opens.
 
+## Computing results for dynamic input routines
+
+A plotting plugin can also expose a widget-free computation function:
+
+```python
+def compute_analysis(data, context):
+    reference = context["reference"]
+    return {"mse": float(((data.traces - reference) ** 2).mean())}
+```
+
+Discovery exposes this optional function as `AnalysisPlugin.compute`.
+Routines call `evaluate_analysis(plugin, data, context, kind=...)`, which
+checks the plugin's optional `REQUIRES` observable kinds and requires a
+mapping result. Exceptions propagate to the routine, which should report
+the failure and release its running state. Existing plotting plugins keep
+working without this function; routines list computation-capable plugins.
+The context mapping and result keys form the contract between a routine and
+the selected analysis. The sequence designer supplies `target`, `target_dt`, `target_units`,
+`neuron_ids`, and `evaluation_cycles`, and expects a
+finite scalar `mse`; correlation and per-cycle arrays are optional.
+
+Substrate packages can contribute analysis files through their adapter's
+`analysis_plugin_dirs`. They are discovered alongside built-in and user
+plugins, so the same computation can be selected by a routine or rendered
+in an analysis window. See [Dynamic input plugins](dynamic_input_plugins.md)
+for registering the routine itself.
+
 ## Internals
 
 - `analysis_plugins.py`: `discover_analysis_plugins()` loads files into
@@ -54,6 +81,5 @@ rescanned each time the menu opens.
 - `visualization/custom_analysis_widget.py`: runs built-in analyses and plugin
   `render` callbacks.
 
-Keep plugins thin. Supporting code belongs in a regular package (for ELiSe,
-`src/neuroseq/elise_support/`); core code must never import from the plugin
-folder, which is excluded from coverage.
+Keep plugins thin. Supporting code belongs in a regular package; core code
+must never import from the plugin folder, which is excluded from coverage.

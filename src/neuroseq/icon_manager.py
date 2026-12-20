@@ -31,6 +31,11 @@ class IconManager:
     def _build(self, names: tuple[str, ...], kwargs: dict) -> QtGui.QIcon:
         options = dict(kwargs)
         options.setdefault("color", theme_module.icon_color(self._theme))
+        # qtawesome reads the disabled colour from the application palette
+        # when it renders, which may still be the previous theme's.
+        options.setdefault(
+            "color_disabled", theme_module.disabled_icon_color(self._theme)
+        )
         return qta.icon(*names, **options)
 
     def icon(self, *names: str, **kwargs: object) -> QtGui.QIcon:

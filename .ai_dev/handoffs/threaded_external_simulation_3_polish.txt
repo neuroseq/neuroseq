@@ -54,7 +54,7 @@ src/neuroseq/gui.py
     one-line comment that the slot delegates to the threaded
     progress signal.
 
-src/neuroseq/example_models/elise.py
+src/neuroseq/example_models/private_model.py
   • No change. The `progress_stride = max(1, n_steps // 1000)`
     setting stays — chunk-2 dispatch still needs frequent
     progress callbacks for smooth bar updates and timely cancel
@@ -177,7 +177,7 @@ them should be skipped — the threaded path's failure modes are
 exactly the ones the test harness can't catch (real Qt event loop
 under user input, real numpy/numba work releasing the GIL).
 
-  □ Launch a 10 000-phrase ELiSe training run.
+  □ Launch a 10 000-phrase private_model training run.
   □ Mid-run, drag the trace widget's ROI. The selection must
     respond fluidly (no lag, no frame drops).
   □ Mid-run, switch between traces in the `cmb_data` dropdown
@@ -237,7 +237,7 @@ KNOWN LIMITATIONS (acceptable, document in the spec)
 
   • The simulator is still pure Python+numpy. CPU utilisation by
     the worker is bounded by the GIL release frequency in
-    `elise.Network.__call__`. A future numba-jit pass on the inner
+    `private_model.Network.__call__`. A future numba-jit pass on the inner
     loop would multiply throughput by 10–100× without changing the
     threading design.
 

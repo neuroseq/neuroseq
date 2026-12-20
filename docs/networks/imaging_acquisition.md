@@ -1,5 +1,11 @@
 # Calcium imaging acquisition
 
+This workflow is supplied by the optional **all-optical physiology** plugin.
+Check out `all_optical_physiology_neuroseq_plugin` under
+`src/neuroseq/substrates/private/` (or install it in NeuroSeq's environment),
+then restart NeuroSeq. It supplies the biological-network substrate and both
+the ScanImage and SysCon2 devices.
+
 The **ScanImage (imaging)** tab of the **Stimulation setup** pane (toolbar
 button **Image acquisition**, or **View → Show Stimulation setup**) controls a
 running ScanImage MATLAB session: Focus, record or arm a recording, abort, and

@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from math import copysign
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import cast
 
-import brian2.numpy_ as np
+import numpy as np
 from matplotlib.ticker import MultipleLocator
 from pyqtgraph.widgets.MatplotlibWidget import MatplotlibWidget
 from qtpy import QtCore
@@ -14,17 +16,22 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 
 from neuroseq import theme as theme_module
+from neuroseq.core.capabilities import ObservableKind
+from neuroseq.core.extensions import Checkpointable
+from neuroseq.core.runs import Readout
+from neuroseq.core.runs import RunHandle
+from neuroseq.core.runs import RunStatus
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
-from neuroseq.device_control.syscon2_stimulation_host import routine_run_name
 from neuroseq.qt_helpers import SelfRaisingDialog
 from neuroseq.qt_helpers import WheelToScrollFilter
 from neuroseq.qt_helpers import set_native_minimized_position
 from neuroseq.qt_helpers import wrap_in_scroll_area
-from neuroseq.stimulation.dynamic_input.dialog_helpers import confirm_start_routine
+from neuroseq.stimulation.dynamic_input.active_network import RoutineTarget
+from neuroseq.stimulation.dynamic_input.active_network import RunsOnRow
+from neuroseq.stimulation.dynamic_input.active_network import routine_target
+from neuroseq.stimulation.dynamic_input.active_network import stdp_requires
 from neuroseq.stimulation.dynamic_input.dialog_helpers import routine_start_blocked
-from neuroseq.stimulation.dynamic_input.dynamic_input_blocks import RoutineArrayCursor
-from neuroseq.stimulation.dynamic_input.dynamic_input_blocks import run_to_sample
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import EPSPMeasurement
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import NoEpspDetected
 from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import (
@@ -34,20 +41,15 @@ from neuroseq.stimulation.dynamic_input.dynamic_input_measurement import measure
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import RoutineBackend
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import SimulationHost
 from neuroseq.stimulation.dynamic_input.dynamic_input_routine import backend_property
-from neuroseq.stimulation.dynamic_input.hardware_settings_widget import (
-    HardwareSettingsWidget,
-)
-from neuroseq.stimulation.dynamic_input.hardware_targets import HostConnections
-from neuroseq.stimulation.dynamic_input.hardware_targets import PerTargetValues
-from neuroseq.stimulation.dynamic_input.hardware_targets import delivery_settings_note
-from neuroseq.stimulation.dynamic_input.hardware_targets import hardware_start_sample
+from neuroseq.stimulation.dynamic_input.routine_session import RoutineSession
+from neuroseq.stimulation.dynamic_input.routine_session import readout_dataset
+from neuroseq.stimulation.dynamic_input.routine_session import readout_neuron
 from neuroseq.stimulation.dynamic_input.stdp_window import classify_window
 from neuroseq.stimulation.dynamic_input.stdp_window import delta_t_sweep
 from neuroseq.stimulation.dynamic_input.stdp_window import interleave_by_magnitude
 from neuroseq.stimulation.dynamic_input.stdp_window import percent_change
 from neuroseq.stimulation.stim_timing import format_milliseconds
 from neuroseq.stimulation.stim_timing import samples_to_milliseconds
-from neuroseq.stimulation.stim_timing import seconds_to_samples_nearest
 from neuroseq.stimulation.stim_timing import snap_milliseconds_to_dt
 
 # Backwards-compatible import for callers/tests that used the former local
@@ -80,8 +82,6 @@ class StdpWindowBackend(RoutineBackend):
         self.epsp_trajectory: list[float] = []
         self.probe_pulse_times: list[float] = []
         self.checkpoint: str | None = None
-        self.baseline_sample = 0
-        self.point_start = 0
         self.saturation_warned = False
         self.resolution_warning_logged = False
         self.config: StdpWindowRunConfig | None = None
@@ -303,9 +303,10 @@ class StdpWindowRunConfig:
 class StdpWindowDialog(SelfRaisingDialog):
     """Sweep spike timing to measure the functional STDP timing window."""
 
-    simulation_requested = QtCore.Signal(float)
     #: Emitted when a run starts or ends (the controller locks the editor).
     running_changed = QtCore.Signal(bool)
+    #: "change…" next to "Runs on": the user wants another active network.
+    change_network_requested = QtCore.Signal()
     PROBE_PULSES = 5
     PROBE_PERIOD_MS = 100.0
     # Readout modes. EPSP is functional (needs a clean postsynaptic EPSP);
@@ -319,12 +320,8 @@ class StdpWindowDialog(SelfRaisingDialog):
     # visits Δt interleaved by magnitude to stay near baseline.
     RESET_MODE = "Reset to baseline each Δt (independent points)"
     CONTINUOUS_MODE = "Continuous sweep (interleaved, no reset)"
-    SIMULATION_TARGET = "Brian2 simulation"
-    SYSCON2_TARGET = "SysCon2 (calcium imaging)"
     CALCIUM_READOUT = "Calcium response (dF/F) change (%)"
     CALCIUM_BASELINE_MS = 100.0
-    #: Pulse amplitude a hardware target starts with (a fraction of target power).
-    HARDWARE_AMPLITUDE = 0.8
 
     def __init__(
         self,
@@ -354,23 +351,18 @@ class StdpWindowDialog(SelfRaisingDialog):
         self._expanded_height: int | None = None
         self._compact_height: int | None = None
         self._plot_window_positioned = False
-        self._array_cursor: RoutineArrayCursor | None = None
-        self._append_start_sample = 0
-        self._point_span_end_sample = 0
-        # SysCon2 target state (see RheobaseDialog): range of the block in flight and the
-        # trace used for the previous probe, to catch a forgotten re-import.
-        self._block_range = (0, 0)
+        #: The data group measured for the previous probe.
         self._last_measured_dataset: str | None = None
-        self._data_before_block: dict[str, object] = {}
-        #: What the host reported for the block that just completed (see
-        #: SysCon2StimulationHost.block_completed); None for a manual import.
-        self._block_payload: object = None
-        #: End of the last block delivered to hardware (samples): the stim array
-        #: keeps everything up to here when a hardware routine ends.
-        self._delivered_end_sample = 0
-        #: Names this SysCon2 run's folder and block files (see routine_run_name).
-        self._run_name: str | None = None
-        self._host_connections = HostConnections()
+        #: The readout of the block that just completed.
+        self._block_readout: Readout | None = None
+        #: The network the routine runs on (the active one when last synced),
+        #: whether it can be reset to a checkpoint, and the routine run on it.
+        self._target_id: str | None = None
+        self._checkpointable = True
+        self._session: RoutineSession | None = None
+        self._block_handle: RunHandle | None = None
+        #: Weight mode: the pre→post weight before the sweep.
+        self._weight_baseline: float | None = None
 
         self.setWindowTitle("STDP timing window (LTP/LTD vs Δt)")
         self.resize(640, 620)
@@ -394,9 +386,6 @@ class StdpWindowDialog(SelfRaisingDialog):
             info_row.addWidget(QtWidgets.QLabel(title, self))
             info_row.addWidget(value)
             info_row.addSpacing(8)
-        self.btn_syscon_dt = QtWidgets.QPushButton("Use SysCon2 dt", self)
-        self.btn_syscon_dt.clicked.connect(self._fix_syscon_dt)
-        info_row.addWidget(self.btn_syscon_dt)
         info_row.addStretch()
         layout.addLayout(info_row)
 
@@ -431,11 +420,16 @@ class StdpWindowDialog(SelfRaisingDialog):
         parameters_layout.addWidget(note)
         form = QtWidgets.QFormLayout()
         self.cmb_readout = QtWidgets.QComboBox(self)
-        self.cmb_readout.addItems([self.EPSP_READOUT, self.WEIGHT_READOUT])
+        self.cmb_readout.addItems(
+            [self.EPSP_READOUT, self.CALCIUM_READOUT, self.WEIGHT_READOUT]
+        )
+        self.cmb_readout.setToolTip(
+            "What a probe measures: the postsynaptic EPSP (membrane voltage), its "
+            "calcium response (ΔF/F), or the synapse weight itself (immune to "
+            "shunting). The network must report it."
+        )
         self.cmb_sweep_mode = QtWidgets.QComboBox(self)
         self.cmb_sweep_mode.addItems([self.RESET_MODE, self.CONTINUOUS_MODE])
-        self.cmb_trace = QtWidgets.QComboBox(self)
-        self.cmb_synapse = QtWidgets.QComboBox(self)
         self.spn_presynaptic = QtWidgets.QSpinBox(self)
         self.spn_presynaptic.setMinimum(0)
         self.spn_presynaptic.setValue(0)
@@ -484,29 +478,12 @@ class StdpWindowDialog(SelfRaisingDialog):
         self.spn_response_ms.setValue(50.0)
         self.spn_response_ms.setSuffix(" ms")
 
-        self.cmb_target = QtWidgets.QComboBox(self)
-        self.cmb_target.addItems([self.SIMULATION_TARGET, self.SYSCON2_TARGET])
-        self.cmb_target.setToolTip(
-            "Brian2: simulate the protocol. SysCon2: deliver each block to the cells "
-            "through SysCon2 and measure the calcium response of the postsynaptic cell "
-            "in data you import (continuous sweep only - cells cannot be reset)."
-        )
-        #: Pulse amplitude per target: Brian2 uses stim units, SysCon2 fractions.
-        self._target_values = PerTargetValues(
-            (self.spn_amplitude,),
-            lambda target: (
-                None if target == self.SIMULATION_TARGET else (self.HARDWARE_AMPLITUDE,)
-            ),
-            self.cmb_target.currentText(),
-        )
-        self.cmb_target.currentTextChanged.connect(self._on_target_changed)
-        form.addRow("Stimulation target:", self.cmb_target)
+        # The routine runs on the active network (UI phase 07).
+        self.runs_on = RunsOnRow(self)
+        self.runs_on.change_requested.connect(self.change_network_requested)
+        form.addRow("Runs on:", self.runs_on)
         form.addRow("Readout:", self.cmb_readout)
         form.addRow("Sweep mode:", self.cmb_sweep_mode)
-        self.lbl_trace = QtWidgets.QLabel("Trace to analyze:", self)
-        form.addRow(self.lbl_trace, self.cmb_trace)
-        self.lbl_synapse = QtWidgets.QLabel("Synapse weight:", self)
-        form.addRow(self.lbl_synapse, self.cmb_synapse)
         form.addRow("Presynaptic neuron ID:", self.spn_presynaptic)
         form.addRow("Postsynaptic neuron ID:", self.spn_postsynaptic)
         form.addRow("Pulse amplitude:", amplitude_row)
@@ -520,9 +497,6 @@ class StdpWindowDialog(SelfRaisingDialog):
         self.lbl_response = QtWidgets.QLabel("Post-pulse window (ms):", self)
         form.addRow(self.lbl_response, self.spn_response_ms)
         parameters_layout.addLayout(form)
-        self.hardware = HardwareSettingsWidget(self)
-        self.hardware.chk_automatic.toggled.connect(self._update_target_controls)
-        parameters_layout.addWidget(self.hardware)
         parameters_layout.addStretch(1)
 
         self.parameters_scroll = QtWidgets.QScrollArea(self)
@@ -611,42 +585,11 @@ class StdpWindowDialog(SelfRaisingDialog):
                 "Pause", QtWidgets.QDialogButtonBox.ButtonRole.ActionRole
             ),
         )
-        self.btn_clear = cast(
-            QtWidgets.QPushButton,
-            buttons.addButton(
-                "Clear input array", QtWidgets.QDialogButtonBox.ButtonRole.ResetRole
-            ),
-        )
-        self.btn_reset = cast(
-            QtWidgets.QPushButton,
-            buttons.addButton(
-                "Reset input array", QtWidgets.QDialogButtonBox.ButtonRole.ResetRole
-            ),
-        )
-        self.btn_reset.setToolTip(
-            "Trim the input array back to the simulation head so the routine does "
-            "not run a long empty tail."
-        )
-        self.btn_data_imported = cast(
-            QtWidgets.QPushButton,
-            buttons.addButton(
-                "Block done / data imported",
-                QtWidgets.QDialogButtonBox.ButtonRole.ActionRole,
-            ),
-        )
-        self.btn_data_imported.setToolTip(
-            "SysCon2 target: click after you ran the sent block. For probe blocks, also "
-            "acquire, import the calcium data and select the new trace first."
-        )
-        self.btn_data_imported.setEnabled(False)
-        self.btn_data_imported.clicked.connect(self._on_data_imported_clicked)
         self.btn_stop.setEnabled(False)
         self.btn_pause.setEnabled(False)
         self.btn_start.clicked.connect(self.start)
         self.btn_stop.clicked.connect(self.stop)
         self.btn_pause.clicked.connect(self.toggle_pause)
-        self.btn_clear.clicked.connect(self.editor.clear_stim_array)
-        self.btn_reset.clicked.connect(self.editor.reset_stim_array)
         buttons.rejected.connect(self.close)
         layout.addWidget(buttons)
 
@@ -719,28 +662,6 @@ class StdpWindowDialog(SelfRaisingDialog):
 
     def refresh(self) -> None:
         self.project = self.editor.project
-        selected = self.cmb_trace.currentText()
-        self.cmb_trace.clear()
-        if self.project is not None:
-            trace_names = self.project.get_data_names(TraceData)
-            self.cmb_trace.addItems(trace_names)
-            preferred_trace = self._preferred_trace_name(trace_names, selected)
-            if preferred_trace:
-                self.cmb_trace.setCurrentText(preferred_trace)
-        syscon2_available = self.editor.stimulation_host is not None
-        self.hardware.set_host(self.editor.stimulation_host)
-        syscon2_item = cast(QtGui.QStandardItemModel, self.cmb_target.model()).item(1)
-        if syscon2_item is not None:
-            syscon2_item.setEnabled(syscon2_available)
-        if not syscon2_available and self._target_is_syscon2():
-            self.cmb_target.setCurrentIndex(0)
-        selected_synapse = self.cmb_synapse.currentText()
-        self.cmb_synapse.clear()
-        if self.project is not None:
-            synapse_names = self.project.get_data_names(SynapseData)
-            self.cmb_synapse.addItems(synapse_names)
-            if selected_synapse in synapse_names:
-                self.cmb_synapse.setCurrentText(selected_synapse)
         modifier = self.editor.current_stim_modifier
         if modifier is not None:
             stim = modifier.stim_array
@@ -748,9 +669,7 @@ class StdpWindowDialog(SelfRaisingDialog):
             maximum = max(0, n_neurons - 1)
             self.spn_presynaptic.setMaximum(maximum)
             self.spn_postsynaptic.setMaximum(maximum)
-            self.lbl_units.setText(
-                "× target power" if self._target_is_syscon2() else stim.units
-            )
+            self.lbl_units.setText(stim.units)
             self.lbl_stim_name.setText(stim.name)
             self.lbl_stim_size.setText(f"{stim.values.shape[0]} samples")
             self.lbl_stim_units.setText(stim.units or "-")
@@ -765,120 +684,103 @@ class StdpWindowDialog(SelfRaisingDialog):
             self.lbl_stim_neurons.setText("-")
         self._update_estimate()
         self._update_plot()
+        self.sync_active_target()
 
-    def _preferred_trace_name(
-        self, trace_names: list[str], previously_selected: str
-    ) -> str:
-        if not trace_names:
-            return ""
-        if self._target_is_syscon2():
-            # Imported calcium traces: keep the user's pick, else offer the newest.
-            return (
-                previously_selected
-                if previously_selected in trace_names
-                else trace_names[-1]
-            )
-        if self._is_simulation_voltage_trace(previously_selected):
-            return previously_selected
-        for trace_name in trace_names:
-            if self._is_simulation_voltage_trace(trace_name):
-                return trace_name
-        if previously_selected in trace_names:
-            return previously_selected
-        return trace_names[0]
+    _syncing = False
 
-    def _is_simulation_voltage_trace(self, trace_name: str) -> bool:
-        if self.project is None or not trace_name:
-            return False
-        if not trace_name.startswith("Simulation :: ") or not trace_name.endswith(
-            " / v"
-        ):
-            return False
-        trace = self.project.get_data(trace_name, TraceData)
-        if trace is None:
-            return False
-        return bool(np.any(trace.indices == self.spn_postsynaptic.value()))
+    def sync_active_target(self) -> RoutineTarget:
+        """Follow the project's active network (UI phase 07): offer the
+        readouts it can measure and say whether the routine can run on it."""
+        target = routine_target(self.project, stdp_requires)
+        network = target.network
+        if network is not None and not self._running:
+            if network.id != self._target_id:
+                self._target_id = network.id
+                self._choose_readout(network)
+            capabilities = network.capabilities()
+            self._checkpointable = isinstance(network, Checkpointable)
+            if not self._checkpointable:
+                self.cmb_sweep_mode.setCurrentText(self.CONTINUOUS_MODE)
+            if target.why_not is None:
+                missing = self._readout_missing(capabilities)
+                if missing is not None:
+                    target = RoutineTarget(network, missing)
+        self.runs_on.set_target(target, self._running)
+        if not self._running:
+            self.btn_start.setEnabled(target.why_not is None)
+        self._update_target_controls()
+        return target
+
+    def _choose_readout(self, network: Any) -> None:
+        """The readout a network newly made active starts with: the EPSP when
+        it reports membrane voltage, else the calcium response (ΔF/F)."""
+        capabilities = network.capabilities()
+        if capabilities.observable(ObservableKind.MEMBRANE_VOLTAGE) is not None:
+            self.cmb_readout.setCurrentText(self.EPSP_READOUT)
+        elif capabilities.observable(ObservableKind.DFF) is not None:
+            self.cmb_readout.setCurrentText(self.CALCIUM_READOUT)
+
+    def _readout_kind(self) -> ObservableKind:
+        return {
+            self.EPSP_READOUT: ObservableKind.MEMBRANE_VOLTAGE,
+            self.CALCIUM_READOUT: ObservableKind.DFF,
+            self.WEIGHT_READOUT: ObservableKind.SYNAPTIC_WEIGHT,
+        }[self._readout()]
+
+    def _readout_missing(self, capabilities: Any) -> str | None:
+        """Why the chosen readout cannot be measured on the network, or None."""
+        kind = self._readout_kind()
+        if capabilities.observable(kind) is not None:
+            return None
+        what = {
+            ObservableKind.MEMBRANE_VOLTAGE: "membrane voltage",
+            ObservableKind.DFF: "a calcium response (ΔF/F)",
+            ObservableKind.SYNAPTIC_WEIGHT: "synaptic weights",
+        }[kind]
+        return (
+            f"The '{self._readout()}' readout needs {what}; the network reports none."
+        )
 
     def _readout(self) -> str:
         return self.cmb_readout.currentText()
 
-    def _target_is_syscon2(self) -> bool:
-        return self.cmb_target.currentText() == self.SYSCON2_TARGET
-
     def _weight_mode(self) -> bool:
-        return not self._target_is_syscon2() and self._readout() == self.WEIGHT_READOUT
+        return self._readout() == self.WEIGHT_READOUT
 
     def _reset_mode(self) -> bool:
-        # Cells in a dish cannot be rewound to a checkpoint: SysCon2 is always continuous.
+        """Reset to a baseline checkpoint before each Δt: only on networks
+        that can store and restore their state (cells in a dish cannot)."""
         return (
-            not self._target_is_syscon2()
+            self._checkpointable
             and self.cmb_sweep_mode.currentText() == self.RESET_MODE
         )
 
-    def _on_target_changed(self, target: str) -> None:
-        """Keep each target's pulse amplitude (stim units vs fraction of power)."""
-        self._target_values.switch(target)
-        self.refresh()
-        self._update_target_controls()
-
-    def _automatic(self) -> bool:
-        """SysCon2 blocks are run and recorded without the user (issue #651)."""
-        return self._target_is_syscon2() and self.hardware.automatic
-
     def _update_target_controls(self, *_args: object) -> None:
-        syscon2 = self._target_is_syscon2()
-        self.btn_syscon_dt.setVisible(syscon2)
-        self.btn_syscon_dt.setEnabled(not self._running)
-        self.hardware.setVisible(syscon2)
-        self.hardware.setEnabled(not self._running)
-        self.cmb_readout.setEnabled(not syscon2)
-        self.cmb_sweep_mode.setEnabled(not syscon2)
-        self.btn_data_imported.setVisible(syscon2 and not self._automatic())
-        # The routine dispatches on the target; it must not change mid-run.
-        self.cmb_target.setEnabled(not self._running)
-        if syscon2:
-            self._connect_host()
+        self.cmb_readout.setEnabled(not self._running)
+        self.cmb_sweep_mode.setEnabled(not self._running and self._checkpointable)
         self._update_readout_controls()
 
-    def _connect_host(self) -> None:
-        host = self.editor.stimulation_host
-        if host is not None:
-            self._host_connections.connect(
-                host,
-                [
-                    (host.block_sent, self._on_block_sent),
-                    (host.block_failed, self._on_block_failed),
-                    (host.block_completed, self._on_block_completed),
-                    (host.block_note, self._on_block_note),
-                ],
-            )
-
     def dispose(self) -> None:
-        """Stop a running routine and stop following the stimulation host."""
+        """Stop a running routine."""
         if self._running:
             self._finish("Routine closed.")
-        self._host_connections.disconnect_all()
 
     def _on_readout_changed(self, _index: int) -> None:
+        if not self._running:
+            self.sync_active_target()
         self._update_readout_controls()
 
     def _update_readout_controls(self) -> None:
         weight = self._weight_mode()
-        self.lbl_trace.setVisible(not weight)
-        self.cmb_trace.setVisible(not weight)
         self.lbl_response.setVisible(not weight)
         self.spn_response_ms.setVisible(not weight)
-        self.lbl_synapse.setVisible(weight)
-        self.cmb_synapse.setVisible(weight)
         self._update_estimate()
         self._update_plot()
 
-    def _read_synapse_weight(self) -> float | None:
-        """Return the current weight of the pre→post synapse, or None."""
-        name = self.cmb_synapse.currentText()
-        if not name or self.project is None:
-            return None
-        data = self.project.get_data(name, SynapseData)
+    def _read_synapse_weight(self, readout: Readout | None) -> float | None:
+        """The pre→post synapse's weight at the end of the block, from the
+        readout's synaptic-weight dataset, or None."""
+        data = readout_dataset(readout, (ObservableKind.SYNAPTIC_WEIGHT,), SynapseData)
         if data is None or data.values.size == 0:
             return None
         pre = self.spn_presynaptic.value()
@@ -889,13 +791,17 @@ class StdpWindowDialog(SelfRaisingDialog):
         series = values[pre, post]
         if series.size == 0:
             return None
-        return float(series[-1])
+        return float(np.ravel(series)[-1])
 
     def start(self) -> None:
         self.refresh()
         blocked = routine_start_blocked(self.editor)
         if blocked is not None:
             self._append_log(blocked)
+            return
+        target = self.sync_active_target()
+        if target.why_not is not None:
+            self._append_log(target.why_not)
             return
         if self.project is None or self.editor.current_stim_modifier is None:
             self._append_log("No input array is selected.")
@@ -906,49 +812,13 @@ class StdpWindowDialog(SelfRaisingDialog):
         if problem is not None:
             self._append_log(problem)
             return
-        choice = confirm_start_routine(self, self.editor)
-        if choice == "cancel":
-            self._append_log("Routine cancelled.")
-            return
-        stim = self._require_stim()
         project = self._require_project()
-        if self._target_is_syscon2():
-            self._start_syscon2(choice, stim)
+        network = project.network(self._target_id) if self._target_id else None
+        if network is None:
+            self._append_log("The network is no longer in the project.")
             return
-        prepare_seconds = 0.0
-        if choice == "clear":
-            self.editor.zero_current_stim_array()
-            # Trim the (now all-zero) tail back to the simulation head, same
-            # as reset_stim_array() always did - there is nothing real left
-            # to lose, so "start from the beginning" means right after
-            # whatever has actually been simulated so far (0 for a fresh
-            # project), not literally sample 0 if some has already run.
-            self.editor.reset_stim_array()
-            target_secs = max(project.b2_model.get_sim_time_secs(), float(stim.dt))
-            self._append_start_sample = seconds_to_samples_nearest(
-                target_secs, float(stim.dt)
-            )
-        else:
-            # Continue after the last existing stimulus - not the
-            # simulation head, which can be well behind it (e.g. an example
-            # project's pre-authored stim array that has never been
-            # simulated in this session). Using the simulation head here
-            # would make reset_stim_array() silently discard that
-            # pre-existing content instead of preserving it. (Only matters
-            # for continuous mode - reset mode always anchors to the
-            # simulation head itself, by design.)
-            self._append_start_sample = (
-                self.editor.current_stim_array_last_stimulus_sample()
-            )
-            last_stimulus_secs = self._append_start_sample * float(stim.dt)
-            current_sim_secs = project.b2_model.get_sim_time_secs()
-            if last_stimulus_secs > current_sim_secs + float(stim.dt) * 0.5:
-                # The network has to actually run through that pre-existing
-                # content before the routine starts appending and measuring
-                # after it.
-                prepare_seconds = run_to_sample(
-                    project, stim, self._append_start_sample
-                )
+        group = f"{network.name} STDP window {datetime.now():%Y-%m-%d %H-%M-%S}"
+        self._session = RoutineSession(project, network.id, group=group)
         # Get this dialog out of the way so the user can watch the stim
         # array and traces fill up as the routine runs. Z-order hints
         # (lower()/raise()) are not reliably honored by every window manager
@@ -965,33 +835,20 @@ class StdpWindowDialog(SelfRaisingDialog):
         if main_window is not None:
             main_window.raise_()
             main_window.activateWindow()
+        self._append_log(
+            f"Runs on '{network.name}' ({network.substrate}); its readouts go to "
+            f"the data group '{group}'."
+        )
         if self._weight_mode():
-            needs_init = self._read_synapse_weight() is None
-        else:
-            needs_init = not self._is_simulation_voltage_trace(
-                self.cmb_trace.currentText()
-            )
-        if needs_init or prepare_seconds > 0.0:
-            duration = max(prepare_seconds, 0.001)
+            # The baseline weight comes from a short first block.
             self._running = True
+            self._phase = "initialize_weight"
             self._update_target_controls()
-            self._phase = (
-                "initialize_weight" if self._weight_mode() else "initialize_trace"
-            )
             self.btn_start.setEnabled(False)
             self.btn_stop.setEnabled(True)
             self.btn_pause.setEnabled(True)
-            if prepare_seconds > 0.0:
-                self._append_log(
-                    f"Simulating {duration:.3f} s to catch up to the "
-                    "existing input before the sweep starts."
-                )
-            else:
-                self._append_log(
-                    f"Running an initial {duration:.3f} s simulation to "
-                    "create monitors."
-                )
-            self._request_simulation(duration)
+            self._append_log("Reading the baseline synaptic weight...")
+            self._request_simulation(0.001)
             return
         self._begin_sweep(clear_log=True)
 
@@ -1005,60 +862,6 @@ class StdpWindowDialog(SelfRaisingDialog):
             return "No Δt points to sweep."
         return None
 
-    def _fix_syscon_dt(self) -> bool:
-        if self._running:
-            return False
-        if not self.editor.prepare_syscon_timestep(self):
-            return False
-        self.refresh()
-        return True
-
-    def _start_syscon2(self, choice: str, stim: StimArray) -> None:
-        """Begin a sweep whose blocks are delivered through SysCon2."""
-        host = self.editor.stimulation_host
-        if not self._fix_syscon_dt():
-            return
-        if host is None or host.phase != "idle":
-            self._append_log("SysCon2 is not ready (a block is still in flight).")
-            return
-        if self._automatic():
-            reason = host.recording_unavailable()
-            if reason is not None:
-                self._append_log(reason)
-                return
-        if self.spn_amplitude.value() > 1.0:
-            self._append_log(
-                "For SysCon2 the pulse amplitude must lie within 0-1 "
-                "(fraction of the export target power)."
-            )
-            return
-        self._append_start_sample = hardware_start_sample(self.editor, choice)
-        # Nothing delivered yet: ending now keeps the array up to here.
-        self._delivered_end_sample = self._append_start_sample
-        self._last_measured_dataset = None
-        self._run_name = routine_run_name("stdp_window")
-        self._append_log(
-            f"Block scripts are kept in {host.run_directory(self._run_name)}."
-        )
-        self._append_log(delivery_settings_note(host))
-        if self._automatic():
-            self._append_log(
-                "SysCon2 target: continuous sweep, amplitudes are fractions (0-1) of the "
-                "export target power. Every block is uploaded and run separately; "
-                "ScanImage records the baseline/probe blocks, triggered by the sequence, "
-                "and their ΔF/F traces are extracted with the project's Cellpose masks. "
-                "Make the post-pulse window span a few imaging frames."
-            )
-        else:
-            self._append_log(
-                "SysCon2 target: continuous sweep, amplitudes are fractions (0-1) of the "
-                "export target power. Every block is sent separately; run it, and for the "
-                "baseline/probe blocks acquire and import the calcium data whose time "
-                "axis starts with that block. Make the post-pulse window span a few "
-                "imaging frames."
-            )
-        self._begin_sweep(clear_log=True)
-
     def _begin_sweep(self, *, clear_log: bool) -> None:
         delta_ts = self._current_delta_t_values()
         if not delta_ts:
@@ -1071,15 +874,9 @@ class StdpWindowDialog(SelfRaisingDialog):
             dt_points=self.spn_dt_points.value(),
             include_zero=self.chk_include_zero.isChecked(),
             pairings_per_point=self.spn_pairings_per_point.value(),
-            readout=(
-                self.CALCIUM_READOUT
-                if self._target_is_syscon2()
-                else self.cmb_readout.currentText()
-            ),
+            readout=self.cmb_readout.currentText(),
             sweep_mode=(
-                self.CONTINUOUS_MODE
-                if self._target_is_syscon2()
-                else self.cmb_sweep_mode.currentText()
+                self.RESET_MODE if self._reset_mode() else self.CONTINUOUS_MODE
             ),
             presynaptic_id=self.spn_presynaptic.value(),
             postsynaptic_id=self.spn_postsynaptic.value(),
@@ -1105,55 +902,25 @@ class StdpWindowDialog(SelfRaisingDialog):
             "rheobase first if needed."
         )
         self._update_plot()
-        # Reset-mode checkpoint bookkeeping touches the live Brian2 model
-        # directly (project.b2_model.store), so it stays a distinct dialog-side
-        # step rather than moving into the backend's begin_sweep().
+        # Reset-mode checkpoint bookkeeping uses the network's own checkpoints
+        # (not Project.store_checkpoint, which marks the project dirty), so it
+        # stays a distinct dialog-side step rather than moving into the
+        # backend's begin_sweep().
         self._checkpoint = None
-        self._baseline_sample = 0
-        self._point_start = 0
-        self._array_cursor = None
         if self._reset_mode():
-            project = self._require_project()
-            self._baseline_sample = int(
-                np.ceil(project.b2_model.get_sim_time_secs() / stim.dt)
-            )
-            self._point_start = self._baseline_sample
+            assert self._session is not None
+            network = self._session.network
             self._checkpoint = f"STDP window baseline {id(self)}"
-            project.b2_model.store(self._checkpoint)
-            # Reset mode reuses the same array region for every Δt point (each
-            # rewinds to this checkpoint), so - unlike the append-forward
-            # routines - the padded window is sized exactly once, to fit the
-            # worst-case point, and never needs to grow or jump afterwards.
-            worst_case_gap_ms = max(abs(config.dt_min_ms), abs(config.dt_max_ms))
-            point_span_seconds = (
-                config.pairings_per_point
-                * (
-                    config.recovery_ms
-                    + worst_case_gap_ms
-                    + config.pulse_ms
-                    + config.response_ms
-                )
-                / 1000.0
-            )
-            baseline_seconds = self._baseline_sample * float(stim.dt)
-            self.editor.pad_stim_array_to(baseline_seconds + point_span_seconds)
-            self._point_span_end_sample = stim.values.shape[0]
-            self.editor.focus_time_range(
-                baseline_seconds, baseline_seconds + point_span_seconds
-            )
-        else:
-            probe_estimate_ms = (
-                config.recovery_ms
-                + (StdpWindowDialog.PROBE_PULSES - 1) * StdpWindowDialog.PROBE_PERIOD_MS
-                + config.pulse_ms
-                + config.response_ms
-            )
-            self._array_cursor = RoutineArrayCursor(
-                self._append_start_sample, probe_estimate_ms / 1000.0
-            )
+            # A scratch checkpoint of this sweep, taken and restored on the
+            # network itself, not through Project.store_checkpoint: it is not
+            # one of the user's checkpoints, must not mark the project dirty,
+            # and each restore is followed by a run that rewrites the session
+            # group from the network's clock (store_readout).
+            assert isinstance(network, Checkpointable)  # reset mode needs it
+            network.checkpoint(self._checkpoint)
         weight_baseline: float | None = None
         if self._weight_mode():
-            weight_baseline = self._read_synapse_weight()
+            weight_baseline = self._weight_baseline
             if weight_baseline is None:
                 self._finish("Could not read the baseline synaptic weight.")
                 return
@@ -1179,178 +946,96 @@ class StdpWindowDialog(SelfRaisingDialog):
         return self.project
 
     def append_block(self, block: np.ndarray) -> int:
-        start = self._place_block(block)
-        self._block_range = (start, start + block.shape[0])
-        return start
+        """Queue the next block (delivered by request_simulation); its start
+        sample on the run's time axis (the network's clock: after a reset,
+        the baseline)."""
+        if self._session is None:
+            raise RuntimeError("No routine is running.")
+        return self._session.queue_block(self._require_stim(), block)
 
     def _restore_baseline(self) -> None:
-        """Reset mode: rewind the network to the baseline checkpoint and
-        clear the point's stim region.
-
-        Every point reuses the same (padded-once) region, so a point with
-        fewer or shorter pairings than the previous one must not inherit
-        that previous point's leftover pulses past its own end - clearing
-        the whole region before writing keeps it honest without resizing
-        the array (and therefore without moving the camera) between points.
-        """
-        if self._checkpoint is not None:
-            self._require_project().b2_model.restore(self._checkpoint)
-        self._point_start = self._baseline_sample
-        stim = self._require_stim()
-        if self._point_span_end_sample > self._baseline_sample:
-            zeros = np.zeros(
-                (
-                    self._point_span_end_sample - self._baseline_sample,
-                    stim.values.shape[1],
-                ),
-                dtype=np.float32,
-            )
-            self.editor.apply_pattern(
-                slice(0, stim.values.shape[1]),
-                slice(self._baseline_sample, self._point_span_end_sample),
-                zeros,
-            )
-
-    def _place_block(self, block: np.ndarray) -> int:
-        stim = self._require_stim()
-        if self._reset_mode():
-            # A reset point deliberately reuses the baseline region, already
-            # cleared and padded once in _restore_baseline() /
-            # _begin_sweep() - blocks are just written in place at the
-            # point's own cursor.
-            start = self._point_start
-            self.editor.apply_pattern(
-                slice(0, stim.values.shape[1]),
-                slice(start, start + block.shape[0]),
-                block,
-            )
-            self._point_start = start + block.shape[0]
-            return start
-        if self._array_cursor is None:
-            raise RuntimeError("No routine is running.")
-        return self._array_cursor.place_block(self.editor, stim, block)
+        """Reset mode: rewind the network to the baseline checkpoint; the
+        point's blocks then run from the baseline again."""
+        if self._checkpoint is not None and self._session is not None:
+            network = self._session.network
+            # The sweep's scratch checkpoint (see _begin_sweep), not the user's.
+            assert isinstance(network, Checkpointable)  # it took the checkpoint
+            network.restore(self._checkpoint)
 
     def _request_simulation(self, seconds: float) -> None:
         self._backend.request_simulation(seconds)
 
     def request_simulation(self, seconds: float) -> None:
-        if not self._target_is_syscon2():
-            self.simulation_requested.emit(seconds)
+        """Run the next ``seconds`` of the input array on the network. A
+        pairing block needs no data: once handed off, the sweep goes on."""
+        session = self._session
+        if session is None or self.project is None:
+            self._finish("The network is not available.")
             return
-        host = self.editor.stimulation_host
-        if host is None or self.project is None:
-            self._finish("SysCon2 is not available.")
-            return
-        self._data_before_block = {
-            name: self.project.get_data(name, TraceData)
-            for name in self.project.get_data_names(TraceData)
-        }
-        start, stop = self._block_range
-        stim = self._require_stim()
-        automatic = self._automatic()
-        # Pairing blocks need no data; baseline and probe blocks are recorded.
-        record = automatic and self._phase != "pair"
-        self._append_log(
-            "Exporting the block; SysCon2 runs it"
-            + (" while ScanImage records..." if record else "...")
-            if automatic
-            else "Exporting block and sending it to SysCon2..."
-        )
-        # A failure is reported through host.block_failed -> _on_block_failed.
-        host.send_block(
-            self.project,
-            stim,
-            start,
-            stop,
-            "stdp_window",
-            preserve_amplitude=True,
-            owner=self,
-            automatic=automatic,
-            run_name=self._run_name,
-            recording=(
-                # One data group for the whole run, not one per block.
-                self.hardware.block_recording(
-                    stim, start, stop, "stdp_window", group=self._run_name
-                )
-                if record
-                else None
-            ),
-        )
-
-    def _on_block_sent(self, owner: object, _result: object) -> None:
-        if owner is not self or not self._running or self._automatic():
-            return
-        self.refresh()
-        if self._phase == "pair":
-            self._append_log(
-                "Pairing block sent to SysCon2. Run it, then click "
-                "'Block done / data imported' (no data needed for pairings)."
+        self._append_log(f"Running the block on {session.network.name}...")
+        if self._phase == "initialize_weight":
+            # No block yet: a short idle run reads the weight.
+            handle = session.run_idle(
+                self._require_stim(), seconds, label="stdp_window"
             )
         else:
-            self._append_log(
-                "Probe block sent to SysCon2. Run it and acquire, import the calcium "
-                "data, select the new trace, then click 'Block done / data imported'."
+            handle = session.deliver(label="stdp_window")
+        self._block_handle = handle
+        for issue in session.warnings:
+            self._append_log(f"{session.network.name}: {issue.message}")
+
+        def current() -> bool:
+            # Only the block in flight counts: a stopped run's late completion
+            # must not reach a sweep started since.
+            return self._block_handle is handle
+
+        if self._phase == "pair":
+
+            def on_status(status: RunStatus) -> None:
+                if status == RunStatus.AWAITING_IMPORT and current():
+                    self._on_block_done(None)
+
+            handle.on_status(on_status)
+            if handle.status == RunStatus.AWAITING_IMPORT:
+                self._on_block_done(None)
+                return
+        handle.on_done(
+            lambda readout: self._on_block_done(readout) if current() else None
+        )
+        handle.on_failed(
+            lambda message: self._on_block_failed(message) if current() else None
+        )
+        handle.on_cancelled(
+            lambda: (
+                self._finish("The block was cancelled; the sweep stopped.")
+                if current() and self._running
+                else None
             )
-        self.btn_data_imported.setEnabled(True)
+        )
 
-    def _on_block_note(self, owner: object, message: str) -> None:
-        if owner is self and self._running:
-            self._append_log(message)
-
-    def _on_block_failed(self, owner: object, message: str) -> None:
-        if owner is self and self._running:
-            self._finish(f"SysCon2 failed: {message}")
-
-    def _on_block_completed(self, owner: object, payload: object) -> None:
-        if owner is self and self._running:
-            # Kept in the array when the routine ends (see _on_backend_finished).
-            self._delivered_end_sample = self._block_range[1]
-            self._block_payload = payload
-            self._backend.simulation_finished()
-
-    def _on_data_imported_clicked(self) -> None:
-        host = self.editor.stimulation_host
-        if host is None:
+    def _on_block_done(self, readout: Readout | None) -> None:
+        if not self._running or self._session is None or not self._awaiting_simulation:
             return
-        self.btn_data_imported.setEnabled(False)
-        host.acquisition_imported()
-
-    def simulation_finished(self) -> None:
-        # Hardware blocks complete through their host; a simulation run meanwhile
-        # is not this routine's.
-        if not self._running or self.project is None or self._target_is_syscon2():
-            return
-        if not self._awaiting_simulation:
-            return
+        self._block_readout = readout
         self._backend.simulation_finished()
+
+    def _on_block_failed(self, message: str) -> None:
+        if self._running and self._session is not None:
+            name = self._session.network.name
+            self._finish(f"{name} failed: {message}")
 
     def _advance_domain(self) -> None:
         assert self.project is not None
-        if self._phase in ("initialize_trace", "initialize_weight"):
-            self.refresh()
-            if self._weight_mode():
-                if not self.cmb_synapse.currentText():
-                    self._finish(
-                        "The initial simulation completed, but no synapse weight "
-                        "monitor became available. Add a StateMonitor on the "
-                        "synapse weight to the model and try again."
-                    )
-                    return
-                self._append_log(
-                    "Synapse monitor created; starting the STDP window sweep."
+        readout, self._block_readout = self._block_readout, None
+        if self._phase == "initialize_weight":
+            if self._read_synapse_weight(readout) is None:
+                self._finish(
+                    "The network reported no weight of the pre→post synapse. Monitor "
+                    "the synapse weight (e.g. a StateMonitor on it) and try again."
                 )
-            else:
-                if not self._is_simulation_voltage_trace(self.cmb_trace.currentText()):
-                    self._finish(
-                        "The initial simulation completed, but no simulation "
-                        "voltage trace for the postsynaptic neuron became "
-                        "available. Add a StateMonitor for v to the model and "
-                        "try again."
-                    )
-                    return
-                self._append_log(
-                    "Trace monitor created; starting the STDP window sweep."
-                )
+                return
+            self._weight_baseline = self._read_synapse_weight(readout)
+            self._append_log("Baseline weight read; starting the STDP window sweep.")
             self._begin_sweep(clear_log=False)
             return
         if self._phase == "pair":
@@ -1358,7 +1043,7 @@ class StdpWindowDialog(SelfRaisingDialog):
                 self._backend.apply_next_pairing()
                 return
             if self._weight_mode():
-                weight = self._read_synapse_weight()
+                weight = self._read_synapse_weight(readout)
                 if weight is None:
                     self._finish(
                         "Could not read the synaptic weight after the pairing."
@@ -1369,11 +1054,7 @@ class StdpWindowDialog(SelfRaisingDialog):
             self._backend.begin_probe_phase()
             return
 
-        measured = (
-            self._measure_calcium()
-            if self._target_is_syscon2()
-            else self._measure_simulated()
-        )
+        measured = self._measure_readout(readout)
         if measured is None:
             return
         measurement = measured[0]
@@ -1381,7 +1062,7 @@ class StdpWindowDialog(SelfRaisingDialog):
         if self._phase == "baseline_probe":
             if measurement is None or measurement.amplitude <= 0.0:
                 self._finish(
-                    "No baseline EPSP could be measured; the postsynaptic "
+                    "No baseline response could be measured; the postsynaptic "
                     "response may be shunted by network activity. Try the "
                     "'Synaptic weight' readout or an isolated-synapse project."
                 )
@@ -1394,119 +1075,69 @@ class StdpWindowDialog(SelfRaisingDialog):
         if self._phase == "probe":
             self._backend.handle_probe_measurement(measurement)
 
-    def _measure_simulated(self) -> tuple[EPSPMeasurement | None] | None:
-        """EPSP measurement from the simulated voltage trace; ``None`` once finished."""
-        assert self.project is not None
-        self.refresh()
-        trace_name = self.cmb_trace.currentText()
-        if not self._is_simulation_voltage_trace(trace_name):
+    def _driven_groups(self) -> tuple[str, ...]:
+        """The network's groups the routine's input array drives (their
+        readouts are the ones measured)."""
+        if self._session is None or self.editor.current_stim_modifier is None:
+            return ()
+        return self._session.driven_groups(self._require_stim().name)
+
+    def _measure_readout(
+        self, readout: Readout | None
+    ) -> tuple[EPSPMeasurement | None] | None:
+        """The probe's response in the block's readout: EPSPs of the
+        postsynaptic membrane voltage, or its calcium response (ΔF/F).
+        ``None`` (routine finished with the reason) when it lacks them."""
+        kind = self._readout_kind()
+        trace = readout_dataset(
+            readout,
+            (kind,),
+            TraceData,
+            self.spn_postsynaptic.value(),
+            self._driven_groups(),
+        )
+        if readout is None or trace is None:
+            what = (
+                "membrane voltage"
+                if kind == ObservableKind.MEMBRANE_VOLTAGE
+                else ("ΔF/F trace")
+            )
             self._finish(
-                "The routine could not find a simulation voltage trace for the "
-                "postsynaptic neuron after simulation."
+                f"The block's readout has no {what} for the postsynaptic neuron; "
+                "the routine was stopped."
             )
             return None
-        trace = self.project.get_data(trace_name, TraceData)
-        if trace is None:
-            self._finish("The selected trace is unavailable after simulation.")
-            return None
+        relative_pulse_times = [
+            t - float(readout.t0_s) for t in self._probe_pulse_times
+        ]
+        # The postsynaptic neuron as an index of the dataset (which may
+        # record only part of its group).
+        post = readout_neuron(readout, trace, self.spn_postsynaptic.value())
         try:
-            return (self._measure_epsps(trace),)
+            if kind == ObservableKind.MEMBRANE_VOLTAGE:
+                measurement = measure_epsp(
+                    trace,
+                    post,
+                    relative_pulse_times,
+                    baseline_ms=12.0,
+                    response_ms=self.spn_response_ms.value(),
+                )
+            else:
+                measurement = measure_calcium_response(
+                    trace,
+                    post,
+                    relative_pulse_times,
+                    baseline_ms=self.CALCIUM_BASELINE_MS,
+                    response_ms=self.spn_response_ms.value(),
+                )
         except NoEpspDetected:
             return (None,)
         except ValueError as exc:
-            self._finish(f"EPSP measurement failed: {exc}")
+            self._finish(f"Response measurement failed: {exc}")
             return None
-
-    def _measure_calcium(self) -> tuple[EPSPMeasurement | None] | None:
-        """Calcium response from the imported trace; ``None`` to wait/finish."""
-        assert self.project is not None
-        self.refresh()
-        payload = self._block_payload
-        self._block_payload = None
-        # An automatic block also hands over its own trace, timed from its start;
-        # the named dataset is the whole run's, updated in place.
-        block_trace = payload.get("block_trace") if isinstance(payload, dict) else None
-        if isinstance(payload, dict) and payload.get("trace"):
-            # An automatic block names the traces extracted from its recording.
-            self.cmb_trace.setCurrentText(str(payload["trace"]))
-        elif self._automatic():
-            self._finish("The recorded block produced no calcium trace.")
-            return None
-        else:
-            self._select_newest_if_stale(self.cmb_trace)
-        name = self.cmb_trace.currentText()
-        if not name or (block_trace is None and not self._is_fresh_dataset(name)):
-            self._append_log(
-                "Import the new recording, select its trace, and click again."
-                if name
-                else "Select the imported calcium trace first."
-            )
-            self._reawait_acquisition()
-            return None
-        trace = (
-            block_trace
-            if isinstance(block_trace, TraceData)
-            else self.project.get_data(name, TraceData)
-        )
-        if trace is None:
-            self._finish(f"Trace '{name}' is unavailable.")
-            return None
-        block_start_seconds = self._block_range[0] * float(self._require_stim().dt)
-        relative_pulse_times = [
-            t - block_start_seconds for t in self._probe_pulse_times
-        ]
-        try:
-            measurement = measure_calcium_response(
-                trace,
-                self.spn_postsynaptic.value(),
-                relative_pulse_times,
-                baseline_ms=self.CALCIUM_BASELINE_MS,
-                response_ms=self.spn_response_ms.value(),
-            )
-        except ValueError as exc:
-            self._finish(f"Calcium measurement failed: {exc}")
-            return None
-        self._last_measured_dataset = name
+        if self._session is not None:
+            self._last_measured_dataset = self._session.group
         return (measurement,)
-
-    def _is_fresh_dataset(self, name: str) -> bool:
-        if self.project is None or not name or name.startswith("Simulation :: "):
-            return False
-        data = self.project.get_data(name, TraceData)
-        return data is not None and data is not self._data_before_block.get(name)
-
-    def _select_newest_if_stale(self, combo: QtWidgets.QComboBox) -> None:
-        """Offer a recording imported after this block, including same-name replacements."""
-        if self._is_fresh_dataset(combo.currentText()):
-            return
-        for index in reversed(range(combo.count())):
-            if self._is_fresh_dataset(combo.itemText(index)):
-                combo.setCurrentIndex(index)
-                return
-
-    def _reawait_acquisition(self) -> None:
-        """Stay on the current probe: ask the user to fix the import and click again."""
-        if self._automatic():
-            # Nobody imports automatic blocks by hand, so waiting would never end.
-            self._finish(
-                "The data recorded for this block is missing from the project; "
-                "the routine was stopped."
-            )
-            return
-        host = self.editor.stimulation_host
-        if host is not None:
-            host.reawait(self)
-        self._backend.awaiting_simulation = True
-        self.btn_data_imported.setEnabled(True)
-
-    def _measure_epsps(self, trace: TraceData) -> EPSPMeasurement:
-        return measure_epsp(
-            trace,
-            self.spn_postsynaptic.value(),
-            self._probe_pulse_times,
-            baseline_ms=12.0,
-            response_ms=self.spn_response_ms.value(),
-        )
 
     def _current_delta_t_values(self) -> list[float]:
         values = self._snapped_delta_ts(
@@ -1681,19 +1312,11 @@ class StdpWindowDialog(SelfRaisingDialog):
         self._style_plot_axes()
         self.window_plot.draw()
 
-    def simulation_failed(self, message: str) -> None:
-        if (
-            self._running
-            and self._awaiting_simulation
-            and not self._target_is_syscon2()
-        ):
-            self._finish(f"Simulation failed: {message}")
-
     def _finish(self, message: str) -> None:
-        host = self.editor.stimulation_host
-        if host is not None:
-            host.cancel(owner=self)
-        self.btn_data_imported.setEnabled(False)
+        self._block_handle = None
+        if self._session is not None:
+            session, self._session = self._session, None
+            session.cancel()
         self._backend.finish(message)
 
     def _on_backend_finished(self, message: str) -> None:
@@ -1701,21 +1324,11 @@ class StdpWindowDialog(SelfRaisingDialog):
         # without going through this dialog's _finish(), so this callback -
         # wired to RoutineBackend.on_finished - is the one hook guaranteed to
         # run on every completion path; it is what actually resets the
-        # buttons and trims any padding placed ahead of the routine's last
-        # block, so a stopped or completed run never leaves a long empty
-        # tail. It is also what restores the dialog after start() minimized
-        # it out of the way of the stim array/traces.
+        # buttons. It is also what restores the dialog after start()
+        # minimized it out of the way of the data view.
         del message
         self.showNormal()
-        if self._target_is_syscon2():
-            # Delivered blocks are not simulated: keep them, drop only the
-            # padding (and a block placed but never delivered) after them.
-            dt = float(self._require_stim().dt)
-            self.editor.trim_stim_array_after(self._delivered_end_sample * dt)
-        else:
-            self.editor.reset_stim_array()
-        self._array_cursor = None
-        self.btn_data_imported.setEnabled(False)
+        self._session = None
         self.btn_start.setEnabled(True)
         self.btn_stop.setEnabled(False)
         self.btn_pause.setEnabled(False)
@@ -1772,8 +1385,6 @@ class StdpWindowDialog(SelfRaisingDialog):
     _epsp_trajectory = backend_property("epsp_trajectory")
     _probe_pulse_times = backend_property("probe_pulse_times")
     _checkpoint = backend_property("checkpoint")
-    _baseline_sample = backend_property("baseline_sample")
-    _point_start = backend_property("point_start")
     _saturation_warned = backend_property("saturation_warned")
     _resolution_warning_logged = backend_property("resolution_warning_logged")
 

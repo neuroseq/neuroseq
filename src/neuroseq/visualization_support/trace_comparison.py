@@ -29,7 +29,6 @@ from numpy.typing import NDArray
 
 from neuroseq.data import TraceData
 from neuroseq.data_names import NAME_SEPARATOR
-from neuroseq.data_names import SIMULATION_GROUP
 from neuroseq.data_names import unique_group_name
 
 # Categorical colours (matplotlib's "tab10"), one per compared array, cycled
@@ -131,7 +130,6 @@ def array_labels(names: Sequence[str]) -> list[str]:
         and all(sep for _, sep, _ in parts)
         and len({data for _, _, data in parts}) == 1
         and len({group for group, _, _ in parts}) == len(names)
-        and not any(group == SIMULATION_GROUP for group, _, _ in parts)
     ):
         return [group for group, _, _ in parts]
     return list(names)
