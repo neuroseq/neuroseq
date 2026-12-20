@@ -1085,6 +1085,8 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
             return
         group, data = self._shown_delivered_input()
         self.delivered_input_widget.set_input(group, data)
+        if hasattr(self, "data_views"):
+            self.data_views.show_delivered_badge()
         self._refresh_stim_overlays(self._delivered_overlay(), force=True)
 
     def _delivered_overlay(self) -> StimArray | None:
@@ -1100,7 +1102,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         return StimArray(data.name, stim_type, data.by_neuron(), data.units, data.dt)
 
     def _on_block_submitted(
-        self, _network_id: str, _group: str, block: Any, handle: Any
+        self, network_id: str, _group: str, block: Any, handle: Any
     ) -> None:
         """A block went out: show its input at once (dimmed) where its data
         will land, and follow it, until its data are stored."""
@@ -1122,6 +1124,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         self.delivered_input_widget.set_pending(
             by_neuron, t0, delivered.dt, delivered.units, delivered.stim_type
         )
+        self.data_views.show_delivered_badge(pending_network_id=network_id)
         if not self.action_overlay_stim_on_traces.isChecked():
             self._auto_show_widget(self.delivered_input_widget)
         view = self.data_controller.current_time_range()
@@ -1550,6 +1553,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         preserve_dynamic_input: bool = False,
     ) -> None:
         preserve_dynamic_input = preserve_dynamic_input and project is self.project
+        replaced = project is not self.project
         if project is not self.project or self._unsubscribe_project_history is None:
             if self._unsubscribe_project_history is not None:
                 self._unsubscribe_project_history()
@@ -1600,11 +1604,23 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         for tool in (*self.device_tools.values(), *self.substrate_tools.values()):
             tool.set_project(self.project)
         self.network_panel.set_project(self.project)
+        self._follow_active_network(replaced)
         self._update_data_selection()
         self._refresh_run_bar()
         self.refresh_plugin_actions()
         self.biological_network_views.refresh()
         self.time_slider.set_current_time_ms(self.time_slider.t_ms)
+
+    def _follow_active_network(self, replaced: bool) -> None:
+        """The data views show the active network's data only: switching
+        networks replaces what they show by the new network's data (or
+        nothing). A data set picked in the Project tree is shown whatever its
+        network, until the next switch."""
+        active = self.project.active_network_id
+        if replaced:
+            self.selection.data_network_id = active
+        elif active != self.selection.data_network_id:
+            self.selection.follow_network(self.project, active)
 
     def _project_history_changed(self, event: str) -> None:
         if self._disposed:
@@ -2364,6 +2380,7 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
     def toggle_grid(self, is_visible: bool) -> None:
         for widget in [
             self.stim_editor.stim_widget,
+            self.delivered_input_widget.stim_widget,
             self.trace_widget,
             self.spike_widget,
             self.data_widget.trace_widget,
@@ -2373,6 +2390,9 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
 
     def toggle_minimum_stimulus_size(self, is_visible: bool) -> None:
         self.stim_editor.stim_widget.set_keep_short_stimuli_visible(is_visible)
+        self.delivered_input_widget.stim_widget.set_keep_short_stimuli_visible(
+            is_visible
+        )
 
     def _select_experiment_data(self, experiment_name: str) -> None:
         """Select the experiment within the GUI, for example after an import."""

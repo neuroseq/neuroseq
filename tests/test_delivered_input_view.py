@@ -67,6 +67,37 @@ def test_the_lane_shows_a_running_block_until_its_data_are_stored(
     qtbot.waitUntil(lambda: lane.input is not None, timeout=WAIT_TIMEOUT_MS)
 
 
+def test_the_lane_says_where_its_input_was_delivered(
+    qtbot: QtBot, gui: ProjectWorkspace
+) -> None:
+    """Like the Traces and Spikes badges, the lane's badge names the network
+    (while the block runs and once its data are stored); no text row sits
+    between it and the traces."""
+    network = _chip(gui, auto_complete=False)
+    lane, badge = gui.delivered_input_widget, gui.data_views.delivered_badge
+    assert not hasattr(lane, "label")
+    gui.run_controller.run_on_network(0.2)
+    assert not badge.isHidden()
+    assert badge.text().endswith("delivering to Chip · fake")
+    network.complete()
+    qtbot.waitUntil(lambda: lane.input is not None, timeout=WAIT_TIMEOUT_MS)
+    qtbot.waitUntil(lambda: not lane.pending, timeout=WAIT_TIMEOUT_MS)
+    assert "Chip · fake · delivered · input 'stimulus'" in badge.text()
+    assert "'stimulus' in" in badge.toolTip() and "1 run(s)" in badge.toolTip()
+
+
+def test_grid_and_short_input_toggles_reach_the_lane(gui: ProjectWorkspace) -> None:
+    lane = gui.delivered_input_widget.stim_widget
+    gui.toggle_grid(False)
+    assert not lane.show_grid
+    gui.toggle_grid(True)
+    assert lane.show_grid
+    gui.toggle_minimum_stimulus_size(False)
+    assert not lane.keep_short_stimuli_visible
+    gui.toggle_minimum_stimulus_size(True)
+    assert lane.keep_short_stimuli_visible
+
+
 def test_a_failed_block_clears_the_pending_input(
     qtbot: QtBot, gui: ProjectWorkspace
 ) -> None:

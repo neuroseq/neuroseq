@@ -8,6 +8,7 @@ from qtpy import QtWidgets
 from scipy.ndimage import binary_erosion
 
 from neuroseq.qt_helpers import StableSizeTabWidget
+from neuroseq.qt_helpers import TabCornerLabel
 from neuroseq.segmentation import Segmentation
 from neuroseq.visualization.calcium_video_widget import CalciumVideoWidget
 from neuroseq.visualization.cell_overlay_widget import CellOverlayWidget
@@ -287,9 +288,7 @@ class SpatialFootprintWidget(QtWidgets.QWidget):
         # child and already reports a size hint that's stable across tabs -
         # no need for SpatialFootprintWidget to override its own.
         # Which biological network the views show (UI phase 04), beside the tabs.
-        self.source_label = QtWidgets.QLabel(self.tabs)
-        self.source_label.setContentsMargins(6, 0, 6, 0)
-        self.tabs.setCornerWidget(self.source_label, QtCore.Qt.Corner.TopRightCorner)
+        self.source_label = TabCornerLabel(self.tabs)
         root_layout.addWidget(self.tabs)
         # Both tabs show the same field of view: switching tabs keeps the
         # zoom and pan of the tab being left.

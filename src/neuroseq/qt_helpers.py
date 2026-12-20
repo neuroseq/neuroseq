@@ -144,6 +144,60 @@ class StableSizeTabWidget(QtWidgets.QTabWidget):
         return self._combined_page_size(lambda w: w.minimumSizeHint())
 
 
+class TabCornerLabel(QtWidgets.QLabel):
+    """A line of text at the right end of a tab widget's tab row (what the
+    tabs show). It floats over the row, transparent, so the row's own
+    background and border run on under it (a corner widget would cut them),
+    is centred on the tabs' text, and is elided where the tabs leave too
+    little room."""
+
+    MARGIN = 6
+
+    def __init__(self, tabs: QtWidgets.QTabWidget) -> None:
+        super().__init__(tabs)
+        self._tabs = tabs
+        self._text = ""
+        self.setStyleSheet("QLabel { background: transparent; }")
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+        tabs.installEventFilter(self)
+        tabs.tabBar().installEventFilter(self)
+
+    def text(self) -> str:
+        return self._text
+
+    def setText(self, text: str | None) -> None:
+        self._text = text or ""
+        self._place()
+
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        if event.type() in (
+            QtCore.QEvent.Type.Resize,
+            QtCore.QEvent.Type.Show,
+            QtCore.QEvent.Type.LayoutRequest,
+        ):
+            self._place()
+        return False
+
+    def _place(self) -> None:
+        bar = self._tabs.tabBar()
+        geometry = bar.geometry()
+        left = geometry.left() + bar.sizeHint().width() + self.MARGIN
+        room = self._tabs.width() - left - self.MARGIN
+        shown = self.fontMetrics().elidedText(
+            self._text, QtCore.Qt.TextElideMode.ElideRight, max(room, 0)
+        )
+        super().setText(shown)
+        if not self._text or room <= self.fontMetrics().averageCharWidth() * 3:
+            self.hide()
+            return
+        self.adjustSize()
+        x = self._tabs.width() - self.width() - self.MARGIN
+        y = geometry.top() + (geometry.height() - self.height()) // 2
+        self.move(max(x, left), y)
+        self.show()
+        self.raise_()
+
+
 class FloatingBadge(QtWidgets.QLabel):
     """A small label floating over a widget's top-left corner (outside any
     layout, so aligned panels keep their geometry): where the shown data

@@ -54,9 +54,9 @@ class DeliveredInputWidget(QtWidgets.QWidget):
         self.x_scrollbar = QtWidgets.QScrollBar(QtCore.Qt.Orientation.Horizontal)
         controller.connect_x_scroll_bar(self.x_scrollbar)
         layout.addWidget(self.x_scrollbar, 1, 0)
-        self.label = QtWidgets.QLabel(self)
-        self.label.setContentsMargins(4, 0, 4, 0)
-        layout.addWidget(self.label, 2, 0, 1, 2)
+        #: What is shown, in words (the workspace's badge on this lane shows
+        #: where it was delivered and keeps this in its tooltip).
+        self.description = ""
         self._pending: tuple[np.ndarray, float, float, str, int] | None = None
         self.show_empty()
 
@@ -64,7 +64,7 @@ class DeliveredInputWidget(QtWidgets.QWidget):
         self.input = None
         self.group = None
         self.stim_widget.clear_data()
-        self.label.setText("No input delivered in this data group.")
+        self.description = ""
         self._draw_pending()
 
     def set_input(self, group: str | None, data: InputData | None) -> None:
@@ -84,7 +84,7 @@ class DeliveredInputWidget(QtWidgets.QWidget):
         )
         runs = len({s.run_id for s in data.segments})
         protocols = sorted({s.protocol for s in data.segments if s.protocol})
-        self.label.setText(
+        self.description = (
             f"'{data.name}' in {data.units or 'a.u.'} — {runs} run(s)"
             + (f", from {', '.join(protocols)}" if protocols else "")
         )
