@@ -43,7 +43,7 @@ dependencies = [
     "pyqtgraph!=0.14.0",
     "h5py",
     "igor2",
-    "qtawesome",
+    "qtawesome>=1.4.2",
     "click",
     # 0.7 changed graphic bookkeeping and broke several plot widgets; see
     # environment.yml for the version CI and conda installs use.

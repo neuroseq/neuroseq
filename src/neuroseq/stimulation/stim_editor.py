@@ -166,8 +166,13 @@ class StimEditor(QtWidgets.QWidget):
         # to access it after Qt has destroyed this container (same pattern as
         # ProjectWorkspace.dispose, DataWidget.closeEvent, CellOverlayWidget.closeEvent).
         self.disconnect_history()
-        self._unsubscribe_selection()
-        self.stim_widget.close()
+        unsubscribe_selection = getattr(self, "_unsubscribe_selection", None)
+        if unsubscribe_selection is not None:
+            unsubscribe_selection()
+            self._unsubscribe_selection = None
+        stim_widget = getattr(self, "stim_widget", None)
+        if stim_widget is not None:
+            stim_widget.close()
         super().closeEvent(event)
 
     def disconnect_history(self) -> None:

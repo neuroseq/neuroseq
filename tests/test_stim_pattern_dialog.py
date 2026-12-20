@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 from pytest import MonkeyPatch
 from pytestqt.qtbot import QtBot
+from qtpy import QtGui
 from qtpy import QtWidgets
 
 from neuroseq.project import Project
@@ -825,3 +826,13 @@ def test_duration_gradient_rejects_a_non_positive_last_pulse(
         "Last pulse duration must be positive."
     ]
     assert not project.stim_arrays["a"].values.any()
+
+
+def test_close_during_partial_initialization_is_safe(qtbot: QtBot) -> None:
+    editor, _, _ = _make_editor(qtbot)
+    stim_widget = editor.stim_widget
+    del editor.__dict__["stim_widget"]
+
+    editor.closeEvent(QtGui.QCloseEvent())
+
+    editor.stim_widget = stim_widget
