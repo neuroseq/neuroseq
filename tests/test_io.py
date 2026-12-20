@@ -99,7 +99,7 @@ def test_stim_array_json_coerces_1d_values_to_2d_on_load(tmp_path: Path) -> None
     read = _save_and_reload_json(d, tmp_path)
 
     assert read["s"].values.shape == (3, 1)
-    assert np.allclose(read["s"].values[:, 0], d["s"].values)
+    np.testing.assert_array_equal(read["s"].values, d["s"].values)
 
 
 def test_trace_data_json(tmp_path: Path) -> None:

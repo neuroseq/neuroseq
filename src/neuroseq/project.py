@@ -252,6 +252,7 @@ class Project:
                 for keeper in _state_keepers():
                     keeper.begin_project_load(self, zf, _meta)
                 if _meta:
+                    self.project_name = _meta.get("project_name")
                     self.import_file_lists = {
                         str(purpose): [str(path) for path in paths]
                         for purpose, paths in _meta.get("import_file_lists", {}).items()
@@ -2784,6 +2785,7 @@ class Project:
             ]
             # Stim arrays were migrated to a.u. on load; never again.
             metadata["arbitrary_unit_migration"] = 1
+            metadata["project_name"] = self.project_name
             if self.active_network_id is not None:
                 metadata["active_network_id"] = self.active_network_id
             if self._network_sessions:
