@@ -76,7 +76,16 @@ Use `discover_analysis_plugins()` to offer computation-capable analyses, then
 and result keys explicitly; plotting callbacks cannot provide numeric results
 to a routine. Details are in [Analysis plugins](analysis_plugins.md).
 
-The ELiSe plugin supplies separate learning and recall descriptors as an example.
-It drives both opsin inputs and a global `neuromodulation` input, evaluates a
-discovered MSE analysis after validation/recall blocks, and stores scalar
-results as curve datasets with the run's recordings.
+The sequence-learning plugin supplies substrate-independent learning and recall
+(designer ids `sequence_learning` and `sequence_recall`). They remain packaged
+with the plugin and use only public NeuroSeq interfaces. `SequenceRoutineConfig`
+binds teaching array names, a separate one-channel plasticity input, and a
+response dataset name. `SequenceRoutine` takes an explicit `TraceData` reference
+and an `AnalysisPlugin`; it never inspects a simulator or changes network params.
+The reference's neuron ids select response rows. Spike datasets are passed to
+analysis plugins as spikes, so the chosen analysis owns conversion and scoring.
+
+ELiSe-specific reference preparation is separate, in
+`elise_neuroseq_plugin.sequence_targets`. The example project prepares a reference
+before the designer is used. Other substrates supply their own reference data;
+no ELiSe model object or reference builder is needed to run the same designer.

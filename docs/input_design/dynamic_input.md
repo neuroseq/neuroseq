@@ -30,43 +30,57 @@ live plots open in a separate window.
 Choose a network that declares the trace or spike readout required by the
 routine. Configure that readout in the substrate's model editor.
 
-## Plugin designers: ELiSe learning and recall
+## Sequence learning and recall
 
-Installed plugins can add routines to **Design dynamic input**. With the
-ELiSe plugin installed, choose **ELiSe sequence learning** or **ELiSe sequence
-recall** and select an ELiSe network using **Runs on**.
+The sequence-learning plugin supplies **Sequence learning** and **Sequence
+recall** through discovery. These designers work on any compatible substrate.
+Select the active network with **Runs on**. It must accept the selected inputs,
+report a response, and preserve continuous state between blocks.
 
-Learning delivers the `opsin_exc` and `opsin_inh` teaching pattern for the
-chosen number of **Training blocks**, with **Cycles per training block**
-repetitions per block. Each block is followed by teacher-off validation.
-Recall continues the current network state without teaching. It leaves the
-learned weights unchanged.
+Configure the experiment using the shared controls:
 
-The `neuromodulation` input controls global plasticity: zero disables learning,
-a value above zero enables it. Its channels must agree, with values in [0, 1].
-The example includes this array; the designer adds it to older projects when
-needed. Learning delivers ones during training and zeros during validation;
-recall delivers zeros throughout. When this input is absent in a normal run,
-the legacy `learn` model parameter still applies.
+- **Teaching inputs**: select the input arrays that carry one teaching cycle.
+  The arrays may have different timesteps; each must cover one reference cycle.
+- **Plasticity input (one channel)**: select a separate global control signal.
+  A 1D array is represented internally as `(time, 1)`, with no broadcast to
+  neuron channels. Set the values that the substrate interprets as plasticity
+  enabled and disabled (defaults: 1 and 0). The substrate implements the effect
+  of this input; the designer does not edit model parameters.
+- **Reference (one response cycle)**: select an existing trace dataset or
+  **Load reference .npy** (`signals x samples`; a 1D file is one signal).
+  Set its timestep, units, and one **Reference / response neuron id** per row.
+  The reference describes the expected response, in response units. Its
+  duration determines the cycle length and must align with the input grids.
+- **Response dataset name**: choose or type the name returned by the substrate.
+  For traces, reference neuron ids select and order the response rows. You can
+  enter the name before the first run if the project has no recorded response.
+- **Performance analysis**: choose a discovered plugin with `compute_analysis`.
+  It receives the selected response, reference, timestep, units, and neuron ids.
 
-Choose **Direct (paper target)** or **Opsin kinetics** for teaching and the
-reference used in performance estimation. Select the same reference mode
-when recalling a network trained earlier. The target comes from a snapshot
-of the input design; the original teaching arrays stay available for recall.
+Learning repeats the teaching arrays for **Cycles per training block**, enables
+plasticity, then validates with teaching inputs zeroed and plasticity disabled.
+This repeats for **Training blocks**. Recall continues the current network
+without teaching and with plasticity disabled for every block. The input designs
+and model parameters stay unchanged. Unexpected network replacement or a clock
+reset stops the routine.
 
-**Performance analysis** lists discovered analysis plugins that provide a
-computation function. The default **ELiSe target MSE** reports MSE and
-correlation after each validation or recall block. At least two cycles are
-needed for time-shift alignment. Metrics appear in the dialog and are saved
-as curve datasets beside the recorded input and activity. **Plot performance**
-shows MSE and correlation across blocks; **Plot block analysis** displays the
-selected analysis of the last evaluated block with its teaching reference.
-Open plots update as new measurements arrive.
+The default **Sequence target MSE** supports traces and spikes. It resamples the
+reference to the response grid and scores at least two cycles using time-shift
+alignment. Trace units must match the reference. For spikes, references in Hz
+use firing rates; dimensionless references use spike counts per reference bin.
+Choose another discovered analysis for a different response representation.
 
-**Export metrics CSV** saves the block results with the designer's run settings
-and analysis id. **Export block cycles CSV** saves the last block's per-cycle
-MSE, correlation, and alignment shifts when the selected analysis provides
-them. Optionally stop when validation or recall MSE reaches a target.
+The ELiSe example supplies a one-channel `neuromodulation` input and a prepared
+reference dataset. Its model-specific reference calculation lives separately in
+`elise_neuroseq_plugin.sequence_targets`; it is not part of the designer. If model
+settings affecting the expected response change, choose an updated reference.
+
+Metrics are saved as curve datasets beside recorded inputs and activity.
+**Plot performance** shows MSE and correlation across blocks; **Plot block
+analysis** displays the selected analysis of the latest evaluated response.
+Open plots update as measurements arrive. **Export metrics CSV** includes the
+run settings and analysis id; **Export block cycles CSV** saves per-cycle
+metrics when provided by the analysis. Optionally stop at a target MSE.
 **Pause** and **Stop** take effect between blocks.
 
 ## Stimulation targets

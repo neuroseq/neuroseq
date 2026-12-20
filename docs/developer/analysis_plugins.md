@@ -62,7 +62,8 @@ mapping result. Exceptions propagate to the routine, which should report
 the failure and release its running state. Existing plotting plugins keep
 working without this function; routines list computation-capable plugins.
 The context mapping and result keys form the contract between a routine and
-the selected analysis. ELiSe supplies `target` and `target_dt` and expects a
+the selected analysis. The sequence designer supplies `target`, `target_dt`, `target_units`,
+`neuron_ids`, and `evaluation_cycles`, and expects a
 finite scalar `mse`; correlation and per-cycle arrays are optional.
 
 Substrate packages can contribute analysis files through their adapter's
