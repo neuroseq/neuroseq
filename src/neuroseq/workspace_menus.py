@@ -18,8 +18,6 @@ from qtpy import QtGui
 from qtpy import QtWidgets
 
 from neuroseq import theme as theme_module
-from neuroseq.example_projects import example_projects
-from neuroseq.example_projects._registry import example_kinds
 from neuroseq.icon_manager import icons
 from neuroseq.network_gui_registry import add_unavailable_reason
 from neuroseq.network_gui_registry import addable_substrate_guis
@@ -96,18 +94,6 @@ def _file(ws: ProjectWorkspace, menu: QtWidgets.QMenu, toolbar: QtWidgets.QToolB
     add_action(
         "&New", ws.btn_new_clicked, menu, toolbar, shortcut="Ctrl+N", icon="mdi6.file"
     )
-    examples = menu.addMenu("Open example &project")
-    assert examples is not None
-    for section, section_projects in example_projects.items():
-        section_menu = examples.addMenu(section)
-        assert section_menu is not None
-        for name, generator in section_projects.items():
-            add_action(
-                name,
-                lambda _checked=False, g=generator: ws._load_example_project(g),
-                section_menu,
-            )
-    _examples_by_kind(ws, examples)
     new_with = menu.addMenu("New project &with")
     assert new_with is not None
 
@@ -609,27 +595,6 @@ def _help(ws: ProjectWorkspace, menu: QtWidgets.QMenu) -> None:
     add_action("&Source Code", ws.open_source_code, menu, icon="mdi6.code-braces")
     menu.addSeparator()
     add_action("&About", ws.about, menu)
-
-
-def _examples_by_kind(ws: ProjectWorkspace, examples: QtWidgets.QMenu) -> None:
-    """The example projects again, grouped by the kind of network they use."""
-    examples.addSeparator()
-    by_kind = examples.addMenu("By network &kind")
-    assert by_kind is not None
-    groups: dict[str, list] = {}
-    for section_projects in example_projects.values():
-        for name, generator in section_projects.items():
-            kind = example_kinds.get(name, "simulator models")
-            groups.setdefault(kind, []).append((name, generator))
-    for kind, entries in groups.items():
-        sub = by_kind.addMenu(kind)
-        assert sub is not None
-        for name, generator in entries:
-            add_action(
-                name,
-                lambda _c=False, g=generator: ws._load_example_project(g),
-                sub,
-            )
 
 
 def shortcuts_text(ws: ProjectWorkspace) -> str:

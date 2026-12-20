@@ -122,6 +122,7 @@ class GuiSettings:
     #: Never contains tokens.
     plugin_settings: dict = field(default_factory=dict)
     recent_projects: list[str] = field(default_factory=list)
+    quick_load_template: str = ""
     #: The Project tree (left of the input editor) is shown, and its width.
     project_tree_visible: bool = True
     project_tree_width: int = 260
@@ -136,6 +137,7 @@ class GuiSettings:
         self.logger.info("loading GUI settings")
         self.__dict__["fiji_executable_path"] = _autodetect_fiji()
         self.__dict__["recent_projects"] = []
+        self.__dict__["quick_load_template"] = ""
         self.__dict__["plugin_settings"] = {}
         self.__dict__["llm_private_project_data"] = {}
         self.load_config_settings()
@@ -224,6 +226,7 @@ class GuiSettings:
                 for kind, values in self.plugin_settings.items()
             },
             "recent_projects": self.recent_projects,
+            "quick_load_template": self.quick_load_template,
             "project_tree_visible": self.project_tree_visible,
             "project_tree_width": self.project_tree_width,
             "network_panel_visible": self.network_panel_visible,
@@ -279,6 +282,7 @@ class GuiSettings:
             import_directory = config.get("import_directory", "")
             fov_auto_brightness = config.get("fov_auto_brightness", True)
             recent_projects = config.get("recent_projects", [])
+            quick_load_template = config.get("quick_load_template", "")
             # Settings files from before the Project tree lack these keys:
             # such users get the default layout.
             tree_visible = config.get("project_tree_visible", True)
@@ -358,6 +362,12 @@ class GuiSettings:
                     f"{recent_projects!r}. Restoring empty list"
                 )
                 self.__dict__["recent_projects"] = []
+            if isinstance(quick_load_template, str):
+                self.__dict__["quick_load_template"] = (
+                    str(pathlib.Path(quick_load_template).resolve())
+                    if quick_load_template
+                    else ""
+                )
         except Exception as e:
             self.logger.warning(f"Could not load config file: {e}")
             self.logger.exception(e)

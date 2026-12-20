@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import os
 import pathlib
 import random
+import shutil
+import tempfile
 from typing import TYPE_CHECKING
 
 from qtpy import QtCore
@@ -93,9 +96,8 @@ _BRAIN_ICON_HEIGHT = 48
 
 class StartupDialog(QtWidgets.QDialog):
     """Shown once at app launch (when no project file was given on the
-    command line) so the user picks how to start: the built-in example
-    project, an existing file, a recently opened file, or a truly blank
-    project."""
+    command line) so the user picks how to start: a blank project,
+    a project of a selected substrate kind, an existing file, or a template."""
 
     def __init__(
         self,
@@ -105,8 +107,8 @@ class StartupDialog(QtWidgets.QDialog):
         super().__init__(parent)
         self.setWindowTitle("Welcome to NeuroSeq")
         self.settings = settings
-        # The dialog's outcome: either a ready-to-use Project (Example /
-        # New), or a file path for the caller to load (Load / Recent).
+        # The dialog's outcome: either a ready-to-use Project (New /
+        # Quick load), or a file path for the caller to load (Load / Recent).
         # Exactly one of these is set once the dialog is accepted.
         self.chosen_project: Project | None = None
         self.chosen_filename: str | None = None
@@ -120,14 +122,6 @@ class StartupDialog(QtWidgets.QDialog):
         title_row.addWidget(title, stretch=1)
         title_row.addWidget(self._brain_icon(mirrored=False))
         layout.addLayout(title_row)
-
-        self.btn_example = QtWidgets.QPushButton("Open example project")
-        self.btn_example.clicked.connect(self._choose_example)
-        layout.addWidget(self.btn_example)
-
-        self.btn_load = QtWidgets.QPushButton("Load Project…")
-        self.btn_load.clicked.connect(self._choose_load)
-        layout.addWidget(self.btn_load)
 
         self.btn_new = QtWidgets.QPushButton("New Project")
         self.btn_new.clicked.connect(self._choose_new)
@@ -145,6 +139,24 @@ class StartupDialog(QtWidgets.QDialog):
         self.btn_new_with.setMenu(self.new_with_menu)
         layout.addWidget(self.btn_new)
         layout.addWidget(self.btn_new_with)
+
+        self.btn_load = QtWidgets.QPushButton("Load Project…")
+        self.btn_load.clicked.connect(self._choose_load)
+        layout.addWidget(self.btn_load)
+
+        template = settings.quick_load_template
+        self.btn_quick_load = QtWidgets.QPushButton("Quick Load from Template")
+        self.btn_quick_load.clicked.connect(self._choose_quick_load)
+        self.btn_quick_load.setEnabled(
+            bool(template and pathlib.Path(template).is_file())
+        )
+        if template:
+            self.btn_quick_load.setToolTip(template)
+        layout.addWidget(self.btn_quick_load)
+
+        self.btn_set_quick_load = QtWidgets.QPushButton("Set Quick Load")
+        self.btn_set_quick_load.clicked.connect(self._choose_quick_load_template)
+        layout.addWidget(self.btn_set_quick_load)
 
         # Stale entries (moved/deleted files) are simply dropped here rather
         # than pruned from settings, so a file that reappears later (e.g. a
@@ -184,12 +196,6 @@ class StartupDialog(QtWidgets.QDialog):
         label.setPixmap(pixmap)
         return label
 
-    def _choose_example(self) -> None:
-        from neuroseq.example_projects import getting_started_project
-
-        self.chosen_project = getting_started_project()
-        self.accept()
-
     def _choose_load(self) -> None:
         filename, _ = getopenfilename(
             self,
@@ -213,4 +219,54 @@ class StartupDialog(QtWidgets.QDialog):
 
     def _choose_recent(self, item: QtWidgets.QListWidgetItem) -> None:
         self.chosen_filename = item.data(QtCore.Qt.ItemDataRole.UserRole)
+        self.accept()
+
+    def _choose_quick_load_template(self) -> None:
+        filename, _ = getopenfilename(
+            self,
+            "choose quick-load template",
+            "template.nseq",
+            "neuroseq project (*.nseq)",
+        )
+        if not filename:
+            return
+        path = pathlib.Path(filename).resolve()
+        self.settings.quick_load_template = str(path)
+        self.btn_quick_load.setEnabled(path.is_file())
+        self.btn_quick_load.setToolTip(str(path))
+
+    def _choose_quick_load(self) -> None:
+        template = pathlib.Path(self.settings.quick_load_template)
+        if not template.is_file():
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Template unavailable",
+                "The quick-load template no longer exists. Choose it again with "
+                '"Set Quick Load".',
+            )
+            self.btn_quick_load.setEnabled(False)
+            return
+
+        from neuroseq.project import Project
+
+        fd, copy_name = tempfile.mkstemp(
+            prefix=f".{template.stem}-copy-", suffix=".nseq"
+        )
+        os.close(fd)
+        pathlib.Path(copy_name).unlink()
+        try:
+            shutil.copy2(template, copy_name)
+            project = Project(copy_name)
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Could not open template",
+                f"The quick-load template could not be opened:\n{exc}",
+            )
+            return
+        finally:
+            pathlib.Path(copy_name).unlink(missing_ok=True)
+        project.filepath = None
+        project.dirty = False
+        self.chosen_project = project
         self.accept()

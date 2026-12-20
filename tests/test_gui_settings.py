@@ -100,6 +100,16 @@ def test_recent_projects_persists_and_reloads(tmp_config_dir) -> None:
     ]
 
 
+def test_quick_load_template_persists_and_reloads(tmp_config_dir, tmp_path) -> None:
+    template = tmp_path / "template.nseq"
+    settings = GuiSettings()
+
+    settings.quick_load_template = str(template)
+
+    loaded = GuiSettings()
+    assert loaded.quick_load_template == str(template.resolve())
+
+
 def test_recent_projects_falls_back_to_empty_list_for_invalid_config(
     tmp_config_dir,
 ) -> None:

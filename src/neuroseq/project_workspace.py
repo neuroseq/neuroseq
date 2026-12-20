@@ -1261,10 +1261,6 @@ class ProjectWorkspace(QtWidgets.QMainWindow):
         gc.collect()
         self.load_project(default_project())
 
-    def _load_example_project(self, generator: Callable[[], Project]) -> None:
-        gc.collect()
-        self.load_project(generator())
-
     def btn_open_clicked(self) -> None:
         # Opens in a new tab (see load_project), so there is nothing to
         # discard here -- the current tab's project is left untouched.

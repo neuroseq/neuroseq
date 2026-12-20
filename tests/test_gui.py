@@ -26,7 +26,6 @@ from neuroseq.data import InputSegment
 from neuroseq.data import SpikeData
 from neuroseq.data import SynapseData
 from neuroseq.data import TraceData
-from neuroseq.example_projects import example_projects
 from neuroseq.gui import Gui
 from neuroseq.project import Project
 from neuroseq.project_workspace import DetachedPanelWindow
@@ -877,36 +876,14 @@ def test_retro_time_slider_elapsed_side_is_green(qtbot: QtBot) -> None:
     assert theme_module._RETRO_LCD_FG in sub_page
 
 
-def test_gui_open_example_project_menu_has_subsections(qtbot: QtBot) -> None:
+def test_gui_file_menu_has_no_example_project_entry(qtbot: QtBot) -> None:
     gui = ProjectWorkspace()
     gui.show()
     qtbot.addWidget(gui)
     qtbot.waitUntil(lambda: gui.isVisible(), timeout=WAIT_TIMEOUT_MS)
 
-    # locate the "Open example project" submenu in the File menu
-    example_menu = next(
-        (
-            action.menu()
-            for action in gui.menu_file.actions()
-            if action.menu() is not None
-            and "Open example project" in action.text().replace("&", "")
-        ),
-        None,
-    )
-    assert example_menu is not None
-
-    # its child submenus are the sections, each containing one action per project
-    section_menus = {
-        action.text().replace("&", ""): action.menu()
-        for action in example_menu.actions()
-        if action.menu() is not None
-        and action.text().replace("&", "") != "By network kind"
-    }
-    assert list(section_menus) == list(example_projects)
-    assert sum(len(menu.actions()) for menu in section_menus.values()) == sum(
-        len(section_projects) for section_projects in example_projects.values()
-    )
-    assert "Getting Started Project" in example_projects["Basics"]
+    labels = [action.text().replace("&", "") for action in gui.menu_file.actions()]
+    assert not any("example project" in label.lower() for label in labels)
 
 
 def test_gui_cellpose_import_action_is_in_the_data_menu(qtbot: QtBot) -> None:
@@ -1217,31 +1194,6 @@ def test_qmessagebox_calls_fixture_accepts_the_buttons_and_default_button_args(
             "text": "Closing this tab will discard any unsaved changes.",
         }
     ]
-
-
-def test_load_example_project_calls_gc_collect(monkeypatch: MonkeyPatch) -> None:
-    collect_calls = [0]
-    generator_calls = [0]
-    sentinel_project = Project()
-    loaded_project: list[Project] = []
-
-    monkeypatch.setattr(
-        "neuroseq.project_workspace.gc.collect",
-        lambda: collect_calls.__setitem__(0, collect_calls[0] + 1),
-    )
-
-    def generator() -> Project:
-        generator_calls[0] += 1
-        return sentinel_project
-
-    fake_gui: Any = SimpleNamespace(
-        load_project=lambda project: loaded_project.append(project)
-    )
-    ProjectWorkspace._load_example_project(fake_gui, generator)
-
-    assert collect_calls[0] == 1
-    assert generator_calls[0] == 1
-    assert loaded_project == [sentinel_project]
 
 
 def test_gui_toggle_grid(qtbot: QtBot) -> None:
