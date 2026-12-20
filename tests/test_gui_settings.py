@@ -30,6 +30,7 @@ def test_claude_code_settings_round_trip(tmp_config_dir) -> None:
 
 def test_gui_save_config_settings(tmp_config_dir) -> None:
     settings = GuiSettings()
+    settings.save_config_settings()
 
     # check if settings file exists and contains the correct values
     config_dir = Path(tmp_config_dir)
